@@ -88,12 +88,23 @@ export const DATA_OVERLAYS = {
   articles: { label: 'Wikipedia articles', group: 'Area' },
   events: { label: 'Events (Helsinki region)', group: 'Area' },
   street: { label: 'Street photos', group: 'Area' },
+  rescue: { label: 'Rescue and health points', group: 'Safety' },
+  lightning: { label: 'Lightning, last 6 h (northern Europe)', group: 'Safety' },
+  radiation: { label: 'Radiation (Finland)', group: 'Safety' },
   notes: { label: 'Notes', group: 'Area' },
   team: { label: 'Team: people and routes', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },
   zones: { label: 'Imported drone zones', group: 'Drone' },
   imagery: { label: 'Open aerial imagery (Finland)', group: 'Drone' },
 };
+
+/** Besides 112. Checked on the official pages of 112.fi, HUS, the Border Guard and Fintraffic in December 2026. */
+export const EMERGENCY_NUMBERS = [
+  { name: 'Medical Helpline', number: '116 117', call: '116117', about: 'Urgent, but nobody is in danger. Free, day and night, in most of Finland. It tells you where to go.' },
+  { name: 'Poison Information Centre', number: '0800 147 111', call: '0800147111', about: 'Sudden poisonings: what to do, and whether to go to a doctor. Free, day and night.' },
+  { name: 'Maritime rescue', number: '0294 1000', call: '+3582941000', about: 'Emergencies at sea. 112 works too.' },
+  { name: 'Road users’ line', number: '0200 2100', call: '02002100', about: 'Something dangerous on a main road, such as ice, water or a stuck lorry. Day and night, at the price of an ordinary call.' },
+];
 
 export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'notes', 'team', 'airfields', 'zones', 'imagery'];
 
@@ -176,6 +187,8 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
+  emergency: 'sos 112 hata hatanumero help apua police ambulance myrkytys poison paivystys', hazards: 'warnings varoitukset vaara danger alert storm myrsky', rescue: 'defibrillator aed defibrillaattori sairaala hospital apteekki pharmacy pelastus poliisi police fire life ring pelastusrengas doctor',
+  lightning: 'ukkonen salama thunder storm', radiation: 'sateily stuk nuclear', quakes: 'maanjaristys seismic',
   cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion', roadcond: 'ajokeli keli slippery liukas ice',
   maintenance: 'aura aurauskalusto snowplough gritting', transit: 'junat laivat', departures: 'bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
   sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',

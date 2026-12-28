@@ -4,6 +4,7 @@ import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summar
 import { canWorkOffline, storedMaps } from './offline.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
+import { createSafetySections } from './safety-panel.js';
 import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
@@ -32,6 +33,7 @@ export const LAYOUT = {
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['onmap'], ['departures', 'Departures'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
+  safety: [['emergency', 'Emergency'], ['hazards', 'What stands out now'], ['rescue', 'Help nearby'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
   plan: [['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
@@ -39,7 +41,7 @@ export const LAYOUT = {
 };
 
 /** Tabs with so many sections that they get a row of links to them. */
-const JUMP_TABS = ['weather', 'roads', 'news', 'plan'];
+const JUMP_TABS = ['weather', 'roads', 'safety', 'news', 'plan'];
 
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'onway', 'along'];
@@ -185,6 +187,7 @@ export function createPanel(app) {
       card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area'], 'traffic'),
       card('places', 'places', 'Places', () => [near(placeData().places).filter((p) => app.categories.has(p.category)).length, 'of the chosen types']),
       card('places', 'drone', 'Airfields', () => (placeData().airfields ? [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`] : placeData().waiting ? ['…', 'loading'] : ['–', 'did not load'])),
+      plain('safety', 'Safety', '112', 'help nearby, lightning'),
       plain('news', 'News and media', 'Open', 'news, pictures, radio'),
       plain('plan', 'Route', points.length > 1 ? formatDistance(routeLength(points)) : 'None', points.length > 1 ? app.route.name || 'drawn on the map' : 'draw one or open a GPX', 'route'),
       plain('plan', 'Notes', app.allNotes().length, 'on the map', 'notes'),
@@ -617,12 +620,14 @@ export function createPanel(app) {
   const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
-  Object.assign(renderers, more.renderers, journey.renderers);
+  const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
+  Object.assign(renderers, more.renderers, journey.renderers, safety.renderers);
   /** Which sections show which source. */
   const uses = {
     forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary'],
     places: ['glance', 'places', 'drone', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'], ...more.uses,
   };
+  for (const [source, names] of Object.entries(safety.uses)) uses[source] = [...(uses[source] || []), ...names];
   return {
     bodies,
     get day() { return selectedDay; },

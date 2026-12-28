@@ -147,7 +147,8 @@ export async function fetchTraffic(center, radius, signal) {
 
 // --- Finnish Meteorological Institute -----------------------------------------------------------
 
-const FMI = 'https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=fmi::';
+export const FMI_WFS = 'https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=';
+const FMI = `${FMI_WFS}fmi::`;
 
 /**
  * FMI's "multipointcoverage" XML: a block of "lat lon time" lines and a block of value lines in the
@@ -418,7 +419,7 @@ export const fromPostpass = (data, center, radius) => ({
 
 const overpass = (url, timeout) => ({ url, ask: (center, radius, signal) => fetchJson(url, { method: 'POST', body: new URLSearchParams({ data: placesQuery(center, radius) }), signal, timeout }) });
 const POSTPASS = 'https://postpass.geofabrik.de/api/interpreter';
-const PRIVATE_COFFEE = 'https://overpass.private.coffee/api/interpreter';
+export const PRIVATE_COFFEE = 'https://overpass.private.coffee/api/interpreter';
 // Not overpass-api.de: its owner asks every site that uses it to show an e-mail address.
 const PLACE_SERVERS = [
   { url: POSTPASS, ask: async (center, radius, signal) => fromPostpass(await fetchJson(POSTPASS, { method: 'POST', body: new URLSearchParams({ data: placesSql(center, radius) }), signal, timeout: 25000 }), center, radius) },

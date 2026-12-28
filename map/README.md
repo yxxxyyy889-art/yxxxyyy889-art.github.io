@@ -12,6 +12,11 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Weather stations, rain radar | Finnish Meteorological Institute | Finland |
 | Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
+| Defibrillators, hospitals, pharmacies, rescue points | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
+| Lightning, last 6 h | Finnish Meteorological Institute | Northern Europe |
+| Radiation | STUK, through the Finnish Meteorological Institute's open data | Finland |
+| Earthquakes | U.S. Geological Survey | World |
+| Phone numbers | `EMERGENCY_NUMBERS` in `js/config.js`, checked on the official pages in December 2026 | Finland |
 | Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
 | Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
 | Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |

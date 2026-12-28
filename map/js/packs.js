@@ -49,13 +49,13 @@ export const packQueries = (box) => ({
  * Saves an area. area: {lat, lon, name, radius}; ask(sql) -> rows; places() -> what fetchPlaces gives.
  * progress(done, total) runs after each part.
  */
-export async function savePack(area, { ask, places, lipas, progress, signal }) {
+export async function savePack(area, { ask, extras, progress, signal }) {
   const pack = { ...area, id: Date.now().toString(36), reach: Math.min(area.radius, PACK_REACH), time: Date.now(), look: LOOK };
   const box = packBox(pack);
   const cache = await caches.open(CACHE);
   const heights = terrainUrls(box);
   const queries = Object.entries(packQueries(box));
-  const total = heights.length + queries.length + 2;
+  const total = heights.length + queries.length + Object.keys(extras).length;
   let done = 0;
   let bytes = 0;
   const step = () => progress(++done, total);
@@ -65,8 +65,8 @@ export async function savePack(area, { ask, places, lipas, progress, signal }) {
     navigator.storage?.persist?.().catch(() => {});
     // One question at a time: the server is free and shared.
     for (const [key, sql] of queries) { content[key] = await ask(sql, signal); step(); }
-    // Places are nice to have; the rest of the pack works without them.
-    for (const [key, get] of [['places', places], ['lipas', lipas]]) { content[key] = await get().catch(() => null); step(); }
+    // Places, rescue points and so on are nice to have; the rest of the pack works without them.
+    for (const [key, get] of Object.entries(extras)) { content[key] = await get().catch(() => null); step(); }
     signal.throwIfAborted();
     pack.name ||= nearestName(content.names, pack) || `${pack.lat.toFixed(3)}, ${pack.lon.toFixed(3)}`;
     const queue = [...heights];
@@ -194,9 +194,9 @@ export async function savedWays(box) {
   const content = pack && await openPack(pack.id).catch(() => null);
   return content ? { ways: content.ways(box), fresh: Date.now() - pack.time < FRESH } : null;
 }
-/** {places, lipas, time} saved for exactly this area, or null. */
+/** {places, lipas, rescue, time} saved for exactly this area, or null. */
 export async function savedPlaces(center, radius) {
   const pack = packs().find((one) => one.radius === radius && distance(one, center) < 20);
   const content = pack && await openPack(pack.id).catch(() => null);
-  return content && { places: content.places, lipas: content.lipas, time: pack.time };
+  return content && { places: content.places, lipas: content.lipas, rescue: content.rescue, time: pack.time };
 }

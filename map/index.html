@@ -34,6 +34,9 @@
   <link rel="modulepreload" href="./js/position.js">
   <link rel="modulepreload" href="./js/camera.js">
   <link rel="modulepreload" href="./js/layers.js">
+  <link rel="modulepreload" href="./js/safety.js">
+  <link rel="modulepreload" href="./js/safety-panel.js">
+  <link rel="modulepreload" href="./js/emergency.js">
   <link rel="modulepreload" href="./js/live.js">
   <link rel="modulepreload" href="./js/saved-map.js">
   <link rel="modulepreload" href="./js/share.js">
@@ -77,6 +80,7 @@
       <button class="bar-btn" type="submit">Search</button>
       <div id="results" class="results" aria-live="polite"></div>
     </form>
+    <button class="bar-btn sos" type="button" id="sos">Emergency</button>
     <button class="bar-btn" type="button" id="share">Share</button>
     <button class="bar-btn" type="button" id="panel-toggle" aria-expanded="true" aria-controls="panel">Hide panel</button>
   </header>
@@ -143,6 +147,7 @@
         <button type="button" role="tab" id="tab-weather" data-tab="weather" aria-controls="view-weather" aria-selected="false" tabindex="-1">Weather</button>
         <button type="button" role="tab" id="tab-roads" data-tab="roads" aria-controls="view-roads" aria-selected="false" tabindex="-1">Traffic</button>
         <button type="button" role="tab" id="tab-places" data-tab="places" aria-controls="view-places" aria-selected="false" tabindex="-1">Places</button>
+        <button type="button" role="tab" id="tab-safety" data-tab="safety" aria-controls="view-safety" aria-selected="false" tabindex="-1">Safety</button>
         <button type="button" role="tab" id="tab-news" data-tab="news" aria-controls="view-news" aria-selected="false" tabindex="-1">News</button>
         <button type="button" role="tab" id="tab-drone" data-tab="drone" aria-controls="view-drone" aria-selected="false" tabindex="-1">Drone</button>
         <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>
@@ -156,6 +161,7 @@
       <div id="view-weather" class="view" role="tabpanel" aria-labelledby="tab-weather" hidden><div id="sections-weather"></div></div>
       <div id="view-roads" class="view" role="tabpanel" aria-labelledby="tab-roads" hidden><div id="sections-roads"></div></div>
       <div id="view-places" class="view" role="tabpanel" aria-labelledby="tab-places" hidden><div id="sections-places"></div></div>
+      <div id="view-safety" class="view" role="tabpanel" aria-labelledby="tab-safety" hidden><div id="sections-safety"></div></div>
       <div id="view-news" class="view" role="tabpanel" aria-labelledby="tab-news" hidden><div id="sections-news"></div></div>
       <div id="view-drone" class="view" role="tabpanel" aria-labelledby="tab-drone" hidden><div id="sections-drone"></div></div>
       <div id="view-plan" class="view" role="tabpanel" aria-labelledby="tab-plan" hidden><div id="sections-plan"></div></div>

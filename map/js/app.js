@@ -3,7 +3,9 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrackLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrackLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
+import { createEmergency } from './emergency.js';
+import { RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -84,6 +86,10 @@ const ON_DEMAND = {
   sea: { tab: 'weather', every: 1800 * SECOND, wide: true, fetch: fetchSea },
   ice: { tab: 'weather', wide: true, fetch: fetchIce },
   levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
+  rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },
+  lightning: { tab: 'safety', every: 300 * SECOND, fetch: (signal) => fetchLightning(app.center, signal) },
+  radiation: { tab: 'safety', every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
+  quakes: { tab: 'safety', every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   events: { tab: 'news', fetch: (signal) => fetchEvents(app.center, app.radius, signal) },
@@ -126,6 +132,10 @@ const app = {
     panel.welcome(false);
   },
   locate: () => $('locate').click(),
+  openEmergency() {
+    emergency.open();
+    if (app.sources.rescue.state === 'idle') load('rescue');
+  },
   startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
@@ -136,7 +146,7 @@ const app = {
   showMoving(key, item) {
     setLayer(key, true);
     focus(item);
-    ({ stops, trains, ships, events, street })[key].show(item.id);
+    ({ stops, trains, ships, events, street, rescue })[key].show(item.id);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
@@ -164,7 +174,7 @@ const app = {
     app.saving = { done: 0, total: 1, stop: () => control.abort(new Error('stopped')) };
     try {
       const pack = await savePack({ ...center, radius, activity: app.activity, name: app.placeName }, {
-        signal, ask: askMap, places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal),
+        signal, ask: askMap, extras: { places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal), rescue: () => fetchRescue(center, radius, signal) },
         progress(done, total) { Object.assign(app.saving, { done, total }); panel.saving(); },
       });
       app.saving = null;
@@ -241,6 +251,23 @@ const openShare = createShareDialog({
     }
   },
 });
+const emergency = createEmergency({
+  area: () => ({ center: app.center, radius: app.radius, name: app.placeName }),
+  rescue: () => app.sources.rescue.data?.points || [],
+  show(point) {
+    focus(point);
+    map.openPopup(el('strong', {}, `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`), point);
+  },
+  showRescue: (point) => app.showMoving('rescue', point),
+  async copy(message) {
+    try {
+      await navigator.clipboard.writeText(message);
+      flash('Copied. Paste it into a message.');
+    } catch {
+      prompt('Copy this message', message);
+    }
+  },
+});
 app.teamwork = createTeamwork({
   changed: (what) => teamChanged(what),
   message: (item) => gotMessage(item),
@@ -296,12 +323,15 @@ const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
 const articles = createArticleLayer();
 const events = createMovingLayer('event', 'E', (e) => e.name, eventPopup, true);
 const street = createMovingLayer('street', 'Ph', () => 'Street photo', streetPopup, true);
+const rescue = createMovingLayer('rescue', (r) => RESCUE_KINDS[r.kind].badge, (r) => `${RESCUE_KINDS[r.kind].one}${r.name ? `: ${r.name}` : ''}`, rescuePopup, true);
+const lightning = createLightningLayer(map);
+const radiation = createLabelLayer(map, 'dose');
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, stops: stops.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer,
+  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, stops: stops.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -384,7 +414,7 @@ function setLayer(key, on) {
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (ON_DEMAND[key]) {
-    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes' }[key];
+    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', lightning: 'lightning', radiation: 'radiation' }[key];
     if (section) panel.render(section);
     wake();
   }
@@ -441,6 +471,9 @@ const draw = {
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
   articles: (data) => articles.set(data),
+  rescue(data) { rescue.set(data.points || []); emergency.refresh(); },
+  lightning: (data) => lightning.set(data),
+  radiation: (data) => radiation.set(radiationLabels(data)),
   scenes: () => compare.refresh(),
   events: (data) => events.set(data),
   street: (data) => street.set(data),
@@ -1348,6 +1381,7 @@ function features() {
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label))),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
+    { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
@@ -1473,6 +1507,7 @@ function buildControls() {
     $('panel').querySelector('[role="tab"][aria-selected="true"]').focus();
   });
   $('share').addEventListener('click', openShare);
+  $('sos').addEventListener('click', app.openEmergency);
 
   const results = $('results');
   const line = (label, where, onclick) => el('button', { type: 'button', onclick }, el('span', {}, label), where && el('span', { class: 'dim' }, where));

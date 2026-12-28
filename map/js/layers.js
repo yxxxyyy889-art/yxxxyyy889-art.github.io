@@ -2,6 +2,7 @@
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
+import { DOSE } from './safety.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
@@ -65,7 +66,7 @@ const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el
 const link = (href, text) => safeUrl(href) && el('a', { href: safeUrl(href), target: '_blank', rel: 'noopener' }, text);
 const popup = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
 
-const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', event: 'events', street: 'street photos' };
+const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', event: 'events', street: 'street photos', rescue: 'rescue and health points' };
 const cluster = (kind) => L.markerClusterGroup({
   maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
   iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
@@ -215,6 +216,32 @@ export const maintenancePopup = (m) => popup(m.tasks || 'Maintenance', formatAgo
 export const shipPopup = (s) => popup(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
 export const eventPopup = (e) => popup(e.name, `${formatTime(e.start)}${e.end ? ` to ${formatClock(e.end)}` : ''}`, e.place, e.free && 'Free entry', link(e.url, 'More about it'));
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
+export const rescuePopup = (r) => popup(r.name || r.what, r.name && r.name !== r.what && r.what, r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
+
+const STROKE_AGES = [[1, '#fff06a'], [3, '#ff9d2e'], [Infinity, '#e0457b']]; // hours
+/** Strokes as dots, the newest brightest and on top. A storm has thousands, so they go on one canvas. */
+export function createLightningLayer(map) {
+  const group = L.layerGroup();
+  // Under the lines and areas, or the canvas would catch the clicks meant for them.
+  map.createPane('lightning').style.zIndex = 390;
+  const renderer = L.canvas({ padding: 0.3, pane: 'lightning' });
+  return {
+    layer: group,
+    set(strokes) {
+      group.clearLayers();
+      for (const s of strokes.slice(0, 5000).reverse()) {
+        const color = STROKE_AGES.find(([hours]) => Date.now() - s.time < hours * 3600000)[1];
+        group.addLayer(L.circleMarker(s, { renderer, pane: 'lightning', radius: s.cloud ? 3 : 5, color: '#14171d', weight: 1, fillColor: color, fillOpacity: 0.9 })
+          .bindPopup(() => popup('Lightning', formatAgo(s.time), s.cloud ? 'Between clouds' : 'Down to the ground')));
+      }
+    },
+  };
+}
+export const radiationLabels = (list) => list.map((s) => ({
+  lat: s.lat, lon: s.lon, title: `Radiation: ${s.name}`, label: s.dose.toFixed(2), color: s.dose >= DOSE.alarm ? '#ef4444' : s.dose > DOSE.usual[1] ? '#fb923c' : '#4ade80',
+  popup: () => popup(s.name, `${s.dose.toFixed(2)} µSv/h`, `Usual in Finland: ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)}`, `Measured ${formatTime(s.time)}`, 'Radiation and Nuclear Safety Authority (STUK)'),
+}));
+
 /** Details of a train are fetched when somebody opens it. */
 export function trainPopup(train, fetchTrain) {
   const details = el('div', {}, 'Loading…');
