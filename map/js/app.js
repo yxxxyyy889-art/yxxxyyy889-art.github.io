@@ -10,6 +10,7 @@ import { createPopup } from './popup.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
+import { FILTERS, passes } from './facts.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -273,12 +274,23 @@ const app = {
   },
   /** How far the clocks in the area are ahead of UTC: from the forecast, or else Finland's or this device's. */
   localOffset: () => app.sources.forecast.data?.offset ?? (inFinland(app.center) ? finnishOffset() : -new Date().getTimezoneOffset() * 60000),
+  /** Is a place of the chosen kinds, and not taken away by a filter? */
+  isWanted: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
+  toggleFilter(key) {
+    if (!key) app.filters.clear();
+    else app.filters[app.filters.has(key) ? 'delete' : 'add'](key);
+    placesChanged();
+  },
   showPlace(place) {
+    // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
+    if (!app.categories.has(place.category)) toggleCategory(place.category);
+    if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
     setLayer('places', true);
     showMapOnPhone();
     places.show(place.id);
   },
 };
+app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
 const cameraViewer = createCameraViewer(() => openShare());
 const openShare = createShareDialog({
@@ -504,10 +516,7 @@ async function describeSpot(point, box) {
   const near = within((app.sources.places.data?.places || []), point, 400).slice(0, 4);
   const address = el('div', {}, 'Looking for the address…');
   const height = el('div', {});
-  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => {
-    if (!app.categories.has(place.category)) toggleCategory(place.category);
-    app.showPlace(place);
-  } }, `${place.name || PLACE_CATEGORIES[place.category].one} ${formatDistance(place.distance)}`))));
+  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${place.name || PLACE_CATEGORIES[place.category].one} ${formatDistance(place.distance)}`))));
   await Promise.all([
     addressAt(point).then((found) => { address.textContent = found || 'No address here'; }, () => { address.textContent = 'The address could not be found out'; }),
     fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `${Math.round(metres)} m above sea level`; }, () => {}),
@@ -574,7 +583,7 @@ const draw = {
 const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));
 const drawPlaces = () => {
   const data = app.sources.places.data;
-  places.set((data?.places || []).filter((p) => app.categories.has(p.category)));
+  places.set((data?.places || []).filter(app.isWanted));
   airfields.set(data?.airfields || []);
 };
 
@@ -1380,7 +1389,7 @@ function thingsAround() {
   const { places: found, rescue: help, cameras: roads } = app.sources;
   const of = (kind, items, more) => (items || []).map((item) => ({ kind, lat: item.lat, lon: item.lon, id: `${kind}|${item.id}`, ...more(item) }));
   return [
-    ...of('place', found.data?.places.filter((place) => app.categories.has(place.category)), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
+    ...of('place', found.data?.places.filter(app.isWanted), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
     ...of('rescue', help.data?.points, (r) => ({ name: r.name || r.what, note: r.name !== r.what && r.what })),
     ...of('camera', roads.data, (camera) => ({ name: camera.name, note: 'Road camera' })),
     ...of('note', app.allNotes(), (note) => ({ name: note.text?.slice(0, 40) || NOTE_KINDS[note.kind].label, note: NOTE_KINDS[note.kind].label })),
@@ -1730,7 +1739,7 @@ function shareLink({ route = true, notes = false, brief = false, plan = null } =
   }
   const extras = writeShare({
     view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
-    day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories],
+    day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters],
     camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, compare: compare.link, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
   });
   // A saved area is only in this browser.
@@ -1833,6 +1842,9 @@ function flash(message) {
 
 function toggleCategory(key) {
   app.categories[app.categories.has(key) ? 'delete' : 'add'](key);
+  placesChanged();
+}
+function placesChanged() {
   drawPlaces();
   panel.render('places', 'glance', 'along');
 }
@@ -1896,7 +1908,7 @@ function thingsHere() {
   const { places: found, rescue: help, cameras: roads, articles, events: coming } = app.sources;
   const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
   return [
-    ...of(found.data?.places, (p) => ({ name: p.name, kind: PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => { if (!app.categories.has(p.category)) toggleCategory(p.category); app.showPlace(p); } })),
+    ...of(found.data?.places, (p) => ({ name: p.name, kind: PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
     ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', run: () => app.openCamera(c) })),
     ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
@@ -2226,6 +2238,7 @@ function refresh() {
   ['warnings', 'stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
   if (app.layers.has('rainWorld')) overlayLayers.rainWorld.reload();
+  if (app.sources.places.data) placesChanged(); // what is open changes with the clock
 }
 setInterval(refresh, 30000);
 setInterval(() => panel.tripPlan.tick(), 20000);

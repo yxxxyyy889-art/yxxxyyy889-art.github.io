@@ -2,6 +2,7 @@
 // The live map itself moves into the page, so the paper shows the layers that are on.
 import { STATION_AIR, airStep } from './air.js';
 import { ACTIVITIES, NOTE_KINDS, PLACE_CATEGORIES } from './config.js';
+import { FILTERS } from './facts.js';
 import { describeIce } from './layers.js';
 import { climb, routeLength } from './route.js';
 import { drawQr } from './qr.js';
@@ -53,13 +54,14 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
     },
     places() {
       const { places = [], osmError, lipasError, saved, waiting, truncated, airfields } = app.sources.places.data || {};
-      const found = within(places, app.center, app.radius);
+      const found = within(places, app.center, app.radius).filter(app.isWanted);
       const kinds = Object.entries(PLACE_CATEGORIES).filter(([key]) => app.categories.has(key)).map(([key, { label }]) => ({ label, items: found.filter((place) => place.category === key) })).filter(({ items }) => items.length);
       const fields = app.activity === 'drone' ? airfields || [] : [];
       return part('Nearest places', missing('places', 'Places'),
         osmError && el('p', {}, 'This list is incomplete: OpenStreetMap did not answer, so it holds only Finland’s register of outdoor facilities.'),
         lipasError && el('p', {}, 'Some places may be missing: Finland’s register of outdoor facilities did not answer.'),
         saved && el('p', {}, `Places from OpenStreetMap are from ${formatTime(saved)}.`),
+        app.filters.size > 0 && el('p', {}, `Only places that pass these filters: ${[...app.filters].map((key) => FILTERS[key].label.toLowerCase()).join(', ')}.`),
         waiting && el('p', {}, 'Some places are still loading…'),
         truncated && el('p', {}, 'There are more places than could be loaded, so some are missing.'),
         app.activity === 'drone' && app.sources.places.state === 'ready' && !waiting && !airfields && el('p', {}, 'Nearby airfields are unknown, because OpenStreetMap did not answer. Check them before you fly.'),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openState, readFacts, readSeasons } from '../js/facts.js';
+import { isKnown, openState, passes, readFacts, readSeasons } from '../js/facts.js';
 
 const at = (text) => Date.parse(`${text}Z`); // 2026-12-28 is a Monday
 
@@ -47,4 +47,18 @@ test('hours over midnight and parts of the year', () => {
 
 test('nothing is claimed about hours that are not understood', () => {
   for (const hours of ['"by appointment only"', 'sunrise-sunset', 'Mo[1] 10:00-12:00', 'week 10-20 Mo 10:00-12:00', 'Mo-Fr 10:00+', 'PH off', '', undefined, 'whenever', '99:99-10']) assert.equal(openState(hours, at('2026-12-28T12:00')), null, String(hours));
+});
+
+test('filters take away what is known to be closed, and keep only what says free or accessible', () => {
+  const now = at('2026-12-28T12:00');
+  const place = (tags, category = 'toilet') => ({ hours: tags.opening_hours, ...readFacts(tags, category) });
+  const keeps = (key, tags) => passes(place(tags), new Set([key]), now);
+  assert.equal(keeps('usable', {}), true);
+  assert.equal(keeps('usable', { opening_hours: 'something odd' }), true);
+  for (const tags of [{ access: 'private' }, { operational_status: 'broken' }, { seasonal: 'summer' }, { opening_hours: 'Tu 10:00-12:00' }]) assert.equal(keeps('usable', tags), false, JSON.stringify(tags));
+  assert.equal(keeps('usable', { access: 'customers' }), true);
+  assert.deepEqual([keeps('free', {}), keeps('free', { fee: 'no' }), keeps('free', { fee: 'yes' })], [false, true, false]);
+  assert.deepEqual([keeps('wheelchair', { wheelchair: 'yes' }), keeps('wheelchair', { wheelchair: 'limited' })], [true, false]);
+  assert.deepEqual([isKnown(place({}), 'free'), isKnown(place({ fee: 'yes' }), 'free'), isKnown(place({ wheelchair: 'no' }), 'wheelchair')], [false, true, true]);
+  assert.equal(passes(place({ fee: 'no', access: 'private' }), new Set(['usable', 'free']), now), false);
 });

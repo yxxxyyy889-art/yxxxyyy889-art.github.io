@@ -5,6 +5,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } 
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
+import { FILTERS, isKnown, stateNow } from './facts.js';
 import { firstGood, lightText, rainText } from './brief.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
@@ -213,12 +214,12 @@ export function createPanel(app) {
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
       if (found.state !== 'ready') return from(found, 'Nearest', () => null, 'places');
-      const chosen = near(found.data.places).filter((p) => app.categories.has(p.category));
-      if (!chosen.length) return null;
+      const chosen = near(found.data.places).filter(app.isWanted);
+      if (!chosen.length) return app.filters.size ? line('Nearest', 'No place passes the filters', 'places') : null;
       const first = [...new Map(chosen.toReversed().map((p) => [p.category, p])).values()].sort((a, b) => a.distance - b.distance).slice(0, NEAREST_KINDS);
       return el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Nearest'), el('span', { class: 'brief-links' },
         first.map((p) => el('button', { type: 'button', class: 'link', title: p.name || null, onclick: () => app.showPlace(p) }, `${PLACE_CATEGORIES[p.category].one} ${formatDistance(p.distance)}`)),
-        el('button', { type: 'button', class: 'link', onclick: () => app.openTab('places') }, `All ${chosen.length}`)));
+        el('button', { type: 'button', class: 'link', onclick: () => app.openTab('places') }, `All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`)));
     };
     const airfieldText = ({ airfields, waiting: loading }) => (airfields ? `${plural(near(airfields, airfieldRadius()).length, 'airfield')} within ${airfieldRadius() / 1000} km` : loading ? 'loading…' : 'did not load');
 
@@ -486,12 +487,34 @@ export function createPanel(app) {
     if (wait) return bodies.places('', wait);
     const { places: all, truncated, waiting, osmError, lipasError, saved: savedAt } = app.sources.places.data;
     const inside = near(all);
-    const chosen = inside.filter((p) => app.categories.has(p.category));
+    const ofKinds = inside.filter((p) => app.categories.has(p.category));
+    const chosen = ofKinds.filter(app.isWanted);
     const totals = Object.groupBy(inside, (p) => p.category);
-    return bodies.places(String(chosen.length),
-      el('div', { class: 'chips' }, Object.entries(PLACE_CATEGORIES).map(([key, category]) => el('button', {
-        type: 'button', class: 'chip', 'aria-pressed': String(app.categories.has(key)), onclick: () => app.toggleCategory(key),
-      }, el('b', {}, category.badge), ` ${category.label} (${totals[key]?.length || 0})`))),
+    const local = Date.now() + app.localOffset();
+    // The kinds that suit the activity and those that are on. The rest is one press away.
+    const allKinds = Object.keys(PLACE_CATEGORIES);
+    const usual = allKinds.filter((key) => ACTIVITIES[app.activity].places.includes(key) || app.categories.has(key));
+    const more = opened.has('kinds');
+    const offered = more ? allKinds : usual;
+    const none = waiting ? [] : offered.filter((key) => !totals[key]?.length && !app.categories.has(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    // Prices and access are only known for some places. Say so, or "no toilets" could be read as a fact.
+    const silent = [...app.filters].filter((key) => FILTERS[key].missing).map((key) => [FILTERS[key].missing, ofKinds.filter((p) => !isKnown(p, key)).length]).filter(([, n]) => n);
+    // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
+    const chip = (id, label, change, props) => el('button', { type: 'button', class: 'chip', 'data-chip': id, ...props, onclick: () => {
+      change();
+      bodies.places.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
+    } }, label);
+    const turnKinds = () => { opened[more ? 'delete' : 'add']('kinds'); places(); };
+    return bodies.places(app.filters.size ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
+      el('div', { class: 'chips' }, offered.filter((key) => totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [el('b', {}, PLACE_CATEGORIES[key].badge), ` ${PLACE_CATEGORIES[key].label} (${totals[key]?.length || 0})`], () => app.toggleCategory(key), { 'aria-pressed': String(app.categories.has(key)) })),
+        chip('kinds', more ? 'Fewer kinds' : 'More kinds', turnKinds, { 'aria-expanded': String(more) })),
+      none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
+      el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
+        Object.entries(FILTERS).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
+        app.filters.size > 0 && linkButton('Clear', () => app.toggleFilter(null))),
+      app.filters.size > 0 && hint([
+        app.filters.has('usable') && 'Hidden: known to be closed now, out of season, broken or private. Most places do not tell their hours, and stay.',
+        silent.length > 0 && `Also hidden: ${silent.map(([what, n]) => `${n} that say nothing about ${what}`).join(' and ')}.`].filter(Boolean).join(' ')),
       waiting && hint('Some places are still loading…'),
       osmError && el('p', {}, `OpenStreetMap did not answer (${osmError}), so only Finland’s register of outdoor facilities is shown. `, button('Try again', () => app.load('places'))),
       lipasError && hint(`Finland’s register of outdoor facilities did not answer (${lipasError}), so some places may be missing.`),
@@ -499,8 +522,15 @@ export function createPanel(app) {
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       chosen.length
         ? shortList('places', chosen, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
-          `${p.name ? `${PLACE_CATEGORIES[p.category].one}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`), { limit: 8 })
-        : hint('Nothing mapped here for the chosen types.'));
+          `${p.name ? `${PLACE_CATEGORIES[p.category].one}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: 8 })
+        : hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'));
+  }
+
+  /** Only what a list needs: a warning, or when it closes. */
+  function placeState(place, local) {
+    const state = stateNow(place, local);
+    const text = [place.warn, state && state.text !== 'Open all the time' && state.text].filter(Boolean).join('. ');
+    return text && el('span', { class: place.warn || !state.open ? 'warn' : 'open' }, text);
   }
 
   // --- Drone ---
@@ -599,9 +629,9 @@ export function createPanel(app) {
   function placesOnRoute() {
     const { points } = app.route;
     const all = app.sources.places.data?.places;
-    const kinds = [...app.categories].join();
+    const kinds = [...app.categories, ...app.filters].join();
     if (onRoute.points !== points || onRoute.all !== all || onRoute.kinds !== kinds) {
-      const items = (all || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, name: p.name || PLACE_CATEGORIES[p.category].one }));
+      const items = (all || []).filter(app.isWanted).map((p) => ({ ...p, name: p.name || PLACE_CATEGORIES[p.category].one }));
       onRoute = { points, all, kinds, found: points.length > 1 ? alongRoute(points, items, ROUTE_REACH) : [] };
     }
     return onRoute.found;
@@ -633,7 +663,7 @@ export function createPanel(app) {
     const { points } = app.route;
     if (points.length < 2) return bodies.along('', hint('Draw or import a route to see the places and cameras on the way.'));
     const items = [
-      ...(app.sources.places.data?.places || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, label: PLACE_CATEGORIES[p.category].one, open: () => app.showPlace(p) })),
+      ...(app.sources.places.data?.places || []).filter(app.isWanted).map((p) => ({ ...p, label: PLACE_CATEGORIES[p.category].one, open: () => app.showPlace(p) })),
       ...(app.sources.cameras.data || []).map((c) => ({ ...c, label: 'Road camera', open: () => app.openCamera(c) })),
     ];
     const found = alongRoute(points, items, ROUTE_REACH);

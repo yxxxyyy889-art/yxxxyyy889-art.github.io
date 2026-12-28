@@ -190,6 +190,7 @@ button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
 
 .chips { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .chip { padding: 3px 8px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; text-align: left; }
+.filters { gap: 5px 8px; }
 .chip:hover { border-color: var(--border); color: var(--text); }
 .chip[aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--text); }
 
@@ -328,8 +329,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .popup { display: grid; gap: 3px; justify-items: start; }
 .popup .actions { gap: 5px; margin: 5px 0 0; }
 .popup:has(> .actions) { min-width: 248px; }
-.popup .warn { color: var(--marginal); }
-.popup .open { color: var(--good); }
+.popup .warn, .rows .warn { color: var(--marginal); }
+.popup .open, .rows .open { color: var(--good); }
 .popup-links { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .popup-found { display: grid; gap: 3px; }
 .popup-found:empty { display: none; }

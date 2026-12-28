@@ -3,14 +3,16 @@
 const text = (value, longest = 80) => String(value ?? '').trim().slice(0, longest);
 const YES = ['yes', 'designated', 'permissive'];
 const ACCESS = { private: 'Private', no: 'Not open to the public', customers: 'For customers only', permit: 'With a permit only', members: 'For members only', residents: 'For residents only' };
+const SHUT = ['private', 'no', 'members', 'residents'];
 const DRY = ['pitlatrine', 'bucket', 'dry_toilet', 'compost', 'composting', 'long_drop'];
 
-/** tags -> {facts, warn, seasons, phone, about, checked}, without what the tags do not say. */
+/** tags -> {facts, warn, shut, seasons, phone, about, checked}, without what the tags do not say. shut: no use to a visitor. */
 export function readFacts(tags, category) {
   const facts = [];
   const add = (condition, words) => condition && facts.push(words);
   const is = (key, ...values) => values.includes(tags[key]);
-  const warn = [ACCESS[tags.access], is('operational_status', 'broken', 'out_of_order', 'closed', 'needs_maintenance') && 'Reported out of order'];
+  const broken = is('operational_status', 'broken', 'out_of_order', 'closed');
+  const warn = [ACCESS[tags.access], broken && 'Reported out of order', is('operational_status', 'needs_maintenance') && 'Reported to need repair'];
 
   add(is('shelter_type', 'lean_to'), 'Lean-to');
   add(is('tourism', 'wilderness_hut') || is('shelter_type', 'basic_hut'), 'Simple hut');
@@ -49,7 +51,7 @@ export function readFacts(tags, category) {
     facts, warn: warn.filter(Boolean).join('. '), seasons: is('seasonal', 'no') ? '' : text(tags.seasonal, 40), phone: text(tags.phone || tags['contact:phone'], 40).split(';')[0],
     about: text(tags['description:en'] || tags.description, 300), checked: /^\d{4}-\d\d/.exec(tags.check_date || '')?.[0],
   };
-  return Object.fromEntries(Object.entries(all).filter(([, value]) => value?.length));
+  return { ...Object.fromEntries(Object.entries(all).filter(([, value]) => value?.length)), ...((broken || is('access', ...SHUT)) && { shut: true }) };
 }
 
 const SEASONS = { winter: [12, 1, 2], spring: [3, 4, 5], summer: [6, 7, 8], autumn: [9, 10, 11], fall: [9, 10, 11] };
@@ -61,6 +63,23 @@ export function readSeasons(value, month) {
   const off = !names.some((name) => SEASONS[name].includes(month));
   return { text: off ? `Out of season: only in ${list}` : `Only in ${list}`, off };
 }
+
+/** What stands in the way of using a place now: {open, text}, or null when nothing is known. `local` as in openState(). */
+export function stateNow(place, local) {
+  const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
+  if (seasons?.off) return { open: false, text: seasons.text };
+  return openState(place.hours, local);
+}
+
+/** Ways to narrow the places down. Few places tell their hours, so the first one takes away what is known to be closed. */
+export const FILTERS = {
+  usable: { label: 'Hide closed', test: (place, local) => !place.shut && stateNow(place, local)?.open !== false },
+  free: { label: 'Free', test: (place) => Boolean(place.facts?.includes('Free')), missing: 'the price' },
+  wheelchair: { label: 'Wheelchair access', test: (place) => Boolean(place.facts?.includes('Wheelchair access')), missing: 'wheelchair access' },
+};
+export const passes = (place, filters, local) => [...filters].every((key) => FILTERS[key].test(place, local));
+/** Does the map say anything about it? */
+export const isKnown = (place, key) => (place.facts || []).some((fact) => (key === 'free' ? /^(Free$|Costs )/ : /wheelchair/i).test(fact));
 
 // --- Opening hours: the common part of the notation. Whatever is not understood gives null. ---
 

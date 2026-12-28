@@ -9,10 +9,10 @@ import { readShare, writeShare } from '../js/share.js';
 test('a shared view comes back the same', () => {
   const view = [60.1, 24.2, 60.4, 24.9];
   const notes = [{ id: 'x', lat: 60.21234, lon: 24.5, kind: 'hazard', text: 'Ohut jää & "reikä" 🧊' }];
-  const link = writeShare({ view, tab: 'news', section: 'images', hidden: true, day: '2026-12-29', name: 'Nuuksio & Luukki', categories: ['fire', 'shelter'], camera: { preset: 'C0150301', time: 1798460400000 }, image: 'a1', scene: 'S2A_34VFN_20261209_1_L2A', route: [{ lat: 60.2, lon: 24.5 }, { lat: 60.3, lon: 24.6 }], notes });
+  const link = writeShare({ view, tab: 'news', section: 'images', hidden: true, day: '2026-12-29', name: 'Nuuksio & Luukki', categories: ['fire', 'shelter'], filters: ['usable', 'free'], camera: { preset: 'C0150301', time: 1798460400000 }, image: 'a1', scene: 'S2A_34VFN_20261209_1_L2A', route: [{ lat: 60.2, lon: 24.5 }, { lat: 60.3, lon: 24.6 }], notes });
   const back = readShare(`#c=60.3,24.5&r=10${link}`);
   assert.deepEqual(back.view, [[60.1, 24.2], [60.4, 24.9]]);
-  assert.deepEqual([back.tab, back.section, back.hidden, back.day, back.name, back.categories, back.image, back.scene], ['news', 'images', true, '2026-12-29', 'Nuuksio & Luukki', ['fire', 'shelter'], 'a1', 'S2A_34VFN_20261209_1_L2A']);
+  assert.deepEqual([back.tab, back.section, back.hidden, back.day, back.name, back.categories, back.filters, back.image, back.scene], ['news', 'images', true, '2026-12-29', 'Nuuksio & Luukki', ['fire', 'shelter'], ['usable', 'free'], 'a1', 'S2A_34VFN_20261209_1_L2A']);
   assert.deepEqual(back.camera, { preset: 'C0150301', time: 1798460400000 });
   assert.deepEqual(back.route, [{ lat: 60.2, lon: 24.5 }, { lat: 60.3, lon: 24.6 }]);
   assert.deepEqual(back.notes.map(({ lat, kind, text }) => [lat, kind, text]), [[60.21234, 'hazard', 'Ohut jää & "reikä" 🧊']]);
@@ -22,7 +22,7 @@ test('a shared view comes back the same', () => {
 test('what is not set stays out of the link, and nonsense stays out of the page', () => {
   assert.equal(writeShare({ view: null, tab: 'area', camera: null, route: [], notes: [], hidden: false }), '&o=area');
   const plain = readShare('#c=60,24');
-  assert.deepEqual([plain.view, plain.tab, plain.camera, plain.categories, plain.route, plain.notes], [null, null, null, null, [], []]);
+  assert.deepEqual([plain.view, plain.tab, plain.camera, plain.categories, plain.filters, plain.route, plain.notes], [null, null, null, null, [], [], []]);
   const bad = readShare('#v=99,1,2,3&o=<b>&s=a b&d=today&cam=../x&i=%22&p=!!&n=%25%25&h=2');
   assert.deepEqual([bad.view, bad.tab, bad.section, bad.day, bad.camera, bad.image, bad.route, bad.notes, bad.hidden], [null, null, null, null, null, null, [], [], false]);
   const odd = btoa(JSON.stringify([[60, 24, 'constructor', 'x'], [999, 24, 'note', 'y'], 'z', null]));

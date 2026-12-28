@@ -3,7 +3,7 @@ import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
 import { LEVELS, when } from './alerts.js';
-import { openState, readSeasons } from './facts.js';
+import { readSeasons, stateNow } from './facts.js';
 import { DOSE } from './safety.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
@@ -380,13 +380,13 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 export function placePopup(place, { center, offset }) {
   const { one } = PLACE_CATEGORIES[place.category];
   const local = Date.now() + offset;
-  const open = openState(place.hours, local);
+  const state = stateNow(place, local);
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
   const facts = [...(place.facts || []), seasons && !seasons.off && seasons.text].filter(Boolean);
   const kind = place.kind || (place.name && one);
   const box = popup(place.name || one, `${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`.replace(/^./, (c) => c.toUpperCase()),
     place.warn && el('b', { class: 'warn' }, place.warn),
-    seasons?.off ? el('b', { class: 'warn' }, seasons.text) : open && el('b', { class: open.open ? 'open' : 'warn' }, open.text),
+    state && el('b', { class: state.open ? 'open' : 'warn' }, state.text),
     place.hours && place.hours !== '24/7' && `Hours: ${place.hours}`,
     facts.length > 0 && facts.join(' · '), place.about,
     el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, place.phone), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),

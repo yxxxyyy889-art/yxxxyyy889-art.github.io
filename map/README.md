@@ -78,7 +78,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Route maths and GPX: `js/route.js`
 - What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
-- `js/facts.js` turns OpenStreetMap's tags into the facts in a place's popup (access, price, season, water, wheelchair) and reads the common part of the opening hours notation. What it does not understand is shown as written, and a spring is only called drinking water when the map says so
+- `js/facts.js` turns OpenStreetMap's tags into the facts in a place's popup (access, price, season, water, wheelchair) and reads the common part of the opening hours notation. What it does not understand is shown as written, and a spring is only called drinking water when the map says so. Its `FILTERS` narrow the places down everywhere: map, lists, report and "Look around". "Hide closed" only hides what is known to be closed, because few places tell their hours
 - The place servers lock out heavy users, so `fetchPlaces` remembers answers and waits when told to
 - Tests: `node --test map/tests/*.mjs`
 - Try it locally: `python3 -m http.server` in the repository root, then open `/map/`
