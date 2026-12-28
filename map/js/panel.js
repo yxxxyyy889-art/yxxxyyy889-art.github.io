@@ -19,7 +19,7 @@ import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store, wholeDegrees } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -28,7 +28,6 @@ const SNOW_REACH = 40000; // metres to the station whose snow still says somethi
 const NEAREST_KINDS = 4;
 const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
-const finnishOffset = () => { const now = Math.floor(Date.now() / 1000) * 1000; return Date.parse(`${new Date(now).toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).replace(' ', 'T')}Z`) - now; };
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const outside = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -225,7 +224,7 @@ export function createPanel(app) {
 
     const { points } = app.route;
     const { team } = app.teamwork;
-    const localOffset = forecast.data?.offset ?? (inFinland(app.center) ? finnishOffset() : -new Date().getTimezoneOffset() * 60000);
+    const localOffset = app.localOffset();
     const leaving = tripPlan.card();
     const notesHere = app.allNotes().length;
     const link = (text, tab, section) => el('button', { type: 'button', class: 'chip', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, text);
@@ -255,7 +254,7 @@ export function createPanel(app) {
       list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
         linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
         el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
-      hint('Click the map and choose “Add a note here”. Notes stay in this browser unless you share them with a team.'),
+      hint('Click the map and choose “Save”. Notes stay in this browser unless you share them with a team.'),
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
 

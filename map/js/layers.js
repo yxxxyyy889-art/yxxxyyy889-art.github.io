@@ -3,13 +3,14 @@ import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
 import { LEVELS, when } from './alerts.js';
+import { openState, readSeasons } from './facts.js';
 import { DOSE } from './safety.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
-import { distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
@@ -139,10 +140,20 @@ const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el
 const link = (href, text) => safeUrl(href) && el('a', { href: safeUrl(href), target: '_blank', rel: 'noopener' }, text);
 const plain = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
 
-/** With buttons for getting there. app.js handles them for whichever popup is open. */
+const goButton = ([what, label, more = '']) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what }, label);
+/** The same buttons for every pin and for an empty spot. app.js handles them for whichever popup is open. */
+export function placeActions(...more) {
+  const rest = el('div', { class: 'actions', hidden: true }, [['look', 'Point the way'], ['research', 'Research here'], ['measure', 'Measure from here'], ...more].map(goButton));
+  const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => {
+    rest.hidden = !rest.hidden;
+    toggle.setAttribute('aria-expanded', String(!rest.hidden));
+    toggle.dispatchEvent(new CustomEvent('popupgrown', { bubbles: true }));
+  } }, 'More');
+  return [el('div', { class: 'actions' }, [['directions', 'Directions', 'main'], ['stop', 'Add as a stop', 'go-stop'], ['save', 'Save'], ['share', 'Share']].map(goButton), toggle), rest];
+}
 const popup = (...parts) => {
   const box = plain(...parts);
-  box.append(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', 'data-go': 'directions' }, 'Directions'), el('button', { type: 'button', class: 'btn go-stop', 'data-go': 'stop' }, 'Add as a stop'), el('button', { type: 'button', class: 'btn', 'data-go': 'look' }, 'Point the way')));
+  box.append(...placeActions());
   return box;
 };
 
@@ -365,31 +376,64 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
   };
 });
 
-export function placePopup(place) {
-  return popup(place.name || PLACE_CATEGORIES[place.category].one, place.kind || (place.name && PLACE_CATEGORIES[place.category].one),
-    place.about, place.hours && `Open: ${place.hours}`, link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register'));
+/** here: {center, offset}: the middle of the area, and how far its clocks are ahead of UTC. */
+export function placePopup(place, { center, offset }) {
+  const { one } = PLACE_CATEGORIES[place.category];
+  const local = Date.now() + offset;
+  const open = openState(place.hours, local);
+  const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
+  const facts = [...(place.facts || []), seasons && !seasons.off && seasons.text].filter(Boolean);
+  const kind = place.kind || (place.name && one);
+  const box = popup(place.name || one, `${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`.replace(/^./, (c) => c.toUpperCase()),
+    place.warn && el('b', { class: 'warn' }, place.warn),
+    seasons?.off ? el('b', { class: 'warn' }, seasons.text) : open && el('b', { class: open.open ? 'open' : 'warn' }, open.text),
+    place.hours && place.hours !== '24/7' && `Hours: ${place.hours}`,
+    facts.length > 0 && facts.join(' · '), place.about,
+    el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, place.phone), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),
+    place.checked && el('span', { class: 'dim' }, `Somebody checked this in ${new Date(`${place.checked}-15`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`));
+  box.dataset.kind = place.category;
+  return box;
 }
 
-export function createPlacesLayer() {
+export function createPlacesLayer(here) {
   const group = cluster('place');
-  const markers = new Map();
+  const markers = new Map(); // place id -> {marker, place, look}
+  let wanted = null; // the place that is being zoomed to
+  function show(id) {
+    const marker = markers.get(id)?.marker;
+    if (!marker) return;
+    wanted = id;
+    group.zoomToShowLayer(marker, () => { wanted = null; marker.openPopup(); });
+  }
   return {
     layer: group,
+    /** Places come in two parts. Pins that stay are kept, so that whoever has one open can read on. */
     set(places) {
-      group.clearLayers();
-      markers.clear();
+      const open = wanted ?? [...markers].find(([, { marker }]) => marker.isPopupOpen())?.[0];
+      const added = [];
+      const next = new Map();
       for (const place of places) {
         const category = PLACE_CATEGORIES[place.category];
         const title = place.name || category.label;
-        markers.set(place.id, L.marker(place, { icon: badge(category.badge, 'place'), title, alt: title }).bindPopup(() => placePopup(place)));
+        const look = `${place.category}|${title}|${place.lat}|${place.lon}`;
+        const old = markers.get(place.id);
+        if (old?.look === look) { old.place = place; next.set(place.id, old); continue; }
+        const entry = { place, look, marker: L.marker(place, { icon: badge(category.badge, 'place'), title, alt: title }) };
+        entry.marker.bindPopup(() => placePopup(entry.place, here()));
+        next.set(place.id, entry);
+        added.push(entry.marker);
       }
-      group.addLayers([...markers.values()]);
+      const gone = [...markers].filter(([id, entry]) => next.get(id) !== entry).map(([, entry]) => entry.marker);
+      if (gone.length === markers.size) group.clearLayers();
+      else if (gone.length) group.removeLayers(gone);
+      markers.clear();
+      for (const [id, entry] of next) markers.set(id, entry);
+      group.addLayers(added);
+      // Adding to the groups rebuilds them, which closes the popup of a pin that stayed.
+      if (open && markers.has(open) && (added.length || gone.length)) setTimeout(() => show(open), 350);
     },
     /** Zoom to a place and open it, even when it is inside a cluster. */
-    show(id) {
-      const marker = markers.get(id);
-      if (marker) group.zoomToShowLayer(marker, () => marker.openPopup());
-    },
+    show,
   };
 }
 
@@ -572,7 +616,7 @@ export function createAreaLayer(map, onMove) {
       handle.setLatLng([lat, lon]).addTo(map);
     },
     bounds: () => rings[0].getBounds(),
-    fit: () => map.fitBounds(rings[0].getBounds()),
+    fit: (options) => map.fitBounds(rings[0].getBounds(), options),
   };
 }
 

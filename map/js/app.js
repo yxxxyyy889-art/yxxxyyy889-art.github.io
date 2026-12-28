@@ -3,13 +3,13 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
-import { doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
+import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -26,7 +26,7 @@ import { createPinKeys } from './pins.js';
 import { createCompare, unlikeDate } from './compare.js';
 import { MAX_ROUTE, ROUTE_REACH, deletePack, boxOf, lineOf, openPack, packAt, packs, savePack, saveTrail, savedWays } from './packs.js';
 import { createPathfinder } from './paths.js';
-import { createReport } from './report.js';
+import { coordinates, createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
 import { TRAVEL, fetchTrips, joinTrips, turnsOnRoute } from './directions.js';
@@ -47,7 +47,7 @@ import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, f
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { debounce, direction, distance, el, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
+import { debounce, direction, distance, el, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -264,10 +264,15 @@ const app = {
     openTab(tab);
     holdSection(tab, key);
   },
+  async copyText(text, done = 'Copied.') {
+    try { await navigator.clipboard.writeText(text); flash(done); } catch { prompt('Copy this', text); }
+  },
   toggleImage(image) {
     imagery.toggle(image);
     panel.render('imagery');
   },
+  /** How far the clocks in the area are ahead of UTC: from the forecast, or else Finland's or this device's. */
+  localOffset: () => app.sources.forecast.data?.offset ?? (inFinland(app.center) ? finnishOffset() : -new Date().getTimezoneOffset() * 60000),
   showPlace(place) {
     setLayer('places', true);
     showMapOnPhone();
@@ -335,7 +340,7 @@ const cameras = createCameraLayer((camera) => app.openCamera(camera));
 const traffic = createTrafficLayer();
 const stations = createLabelLayer(map);
 const grid = createLabelLayer(map);
-const places = createPlacesLayer();
+const places = createPlacesLayer(() => ({ center: app.center, offset: app.localOffset() }));
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
 const imagery = createImageryLayer(map);
@@ -478,24 +483,64 @@ function watchTerrain(layer) {
   layer.once('remove', off);
 }
 
+const POPUP_TOP = 62; // under the buttons on the map
+L.Popup.prototype.options.autoPanPaddingTopLeft = [8, POPUP_TOP];
+/** Popups grow upwards. Move the map when the top of one went over the edge. */
+function showWhole() {
+  const box = document.querySelector('.leaflet-popup');
+  if (!box) return;
+  const over = map.getContainer().getBoundingClientRect().top + POPUP_TOP - box.getBoundingClientRect().top;
+  if (over > 0) map.panBy([0, -over]);
+}
+
 function focus(point) {
   showMapOnPhone();
   map.setView(point, Math.max(map.getZoom(), 14));
+}
+
+const spotName = ({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+/** The address, the height and what is mapped close by. Only when asked, for the address service is not for every tap. */
+async function describeSpot(point, box) {
+  const near = within((app.sources.places.data?.places || []), point, 400).slice(0, 4);
+  const address = el('div', {}, 'Looking for the address…');
+  const height = el('div', {});
+  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => {
+    if (!app.categories.has(place.category)) toggleCategory(place.category);
+    app.showPlace(place);
+  } }, `${place.name || PLACE_CATEGORIES[place.category].one} ${formatDistance(place.distance)}`))));
+  await Promise.all([
+    addressAt(point).then((found) => { address.textContent = found || 'No address here'; }, () => { address.textContent = 'The address could not be found out'; }),
+    fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `${Math.round(metres)} m above sea level`; }, () => {}),
+  ]);
+  showWhole();
+}
+
+const NOTE_FOR = { shelter: 'camp', camp: 'camp', water: 'water', view: 'photo' };
+/** A link to one place: the map around it, with the place as a note. */
+function placeLink({ lat, lon, name }, kind) {
+  const base = location.href.replace(/([#&]c=)[^&]*/, `$1${lat.toFixed(5)},${lon.toFixed(5)}`).replace(/([#&]b=)saved(?=&|$)/, '$1osm');
+  const { south, west, north, east } = widen({ south: lat, west: lon, north: lat, east: lon }, 600);
+  return base + writeShare({ view: [south, west, north, east], tab: 'area', notes: [{ lat, lon, kind: NOTE_FOR[kind] || 'note', text: name }] });
+}
+async function sharePlace(place, kind) {
+  const url = placeLink(place, kind);
+  const text = place.name === spotName(place) ? place.name : `${place.name}\n${spotName(place)}`;
+  if (navigator.share) {
+    try { await navigator.share({ text, url }); return; } catch (error) { if (error.name === 'AbortError') return; }
+  }
+  app.copyText(`${text}\n${url}`, 'Copied: the place, its coordinates and a link.');
 }
 
 map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
   if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return addStop({ lat, lon: lng });
+  const point = { lat, lon: lng };
+  const found = el('div', { class: 'popup-found', 'aria-live': 'polite' });
+  const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
   const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
-  box.setContent(el('div', { class: 'popup' }, el('strong', {}, `${lat.toFixed(5)}, ${lng.toFixed(5)}`),
-    el('button', { type: 'button', class: 'btn', 'data-go': 'directions' }, 'Directions'),
-    el('button', { type: 'button', class: 'btn go-stop', 'data-go': 'stop' }, 'Add as a stop'),
-    el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setArea({ lat, lon: lng }); } }, 'Research this area'),
-    !app.route.points.length && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setDrawing(true); setRoute([{ lat, lon: lng }]); } }, 'Start a route here'),
-    el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); editNote({ lat, lon: lng }); } }, 'Add a note here'),
-    el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); measure.set(true, [{ lat, lon: lng }]); } }, 'Measure from here'),
-    app.teamwork.team && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); app.teamwork.point({ lat, lon: lng }); } }, 'Point here for the team')));
+  box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
+    ...placeActions(...(app.route.points.length ? [] : [['start', 'Start a route here']]), ...(app.teamwork.team ? [['team', 'Point here for the team']] : []))));
   return box.openOn(map);
 });
 
@@ -695,7 +740,7 @@ const watch = createWatch({
   emergency: () => app.openEmergency(),
 });
 
-function setArea(center, radius = app.radius, name = null) {
+function setArea(center, radius = app.radius, name = null, options = {}) {
   if (!validPoint(center.lat, center.lon)) return;
   if (app.loops.state !== 'idle') app.clearLoops();
   app.center = { lat: center.lat, lon: center.lon };
@@ -704,7 +749,7 @@ function setArea(center, radius = app.radius, name = null) {
   $('radius').value = String(radius / 1000);
   $('area-point').textContent = `${center.lat.toFixed(4)}, ${center.lon.toFixed(4)}`;
   area.set(app.center, radius);
-  area.fit();
+  area.fit(options);
   offerSpot();
   saveState();
   watch.moved();
@@ -843,12 +888,13 @@ function keepLinkNotes() {
   keepNotes();
 }
 function noteActions(note) {
+  const go = act('Directions', () => { map.closePopup(); app.directionsTo({ id: 'chosen', kind: 'place', lat: note.lat, lon: note.lon, name: note.text.split('\n')[0].slice(0, 60) || NOTE_KINDS[note.kind].label }); });
   if (note.fromLink) {
     const drop = () => { map.closePopup(); app.linkNotes = app.linkNotes.filter((other) => other.id !== note.id); };
-    return [act('Keep', () => { drop(); putNote({ ...note, id: null }, false); }), act('Hide', () => { drop(); notesChanged(); })];
+    return [go, act('Keep', () => { drop(); putNote({ ...note, id: null }, false); }), act('Hide', () => { drop(); notesChanged(); })];
   }
   return [
-    act('Edit', () => editNote(note)),
+    go, act('Edit', () => editNote(note)),
     note.fixes && !note.fromLink && act('Measure again', () => { map.closePopup(); instruments.start('position', note); }),
     note.shared && act('Keep a copy', () => { map.closePopup(); putNote({ ...note, id: null }, false); flash('Copied to your own notes.'); }),
     act('Delete', () => { if (confirm(note.shared ? 'Delete this note for the whole team?' : 'Delete this note?')) { map.closePopup(); dropNote(note); } }),
@@ -1982,13 +2028,22 @@ function buildControls() {
   $('menu-measure').addEventListener('click', () => measure.set(true));
   // The buttons in the popup of whatever is open on the map.
   map.on('popupopen', ({ popup }) => { opened = popup; });
+  map.getContainer().addEventListener('popupgrown', showWhole);
   document.addEventListener('click', ({ target }) => {
     const go = target.closest?.('[data-go]')?.dataset.go;
     if (!go || !opened) return;
     const { lat, lng } = opened.getLatLng().wrap();
-    const thing = { id: 'chosen', kind: 'place', lat, lon: lng, name: target.closest('.popup').querySelector('strong').textContent };
+    const point = { lat, lon: lng };
+    const content = target.closest('.popup');
+    const thing = { id: 'chosen', kind: 'place', ...point, name: content.querySelector('strong').textContent };
+    if (go === 'share') return sharePlace(thing, content.dataset.kind);
     map.closePopup();
     if (go === 'look') app.look(thing);
+    else if (go === 'save') editNote({ ...point, kind: NOTE_FOR[content.dataset.kind], text: thing.name === spotName(point) ? '' : thing.name });
+    else if (go === 'research') setArea(point);
+    else if (go === 'measure') measure.set(true, [point]);
+    else if (go === 'team') app.teamwork.point(point);
+    else if (go === 'start') { setDrawing(true); setRoute([point]); }
     else if (go === 'directions') app.directionsTo(thing);
     else if (app.trip.to) app.addVia(thing);
     else follower.newWay('stop', { stop: { lat, lon: lng, name: thing.name } });
@@ -2121,7 +2176,8 @@ zones.set(app.zones);
 notesLayer.set(app.allNotes());
 teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
-setArea(app.center, app.radius, shared.name);
+// Not animated: the animation would end after, and undo, the view that a link asks for below.
+setArea(app.center, app.radius, shared.name, { animate: false });
 if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
 panel.welcome(store.get('welcome', null) === 'open');
 createPinKeys(map);
@@ -2146,7 +2202,9 @@ if (shared.section && lastTab === shared.tab) holdSection(shared.tab, shared.sec
 if (shared.hidden) setPanel(false);
 if (app.linkNotes.length) {
   setLayer('notes', true);
-  flash(`This link came with ${app.linkNotes.length} note${app.linkNotes.length > 1 ? 's' : ''}. Keep them on the Plan tab, or they are gone when you close the page.`);
+  // One note in the very centre is somebody showing a place: open it.
+  if (app.linkNotes.length === 1 && distance(app.linkNotes[0], app.center) < 20) { focus(app.linkNotes[0]); notesLayer.show(app.linkNotes[0].id); }
+  else flash(app.linkNotes.length > 1 ? `This link came with ${app.linkNotes.length} notes. Keep them on the Plan tab, or they are gone when you close the page.` : 'This link came with a note. Keep it on the Plan tab, or it is gone when you close the page.');
 }
 app.teamwork.resume();
 startOffline((text) => setNotice('offline', text));

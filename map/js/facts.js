@@ -1,0 +1,146 @@
+// What OpenStreetMap's tags say about a place, in words, and whether it is open now.
+
+const text = (value, longest = 80) => String(value ?? '').trim().slice(0, longest);
+const YES = ['yes', 'designated', 'permissive'];
+const ACCESS = { private: 'Private', no: 'Not open to the public', customers: 'For customers only', permit: 'With a permit only', members: 'For members only', residents: 'For residents only' };
+const DRY = ['pitlatrine', 'bucket', 'dry_toilet', 'compost', 'composting', 'long_drop'];
+
+/** tags -> {facts, warn, seasons, phone, about, checked}, without what the tags do not say. */
+export function readFacts(tags, category) {
+  const facts = [];
+  const add = (condition, words) => condition && facts.push(words);
+  const is = (key, ...values) => values.includes(tags[key]);
+  const warn = [ACCESS[tags.access], is('operational_status', 'broken', 'out_of_order', 'closed', 'needs_maintenance') && 'Reported out of order'];
+
+  add(is('shelter_type', 'lean_to'), 'Lean-to');
+  add(is('tourism', 'wilderness_hut') || is('shelter_type', 'basic_hut'), 'Simple hut');
+  if (category === 'water') {
+    if (is('drinking_water', 'no')) warn.push('Not drinking water');
+    else if (is('drinking_water', 'yes') || is('amenity', 'drinking_water')) facts.push('Drinking water');
+    else warn.push('Not known whether the water is safe to drink');
+  } else {
+    add(is('drinking_water', 'yes'), 'Drinking water');
+    add(is('drinking_water', 'no') && ['shelter', 'camp', 'fire'].includes(category), 'No drinking water');
+  }
+  add(is('fee', 'no'), 'Free');
+  add(tags.fee && !is('fee', 'no'), tags.charge ? `Costs ${text(tags.charge, 30)}` : 'Costs money');
+  add(is('toilets:disposal', ...DRY), 'Dry toilet');
+  add(is('toilets:disposal', 'flush'), 'Flush toilet');
+  add(is('toilets', 'yes', 'outhouse'), 'Toilet');
+  add(is('changing_table', 'yes'), 'Changing table');
+  add(is('fireplace', 'yes', 'fireplace', 'stove'), 'Fireplace');
+  add(is('wood_provided', 'yes'), 'Firewood provided');
+  add(is('wood_provided', 'no'), 'Bring your own firewood');
+  add(is('shower', 'yes', 'hot'), 'Shower');
+  add(is('supervised', 'yes'), 'Supervised');
+  add(category === 'swim' && is('surface', 'sand'), 'Sand');
+  add(category === 'swim' && is('surface', 'rocky', 'rock', 'stone', 'pebblestone'), 'Rocky');
+  const capacity = Number(tags.capacity);
+  if (capacity > 0) add(true, ({ parking: `${capacity} spaces`, bike: `Room for ${capacity} bikes`, shelter: `Room for ${capacity}`, camp: `Room for ${capacity}` })[category] || `Room for ${capacity}`);
+  const height = tags.ele == null ? NaN : Number.parseFloat(tags.ele);
+  add(['peak', 'view'].includes(category) && Number.isFinite(height), `${Math.round(height)} m above sea level`);
+  add(is('wheelchair', ...YES), 'Wheelchair access');
+  add(is('wheelchair', 'limited'), 'Limited wheelchair access');
+  add(is('wheelchair', 'no'), 'No wheelchair access');
+  add(is('lit', 'yes', '24/7'), 'Lit');
+  add(tags.operator, `Run by ${text(tags.operator, 60)}`);
+
+  const all = {
+    facts, warn: warn.filter(Boolean).join('. '), seasons: is('seasonal', 'no') ? '' : text(tags.seasonal, 40), phone: text(tags.phone || tags['contact:phone'], 40).split(';')[0],
+    about: text(tags['description:en'] || tags.description, 300), checked: /^\d{4}-\d\d/.exec(tags.check_date || '')?.[0],
+  };
+  return Object.fromEntries(Object.entries(all).filter(([, value]) => value?.length));
+}
+
+const SEASONS = { winter: [12, 1, 2], spring: [3, 4, 5], summer: [6, 7, 8], autumn: [9, 10, 11], fall: [9, 10, 11] };
+/** "spring;summer" -> {text, off}: off when this month is outside it. */
+export function readSeasons(value, month) {
+  const names = String(value || '').toLowerCase().split(';').map((name) => name.trim()).filter((name) => SEASONS[name]);
+  if (!names.length) return value ? { text: 'Only part of the year', off: false } : null;
+  const list = names.join(', ').replace(/, ([^,]+)$/, ' and $1');
+  const off = !names.some((name) => SEASONS[name].includes(month));
+  return { text: off ? `Out of season: only in ${list}` : `Only in ${list}`, off };
+}
+
+// --- Opening hours: the common part of the notation. Whatever is not understood gives null. ---
+
+const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAY_MS = 86400000;
+const MONTH = MONTHS.join('|');
+const DATE = ' \\d{1,2}(?!\\d|:\\d)'; // "Oct 08:00" is a time, not the 8th
+const RULE = new RegExp(`^(?:((?:${MONTH})(?:${DATE})?(?:-(?:(?:${MONTH})(?:${DATE})?|\\d{1,2}))?):? ?)?((?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)(?:[-, ]+(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH))*)?:? ?(.*)$`);
+
+function readMonths(value) {
+  if (!value) return () => true;
+  const [from, to = from] = value.split('-');
+  const [startMonth, startDay] = from.split(' ');
+  // "Jun 1-15" stays in one month.
+  const [endMonth, endDay] = /^\d/.test(to) ? [startMonth, to] : to.split(' ');
+  const start = (MONTHS.indexOf(startMonth) + 1) * 100 + Number(startDay || 1);
+  const end = (MONTHS.indexOf(endMonth) + 1) * 100 + Number(endDay || 31);
+  return (date) => { const at = (date.getUTCMonth() + 1) * 100 + date.getUTCDate(); return start <= end ? at >= start && at <= end : at >= start || at <= end; };
+}
+
+function readDays(value) {
+  if (!value) return { days: DAYS.map((_, i) => i), only: false };
+  const days = new Set();
+  let known = false;
+  for (const part of value.split(/ ?, ?/)) {
+    const [first, last = first] = part.split('-').map((day) => DAYS.indexOf(day.trim()));
+    if (first < 0 || last < 0) continue; // public and school holidays
+    known = true;
+    for (let day = first; ; day = (day + 1) % 7) { days.add(day); if (day === last) break; }
+  }
+  return { days: [...days], only: !known };
+}
+
+function readTimes(value) {
+  if (/^(off|closed)$/i.test(value)) return [];
+  if (!value || value === '24/7' || value === 'open') return [[0, 1440]];
+  const spans = value.split(/ ?, ?/).map((span) => /^(\d{1,2}):(\d\d) ?- ?(\d{1,2}):(\d\d)$/.exec(span)?.slice(1).map(Number));
+  if (!spans.every((span) => span && span[0] < 25 && span[2] < 29)) return null;
+  return spans.map(([h1, m1, h2, m2]) => { const [from, to] = [h1 * 60 + m1, h2 * 60 + m2]; return [from, to <= from ? to + 1440 : to]; });
+}
+
+/** `local`: milliseconds as if the clock at the place were UTC. -> {open, text} or null. */
+export function openState(hours, local) {
+  const value = String(hours || '').trim().replace(/;\s*$/, '');
+  if (!value) return null;
+  const rules = [];
+  for (const part of value.split(/\s*;\s*/)) {
+    const [, months, days, times] = RULE.exec(part) || [];
+    const spans = times == null ? null : readTimes(times.trim());
+    if (!spans || (!months && !days && !times)) return null;
+    const { days: which, only } = readDays(days);
+    if (!only) rules.push({ inSeason: readMonths(months), days: which, spans });
+  }
+  if (!rules.length) return null;
+  const midnight = Math.floor(local / DAY_MS) * DAY_MS;
+  const spans = [];
+  for (let i = -1; i <= 7; i++) {
+    const date = new Date(midnight + i * DAY_MS);
+    const day = (date.getUTCDay() + 6) % 7;
+    // The last rule for a day is the one that holds.
+    const rule = rules.findLast((r) => r.inSeason(date) && r.days.includes(day));
+    for (const [from, to] of rule?.spans || []) spans.push([date.getTime() + from * 60000, date.getTime() + to * 60000]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  const joined = [];
+  for (const [from, to] of spans) {
+    const last = joined.at(-1);
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  const at = (ms) => {
+    const days = Math.floor(ms / DAY_MS) - midnight / DAY_MS;
+    const clock = new Date(ms).toISOString().slice(11, 16);
+    if (days <= 1 && clock === '00:00') return 'at midnight';
+    return days === 0 ? clock : days === 1 ? `tomorrow ${clock}` : `${DAY_NAMES[(new Date(ms).getUTCDay() + 6) % 7]} ${clock}`;
+  };
+  const now = joined.find(([from, to]) => local >= from && local < to);
+  if (now) return { open: true, text: now[1] - local > 6 * DAY_MS ? 'Open all the time' : `Open now, closes ${at(now[1])}` };
+  const next = joined.find(([from]) => from > local);
+  return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };
+}

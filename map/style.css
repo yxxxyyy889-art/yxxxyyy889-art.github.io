@@ -326,6 +326,13 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .leaflet-popup-content { margin: 10px 14px; font-size: 12px; line-height: 1.45; }
 .leaflet-container a { color: var(--link); }
 .popup { display: grid; gap: 3px; justify-items: start; }
+.popup .actions { gap: 5px; margin: 5px 0 0; }
+.popup:has(> .actions) { min-width: 248px; }
+.popup .warn { color: var(--marginal); }
+.popup .open { color: var(--good); }
+.popup-links { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.popup-found { display: grid; gap: 3px; }
+.popup-found:empty { display: none; }
 .leaflet-container .leaflet-control-attribution { background: rgba(16, 19, 26, 0.85); color: #c3cad6; font-size: 10px; }
 .leaflet-bar a, .leaflet-bar a:hover { background: var(--box-bg); border-color: var(--border); color: var(--text); }
 .leaflet-control-scale-line { background: rgba(16, 19, 26, 0.75); border-color: #c3cad6; color: var(--text); text-shadow: none; }

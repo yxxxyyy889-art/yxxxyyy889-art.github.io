@@ -5,6 +5,7 @@ import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
 import { boxOf, savedPlaces, savedWays, savedWaysNear, searchSaved } from './packs.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
+import { readFacts } from './facts.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
 
@@ -389,7 +390,7 @@ export function normalizePlaces(data) {
       continue;
     }
     const category = Object.keys(PLACE_CATEGORIES).find((key) => PLACE_CATEGORIES[key].match.some((wanted) => matches(tags, wanted)));
-    if (category) places.push({ ...base, category, hours: text(tags.opening_hours), website: safeUrl(tags.website) });
+    if (category) places.push({ ...base, category, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), ...readFacts(tags, category) });
   }
   const parking = places.filter((p) => p.category === 'parking').length;
   return { places, airfields, truncated: places.length - parking >= PLACE_CAP || parking >= PARKING_CAP };
@@ -536,7 +537,7 @@ export function mergePlaces(osm, lipas) {
   const byCategory = Object.groupBy(merged, (place) => place.category);
   for (const place of lipas) {
     const twin = (byCategory[place.category] || []).find((other) => !other.lipas && distance(other, place) < 120);
-    if (twin) Object.assign(twin, { lipas: true, lipasId: place.lipasId, kind: place.kind, name: twin.name || place.name, about: place.about, website: twin.website || place.website });
+    if (twin) Object.assign(twin, { lipas: true, lipasId: place.lipasId, kind: place.kind, name: twin.name || place.name, about: place.about || twin.about, website: twin.website || place.website });
     else merged.push(place);
   }
   return merged;

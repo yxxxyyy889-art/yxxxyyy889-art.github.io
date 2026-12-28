@@ -182,3 +182,8 @@ export const store = {
     }
   },
 };
+
+/** How far the clocks in Finland are ahead of UTC now, in milliseconds. */
+export function finnishOffset(now = Math.floor(Date.now() / 1000) * 1000) {
+  return Date.parse(`${new Date(now).toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).replace(' ', 'T')}Z`) - now;
+}
