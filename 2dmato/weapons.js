@@ -38,5 +38,12 @@ export const PARTS = {
   fire: { speed: 1.5, hit: 1.6, grav: .03, life: 170, look: 'flame' }
 }
 
+for (const all of [WEAPONS, PARTS]) for (const [key, d] of Object.entries(all)) {
+  d.key = key
+  // Worth telling the others in a room where it is.
+  d.big = !!(d.blast || d.saw || d.hops || d.hole)
+}
+export const DEFS = { ...WEAPONS, ...PARTS }
+
 export const SLOTS = 5
 export const STARTERS = ['shotgun', 'bazooka', 'grenade', 'chaingun', 'laser']

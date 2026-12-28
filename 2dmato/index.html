@@ -49,11 +49,22 @@
     <div class="card">
       <header>
         <h1>2D Mato</h1>
-        <button class="tool" data-tool="help" aria-label="How to play" aria-expanded="false" aria-controls="help"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.1"/></svg></button>
-        <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
-        <button class="tool" data-tool="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+        <button id="friends" class="second">Friends</button>
         <button id="start" class="main">Play</button>
       </header>
+      <div id="party" hidden>
+        <ul id="partyList" aria-label="Players"></ul>
+        <p id="partyState" role="status"></p>
+        <button id="leaveRoom">Leave</button>
+      </div>
+      <p id="note" role="status" hidden></p>
+      <div class="columns">
+        <div id="settings"></div>
+        <div>
+          <div id="arsenal" role="group" aria-label="Weapons, up to five"></div>
+          <div class="about"><p id="about" role="status"></p><button id="random">Random</button></div>
+        </div>
+      </div>
       <dl id="help" hidden>
         <div class="touch"><dt>Stick</dt><dd>Walks and aims. The two signs above it turn either one off: without aiming you can back away while you shoot, without walking you stand still.</dd></div>
         <div class="touch"><dt>Buttons</dt><dd>Next weapon and shoot, below them rope and jump.</dd></div>
@@ -64,16 +75,16 @@
         <div><dt>Gamepad</dt><dd>Sticks walk and aim, right trigger shoots, left throws the rope, A jumps, X and Y change weapon</dd></div>
         <div><dt>Dirt</dt><dd>Push into it to dig. Rock stays.</dd></div>
         <div><dt>Rope</dt><dd>Flies where you aim. Up and down climbs, jumping lets go.</dd></div>
+        <div><dt>Friends</dt><dd>Opens a room. Others scan the code or open the link, up to eight worms. The one who opened it has to stay.</dd></div>
+        <div><dt>Own ground</dt><dd>Draw a level, and copy a link to it for others.</dd></div>
         <div><dt>Crates</dt><dd><i class="crate" style="--c:#d8372c"></i>health <i class="crate" style="--c:#e5b64a"></i>reload <i class="crate" style="--c:#ff7a2b"></i>double damage <i class="crate" style="--c:#4fc3ff"></i>shield</dd></div>
       </dl>
-      <div class="columns">
-        <div id="settings"></div>
-        <div>
-          <div id="arsenal" role="group" aria-label="Weapons, up to five"></div>
-          <div class="about"><p id="about" role="status"></p><button id="random">Random</button></div>
-        </div>
-      </div>
-      <a class="home" href="../">Front page</a>
+      <footer>
+        <a href="../">Front page</a>
+        <button class="tool" data-tool="help" aria-label="How to play" aria-expanded="false" aria-controls="help"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.1"/></svg></button>
+        <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
+        <button class="tool" data-tool="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+      </footer>
     </div>
   </main>
 
@@ -81,6 +92,7 @@
     <div class="card small" role="dialog" aria-modal="true" aria-labelledby="pausedTitle">
       <header>
         <h2 id="pausedTitle">Paused</h2>
+        <button id="invite" class="tool" aria-label="Invite friends"><svg viewBox="0 0 24 24"><path d="M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7M3 20a6 6 0 0 1 12 0M18 8v6m-3-3h6"/></svg></button>
         <button class="tool" data-tool="map" aria-label="Map"><svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button>
         <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
       </header>
@@ -89,6 +101,66 @@
       <div class="row">
         <button id="again">New round</button>
         <button id="quit">Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="together" class="panel" hidden>
+    <div class="card room" role="dialog" aria-modal="true" aria-labelledby="togetherTitle">
+      <header>
+        <h2 id="togetherTitle">Play with friends</h2>
+        <button id="closeTogether" class="tool" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="invite">
+        <svg id="qr" role="img" aria-label="QR code of the invite"></svg>
+        <div>
+          <output id="code">·····</output>
+          <button id="copy" disabled>Copy link</button>
+          <button id="share" disabled>Share</button>
+        </div>
+      </div>
+      <div class="names">
+      <p id="roomState" role="status"></p>
+      <div class="pair">
+        <label for="name">Your name</label>
+        <input id="name" class="text" maxlength="12" autocomplete="nickname" enterkeyhint="done">
+      </div>
+      <form id="joinForm" class="pair">
+        <label for="joinCode">Join a room</label>
+        <input id="joinCode" class="text" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+        <button>Join</button>
+      </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="editor" class="panel" hidden>
+    <canvas aria-label="Level. Draw on it"></canvas>
+    <div class="desk">
+      <div class="choice five" role="group" aria-label="Draw">
+        <button data-draw="dirt"><i style="--c:#a06b3a"></i>Dirt</button>
+        <button data-draw="rock"><i style="--c:#98a2ab"></i>Rock</button>
+        <button data-draw="air"><i style="--c:#2c201b"></i>Air</button>
+        <button data-draw="starts"><i style="--c:#7df0c4"></i>Start</button>
+        <button data-draw="spots"><i style="--c:#ffcf61"></i>Crate</button>
+      </div>
+      <div class="choice" role="group" aria-label="Brush">
+        <button data-size="5" aria-label="Small"><b style="--s:6px"></b></button>
+        <button data-size="11" aria-label="Medium"><b style="--s:12px"></b></button>
+        <button data-size="24" aria-label="Large"><b style="--s:20px"></b></button>
+        <button data-do="mirror" aria-label="Mirror"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 8l-5 8h5zM16 8l5 8h-5z"/></svg></button>
+        <button data-do="undo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-3"/></svg></button>
+      </div>
+      <div class="choice" role="group" aria-label="Fill">
+        <button data-do="random">Random</button>
+        <button data-do="clear">Empty</button>
+        <button data-do="solid">Full</button>
+        <button data-do="color">Color</button>
+      </div>
+      <input class="text" maxlength="24" placeholder="Name of the level" aria-label="Name of the level" enterkeyhint="done">
+      <div class="row">
+        <button data-do="done">Save</button>
+        <button data-do="play" class="main">Play</button>
       </div>
     </div>
   </div>

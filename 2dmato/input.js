@@ -86,7 +86,7 @@ export class Input {
   listen() {
     const screen = document.getElementById('screen')
     addEventListener('keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input.text')) return
       if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) this.on.pause?.(); return }
       if (!this.on.active?.()) return
       if (/^(Space|Arrow|Tab)/.test(e.code)) e.preventDefault()

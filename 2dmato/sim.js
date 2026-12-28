@@ -1,7 +1,7 @@
 // The whole game without a screen: ground, worms, weapons. One step() is 1/60 s.
 import { WEAPONS, PARTS } from './weapons.js'
 import { think } from './bot.js'
-import { W, H, AIR, DIRT, ROCK, ZONE, turn } from './shared.js'
+import { W, H, AIR, DIRT, ROCK, ZONE, turn, dice, seed } from './shared.js'
 
 const GRAVITY = .048, WALK = 1, JUMP = 1.75
 const ROPE_SPEED = 6, ROPE_REACH = 170
@@ -13,8 +13,8 @@ const pack = (r, g, b) => (255 << 24 | clamp(b, 0, 255) << 16 | clamp(g, 0, 255)
 const shade = (c, k) => pack((c & 255) * k, (c >> 8 & 255) * k, (c >> 16 & 255) * k)
 
 // Smooth noise from a grid of random numbers.
-function noise(cell) {
-  const w = Math.ceil(W / cell) + 2, grid = Float32Array.from({ length: w * (Math.ceil(H / cell) + 2) }, Math.random)
+function noise(cell, roll) {
+  const w = Math.ceil(W / cell) + 2, grid = Float32Array.from({ length: w * (Math.ceil(H / cell) + 2) }, roll)
   const ease = t => t * t * (3 - 2 * t)
   return (x, y) => {
     const gx = x / cell | 0, gy = y / cell | 0, u = ease(x / cell - gx), v = ease(y / cell - gy), i = gy * w + gx
@@ -23,7 +23,7 @@ function noise(cell) {
 }
 
 // What the ground can look like: dirt, what is behind it, and rock.
-const THEMES = [
+export const THEMES = [
   { dirt: [136, 90, 48], back: [44, 32, 27], rock: [1, 1.02, 1.1] },
   { dirt: [160, 124, 70], back: [50, 39, 30], rock: [1.08, .94, .84] },
   { dirt: [84, 104, 58], back: [27, 34, 29], rock: [.98, 1.04, 1] },
@@ -38,11 +38,18 @@ const ZONE_TIME = 1500
 export class Game {
   // players: [{name, color, bot, level, weapons}]
   // mode: kills, lives or zone. goal: kills, lives to begin with, or seconds.
-  constructor({ players, mode = 'kills', goal = 10, ground = 'caves' }) {
+  // level: what the editor makes, {cells, theme, starts, spots}. crates: 0 to 2.
+  constructor({ players, mode = 'kills', goal = 10, ground = 'caves', crates = 1, level = null, seed: from = seed() }) {
     this.mode = mode
     this.goal = goal
-    this.hollow = HOLLOW[ground]
-    this.theme = THEMES[Math.random() * THEMES.length | 0]
+    this.seed = from
+    this.hollow = HOLLOW[ground] ?? HOLLOW.caves
+    this.starts = level?.starts ?? []
+    this.spots = level?.spots ?? []
+    this.plenty = crates
+    this.count = 0
+    // What the others in a room have to hear about, if there are any.
+    this.log = null
     this.tick = 0
     this.over = null
     this.shots = []
@@ -51,46 +58,60 @@ export class Game {
     this.beams = []
     this.booms = []
     this.events = []
-    this.makeGround()
-    this.worms = players.map((p, id) => ({
-      id, ...p, level: p.level ?? 1, x: W / 2, y: H / 2, vx: 0, vy: 0, hp: 100, aim: 0, face: 1, step: 0,
-      ground: 0, hop: 0, dig: 0, dead: 0, safe: 0, hurt: 0, frags: 0, deaths: 0, dealt: 0, lives: goal, out: false, held: 0, power: 0, shield: 0, flash: 0, struck: 0, cur: 0, rope: null, ai: {},
+    this.makeGround(level)
+    this.worms = []
+    for (const p of players) this.add(p)
+    for (const w of this.worms) this.spawn(w)
+    if (mode === 'zone' && players.length) this.moveZone()
+    if (crates > 1) for (let k = 0; k < 4; k++) this.drop()
+  }
+
+  // Dead until it gets a place.
+  add(p) {
+    const { goal } = this
+    const w = {
+      id: this.worms.length, ...p, level: p.level ?? 1, x: W / 2, y: H / 2, vx: 0, vy: 0, hp: 100, aim: 0, face: 1, step: 0,
+      ground: 0, hop: 0, dig: 0, dead: 1, safe: 0, hurt: 0, frags: 0, deaths: 0, dealt: 0, lives: goal, out: false, gone: false, held: 0, power: 0, shield: 0, flash: 0, struck: 0, cur: 0, rope: null, ai: {},
       in: { x: 0, y: 0, hop: true, aim: null, fire: false, jump: 0, rope: 0, ropeAim: null },
       slots: p.weapons.map(key => ({ key, def: WEAPONS[key], ammo: WEAPONS[key].clip, wait: 0, load: 0 }))
-    }))
-    for (const w of this.worms) w.dead = 1
-    for (const w of this.worms) this.spawn(w)
-    if (mode === 'zone') this.moveZone()
+    }
+    this.worms.push(w)
+    return w
   }
+
+  // Someone left the room.
+  leave(w) { Object.assign(w, { gone: true, out: true, dead: 1, rope: null }) }
 
   // ---- ground
 
-  makeGround() {
-    this.cells = new Uint8Array(W * H)
+  makeGround(level) {
+    const roll = dice(this.seed), noises = [58, 24, 9, 44, 13, 30].map(c => noise(c, roll)), [big, mid, small, stone, stone2, tint] = noises
+    const pickOne = roll() * THEMES.length | 0, { dirt, back, rock: tone } = THEMES[this.theme = level?.theme ?? pickOne]
+    this.cells = level ? level.cells.slice() : new Uint8Array(W * H)
     this.px = new Uint32Array(W * H)
     this.back = new Uint32Array(W * H)
-    const big = noise(58), mid = noise(24), small = noise(9), stone = noise(44), stone2 = noise(13), tint = noise(30)
-    const { dirt, back, rock: tone } = this.theme
-    const grain = () => rand(-7, 7)
+    this.dirtInk = new Uint32Array(W * H)
+    this.rockInk = new Uint32Array(W * H)
     for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-      const cave = big(x, y) * .55 + mid(x, y) * .32 + small(x, y) * .13
-      const rock = stone(x, y) * .72 + stone2(x, y) * .28
-      const edge = Math.min(x, y, W - 1 - x, H - 1 - y)
-      this.cells[i] = edge < 3 || rock > .74 ? ROCK : cave > this.hollow ? AIR : DIRT
-      const t = tint(x, y), s = small(x, y), g = grain()
+      const s = small(x, y), s2 = stone2(x, y), t = tint(x, y), g = roll() * 14 - 7
+      if (!level) this.cells[i] = stone(x, y) * .72 + s2 * .28 > .74 ? ROCK : big(x, y) * .55 + mid(x, y) * .32 + s * .13 > this.hollow ? AIR : DIRT
+      if (Math.min(x, y, W - 1 - x, H - 1 - y) < 3) this.cells[i] = ROCK
       this.back[i] = pack(...back.map((c, k) => c + t * (14 - k * 4) + g * .5))
-      if (this.cells[i] === ROCK) {
-        const k = 88 + stone2(x, y) * 62 + g
-        this.px[i] = pack(...tone.map(c => c * k))
-      } else {
-        const k = .82 + (s > .6 ? .16 : s < .34 ? -.13 : 0) + t * .28
-        this.px[i] = pack(...dirt.map(c => c * k + g))
-      }
+      const r = 88 + s2 * 62 + g, d = .82 + (s > .6 ? .16 : s < .34 ? -.13 : 0) + t * .28
+      this.rockInk[i] = pack(...tone.map(c => c * r))
+      this.dirtInk[i] = pack(...dirt.map(c => c * d + g))
     }
-    this.front = this.px.slice()
-    for (let i = 0; i < W * H; i++) if (!this.cells[i]) this.px[i] = this.back[i]
-    this.rim(0, 0, W - 1, H - 1)
-    this.dirty = [0, 0, W, H]
+    this.tint(0, 0, W - 1, H - 1)
+  }
+
+  ink(i) { return this.cells[i] === ROCK ? this.rockInk[i] : this.dirtInk[i] }
+
+  // Colors a part of the ground from scratch.
+  tint(x0, y0, x1, y1) {
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W - 1, x1); y1 = Math.min(H - 1, y1)
+    for (let y = y0; y <= y1; y++) for (let i = y * W + x0, n = y * W + x1; i <= n; i++) this.px[i] = this.cells[i] ? this.ink(i) : this.back[i]
+    this.rim(x0, y0, x1, y1)
+    this.soil(x0, y0, x1 + 1, y1 + 1)
   }
 
   at(x, y) {
@@ -109,12 +130,14 @@ export class Game {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * W + x, c = this.cells
       if (!c[i]) continue
-      if (!c[i - W]) this.px[i] = shade(this.front[i], 1.32)
-      else if (!c[i + W] || !c[i - 1] || !c[i + 1]) this.px[i] = shade(this.front[i], .68)
+      if (!c[i - W]) this.px[i] = shade(this.ink(i), 1.32)
+      else if (!c[i + W] || !c[i - 1] || !c[i + 1]) this.px[i] = shade(this.ink(i), .68)
     }
   }
 
   carve(cx, cy, r, crumbs = 0) {
+    cx = Math.round(cx * 8) / 8; cy = Math.round(cy * 8) / 8
+    const { log } = this, all = crumbs
     const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r))
     const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r))
     let gone = 0
@@ -123,23 +146,24 @@ export class Game {
       if (this.cells[i] !== DIRT || (x - cx) ** 2 + (y - cy) ** 2 > r * r) continue
       this.cells[i] = AIR
       this.px[i] = this.back[i]
-      if (gone++ % 9 === 0 && crumbs > 0) { crumbs--; this.bit(x, y, rand(-.8, .8), rand(-1.3, .1), rand(25, 60), this.front[i]) }
+      if (gone++ % 9 === 0 && crumbs > 0) { crumbs--; this.bit(x, y, rand(-.8, .8), rand(-1.3, .1), rand(25, 60), this.dirtInk[i]) }
     }
+    if (gone) log?.push(['c', cx, cy, r, all])
     if (gone) { this.rim(x0 - 1, y0 - 1, x1 + 1, y1 + 1); this.soil(x0 - 1, y0 - 1, x1 + 2, y1 + 2) }
     return gone
   }
 
-  fill(cx, cy, r) {
+  // Nobody gets walled into the ground itself.
+  fill(cx, cy, r, free = this.worms.filter(w => !w.dead && Math.hypot(w.x - cx, w.y - cy) < r + 9).map(w => [Math.round(w.x), Math.round(w.y)])) {
+    cx = Math.round(cx * 8) / 8; cy = Math.round(cy * 8) / 8
+    this.log?.push(['f', cx, cy, r, free])
     const x0 = Math.max(0, Math.floor(cx - r)), x1 = Math.min(W - 1, Math.ceil(cx + r))
     const y0 = Math.max(0, Math.floor(cy - r)), y1 = Math.min(H - 1, Math.ceil(cy + r))
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * W + x
-      if (this.cells[i] || (x - cx) ** 2 + (y - cy) ** 2 > r * r) continue
-      // Nobody gets walled into the ground itself.
-      if (this.worms.some(w => !w.dead && Math.abs(w.x - x) <= HALF_W + 2 && Math.abs(w.y - y) <= HALF_H + 2)) continue
-      const n = .88 + Math.random() * .14
+      if (this.cells[i] || (x - cx) ** 2 + (y - cy) ** 2 > r * r || free.some(([u, v]) => Math.abs(u - x) <= HALF_W + 2 && Math.abs(v - y) <= HALF_H + 2)) continue
       this.cells[i] = DIRT
-      this.px[i] = this.front[i] = pack(...this.theme.dirt.map(c => c * n))
+      this.px[i] = this.dirtInk[i]
     }
     this.rim(x0 - 1, y0 - 1, x1 + 1, y1 + 1)
     this.soil(Math.max(0, x0 - 1), Math.max(0, y0 - 1), x1 + 2, y1 + 2)
@@ -190,6 +214,10 @@ export class Game {
       const d = Math.min(400, ...this.worms.filter(o => o !== w && !o.dead).map(o => Math.hypot(o.x - x, o.y - y))) + (this.at(x, y) ? 0 : 60)
       if (d > far) { far = d; best = [x, y] }
     }
+    if (this.starts.length) {
+      const near = ([x, y]) => Math.min(400, ...this.worms.filter(o => o !== w && !o.dead).map(o => Math.hypot(o.x - x, o.y - y))) + rand(0, 30)
+      best = this.starts.map(p => [near(p), p]).sort((a, b) => b[0] - a[0])[0][1]
+    }
     const [x, y] = best ?? [W / 2, H / 2]
     this.carve(x, y, 9)
     Object.assign(w, { x, y, vx: 0, vy: 0, hp: 100, dead: 0, safe: 100, rope: null, hurt: 0, power: 0, shield: 0, hop: 0, ai: {} })
@@ -202,7 +230,12 @@ export class Game {
     this.say('pick', w)
   }
 
-  say(type, at, more) { this.events.push({ type, x: at.x, y: at.y, who: at, ...more }) }
+  say(type, at, more) {
+    this.events.push({ type, x: at.x, y: at.y, who: at, ...more })
+    if (!this.log) return
+    const { by, amount, r, kind, sound } = more ?? {}
+    this.log.push(['e', type, Math.round(at.x), Math.round(at.y), this.worms.indexOf(at), by ? this.worms.indexOf(by) : -1, r ?? kind ?? sound ?? (amount && Math.ceil(amount)) ?? 0])
+  }
 
   step() {
     this.tick++
@@ -214,6 +247,7 @@ export class Game {
       this.live(w)
     }
     for (const s of this.shots) this.fly(s)
+    if (this.log) for (const s of this.shots) if (s.gone && s.def.big) this.log.push(['g', s.id])
     this.shots = this.shots.filter(s => !s.gone)
     this.drift()
     this.supply()
@@ -237,6 +271,20 @@ export class Game {
     if (w.shield) w.shield--
     if (w.flash) w.flash--
     if (w.struck) w.struck--
+    this.steer(w)
+    this.burrow(w)
+
+    for (const s of w.slots) {
+      if (s.wait) s.wait--
+      if (s.load && --s.load === 0) { s.ammo = s.def.clip; if (s === w.slots[w.cur]) this.say('loaded', w) }
+    }
+    if (i.fire && !this.over) this.fire(w)
+    for (const c of this.crates) if (Math.abs(c.x - w.x) < 7 && Math.abs(c.y - w.y) < 8) this.take(w, c)
+  }
+
+  // All that moves a worm. A guest in a room does this for itself as well.
+  steer(w) {
+    const i = w.in
     if (i.aim !== null) w.aim = i.aim
     w.face = Math.cos(w.aim) < 0 ? -1 : 1
 
@@ -275,14 +323,6 @@ export class Game {
     const speed = Math.hypot(w.vx, w.vy)
     if (speed > 5) { w.vx *= 5 / speed; w.vy *= 5 / speed }
     this.move(w)
-    this.burrow(w)
-
-    for (const s of w.slots) {
-      if (s.wait) s.wait--
-      if (s.load && --s.load === 0) { s.ammo = s.def.clip; if (s === w.slots[w.cur]) this.say('loaded', w) }
-    }
-    if (i.fire && !this.over) this.fire(w)
-    for (const c of this.crates) if (Math.abs(c.x - w.x) < 7 && Math.abs(c.y - w.y) < 8) this.take(w, c)
   }
 
   jump(w) {
@@ -303,7 +343,7 @@ export class Game {
         const hit = this.worms.find(o => o !== w && !o.dead && Math.abs(o.x - r.x) < 4 && Math.abs(o.y - r.y) < 5)
         if (hit || this.at(r.x, r.y)) {
           Object.assign(r, { on: true, worm: hit ?? null, len: Math.max(14, d * .62) })
-          this.say('hook', r)
+          this.say('hook', w)
           break
         }
         if (d > ROPE_REACH) { w.rope = null; return }
@@ -371,6 +411,7 @@ export class Game {
     else if (c.kind === 'ammo') for (const s of w.slots) Object.assign(s, { ammo: s.def.clip, load: 0 })
     else w[c.kind] = 720
     c.gone = true
+    this.log?.push(['t', c.id])
     this.say('take', w, { kind: c.kind })
   }
 
@@ -383,7 +424,7 @@ export class Game {
     if (!self) { by.dealt += Math.min(amount, w.hp); by.struck = 8 }
     w.hp -= amount
     w.hurt = 8
-    for (let k = Math.min(10, 1 + amount / 4); k > 0; k--) this.blood(w.x, w.y, vx * .8, vy * .8, .9)
+    this.bleed(w, amount, vx, vy)
     this.say('hurt', w, { amount, by })
     if (w.hp > 0) return
     w.hp = 0
@@ -393,8 +434,7 @@ export class Game {
     if (--w.lives <= 0 && this.mode === 'lives') w.out = true
     if (self) w.frags--
     else by.frags++
-    for (let k = 0; k < 60; k++) this.blood(w.x, w.y, vx, vy, 2.1)
-    for (let k = 0; k < 9; k++) this.bit(w.x, w.y, rand(-1.8, 1.8), rand(-2.6, .4), rand(120, 220), w.ink, 'gib')
+    this.gore(w, vx, vy)
     this.say('die', w, { by: self ? null : by })
   }
 
@@ -402,13 +442,14 @@ export class Game {
 
   score(w) { return this.mode === 'lives' ? Math.max(0, w.lives) : this.mode === 'zone' ? w.held / 60 | 0 : w.frags }
 
-  ranking() { return [...this.worms].sort((a, b) => this.score(b) - this.score(a) || b.frags - a.frags || a.deaths - b.deaths) }
+  ranking() { return this.worms.filter(w => !w.gone).sort((a, b) => this.score(b) - this.score(a) || b.frags - a.frags || a.deaths - b.deaths) }
 
   judge() {
     if (this.over) return
-    const top = this.ranking()[0], people = this.worms.filter(w => !w.bot)
+    if (!this.worms.length) return
+    const top = this.ranking()[0], people = this.worms.filter(w => !w.bot && !w.gone)
     // Nobody has to watch the bots finish it.
-    const done = this.mode === 'lives' ? this.worms.filter(w => !w.out).length < 2 || people.length && people.every(w => w.out) : this.score(top) >= this.goal
+    const done = this.mode === 'lives' ? this.worms.length > 1 && this.worms.filter(w => !w.out).length < 2 || people.length && people.every(w => w.out) : this.score(top) >= this.goal
     if (done) { this.over = top; this.say('over', top) }
   }
 
@@ -429,10 +470,11 @@ export class Game {
       let rock = 0
       for (let v = -ZONE; v <= ZONE; v += 4) for (let u = -ZONE; u <= ZONE; u += 4) if (this.at(x + u, y + v) === ROCK) rock++
       // As fair as it gets: far from where it was, and without much rock.
-      const d = Math.min(220, this.zone ? Math.hypot(this.zone.x - x, this.zone.y - y) : 0) - rock * 9 + rand(0, 40)
+      const d = Math.min(220, this.zone ? Math.hypot(this.zone.x - x, this.zone.y - y) : 0) - rock * 9 + rand(0, 40) + (this.at(x, y + ZONE - 2) ? 50 : 0)
       if (!best || d > far) { far = d; best = { x, y, t: 0, owner: null, busy: false } }
     }
     this.zone = best
+    this.log?.push(['z', best.x, best.y])
     this.carve(best.x, best.y, ZONE - 5)
     this.say('zone', best)
   }
@@ -459,7 +501,10 @@ export class Game {
   }
 
   launch(def, owner, x, y, vx, vy) {
-    if (this.shots.length < 500) this.shots.push({ def, owner, x, y, vx, vy, t: 0, hops: 0, still: false, gone: false })
+    if (this.shots.length > 499) return
+    const id = ++this.count
+    this.log?.push(['l', id, def.key, this.worms.indexOf(owner), ...[x, y, vx, vy].map(v => Math.round(v * 100) / 100)])
+    this.shots.push({ id, def, owner, x, y, vx, vy, t: 0, hops: 0, still: false, gone: false })
   }
 
   beam(w, d) {
@@ -478,6 +523,7 @@ export class Game {
       if (c === DIRT && left > 0) { left--; if (left % 3 === 0) this.carve(x, y, 1.6) }
       else if (c) { this.carve(x, y, 1.5); this.bit(x, y, rand(-.7, .7), rand(-1, .2), 14, 0xff8ff5ff); break }
     }
+    this.log?.push(['b', ...[w.x + dx * 5, w.y - .5 + dy * 5, x, y].map(Math.round), +!!d.through])
     this.beams.push({ x0: w.x + dx * 5, y0: w.y - .5 + dy * 5, x1: x, y1: y, t: 0, life: d.through ? 16 : 1, rail: !!d.through })
   }
 
@@ -599,8 +645,7 @@ export class Game {
     const d = s.def, r = d.blast
     s.gone = true
     this.carve(s.x, s.y, r, 16)
-    this.booms.push({ x: s.x, y: s.y, r, t: 0 })
-    for (let k = r; k > 0; k--) this.bit(s.x, s.y, rand(-1.6, 1.6), rand(-1.9, 1.1), rand(10, 26), 0, 'fire')
+    this.blaze(s.x, s.y, r)
     const reach = r * 1.7
     for (const w of this.worms) {
       const dx = w.x - s.x, dy = w.y - s.y, far = Math.hypot(dx, dy)
@@ -620,6 +665,18 @@ export class Game {
   bit(x, y, vx, vy, life, ink, kind = 'dirt') {
     if (this.bits.length > 700) this.bits.splice(0, 40)
     this.bits.push({ x, y, vx, vy, life, full: life, ink, kind })
+  }
+
+  bleed(w, amount, vx = 0, vy = 0) { for (let k = Math.min(10, 1 + amount / 4); k > 0; k--) this.blood(w.x, w.y, vx * .8, vy * .8, .9) }
+
+  gore(w, vx = 0, vy = 0) {
+    for (let k = 0; k < 60; k++) this.blood(w.x, w.y, vx, vy, 2.1)
+    for (let k = 0; k < 9; k++) this.bit(w.x, w.y, rand(-1.8, 1.8), rand(-2.6, .4), rand(120, 220), w.ink, 'gib')
+  }
+
+  blaze(x, y, r) {
+    this.booms.push({ x, y, r, t: 0 })
+    for (let k = r; k > 0; k--) this.bit(x, y, rand(-1.6, 1.6), rand(-1.9, 1.1), rand(10, 26), 0, 'fire')
   }
 
   blood(x, y, vx, vy, v) { this.bit(x, y, vx + rand(-v, v) * .7, vy + rand(-v, v * .5), rand(40, 110), 0xff2020b8, 'blood') }
@@ -642,12 +699,27 @@ export class Game {
   }
 
   supply() {
-    if (this.tick % 480 === 0 && this.crates.length < 4) for (let n = 0; n < 40; n++) {
-      const x = rand(20, W - 20), y = rand(20, H - 20)
-      if (this.blocked(x, y)) continue
-      this.crates.push({ x, y, vy: 0, kind: CRATES[Math.random() * CRATES.length | 0], gone: false })
-      break
+    if (this.plenty && this.tick % (this.plenty > 1 ? 200 : 480) === 0) this.drop()
+    this.settle()
+  }
+
+  // Levels can say where crates turn up.
+  drop() {
+    if (this.crates.length >= (this.plenty > 1 ? 8 : 4)) return
+    const free = this.spots.filter(([x, y]) => !this.crates.some(c => Math.abs(c.x - x) < 14 && Math.abs(c.y - y) < 40))
+    if (this.spots.length && !free.length) return
+    for (let n = 0; n < 40; n++) {
+      const [x, y] = free.length ? free[Math.random() * free.length | 0] : [Math.round(rand(20, W - 20)), Math.round(rand(20, H - 20))]
+      if (free.length) this.carve(x, y, 6)
+      else if (this.blocked(x, y)) continue
+      const c = { id: ++this.count, x, y, vy: 0, kind: CRATES[Math.random() * CRATES.length | 0], gone: false }
+      this.crates.push(c)
+      this.log?.push(['k', c.id, x, y, c.kind])
+      return
     }
+  }
+
+  settle() {
     for (const c of this.crates) {
       if (this.at(c.x - 2, c.y + 4) || this.at(c.x + 2, c.y + 4)) { c.vy = 0; continue }
       c.vy = Math.min(.95, c.vy + GRAVITY)
