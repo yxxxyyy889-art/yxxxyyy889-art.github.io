@@ -40,6 +40,14 @@ export const TILE_OVERLAYS = {
   hiking: { label: 'Hiking routes', group: 'Routes', ...WMT('hiking') },
   cycling: { label: 'Cycling routes', group: 'Routes', ...WMT('cycling') },
   slopes: { label: 'Ski tracks and slopes', group: 'Routes', ...WMT('slopes') },
+  trails: {
+    label: 'Trails and tracks (Finland)', group: 'Routes', url: 'https://lipas.fi/geoserver/lipas/wms',
+    wms: { layers: 'lipas_kaikki_reitit', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: '<a href="https://www.lipas.fi/">LIPAS</a>, University of Jyv&auml;skyl&auml; (CC BY 4.0)',
+  },
+  daily: {
+    label: 'Satellite picture of yesterday', group: 'Weather', maxNativeZoom: 9, zIndex: 2,
+    url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/{day}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg', attribution: 'NASA EOSDIS GIBS',
+  },
   rainDay: {
     label: 'Rain in the last 24 h (Finland)', group: 'Weather', url: FMI_WMS, opacity: 0.6, refresh: true,
     wms: { layers: 'suomi_rr24h_eureffin', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: FMI,
@@ -59,10 +67,16 @@ export const LEGENDS = {
 export const DATA_OVERLAYS = {
   cameras: { label: 'Road cameras (Finland)', group: 'Live' },
   traffic: { label: 'Traffic notices (Finland)', group: 'Live' },
+  flow: { label: 'Traffic speed (Finland)', group: 'Live' },
+  roadcond: { label: 'Road conditions (Finland)', group: 'Live' },
+  maintenance: { label: 'Ploughs and maintenance (Finland)', group: 'Live' },
+  trains: { label: 'Trains (Finland)', group: 'Live' },
+  ships: { label: 'Ships (Finland)', group: 'Live' },
   stations: { label: 'Weather stations (Finland)', group: 'Weather' },
   radar: { label: 'Rain radar, last 2 h (Finland)', group: 'Weather' },
   grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
+  articles: { label: 'Wikipedia articles', group: 'Area' },
   notes: { label: 'Notes', group: 'Area' },
   team: { label: 'Team: people and routes', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },
@@ -90,22 +104,25 @@ export const ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.
 
 export const PERSON_COLORS = ['#8bb8ff', '#ffb454', '#6ee7a0', '#ff9acb', '#c9a7ff', '#5fe0e0', '#ffe27a', '#ff9a8b'];
 
-/** `match` lists OSM tag sets; a place belongs to the first category with a match. `*` means any value. */
+/** `match` lists OSM tag sets, `lipas` type codes of the Finnish register; a place belongs to the first category with a match. `*` means any value. */
 export const PLACE_CATEGORIES = {
-  shelter: { label: 'Shelters and huts', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }] },
-  fire: { label: 'Fire and barbecue spots', badge: 'Fi', match: [{ leisure: 'firepit' }, { amenity: 'bbq' }] },
-  view: { label: 'Viewpoints and towers', badge: 'Vi', match: [{ tourism: 'viewpoint' }, { man_made: 'tower', 'tower:type': 'observation' }] },
+  shelter: { label: 'Shelters and huts', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }], lipas: [301, 302, 304] },
+  fire: { label: 'Fire and barbecue spots', badge: 'Fi', match: [{ leisure: 'firepit' }, { amenity: 'bbq' }], lipas: [206] },
+  view: { label: 'Viewpoints and towers', badge: 'Vi', match: [{ tourism: 'viewpoint' }, { man_made: 'tower', 'tower:type': 'observation' }], lipas: [204] },
   peak: { label: 'Peaks', badge: 'Pk', match: [{ natural: 'peak' }] },
   nature: { label: 'Nature reserves and parks', badge: 'Na', match: [{ boundary: 'national_park' }, { leisure: 'nature_reserve' }] },
-  camp: { label: 'Camp sites', badge: 'Ca', match: [{ tourism: 'camp_site' }] },
-  swim: { label: 'Beaches and swimming', badge: 'Sw', match: [{ leisure: 'swimming_area' }, { leisure: 'bathing_place' }, { natural: 'beach' }] },
-  boat: { label: 'Slipways', badge: 'Sl', match: [{ leisure: 'slipway' }] },
-  ski: { label: 'Winter sports areas', badge: 'Sk', match: [{ landuse: 'winter_sports' }] },
+  camp: { label: 'Camp sites', badge: 'Ca', match: [{ tourism: 'camp_site' }], lipas: [202] },
+  swim: { label: 'Beaches and swimming', badge: 'Sw', match: [{ leisure: 'swimming_area' }, { leisure: 'bathing_place' }, { natural: 'beach' }], lipas: [3220, 3230, 3240] },
+  boat: { label: 'Slipways', badge: 'Sl', match: [{ leisure: 'slipway' }], lipas: [203] },
+  ski: { label: 'Winter sports areas', badge: 'Sk', match: [{ landuse: 'winter_sports' }], lipas: [4110, 4630, 4640, 1190, 1520, 1530, 1540, 1550] },
   bike: { label: 'Bike rental and repair', badge: 'Bi', match: [{ amenity: 'bicycle_rental' }, { amenity: 'bicycle_repair_station' }] },
   model: { label: 'Model aircraft fields', badge: 'Mo', match: [{ sport: 'model_aerodrome' }] },
   water: { label: 'Drinking water and springs', badge: 'Wa', match: [{ amenity: 'drinking_water' }, { natural: 'spring' }] },
   toilet: { label: 'Toilets', badge: 'WC', match: [{ amenity: 'toilets' }] },
   trailhead: { label: 'Trailheads', badge: 'Th', match: [{ highway: 'trailhead' }] },
+  sport: { label: 'Outdoor sports', badge: 'Sp', match: [], lipas: [1120, 1130, 1140, 1150, 1160, 1180, 1310, 1320, 1330, 1340, 1350, 1370, 1390, 4710, 4720] },
+  fishing: { label: 'Fishing spots', badge: 'Fs', match: [{ leisure: 'fishing' }], lipas: [201] },
+  info: { label: 'Information points', badge: 'In', match: [], lipas: [207] },
   parking: { label: 'Parking', badge: 'P', match: [{ amenity: 'parking' }] },
 };
 
@@ -121,7 +138,7 @@ export const ACTIVITIES = {
   hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], speed: 4, limits: { temp: [-15, 27], wind: 12, gust: 18, rain: 0.5, daylight: 'preferred' } },
   cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], speed: 16, limits: { temp: [0, 28], wind: 8, gust: 14, rain: 0.2, daylight: 'preferred' } },
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [18, 35], wind: 8, gust: 14, rain: 0.2, daylight: 'preferred' } },
-  skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes'], speed: 8, limits: { temp: [-18, 1], wind: 10, gust: 16, rain: 1 } },
+  skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, limits: { temp: [-18, 1], wind: 10, gust: 16, rain: 1 } },
   photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-20, 32], wind: 8, gust: 14, rain: 0.1, visibility: 5000, daylight: 'preferred' } },
   drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [0, 35], wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, kp: 5, daylight: 'required' } },
   aurora: { label: 'Northern lights', places: ['view', 'shelter', 'fire', 'parking'], overlays: [], limits: { cloud: 40, aurora: true, dark: true } },

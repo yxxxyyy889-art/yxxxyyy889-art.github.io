@@ -51,6 +51,15 @@ export function within(items, center, radius) {
     .sort((a, b) => a.distance - b.distance);
 }
 
+/** A box around the circle: {west, south, east, north}. */
+export function boxAround({ lat, lon }, radius) {
+  const dLat = radius / 111320;
+  const dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
+  const round = (value) => Number(value.toFixed(4));
+  return { west: round(lon - dLon), south: round(lat - dLat), east: round(lon + dLon), north: round(lat + dLat) };
+}
+export const inFinland = ({ lat, lon }) => lat > 59.3 && lat < 70.2 && lon > 19 && lon < 31.7;
+
 export function parseCoordinates(text) {
   const match = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*$/.exec(text);
   if (!match) return null;
@@ -100,7 +109,7 @@ export function loadScript(path) {
 }
 
 /** fetch with a timeout. Rejects with a readable message on any failure. */
-async function request(url, read, { signal, timeout = 30000, ...options } = {}) {
+async function request(url, read, { signal, timeout = 30000, fresh = false, ...options } = {}) {
   const limit = AbortSignal.timeout(timeout);
   try {
     const response = await fetch(url, { ...options, signal: signal ? AbortSignal.any([signal, limit]) : limit });
@@ -108,6 +117,10 @@ async function request(url, read, { signal, timeout = 30000, ...options } = {}) 
       const message = response.status === 429 ? 'the service is over its request limit for now' : `the server answered ${response.status}`;
       throw Object.assign(new Error(message), { status: response.status });
     }
+    // sw.js answers with the last saved copy when the source cannot be reached.
+    const saved = Number(response.headers.get('x-saved'));
+    if (saved && fresh) throw Object.assign(new Error('could not reach the server'), { saved: true });
+    if (saved) window.dispatchEvent(new CustomEvent('saved-answer', { detail: saved }));
     return await response[read]();
   } catch (error) {
     if (signal?.aborted) throw signal.reason;

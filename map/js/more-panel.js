@@ -1,0 +1,119 @@
+// The sections of the Traffic, Places and News tabs that load when they are looked at.
+import { flowColor } from './layers.js';
+import { CONDITIONS } from './live.js';
+import { newsLinks } from './media.js';
+import { el, formatAgo, formatClock, formatDistance, formatTemp } from './util.js';
+
+const LIST_LIMIT = 10;
+
+export function createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside }) {
+  const dot = (color) => el('i', { class: 'dot', style: `background:${color}` });
+  const list = (items, draw, limit = LIST_LIMIT) => [el('ul', { class: 'rows' }, items.slice(0, limit).map(draw)), items.length > limit && hint(`${items.length - limit} more on the map.`)];
+  /** A button that shows or hides a section's things on the map. */
+  const onMap = (layer) => button(app.layers.has(layer) ? 'Hide from the map' : 'Show on the map', () => app.toggleLayer(layer), { 'aria-pressed': String(app.layers.has(layer)) });
+
+  /** One row of switches for everything the Traffic tab can put on the map. */
+  function onmap() {
+    const kinds = { cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', maintenance: 'Ploughs' };
+    bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).map(([key, label]) => (
+      el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
+  }
+
+  function flow() {
+    const wait = pending('flow');
+    if (wait) return bodies.flow('', wait);
+    const inside = near(app.sources.flow.data).sort((a, b) => a.free - b.free);
+    const slow = inside.filter((s) => s.free < 80).length;
+    return bodies.flow(inside.length ? `${slow} of ${inside.length} slow` : '0',
+      inside.length ? list(inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.focus(s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), 6)
+        : hint('No traffic counters in this area. These cover main roads in Finland only.'));
+  }
+
+  function roadcond() {
+    const wait = pending('roadcond');
+    if (wait) return bodies.roadcond('', wait);
+    const roads = app.sources.roadcond.data;
+    const worst = (road) => Math.max(...road.steps.map((step) => CONDITIONS[step.condition].level));
+    const sorted = [...roads].sort((a, b) => worst(b) - worst(a));
+    const bad = roads.filter((road) => worst(road) > 0).length;
+    return bodies.roadcond(roads.length ? (bad ? `${bad} of ${roads.length} poor` : 'all normal') : '0',
+      roads.length ? list(sorted, (road) => row(linkButton(road.name, () => app.showRoad(road)),
+        worst(road) === 0 ? el('span', { class: 'dim' }, dot(CONDITIONS.NORMAL_CONDITION.color), `Normal until ${formatClock(new Date(road.steps.at(-1).time).getTime())}, road ${formatTemp(road.steps[0].road)}, then ${formatTemp(road.steps.at(-1).road)}`)
+        : el('span', { class: 'steps' }, road.steps.map((step) => el('span', { class: 'dim' }, dot(CONDITIONS[step.condition].color), `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())} ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? ` (${step.surface})` : ''}, ${formatTemp(step.road)}`)))), 5)
+        : hint('No road forecasts in this area. These cover main roads in Finland only.'));
+  }
+
+  function maintenance() {
+    const wait = pending('maintenance');
+    if (wait) return bodies.maintenance('', wait);
+    const inside = near(app.sources.maintenance.data).sort((a, b) => new Date(b.time) - new Date(a.time));
+    return bodies.maintenance(String(inside.length),
+      inside.length ? list(inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.focus(m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
+        : hint('No ploughs, gritters or other machines reported here in the last hour. This covers state roads and some towns in Finland.'));
+  }
+
+  function transit() {
+    const waiting = [pending('trains'), pending('ships')];
+    const trains = app.sources.trains.data ? near(app.sources.trains.data) : [];
+    const ships = app.sources.ships.data || [];
+    const moving = ships.filter((ship) => ship.knots > 0.5);
+    return bodies.transit(`${trains.length} trains, ${ships.length} ships`,
+      el('h3', {}, 'Trains'), waiting[0] || (trains.length
+        ? list(trains, (t) => row(linkButton(`Train ${t.number}`, () => app.showMoving('trains', t)), `${t.speed} km/h, ${formatDistance(t.distance)}`), 5) : hint('No trains on the move in this area. Covers Finland.')),
+      el('h3', {}, 'Ships'), waiting[1] || (ships.length
+        ? list(moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 5) : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
+  }
+
+  const picture = (src, title, detail, href, credit) => el('a', { class: 'thumb', href, target: '_blank', rel: 'noopener', title: credit || null }, el('img', { src, alt: '', loading: 'lazy' }), el('span', {}, title), el('span', { class: 'dim' }, detail));
+
+  function articles() {
+    const wait = pending('articles');
+    if (wait) return bodies.articles('', wait);
+    const inside = near(app.sources.articles.data);
+    return bodies.articles(String(inside.length), el('div', { class: 'actions' }, onMap('articles')),
+      inside.length ? list(inside, (a) => row(outside(a.url, a.name), `${a.about ? `${a.about}, ` : ''}${formatDistance(a.distance)}${a.language === 'fi' ? ', in Finnish' : ''}`))
+        : hint('No Wikipedia articles about places here.'));
+  }
+
+  function news() {
+    const wait = pending('news');
+    if (wait) return bodies.news('', wait);
+    const { place, articles: found, error } = app.sources.news.data;
+    return bodies.news(place.name,
+      error && el('p', {}, `The news feed did not answer: ${error}. `, button('Try again', () => app.load('news'))),
+      found.length > 0 && list(found, (a) => row(outside(a.url, a.title), `${a.site}${Number.isFinite(a.time) ? `, ${formatAgo(a.time)}` : ''}${a.language && a.language !== 'English' ? `, ${a.language}` : ''}`), 12),
+      !found.length && !error && hint(`Nothing about ${place.name} in the last seven days.`),
+      el('p', { class: 'links' }, 'Search in: ', newsLinks(place).map(([name, url]) => outside(url, name))),
+      hint('News that mention the municipality, found by the GDELT project. The map does not check them.'));
+  }
+
+  function radio() {
+    const wait = pending('radio');
+    if (wait) return bodies.radio('', wait);
+    const stations = app.sources.radio.data;
+    return bodies.radio(String(stations.length), stations.length ? el('ul', { class: 'rows' }, stations.slice(0, 15).map((s) => {
+      const on = app.player.station?.id === s.id;
+      return el('li', { class: 'split' }, s.home ? outside(s.home, s.name) : s.name, el('span', { class: 'dim' }, [s.tags, Number.isFinite(s.distance) && formatDistance(s.distance)].filter(Boolean).join(', ')),
+        button(on ? 'Stop' : 'Play', () => app.player.play(on ? null : s), { 'aria-label': `${on ? 'Stop' : 'Play'} ${s.name}` }));
+    })) : hint('No radio stations are listed near here.'), hint('From the open Radio Browser directory. Streaming uses data.'));
+  }
+
+  function images() {
+    const [waitScenes, waitNature] = [pending('scenes'), pending('nature')];
+    const scenes = app.sources.scenes.data || [];
+    const nature = app.sources.nature.data || [];
+    const { lat, lon } = app.center;
+    const browser = `https://browser.dataspace.copernicus.eu/?zoom=12&lat=${lat.toFixed(4)}&lng=${lon.toFixed(4)}`;
+    return bodies.images('',
+      el('h3', {}, 'Satellite'), waitScenes || (scenes.length ? el('div', { class: 'thumbs' }, scenes.map((s) => picture(s.picture, new Date(s.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }), `${s.cloud} % cloud`, s.picture))) : hint('No clear satellite pictures lately.')),
+      el('p', { class: 'links' }, outside(browser, 'Zoom in on the Copernicus Browser')),
+      hint('Copernicus Sentinel-2. Each picture covers about 110 km around this area.'),
+      el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? el('div', { class: 'thumbs' }, nature.slice(0, 8).map((n) => picture(n.picture, n.name, `${n.date}${n.vague ? ', rough place' : ''}`, n.url, n.credit))) : hint('No openly licensed sightings here.')),
+      nature.length > 0 && hint('From iNaturalist. Open a picture to see who took it and its licence.'));
+  }
+
+  return {
+    renderers: { onmap, flow, roadcond, maintenance, transit, articles, news, radio, images },
+    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news'], radio: ['radio'], scenes: ['images'], nature: ['images'] },
+  };
+}

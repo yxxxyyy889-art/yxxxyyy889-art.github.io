@@ -87,7 +87,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .notice p { margin: 0; padding: 8px 12px; background: var(--box-bg); border: 1px solid var(--border); }
 
 .tabs { display: flex; border-bottom: 1px solid var(--border); }
-.tabs button { flex: 1; padding: 9px 2px; font-size: 11px; }
+.tabs button { flex: 1 1 auto; min-width: 0; padding: 9px 3px; font-size: 10.5px; }
 .tabs button:last-child { border-right: 0; }
 .tabs [aria-selected="true"] { background: var(--btn-grad-active); color: var(--link-hover); box-shadow: inset 0 -2px 0 var(--link); }
 .view { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
@@ -142,7 +142,7 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 .rows .split { grid-template-columns: 1fr auto; }
 .rows .split .btn { grid-area: 1 / 2 / span 2; align-self: center; }
 
-.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.chips { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .chip { padding: 3px 8px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; text-align: left; }
 .chip:hover { border-color: var(--border); color: var(--text); }
 .chip[aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--text); }
@@ -158,7 +158,7 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 .level-2 { color: var(--poor); }
 
 .thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
-.thumb { display: grid; align-content: start; gap: 2px; padding: 4px; background: var(--field-bg); border: 1px solid var(--border-inner); font-size: 11px; text-align: left; }
+.thumb { color: var(--text); text-decoration: none; display: grid; align-content: start; gap: 2px; padding: 4px; background: var(--field-bg); border: 1px solid var(--border-inner); font-size: 11px; text-align: left; }
 .thumb:hover { border-color: var(--link); }
 .thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #20242d; }
 
@@ -229,6 +229,14 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .pin-camera { background: #8bb8ff; }
 .pin-place { background: #a7e08a; }
 .pin-traffic { background: #ffb454; font-size: 13px; }
+.pin-article { background: #d9dee8; }
+.pin-machine { background: #ffcf5c; border-radius: 3px; }
+.pin-train { background: #7ee0c8; border-radius: 3px; }
+.pin-ship { background: #7cc7ff; border-radius: 3px; }
+.cluster-article { border-color: #d9dee8; }
+.popup-image { max-width: 160px; }
+.dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
+.steps { display: grid; gap: 1px; }
 .pin-air { background: #ff8f8f; border-radius: 3px; }
 .pin-note { background: #ffe27a; border-radius: 50% 50% 50% 2px; }
 .pin-hazard { background: #ff9a8b; font-size: 13px; }
@@ -246,6 +254,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .cluster-traffic { border-color: #ffb454; }
 .value-label { display: grid; place-items: center; }
 .value-label span { min-width: 34px; padding: 1px 4px; background: rgba(16, 19, 26, 0.92); border: 0 solid; border-left-width: 4px; color: #fff; font: 700 11px/16px Verdana, Arial, sans-serif; text-align: center; }
+.value-label.speed span { background: #f4f6fa; color: #10131a; }
 .route-handle { background: #fff; border: 3px solid #ff5fa2; border-radius: 50%; }
 .drawing { cursor: crosshair; }
 /* While drawing, clicks go through everything on the map except the route's own points. */

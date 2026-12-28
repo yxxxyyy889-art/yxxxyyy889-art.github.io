@@ -4,16 +4,27 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 
 | Data | Source | Coverage |
 | --- | --- | --- |
-| Road cameras, road weather, traffic notices | Fintraffic / digitraffic.fi | Finland |
-| Forecast, temperature grid, elevation | Open-Meteo | World |
-| Weather stations, rain radar, backup forecast | Finnish Meteorological Institute | Finland |
-| Places, airfields | OpenStreetMap (Overpass) | World |
+| Road cameras, road weather, traffic notices and speeds, road conditions, ploughs, trains, ships | Fintraffic / digitraffic.fi | Finland |
+| Forecast | Open-Meteo, then the Finnish Meteorological Institute (Nordic area), then MET Norway | World |
+| Temperature grid | Open-Meteo | World |
+| Elevation | Open-Meteo, then Terrain Tiles on AWS | World |
+| Weather stations, rain radar | Finnish Meteorological Institute | Finland |
+| Places | OpenStreetMap (Overpass) and LIPAS, merged | World, Finland |
+| Airfields | OpenStreetMap (Overpass) | World |
+| Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
+| Place search and names | Nominatim, then Photon | World |
+| News | GDELT, with links to news searches | World |
+| Articles | Wikipedia | World |
+| Radio | Radio Browser | World |
+| Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist | World |
 | Kp index | NOAA | World |
 | Open drone and aerial imagery | OpenAerialMap, saved in `data/imagery.json` | Finland |
 | Drone zones | A GeoJSON or ED-269 file the user imports | The file |
 
 - Map modes, layers, place types and activity limits: `js/config.js`
 - One function per data source: `js/sources.js`
+- Things that move: `js/live.js`. News, radio, pictures and articles: `js/media.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
+- Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`
 - Rain radar timeline: `js/radar.js`
 - Team: `js/net.js` (PeerJS connections), `js/secret.js` (encryption), `js/team.js` (who is here), `js/log.js` (what is shared), `js/teamwork.js` and `js/team-panel.js` (the app's side)
@@ -22,6 +33,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - The place servers lock out heavy users, so `fetchPlaces` remembers answers and waits when told to
 - Tests: `node --test map/tests/*.mjs`
 - Try it locally: `python3 -m http.server` in the repository root, then open `/map/`
+
+Offline, the map shows the parts looked at before and the last answer of each source. It never downloads whole areas ahead: OpenStreetMap's tile rules forbid that.
 
 Saved areas, notes, the route, imported zones, the last team and the map key are kept in the browser's local storage. The Area tab exports and imports areas, notes and the route.
 

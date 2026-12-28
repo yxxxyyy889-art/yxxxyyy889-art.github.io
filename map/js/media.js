@@ -1,0 +1,160 @@
+// What people write, broadcast and photograph about a place: articles, news, radio, pictures.
+import { boxAround, distance, fetchJson, inFinland, safeUrl, validPoint } from './util.js';
+
+const text = (value) => (value == null ? '' : String(value));
+
+// --- The name of the municipality, which the news is searched with --------------------------------
+
+let named = null;
+export async function nameOf(center, signal) {
+  if (named && distance(named.center, center) < 500) return named;
+  const spot = { lat: center.lat.toFixed(4), lon: center.lon.toFixed(4) };
+  let address;
+  try {
+    ({ address = {} } = await fetchJson(`https://nominatim.openstreetmap.org/reverse?${new URLSearchParams({ format: 'jsonv2', zoom: 10, ...spot })}`, { signal, timeout: 12000 }));
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const { features } = await fetchJson(`https://photon.komoot.io/reverse?${new URLSearchParams(spot)}`, { signal, timeout: 12000 }).catch(() => { throw error; });
+    const p = features?.[0]?.properties || {};
+    address = { ...p, country_code: text(p.countrycode).toLowerCase() };
+  }
+  const name = address.city || address.town || address.municipality || address.village || address.county || address.state;
+  if (!name) throw new Error('there is no named place here');
+  named = { center, name: text(name), country: text(address.country_code) };
+  return named;
+}
+
+// --- News -----------------------------------------------------------------------------------------
+
+/** "20261228T143000Z" -> ms */
+const gdeltTime = (value) => Date.parse(text(value).replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z'));
+
+export function normalizeNews(data) {
+  const seen = new Set();
+  return (data.articles || []).flatMap((article) => {
+    const url = safeUrl(article.url);
+    const title = text(article.title).replace(/\s+([,.:;!?])/g, '$1').trim();
+    if (!url || !title || seen.has(title)) return [];
+    seen.add(title);
+    return [{ url, title, site: text(article.domain), language: text(article.language), time: gdeltTime(article.seendate) }];
+  }).sort((a, b) => b.time - a.time);
+}
+
+/** Searches that open in a new tab, for when the feed is down or not enough. */
+export const newsLinks = ({ name, country }) => [
+  ...(country === 'fi' ? [['Yle', `https://haku.yle.fi/?query=${encodeURIComponent(name)}`]] : []),
+  ['Google News', `https://news.google.com/search?q=${encodeURIComponent(name)}`],
+  ['Bing News', `https://www.bing.com/news/search?q=${encodeURIComponent(name)}`],
+];
+
+/** `guess` is a name to use when nobody answers what this place is called. */
+export async function fetchNews(center, signal, guess) {
+  const place = await nameOf(center, signal).catch((error) => {
+    if (signal?.aborted || !guess) throw error;
+    return { name: guess, country: inFinland(center) ? 'fi' : '' };
+  });
+  const query = new URLSearchParams({ query: `"${place.name.replaceAll('"', '')}"`, mode: 'artlist', format: 'json', maxrecords: 40, timespan: '7d', sort: 'datedesc' });
+  try {
+    return { place, articles: normalizeNews(await fetchJson(`https://api.gdeltproject.org/api/v2/doc/doc?${query}`, { signal, timeout: 20000 })), error: null };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { place, articles: [], error: error.message };
+  }
+}
+
+// --- Radio ----------------------------------------------------------------------------------------
+
+const RADIO_SERVERS = ['https://de1.api.radio-browser.info', 'https://all.api.radio-browser.info'];
+
+export function normalizeRadio(data, canPlayPlaylists) {
+  const seen = new Set();
+  return data.flatMap((station) => {
+    const url = safeUrl(station.url_resolved || station.url);
+    const name = text(station.name).trim();
+    if (!url?.startsWith('https:') || !name || seen.has(name.toLowerCase()) || (station.hls && !canPlayPlaylists)) return [];
+    seen.add(name.toLowerCase());
+    return [{ id: text(station.stationuuid), name, url, tags: text(station.tags).split(',').filter(Boolean).slice(0, 3).join(', '), home: safeUrl(station.homepage), distance: station.geo_distance }];
+  });
+}
+
+/** Stations within 60 km, or farther away when there are hardly any. */
+export async function fetchRadio(center, signal) {
+  const canPlayPlaylists = Boolean(document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'));
+  let lastError;
+  for (const server of RADIO_SERVERS) {
+    try {
+      let stations = [];
+      for (const reach of [60000, 300000]) {
+        const query = new URLSearchParams({ geo_lat: center.lat.toFixed(3), geo_long: center.lon.toFixed(3), geo_distance: reach, hidebroken: true, is_https: true, order: 'clickcount', reverse: true, limit: 60 });
+        stations = normalizeRadio(await fetchJson(`${server}/json/stations/search?${query}`, { signal, timeout: 12000 }), canPlayPlaylists);
+        if (stations.length > 4) break;
+      }
+      return stations;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+// --- Pictures -------------------------------------------------------------------------------------
+
+/** Newest Sentinel-2 passes over the centre, one per day: the picture whose own centre is nearest. */
+export function normalizeScenes(data, center) {
+  const days = new Map();
+  for (const { id, properties, assets } of data.features) {
+    const day = text(properties.datetime).slice(0, 10);
+    const picture = safeUrl(assets?.thumbnail?.href);
+    const cloud = Math.round(properties['eo:cloud_cover']);
+    const away = properties['proj:centroid'] ? distance(center, properties['proj:centroid']) : Infinity;
+    // Passes at the edge of the satellite's view fill only part of their picture.
+    if (picture && !(properties['s2:nodata_pixel_percentage'] > 30) && !(days.get(day)?.away <= away)) days.set(day, { id, time: properties.datetime, cloud, picture, away });
+  }
+  return [...days.values()].sort((a, b) => b.time.localeCompare(a.time)).slice(0, 4);
+}
+export async function fetchScenes(center, signal) {
+  const { west, south, east, north } = boxAround(center, 200);
+  const query = new URLSearchParams({ collections: 'sentinel-2-l2a', bbox: [west, south, east, north].join(), limit: 40, sortby: '-properties.datetime', query: '{"eo:cloud_cover":{"lt":60}}' });
+  return normalizeScenes(await fetchJson(`https://earth-search.aws.element84.com/v1/search?${query}`, { signal }), center);
+}
+
+/** Openly licensed photos of plants, animals and fungi somebody has just seen here. */
+export const normalizeNature = (data) => data.results.flatMap((sighting) => {
+  const [lat, lon] = text(sighting.location).split(',').map(Number);
+  const photo = sighting.photos?.[0];
+  const picture = safeUrl(text(photo?.url).replace('/square.', '/small.'));
+  if (!validPoint(lat, lon) || !picture) return [];
+  const { taxon } = sighting;
+  return [{
+    id: sighting.id, lat, lon, picture, name: text(taxon?.preferred_common_name || taxon?.name || sighting.species_guess) || 'Not identified yet', date: text(sighting.observed_on),
+    // The site moves rare species' places on purpose.
+    vague: Boolean(sighting.obscured), credit: text(photo.attribution), url: `https://www.inaturalist.org/observations/${sighting.id}`,
+  }];
+});
+export async function fetchNature(center, radius, signal) {
+  const query = new URLSearchParams({ lat: center.lat.toFixed(4), lng: center.lon.toFixed(4), radius: radius / 1000, per_page: 24, order_by: 'observed_on', photos: true, photo_license: 'cc0,cc-by,cc-by-nc,cc-by-sa,cc-by-nc-sa' });
+  return normalizeNature(await fetchJson(`https://api.inaturalist.org/v1/observations?${query}`, { signal }));
+}
+
+// --- Wikipedia ------------------------------------------------------------------------------------
+
+export const normalizeArticles = (data, language) => Object.values(data.query?.pages || {}).flatMap((page) => {
+  const { lat, lon } = page.coordinates?.[0] || {};
+  return validPoint(lat, lon) ? [{ id: `${language}${page.pageid}`, lat, lon, name: text(page.title), about: text(page.description), picture: safeUrl(page.thumbnail?.source), url: `https://${language}.wikipedia.org/?curid=${page.pageid}`, language }] : [];
+});
+async function articlesIn(language, center, radius, signal) {
+  const query = new URLSearchParams({
+    action: 'query', format: 'json', origin: '*', generator: 'geosearch', ggscoord: `${center.lat.toFixed(4)}|${center.lon.toFixed(4)}`, ggsradius: Math.min(10000, radius), ggslimit: 50,
+    prop: 'coordinates|description|pageimages', pithumbsize: 160, colimit: 50, pilimit: 50,
+  });
+  return normalizeArticles(await fetchJson(`https://${language}.wikipedia.org/w/api.php?${query}`, { signal }), language);
+}
+/** English articles, and in Finland also the Finnish ones about places that have no English one. */
+export async function fetchArticles(center, radius, signal) {
+  const results = await Promise.allSettled(['en', ...(inFinland(center) ? ['fi'] : [])].map((language) => articlesIn(language, center, radius, signal)));
+  const found = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!found.length) throw results[0].reason;
+  const [first, second = []] = found;
+  return [...first, ...second.filter((article) => !first.some((other) => distance(article, other) < 80))];
+}

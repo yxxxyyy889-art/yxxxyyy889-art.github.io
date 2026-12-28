@@ -1,6 +1,8 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
+import { canWorkOffline, storedMaps } from './offline.js';
+import { createMoreSections } from './more-panel.js';
 import { renderProfile } from './profile.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
@@ -20,10 +22,11 @@ const clock = (time) => time.slice(11, 16);
 
 /** tab -> its sections, in order. */
 const LAYOUT = {
-  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['data', 'Your data']],
+  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data']],
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['measured', 'Measured nearby']],
-  roads: [['cameras', 'Road cameras'], ['traffic', 'Traffic notices']],
-  places: [['places', 'Places in the area']],
+  roads: [['onmap'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
+  places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
+  news: [['news', 'News'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
   plan: [['notes', 'Notes'], ['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
@@ -100,7 +103,8 @@ export function createPanel(app) {
       }),
       card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area']),
       card('places', 'places', 'Places', () => [near(placeData().places).filter((p) => app.categories.has(p.category)).length, 'of the chosen types']),
-      card('places', 'drone', 'Airfields', () => [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`]),
+      card('places', 'drone', 'Airfields', () => (placeData().airfields ? [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`] : placeData().waiting ? ['…', 'loading'] : ['–', 'did not load'])),
+      plain('news', 'News and media', 'Open', 'news, pictures, radio'),
       plain('plan', 'Notes', app.allNotes().length, 'on the map'),
       plain('team', 'Team', app.teamwork.team ? 1 + [...app.teamwork.team.people.values()].filter((p) => p.online).length : 'Solo', app.teamwork.team ? 'people here' : 'start or join a team')));
   }
@@ -119,6 +123,15 @@ export function createPanel(app) {
     const file = el('input', { type: 'file', accept: '.json', hidden: true, onchange: () => file.files[0] && app.importData(file.files[0]) });
     bodies.data('', hint('Saved areas, notes and your route are kept in this browser only. Export them to have a backup or to move them to another device.'),
       el('div', { class: 'actions' }, file, button('Export', () => app.exportData()), button('Import', () => file.click())));
+  }
+
+  async function offline() {
+    if (!canWorkOffline()) return bodies.offline('', hint('This browser, or this address, does not allow offline use.'));
+    const { tiles, bytes } = await storedMaps().catch(() => ({ tiles: 0, bytes: 0 }));
+    return bodies.offline(tiles ? `${(bytes / 1048576).toFixed(0)} MB` : '',
+      hint('Maps you look at and the latest data are kept in this browser, so they work without a connection. Before a trip, open the area here and zoom in on the parts you need. The map servers do not allow downloading whole areas at once.'),
+      hint(`${plural(tiles, 'map picture')} saved. Add this page to your home screen to open it like an app.`),
+      el('div', { class: 'actions' }, button('Count again', offline), tiles > 0 && button('Delete saved maps', () => app.clearStored())));
   }
 
   function saved() {
@@ -270,7 +283,7 @@ export function createPanel(app) {
   function places() {
     const wait = pending('places');
     if (wait) return bodies.places('', wait);
-    const { places: all, truncated } = app.sources.places.data;
+    const { places: all, truncated, waiting, osmError, lipasError, saved: savedAt } = app.sources.places.data;
     const inside = near(all);
     const chosen = inside.filter((p) => app.categories.has(p.category));
     const totals = Object.groupBy(inside, (p) => p.category);
@@ -278,6 +291,10 @@ export function createPanel(app) {
       el('div', { class: 'chips' }, Object.entries(PLACE_CATEGORIES).map(([key, category]) => el('button', {
         type: 'button', class: 'chip', 'aria-pressed': String(app.categories.has(key)), onclick: () => app.toggleCategory(key),
       }, el('b', {}, category.badge), ` ${category.label} (${totals[key]?.length || 0})`))),
+      waiting && hint('Some places are still loading…'),
+      osmError && el('p', {}, `OpenStreetMap did not answer (${osmError}), so only Finland’s register of outdoor facilities is shown. `, button('Try again', () => app.load('places'))),
+      lipasError && hint(`Finland’s register of outdoor facilities did not answer (${lipasError}), so some places may be missing.`),
+      savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       chosen.length
         ? el('ul', { class: 'rows' }, chosen.slice(0, LIST_LIMIT * 2).map((p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].label, () => app.showPlace(p)),
@@ -291,7 +308,9 @@ export function createPanel(app) {
   function drone() {
     const wait = pending('places');
     const radius = airfieldRadius();
-    const airfields = wait ? [] : near(app.sources.places.data.airfields, radius);
+    const airfields = wait ? [] : near(app.sources.places.data.airfields || [], radius);
+    const unknown = !wait && !app.sources.places.data.airfields && (app.sources.places.data.waiting ? hint('Loading…')
+      : el('p', { class: 'error' }, 'OpenStreetMap did not answer, so nearby airfields are unknown. ', button('Try again', () => app.load('places'))));
     const zones = zonesInArea(app.zones, app.center, app.radius);
     const file = el('input', { type: 'file', accept: '.json,.geojson,application/json', hidden: true, id: 'zone-file', onchange: () => file.files[0] && app.importZones(file.files[0]) });
     return bodies.drone('',
@@ -299,7 +318,7 @@ export function createPanel(app) {
         outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'),
       app.activity !== 'drone' && el('p', {}, button('Check weather for drone flying', () => app.setActivity('drone'))),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
-      wait || (airfields.length
+      wait || unknown || (airfields.length
         ? el('ul', { class: 'rows' }, airfields.slice(0, LIST_LIMIT).map((a) => row(linkButton(a.name || a.kind, () => app.focus(a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', '))))
         : hint('None mapped in OpenStreetMap.')),
       el('h3', {}, 'Drone zones'),
@@ -366,7 +385,7 @@ export function createPanel(app) {
     return bodies.route(formatDistance(metres),
       name && el('p', { class: 'verdict' }, name),
       el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
-      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights come from a 90 m terrain model, so short hills are smoothed out.')],
+      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights come from a terrain model, so short hills are smoothed out.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
       problem, actions);
@@ -419,11 +438,13 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), button('Copy summary', () => app.copySummary(text)));
   }
 
-  const renderers = { glance, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
+  const renderers = { glance, offline, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
+  const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside });
+  Object.assign(renderers, more.renderers);
   /** Which sections show which source. */
   const uses = {
     forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary'],
-    places: ['glance', 'places', 'drone', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'],
+    places: ['glance', 'places', 'drone', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'], ...more.uses,
   };
   return {
     bodies,

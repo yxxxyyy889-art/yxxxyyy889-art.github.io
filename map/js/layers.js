@@ -1,7 +1,8 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
+import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute } from './route.js';
-import { el, formatAgo, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+import { el, formatAgo, formatClock, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
 
@@ -12,7 +13,7 @@ export function createBasemap(name, key) {
 
 export function createTileOverlay(key) {
   const { label, group, url, wms, refresh, ...options } = TILE_OVERLAYS[key];
-  const settings = { maxZoom: MAX_ZOOM, zIndex: 5, ...options };
+  const settings = { maxZoom: MAX_ZOOM, zIndex: 5, day: new Date(Date.now() - 86400000).toISOString().slice(0, 10), ...options };
   return wms ? L.tileLayer.wms(url, { ...settings, ...wms }) : L.tileLayer(url, settings);
 }
 
@@ -54,7 +55,7 @@ export function createTrafficLayer() {
  * Number labels, thinned out so that they never overlap: only visible stations, and only those
  * that keep a minimum distance on the screen to the ones already placed.
  */
-export function createLabelLayer(map, spacing = 46) {
+export function createLabelLayer(map, kind = '', spacing = 46) {
   const group = L.layerGroup();
   let items = [];
   const draw = () => {
@@ -67,7 +68,7 @@ export function createLabelLayer(map, spacing = 46) {
       const point = map.latLngToLayerPoint(item);
       if (placed.some((other) => Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing / 2)) continue;
       placed.push(point);
-      const icon = L.divIcon({ className: 'value-label', html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
+      const icon = L.divIcon({ className: `value-label ${kind}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
       group.addLayer(L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup));
     }
   };
@@ -92,14 +93,94 @@ export function stationLabels(stations, metric) {
   }));
 }
 
+/** Speed as a share of free traffic: green flows, red crawls. */
+export const flowColor = (free) => (free >= 80 ? '#4ade80' : free >= 50 ? '#facc15' : '#ef4444');
+export const flowLabels = (counters) => counters.map((c) => ({
+  lat: c.lat, lon: c.lon, title: `Traffic speed: ${c.name}`, label: String(Math.round(c.speed)), color: flowColor(c.free),
+  popup: () => popup(c.name, `${c.speeds.join(' and ')} km/h by direction`, `${c.free} % of the speed in free traffic`, `${c.cars} vehicles per hour`, `Measured ${formatTime(c.time)}`),
+}));
+
+/** Roads coloured by their condition now. */
+export function createRoadLayer(map) {
+  const group = L.layerGroup();
+  const lines = new Map();
+  return {
+    layer: group,
+    set(roads) {
+      group.clearLayers();
+      lines.clear();
+      for (const road of roads) {
+        const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => popup(road.name, ...road.steps.map((step) => (
+          `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())}: ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? `, ${step.surface}` : ''}, road ${formatTemp(step.road)}`))));
+        lines.set(road.id, line);
+        group.addLayer(line);
+      }
+    },
+    show(id) {
+      const line = lines.get(id);
+      if (!line) return;
+      map.fitBounds(line.getBounds(), { padding: [30, 30] });
+      line.openPopup();
+    },
+  };
+}
+
+/** Things that move: a marker is moved, not replaced, so that its popup stays open. */
+export function createMovingLayer(kind, letter, titleOf, contentOf) {
+  const group = L.layerGroup();
+  const markers = new Map();
+  return {
+    layer: group,
+    set(items) {
+      const now = new Set(items.map((item) => item.id));
+      for (const [id, marker] of markers) if (!now.has(id)) { group.removeLayer(marker); markers.delete(id); }
+      for (const item of items) {
+        let marker = markers.get(item.id);
+        if (marker) marker.setLatLng(item);
+        else {
+          marker = L.marker(item, { icon: badge(letter, kind), title: titleOf(item), alt: titleOf(item), zIndexOffset: 500 });
+          marker.bindPopup(() => contentOf(marker.item));
+          markers.set(item.id, marker);
+          group.addLayer(marker);
+        }
+        marker.item = item;
+      }
+    },
+    show: (id) => markers.get(id)?.openPopup(),
+  };
+}
+
+export const maintenancePopup = (m) => popup(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
+export const shipPopup = (s) => popup(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
+/** Details of a train are fetched when somebody opens it. */
+export function trainPopup(train, fetchTrain) {
+  const details = el('div', {}, 'Loading…');
+  fetchTrain(train.id).then((t) => details.replaceChildren(...[
+    `${t.type}, ${t.from} to ${t.to}`, Number.isFinite(t.late) && (t.late > 1 ? `${t.late} min late` : 'On time'), t.next && `Next: ${t.next.name} ${formatTime(t.next.time)}`,
+  ].filter(Boolean).map((line) => el('div', {}, line))), (error) => details.replaceChildren(`No details: ${error.message}`));
+  return popup(`Train ${train.number}`, `${train.speed} km/h`, details);
+}
+
+export function createArticleLayer() {
+  const group = cluster('article');
+  return {
+    layer: group,
+    set(articles) {
+      group.clearLayers();
+      group.addLayers(articles.map((a) => L.marker(a, { icon: badge('W', 'article'), title: a.name, alt: `Wikipedia: ${a.name}` })
+        .bindPopup(() => el('div', { class: 'popup' }, el('strong', {}, a.name), a.about && el('div', {}, a.about), a.picture && el('img', { src: a.picture, alt: '', class: 'popup-image' }), link(a.url, `Wikipedia${a.language === 'fi' ? ' (in Finnish)' : ''}`)))));
+    },
+  };
+}
+
 export const gridLabels = (points) => points.filter((p) => Number.isFinite(p.temp)).map((p) => ({
   lat: p.lat, lon: p.lon, title: 'Modelled temperature', label: `${Math.round(p.temp) + 0}°`, color: tempColor(p.temp),
   popup: () => popup('Modelled temperature', formatTemp(p.temp), 'Weather model, not a measurement'),
 }));
 
 export function placePopup(place) {
-  return popup(place.name || PLACE_CATEGORIES[place.category].label, place.name && PLACE_CATEGORIES[place.category].label,
-    place.hours && `Open: ${place.hours}`, link(place.website, 'Website'), link(place.url, 'OpenStreetMap'));
+  return popup(place.name || PLACE_CATEGORIES[place.category].label, place.kind || (place.name && PLACE_CATEGORIES[place.category].label),
+    place.about, place.hours && `Open: ${place.hours}`, link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register'));
 }
 
 export function createPlacesLayer() {

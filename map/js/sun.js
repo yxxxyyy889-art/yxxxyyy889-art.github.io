@@ -7,6 +7,12 @@ const TILT = 23.4397 * RAD;
  * Times the sun passes `altitude` degrees on the solar day nearest to `ms`.
  * {rise, set} in ms, or {always: 'up' | 'down'} when it never passes that height.
  */
+/** Rough height of the sun above the horizon at noon, in degrees. */
+export function noonSun({ lat }, now = Date.now()) {
+  const day = (now - Date.UTC(new Date(now).getUTCFullYear(), 0, 1)) / 86400000;
+  return 90 - Math.abs(lat + 23.44 * Math.cos((2 * Math.PI * (day + 10)) / 365));
+}
+
 export function sunTimes(ms, { lat, lon }, altitude = -0.833) {
   const west = -lon / 360;
   const cycle = Math.round(ms / DAY - 10957.5 - 0.0009 - west); // 10957.5: days from 1970 to J2000

@@ -1,0 +1,98 @@
+// Keeps the page usable without a connection. Three stores:
+//   app    the page's own files: from the network, or the saved copy when that fails
+//   tiles  map pictures the user has looked at: reused for a week, and longer when offline
+//   data   the last answer to each question: only when the source cannot be reached
+// Nothing is fetched ahead except the page itself: the map servers do not allow bulk downloads.
+const APP = 'map-app-1';
+const TILES = 'map-tiles-1';
+const DATA = 'map-data-1';
+const WEEK = 7 * 24 * 3600 * 1000;
+const MAX = { [TILES]: 4000, [DATA]: 150 };
+const PATIENCE = 8000;
+
+// tests/offline.test.mjs checks that this list is complete.
+const FILES = [
+  './', './style.css', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png', './data/imagery.json',
+  ...['app', 'backup', 'camera', 'conditions', 'config', 'layers', 'live', 'log', 'media', 'more-panel', 'net', 'offline', 'panel', 'player', 'profile', 'radar', 'route', 'secret', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'util', 'zones'].map((name) => `./js/${name}.js`),
+  './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/markercluster/leaflet.markercluster.js', './vendor/markercluster/MarkerCluster.css',
+  './vendor/peerjs/peerjs.min.js', './vendor/qrcode-generator/qrcode.js',
+];
+const TILE_HOSTS = /(^|\.)(tile\.openstreetmap\.org|opentopomap\.org|tile-cyclosm\.openstreetmap\.fr|arcgisonline\.com|tile\.waymarkedtrails\.org|avoin-karttakuva\.maanmittauslaitos\.fi)$|^lipas\.fi$|^s3\.amazonaws\.com$/;
+// An old position of a train is worse than none, and team connections are nobody's business here.
+const NEVER = /train-locations|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
+// Times in a question would make every question a new one.
+const TIMES = ['starttime', 'endtime', 'from', '_t'];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(APP).then((cache) => cache.addAll(FILES)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(caches.keys()
+    .then((names) => Promise.all(names.filter((name) => name.startsWith('map-') && ![APP, TILES, DATA].includes(name)).map((name) => caches.delete(name))))
+    .then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || !url.protocol.startsWith('http')) return;
+  if (url.origin === location.origin) {
+    if (request.url.startsWith(self.registration.scope)) event.respondWith(appFile(event));
+  } else if (TILE_HOSTS.test(url.hostname) && (request.destination === 'image' || url.hostname === 's3.amazonaws.com')) event.respondWith(tile(event));
+  else if (request.destination === '' && !NEVER.test(request.url)) event.respondWith(answer(event, url));
+});
+
+/** A copy that says when it was saved. */
+async function keep(name, key, response) {
+  const headers = new Headers({ 'content-type': response.headers.get('content-type') || '', 'x-saved': String(Date.now()) });
+  const cache = await caches.open(name);
+  await cache.put(key, new Response(await response.blob(), { headers }));
+  if (Math.random() > 0.05) return;
+  const keys = await cache.keys();
+  // Oldest first.
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX[name])).map((old) => cache.delete(old)));
+}
+
+async function appFile(event) {
+  const cache = await caches.open(APP);
+  const key = event.request.url.split(/[?#]/)[0];
+  const saved = await cache.match(key);
+  const fresh = fetch(event.request).then((response) => {
+    if (response.ok) event.waitUntil(cache.put(key, response.clone()));
+    return response;
+  });
+  return saved ? orAfter(fresh, 4000, saved) : fresh;
+}
+
+async function tile(event) {
+  const { request } = event;
+  const cache = await caches.open(TILES);
+  const saved = await cache.match(request.url);
+  if (saved && Date.now() - saved.headers.get('x-saved') < WEEK) return saved;
+  try {
+    // Asked for openly, so that the picture can be stored at its real size.
+    const response = await fetch(request.url, { mode: 'cors', credentials: 'omit', referrer: request.referrer, signal: request.signal });
+    if (response.ok) event.waitUntil(keep(TILES, request.url, response.clone()));
+    return response.ok || !saved ? response : saved;
+  } catch (error) {
+    if (saved) return saved;
+    if (request.signal.aborted) throw error;
+    // A server that does not allow open requests still shows its pictures; they are just not stored.
+    return fetch(request);
+  }
+}
+
+async function answer(event, url) {
+  for (const name of TIMES) url.searchParams.delete(name);
+  const saved = await caches.open(DATA).then((cache) => cache.match(url.href));
+  const fresh = fetch(event.request).then((response) => {
+    if (response.ok) event.waitUntil(keep(DATA, url.href, response.clone()).catch(() => {}));
+    return response;
+  });
+  return saved ? orAfter(fresh, PATIENCE, saved) : fresh;
+}
+
+/** The fresh response, or the saved one when that fails or takes too long. */
+function orAfter(fresh, ms, saved) {
+  return Promise.race([fresh.catch(() => saved), new Promise((done) => setTimeout(() => done(saved), ms))]);
+}

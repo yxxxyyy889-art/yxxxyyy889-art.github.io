@@ -3,16 +3,21 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGE
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import {
-  assignColors, createAirfieldLayer, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
+  assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, flowLabels, maintenancePopup, shipPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
   createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
+import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
+import { fetchArticles, fetchNature, fetchNews, fetchRadio, fetchScenes } from './media.js';
+import { clearStoredMaps, startOffline } from './offline.js';
 import { createPanel } from './panel.js';
+import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { decodeRoute, encodeRoute, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
-import { fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
+import { fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
+import { noonSun } from './sun.js';
 import { debounce, el, formatClock, formatDistance, parseCoordinates, store, validPoint } from './util.js';
 import { parseZones } from './zones.js';
 
@@ -44,7 +49,24 @@ function readState() {
 const NATIONAL = { cameras: fetchCameras, stations: fetchStations, observations: fetchObservations, traffic: fetchTraffic, imagery: fetchImagery, kp: fetchKp };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
-  places: (signal) => fetchPlaces(app.center, app.radius, signal),
+  places: (signal, show) => fetchAllPlaces(app.center, app.radius, signal, show),
+};
+const SECOND = 1000;
+/**
+ * Loaded only while its tab is open or its layer is on, and repeated every `every` ms if given.
+ * `wide` sources cover all of Finland, so a new area does not need a new request.
+ */
+const ON_DEMAND = {
+  flow: { tab: 'roads', every: 60 * SECOND, wide: true, fetch: fetchFlow },
+  roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
+  maintenance: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchMaintenance(app.center, app.radius, signal) },
+  trains: { tab: 'roads', every: 15 * SECOND, wide: true, fetch: fetchTrains },
+  ships: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchShips(app.center, app.radius, signal) },
+  articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
+  news: { tab: 'news', fetch: (signal) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName) },
+  radio: { tab: 'news', fetch: (signal) => fetchRadio(app.center, signal) },
+  scenes: { tab: 'news', fetch: (signal) => fetchScenes(app.center, signal) },
+  nature: { tab: 'news', fetch: (signal) => fetchNature(app.center, app.radius, signal) },
 };
 
 // Read before the first saveState(), which rewrites the address.
@@ -53,7 +75,7 @@ const invitedTo = secretFrom(location.hash);
 const savedZones = store.get('zones', null);
 const app = {
   ...readState(),
-  sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL }).map((key) => [key, { state: 'idle', data: null, error: null }])),
+  sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL, ...ON_DEMAND }).map((key) => [key, { state: 'idle', data: null, error: null }])),
   zones: savedZones?.zones || [],
   zoneFile: savedZones?.file || null,
   zoneError: null,
@@ -64,6 +86,17 @@ const app = {
   mmlKey: store.get('mmlKey', ''),
   placeName: null,
   route: { points: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...store.get('route', {}) },
+  toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
+  showRoad(road) {
+    setLayer('roadcond', true);
+    showMapOnPhone();
+    roads.show(road.id);
+  },
+  showMoving(key, item) {
+    setLayer(key, true);
+    focus(item);
+    ({ trains, ships })[key].show(item.id);
+  },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
@@ -78,6 +111,11 @@ const app = {
     setLayer('team', true);
     showMapOnPhone();
     map.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
+  },
+  async clearStored() {
+    await clearStoredMaps();
+    panel.render('offline');
+    flash('Saved maps and answers deleted. Your areas, notes and route are still here.');
   },
   fitRoute() {
     showMapOnPhone();
@@ -125,7 +163,7 @@ function saveState() {
 const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
-map.attributionControl.addAttribution('Roads and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a>, stations: <a href="https://en.ilmatieteenlaitos.fi/open-data">FMI</a> (CC BY 4.0)');
+map.attributionControl.addAttribution('Traffic and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a>, stations: <a href="https://en.ilmatieteenlaitos.fi/open-data">FMI</a> (CC BY 4.0)');
 
 const cameras = createCameraLayer((camera) => app.openCamera(camera));
 const traffic = createTrafficLayer();
@@ -144,11 +182,18 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
   $('radar-label').textContent = `${formatClock(time)}, ${state === 'error' ? 'no image' : `${ago} min ago`}`;
 });
 const routeLayer = createRouteLayer(map, (points) => setRoute(points));
+const flow = createLabelLayer(map, 'speed');
+const roads = createRoadLayer(map);
+const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
+const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
+const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
+const articles = createArticleLayer();
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
+  flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -181,6 +226,12 @@ function setLayer(key, on) {
   if (on && other && app.layers.has(other)) setLayer(other, false);
   if (key === 'radar') $('radar-bar').hidden = !on;
   if (key === 'rainDay') $('rain-legend').hidden = !on;
+  if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
+  if (['cameras', 'traffic'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
+  if (ON_DEMAND[key]) {
+    if (key === 'articles') panel.render('articles');
+    wake();
+  }
   saveState();
 }
 
@@ -210,6 +261,12 @@ const draw = {
   observations: () => drawStations(),
   places: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
+  flow: (data) => flow.set(flowLabels(data)),
+  roadcond: (data) => roads.set(data),
+  maintenance: (data) => maintenance.set(data),
+  trains: (data) => trains.set(data),
+  ships: (data) => ships.set(data),
+  articles: (data) => articles.set(data),
 };
 // FMI's stations come first: there are fewer of them, so they would otherwise be crowded out.
 const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));
@@ -220,7 +277,24 @@ const drawPlaces = () => {
 };
 
 const requests = {};
-const loadLocalSoon = debounce(() => Object.keys(LOCAL).forEach((key) => load(key)), 500);
+const loadLocalSoon = debounce(() => {
+  Object.keys(LOCAL).forEach((key) => load(key));
+  settled = true;
+  wake();
+}, 500);
+let settled = false;
+
+const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.contains('panel-hidden');
+/** Loads what somebody is looking at and is not there yet, or has become old. */
+function wake() {
+  if (!settled || document.hidden) return;
+  for (const [key, { tab, every }] of Object.entries(ON_DEMAND)) {
+    if (!app.layers.has(key) && !tabOpen(tab)) continue;
+    const { state, time } = app.sources[key];
+    if (state === 'idle') load(key);
+    else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
+  }
+}
 async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
   const request = requests[key] = new AbortController();
@@ -230,15 +304,18 @@ async function load(key, { quiet = false } = {}) {
     panel.renderSource(key);
   }
   try {
-    const data = await (NATIONAL[key] || LOCAL[key])(request.signal);
+    const show = (data) => {
+      if (request.signal.aborted) return;
+      Object.assign(source, { state: 'ready', data, error: null, time: Date.now() });
+      draw[key]?.(data);
+    };
+    show(await (NATIONAL[key] || LOCAL[key] || ON_DEMAND[key].fetch)(request.signal, (data) => { show(data); if (!request.signal.aborted) panel.renderSource(key); }));
     if (request.signal.aborted) return;
-    Object.assign(source, { state: 'ready', data, error: null });
-    draw[key]?.(data);
   } catch (error) {
     if (request.signal.aborted) return;
     console.error(`Loading ${key} failed`, error);
     // A failed background refresh keeps what is on screen; every reading carries its own time.
-    if (quiet && source.state === 'ready') return;
+    if (quiet && source.state === 'ready') return void (source.time = Date.now());
     Object.assign(source, { state: 'error', error: error.message });
   }
   panel.renderSource(key);
@@ -262,6 +339,13 @@ function setArea(center, radius = app.radius, name = null) {
     requests[key]?.abort();
     app.sources[key].state = 'loading';
   });
+  settled = false;
+  for (const [key, { wide }] of Object.entries(ON_DEMAND)) {
+    if (wide) continue;
+    requests[key]?.abort();
+    Object.assign(app.sources[key], { state: 'idle', data: null });
+    draw[key]?.([]);
+  }
   loadLocalSoon();
   panel.render();
 }
@@ -614,6 +698,8 @@ function openTab(name, showPanel = true) {
   }
   store.tab.set('tab', name);
   if (showPanel) setPanel(true);
+  if (name === 'area') panel.render('offline');
+  wake();
   if (teamTabOpen()) setUnread(0);
 }
 
@@ -748,12 +834,14 @@ function setPanel(open) {
   $('panel-toggle').setAttribute('aria-expanded', String(open));
   $('panel-toggle').textContent = open ? 'Hide panel' : 'Show panel';
   map.invalidateSize();
+  if (open) wake();
   if (teamTabOpen()) setUnread(0);
 }
 const showMapOnPhone = () => { if (matchMedia('(max-width: 760px)').matches) setPanel(false); };
 
 // --- Start ----------------------------------------------------------------------------------------
 
+app.player = createPlayer($('player'), () => panel.render('radio'));
 const panel = createPanel(app);
 const teamPanel = createTeamPanel(app, panel.bodies);
 buildControls();
@@ -774,6 +862,7 @@ if (sharedRoute.length) {
 const lastTab = app.teamwork.invite ? 'team' : store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));
 app.teamwork.resume();
+startOffline((text) => setNotice('offline', text));
 
 window.addEventListener('hashchange', () => location.reload());
 // Leaving frees the team's meeting point at once, so that somebody else can host.
@@ -789,4 +878,5 @@ function refresh() {
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
 }
 setInterval(refresh, 30000);
-document.addEventListener('visibilitychange', refresh);
+setInterval(wake, 5000);
+document.addEventListener('visibilitychange', () => { refresh(); wake(); });

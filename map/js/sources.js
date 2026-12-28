@@ -2,10 +2,11 @@
 // The normalise* functions are pure and covered by the tests.
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
-import { distance, fetchJson, fetchText, safeUrl, store, validPoint } from './util.js';
+import { readHeights } from './terrain.js';
+import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
-const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
+export const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
 
 const text = (value) => (value == null ? '' : String(value));
 /** "vt1_Espoo_Nupuri" -> "vt1 Espoo Nupuri" */
@@ -203,31 +204,86 @@ export function normalizeFmiForecast(xml, point) {
   };
 }
 
-async function fetchOpenMeteo(point, signal) {
+async function fetchOpenMeteo(point, signal, fresh) {
   const query = new URLSearchParams({
     latitude: point.lat.toFixed(4), longitude: point.lon.toFixed(4), timezone: 'auto', forecast_days: 7, wind_speed_unit: 'ms',
     current: 'temperature_2m,apparent_temperature,wind_speed_10m', hourly: Object.values(HOURLY).join(','),
   });
-  return normalizeForecast(await fetchJson(`${METEO}?${query}`, { signal }), point);
+  return normalizeForecast(await fetchJson(`${METEO}?${query}`, { signal, fresh }), point);
 }
 
-async function fetchFmiForecast(point, signal) {
+async function fetchFmiForecast(point, signal, fresh) {
   const until = `${new Date(Date.now() + 7 * 24 * HOUR).toISOString().slice(0, 13)}:00:00Z`;
-  return normalizeFmiForecast(await fetchText(`${FMI}forecast::edited::weather::scandinavia::point::multipointcoverage&latlon=${point.lat.toFixed(4)},${point.lon.toFixed(4)}&timestep=60&endtime=${until}&parameters=${Object.keys(FMI_HOURLY)}`, { signal }), point);
+  return normalizeFmiForecast(await fetchText(`${FMI}forecast::edited::weather::scandinavia::point::multipointcoverage&latlon=${point.lat.toFixed(4)},${point.lon.toFixed(4)}&timestep=60&endtime=${until}&parameters=${Object.keys(FMI_HOURLY)}`, { signal, fresh }), point);
 }
 
-/** Open-Meteo covers the world and has more detail; FMI steps in for the Nordic area when it fails. */
-export async function fetchForecast(point, signal) {
-  try {
-    return await fetchOpenMeteo(point, signal);
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    return fetchFmiForecast(point, signal).catch(() => { throw error; });
-  }
+/** MET Norway: hourly for two to three days, then every six hours, which is left out here. */
+export function normalizeMetForecast(data, point) {
+  const timezone = inFinland(point) ? 'Europe/Helsinki' : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const steps = data.properties.timeseries.filter((step) => step.data.next_1_hours);
+  if (!steps.length) throw new Error('no forecast for this place');
+  const first = Date.parse(steps[0].time);
+  const offset = Date.parse(`${new Date(first).toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T')}Z`) - first;
+  const hours = steps.map((step) => {
+    const now = step.data.instant.details;
+    const next = step.data.next_1_hours.details;
+    const t = Date.parse(step.time);
+    return {
+      time: localText(t, offset), t, temp: now.air_temperature ?? null, wind: now.wind_speed ?? null, gust: now.wind_speed_of_gust ?? null, cloud: now.cloud_area_fraction ?? null,
+      rain: next.precipitation_amount ?? null, rainChance: next.probability_of_precipitation == null ? null : Math.round(next.probability_of_precipitation), wind120: null, visibility: null,
+    };
+  });
+  const { details } = steps[0].data.instant;
+  return {
+    now: { temp: hours[0].temp, feels: details.apparent_air_temperature ?? null, wind: hours[0].wind },
+    hours: withDaylight(hours, point), offset, timezone, source: { name: 'MET Norway', url: 'https://www.met.no/en' },
+  };
 }
+// They ask for at most four decimals, so that answers can be shared between users.
+const fetchMetForecast = async (point, signal, fresh) => normalizeMetForecast(await fetchJson(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${point.lat.toFixed(3)}&lon=${point.lon.toFixed(3)}`, { signal, fresh }), point);
+
+/**
+ * Tries each source in turn for a fresh answer, and only then settles for one that was saved earlier.
+ * Gives the first one's error when none of them works.
+ */
+async function firstOf(attempts, signal) {
+  let problem;
+  const saved = [];
+  for (const attempt of attempts) {
+    try {
+      return await attempt(true);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error.saved) saved.push(attempt);
+      problem ??= error;
+    }
+  }
+  for (const attempt of saved) {
+    try {
+      return await attempt(false);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+  }
+  throw problem;
+}
+
+/** A forecast that was saved some hours ago starts in the past: drop that part. */
+export function fromNow(forecast, now = Date.now()) {
+  const start = Math.floor(now / HOUR) * HOUR;
+  if (forecast.hours[0]?.t >= start) return forecast;
+  const hours = forecast.hours.filter((hour) => hour.t >= start);
+  if (!hours.length) throw new Error('the saved forecast is too old');
+  return { ...forecast, hours, now: { temp: hours[0].temp, feels: null, wind: hours[0].wind } };
+}
+
+/** Open-Meteo covers the world and has the most detail. FMI is next for the Nordic area, then MET Norway for the world. */
+export const fetchForecast = (point, signal) => firstOf([fetchOpenMeteo, fetchFmiForecast, fetchMetForecast].map((source) => async (fresh) => fromNow(await source(point, signal, fresh))), signal);
 
 /** Ground height in metres for up to 100 points. */
-export async function fetchElevations(points, signal) {
+export const fetchElevations = (points, signal) => firstOf([() => fetchMeteoHeights(points, signal), () => readHeights(points, signal)], signal);
+
+async function fetchMeteoHeights(points, signal) {
   const query = new URLSearchParams({ latitude: points.map((p) => p.lat.toFixed(5)).join(','), longitude: points.map((p) => p.lon.toFixed(5)).join(',') });
   const { elevation } = await fetchJson(`https://api.open-meteo.com/v1/elevation?${query}`, { signal });
   if (elevation?.length !== points.length) throw new Error('the server sent an unreadable answer');
@@ -318,12 +374,14 @@ export async function fetchPlaces(center, radius, signal) {
   const body = new URLSearchParams({ data: placesQuery(center, radius) });
   const pauses = store.get('pauses', {});
   let lastError;
+  const saved = store.get('places', []);
   for (const url of OVERPASS) {
     if (pauses[url] > Date.now()) continue;
     try {
       const data = normalizePlaces(await fetchJson(url, { method: 'POST', body, signal, timeout: 40000 }));
       recentPlaces.unshift({ center, radius, data });
       recentPlaces.length = Math.min(recentPlaces.length, 10);
+      store.set('places', [{ center, radius, data, time: Date.now() }, ...saved.filter((s) => distance(s.center, center) > 1 || s.radius !== radius)].slice(0, 4));
       return data;
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -331,9 +389,65 @@ export async function fetchPlaces(center, radius, signal) {
       if (WAIT_MS[error.status]) store.set('pauses', { ...store.get('pauses', {}), [url]: Date.now() + WAIT_MS[error.status] });
     }
   }
+  // Places do not change much, so an older answer for the same area beats none.
+  const older = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
+  if (older) return { ...older.data, saved: older.time };
   const minutes = Math.ceil((Math.min(...OVERPASS.map((url) => store.get('pauses', {})[url] || 0)) - Date.now()) / 60000);
   if (minutes > 0) throw new Error(`the place servers are busy and ask for a pause of ${minutes} min`);
   throw lastError || new Error('the place servers are busy');
+}
+
+// --- LIPAS: Finland's national register of sports and outdoor facilities -----------------------------
+
+const LIPAS_CAP = 3000;
+const LIPAS = 'https://lipas.fi/geoserver/lipas/ows';
+const LIPAS_CATEGORY = new Map(Object.entries(PLACE_CATEGORIES).flatMap(([key, { lipas = [] }]) => lipas.map((code) => [code, key])));
+
+export const normalizeLipas = (data) => data.features.flatMap((feature) => {
+  const point = pointOf(feature);
+  const p = feature.properties;
+  const category = LIPAS_CATEGORY.get(p.tyyppikoodi);
+  return point && category ? [{ ...point, id: `lipas/${p.id}`, lipasId: p.id, category, name: text(p.nimi_fi), kind: text(p.tyyppi_nimi_en).trim(), about: text(p.lisatieto_fi).trim().replace(/^([\s\S]{300}\S*)\s[\s\S]+$/, '$1…'), website: safeUrl(p.www), town: text(p.kunta_nimi_fi), lipas: true }] : [];
+});
+
+export async function fetchLipas(center, radius, signal) {
+  if (!inFinland(center)) return [];
+  const { west, south, east, north } = boxAround(center, radius);
+  const query = new URLSearchParams({
+    service: 'WFS', version: '2.0.0', request: 'GetFeature', outputFormat: 'application/json', srsName: 'EPSG:4326', typeNames: 'lipas:lipas_kaikki_pisteet', count: LIPAS_CAP,
+    propertyName: 'the_geom,id,tyyppikoodi,tyyppi_nimi_en,nimi_fi,lisatieto_fi,www,kunta_nimi_fi',
+    cql_filter: `BBOX(the_geom,${west},${south},${east},${north},'EPSG:4326') AND tyyppikoodi IN (${[...LIPAS_CATEGORY.keys()]})`,
+  });
+  return normalizeLipas(await fetchJson(`${LIPAS}?${query}`, { signal }));
+}
+
+/** One list from both sources. A place that both know is kept once, with what either says about it. */
+export function mergePlaces(osm, lipas) {
+  const merged = osm.map((place) => ({ ...place }));
+  const byCategory = Object.groupBy(merged, (place) => place.category);
+  for (const place of lipas) {
+    const twin = (byCategory[place.category] || []).find((other) => !other.lipas && distance(other, place) < 120);
+    if (twin) Object.assign(twin, { lipas: true, lipasId: place.lipasId, kind: place.kind, name: twin.name || place.name, about: place.about, website: twin.website || place.website });
+    else merged.push(place);
+  }
+  return merged;
+}
+
+/**
+ * Both place sources together. `show` gets the first one's places while the other is still working.
+ * airfields is null when OpenStreetMap, the only source for them, did not answer.
+ */
+export async function fetchAllPlaces(center, radius, signal, show) {
+  let osm = null;
+  let lipas = null;
+  const combine = (more) => ({ places: mergePlaces(osm?.places || [], lipas || []), airfields: osm?.airfields ?? null, truncated: osm?.truncated || lipas?.length >= LIPAS_CAP, saved: osm?.saved, ...more });
+  const problems = {};
+  await Promise.all([
+    fetchPlaces(center, radius, signal).then((data) => { osm = data; if (!lipas && !problems.lipas) show(combine({ waiting: true })); }, (error) => { problems.osm = error; }),
+    fetchLipas(center, radius, signal).then((data) => { lipas = data; if (data.length && !osm && !problems.osm) show(combine({ waiting: true })); }, (error) => { problems.lipas = error; }),
+  ]);
+  if (!osm && !lipas?.length) throw problems.osm;
+  return combine({ osmError: problems.osm?.message, lipasError: problems.lipas?.message });
 }
 
 // --- OpenAerialMap: openly licensed drone and other aerial imagery --------------------------------
@@ -358,8 +472,16 @@ export const fetchImagery = async () => normalizeImagery(await fetchJson(new URL
 
 // --- Place search -----------------------------------------------------------------------------
 
-export async function searchPlace(query) {
+async function searchNominatim(query) {
   const params = new URLSearchParams({ format: 'jsonv2', limit: 5, q: query });
-  const results = await fetchJson(`https://nominatim.openstreetmap.org/search?${params}`);
+  const results = await fetchJson(`https://nominatim.openstreetmap.org/search?${params}`, { timeout: 12000 });
   return results.map((r) => ({ lat: Number(r.lat), lon: Number(r.lon), name: text(r.display_name) }));
 }
+export const normalizePhoton = (data) => data.features.flatMap((feature) => {
+  const point = pointOf(feature);
+  const { name, street, city, state, country } = feature.properties;
+  const parts = [...new Set([name || street, city, state, country].filter(Boolean))];
+  return point && parts.length ? [{ ...point, name: parts.join(', ') }] : [];
+});
+const searchPhoton = async (query) => normalizePhoton(await fetchJson(`https://photon.komoot.io/api/?${new URLSearchParams({ q: query, limit: 5 })}`, { timeout: 12000 }));
+export const searchPlace = (query) => firstOf([() => searchNominatim(query), () => searchPhoton(query)]);
