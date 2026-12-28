@@ -3,7 +3,7 @@ import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute } from './route.js';
 import { noteOwner } from './share.js';
-import { el, formatAgo, formatClock, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
 
@@ -99,6 +99,13 @@ export const flowColor = (free) => (free >= 80 ? '#4ade80' : free >= 50 ? '#facc
 export const flowLabels = (counters) => counters.map((c) => ({
   lat: c.lat, lon: c.lon, title: `Traffic speed: ${c.name}`, label: String(Math.round(c.speed)), color: flowColor(c.free),
   popup: () => popup(c.name, `${c.speeds.join(' and ')} km/h by direction`, `${c.free} % of the speed in free traffic`, `${c.cars} vehicles per hour`, `Measured ${formatTime(c.time)}`),
+}));
+
+const iceColor = ({ total }) => (total == null ? '#ef4444' : total < 10 ? '#fb923c' : total < 25 ? '#7dd3fc' : '#3b82f6');
+export const describeIce = (ice) => (ice.total == null ? 'ice too weak to measure' : [`ice ${ice.total} cm`, ice.solid > 0 && ice.slush > 0 && `(${ice.solid} solid, ${ice.slush} slush ice)`, ice.snow > 0 && `under ${ice.snow} cm of snow`].filter(Boolean).join(' '));
+export const iceLabels = (spots) => spots.filter((s) => s.ice).map((s) => ({
+  lat: s.lat, lon: s.lon, title: `Lake ice: ${s.name}`, label: s.ice.total == null ? 'weak' : `${s.ice.total} cm`, color: iceColor(s.ice),
+  popup: () => popup(s.name, describeIce(s.ice).replace(/^./, (c) => c.toUpperCase()), `Measured ${formatDay(s.time)} at one spot. Other places can be weaker.`, 'Finnish Environment Institute (Syke), CC BY 4.0'),
 }));
 
 /** Roads coloured by their condition now. */

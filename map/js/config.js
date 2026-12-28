@@ -74,6 +74,7 @@ export const DATA_OVERLAYS = {
   ships: { label: 'Ships (Finland)', group: 'Live' },
   stations: { label: 'Weather stations (Finland)', group: 'Weather' },
   radar: { label: 'Rain radar, last 2 h (Finland)', group: 'Weather' },
+  ice: { label: 'Lake ice (Finland)', group: 'Weather' },
   grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
   articles: { label: 'Wikipedia articles', group: 'Area' },

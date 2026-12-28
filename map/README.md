@@ -11,6 +11,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Weather stations, rain radar | Finnish Meteorological Institute | Finland |
 | Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
+| Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
 | Places | OpenStreetMap (Overpass, then Postpass) and LIPAS, merged | World, Finland |
 | Airfields | OpenStreetMap (Overpass, then Postpass) | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
@@ -69,10 +70,9 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 
 | Aggregator | Verdict |
 | --- | --- |
-| Postpass, Wikidata, Linked Events, Panoramax, Open-Meteo Air Quality, FMI open data | In use |
+| Postpass, Wikidata, Linked Events, Panoramax, Open-Meteo Air Quality, FMI open data, Syke hydrology | In use |
 | Transitous (bus, tram and train departures, worldwide) | Works well. Its rules ask for an open-source licence on this repository, contact details on the page, a link to its sources, and no commercial use. Waiting for a licence |
 | CityBikes | Works. Worth adding in spring: the Helsinki stations were all empty in December |
-| SYKE hydrology (lake and river levels) | Works. Good next candidate |
 | GBIF | Works, but its recent photos are mostly the iNaturalist ones that are already here |
 | NASA EONET | Works, but slow (9 s) and mostly storms far away |
 | QLever | Works. A possible third source of OpenStreetMap places, up to two weeks old |

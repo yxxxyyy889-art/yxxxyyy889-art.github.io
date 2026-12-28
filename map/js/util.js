@@ -83,6 +83,7 @@ export function formatTime(value) {
   return date.toLocaleString([], { year, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+export const formatDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 export const formatClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 export function formatAgo(ms) {

@@ -4,9 +4,10 @@ import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import {
-  assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, eventPopup, flowLabels, maintenancePopup, shipPopup, streetPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
+  assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, eventPopup, flowLabels, iceLabels, maintenancePopup, shipPopup, streetPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
   createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createSceneLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
+import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
@@ -67,6 +68,8 @@ const ON_DEMAND = {
   ships: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchShips(app.center, app.radius, signal) },
   air: { tab: 'weather', every: 1800 * SECOND, fetch: (signal) => fetchAir(app.center, signal) },
   sea: { tab: 'weather', every: 1800 * SECOND, wide: true, fetch: fetchSea },
+  ice: { tab: 'weather', wide: true, fetch: fetchIce },
+  levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   events: { tab: 'news', fetch: (signal) => fetchEvents(app.center, app.radius, signal) },
@@ -209,6 +212,7 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
 const routeLayer = createRouteLayer(map, (points) => setRoute(points));
 const sceneLayer = createSceneLayer(map);
 const flow = createLabelLayer(map, 'speed');
+const ice = createLabelLayer(map, 'ice', 56);
 const roads = createRoadLayer(map);
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
 const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
@@ -221,7 +225,7 @@ const area = createAreaLayer(map, (center) => setArea(center));
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer,
+  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -257,7 +261,7 @@ function setLayer(key, on) {
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
   if (['cameras', 'traffic'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (ON_DEMAND[key]) {
-    const section = { articles: 'articles', events: 'events', street: 'images' }[key];
+    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes' }[key];
     if (section) panel.render(section);
     wake();
   }
@@ -291,6 +295,7 @@ const draw = {
   places: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
   flow: (data) => flow.set(flowLabels(data)),
+  ice: (data) => ice.set(iceLabels(data)),
   roadcond: (data) => roads.set(data),
   maintenance: (data) => maintenance.set(data),
   trains: (data) => trains.set(data),

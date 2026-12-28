@@ -1,9 +1,9 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
 import { STATION_AIR, airStep } from './air.js';
-import { flowColor } from './layers.js';
+import { describeIce, flowColor } from './layers.js';
 import { CONDITIONS } from './live.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
-import { el, formatAgo, formatClock, formatDistance, formatTemp, formatTime } from './util.js';
+import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime } from './util.js';
 
 const LIST_LIMIT = 10;
 
@@ -78,6 +78,25 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       station && el('p', {}, 'Measured: ', linkButton(station.name, () => app.focus(station)), ` ${STATION_AIR[station.index - 1].toLowerCase()} on the Finnish index, ${formatDistance(station.distance)} away, ${formatAgo(station.time)}`),
       !model && hint('The model for this exact place did not answer.'),
       hint('Model: ', outside('https://open-meteo.com/', 'Open-Meteo'), ' with CAMS data, on the European index where 0 is best.', station ? ' Station: Finnish Meteorological Institute.' : ''));
+  }
+
+  function lakes() {
+    const [waitIce, waitLevels] = [pending('ice'), pending('levels')];
+    const spots = near(app.sources.ice.data || [], 100000);
+    const show = (kind, words) => {
+      const found = spots.filter((s) => s[kind] != null).slice(0, 3);
+      return found.length > 0 && el('ul', { class: 'rows' }, found.map((s) => row(linkButton(s.name, () => app.focus(s)), el('span', {}, words(s)), `${formatDistance(s.distance)}, ${formatDay(s.time)}`)));
+    };
+    const levels = app.sources.levels.data || [];
+    const moved = ({ change, days }) => (change === 0 ? `level unchanged in ${days} days` : `${Math.abs(change)} cm ${change > 0 ? 'up' : 'down'} in ${days} days`);
+    return bodies.lakes('', el('div', { class: 'actions' }, onMap('ice')),
+      waitIce || [
+        show('ice', (s) => describeIce(s.ice)) || hint('No ice measured within 100 km in the last 30 days. Covers Finland only.'),
+        spots.some((s) => s.ice) && el('p', { class: 'warning' }, 'One spot per lake, about every ten days. Ice is weaker near currents, shores and bridges, so measure it yourself before you step on it.'),
+        show('water', (s) => `surface water ${formatTemp(s.water)}`),
+      ],
+      el('h3', {}, 'Water level'), waitLevels || (levels.length ? el('ul', { class: 'rows' }, levels.slice(0, 6).map((l) => row(linkButton(l.name, () => app.focus(l)), el('span', {}, moved(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`))) : hint('No level gauges in this area. These cover Finland only.')),
+      hint('Source: ', outside('https://www.syke.fi/en-US/Open_information', 'Finnish Environment Institute (Syke)'), ', CC BY 4.0.'));
   }
 
   function sea() {
@@ -172,7 +191,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, sea, events, onmap, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'] },
+    renderers: { air, lakes, sea, events, onmap, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }
