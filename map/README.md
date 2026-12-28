@@ -14,6 +14,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
 | Place search and names | Nominatim, then Photon | World |
 | News | GDELT, with links to news searches | World |
+| Public posts, on request | Mastodon | World |
 | Articles | Wikipedia | World |
 | Radio | Radio Browser | World |
 | Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist | World |
@@ -24,6 +25,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Map modes, layers, place types and activity limits: `js/config.js`
 - One function per data source: `js/sources.js`
 - Things that move: `js/live.js`. News, radio, pictures and articles: `js/media.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
+- Share link: `js/share.js` (what goes in and how it is checked), `js/share-dialog.js`. A camera, imagery or satellite picture in a link opens once its source has loaded, see `showShared` in `js/app.js`
+- Satellite picture of the area: `js/scene.js` reads a piece of the Sentinel-2 file with geotiff.js
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`
 - Rain radar timeline: `js/radar.js`
@@ -46,4 +49,16 @@ One browser hosts and the others connect to it; when it goes, another takes over
 - There is no relay (TURN) server, so two strict networks may not reach each other. Add one to `ICE_SERVERS` in `js/config.js`.
 - After any change to the messages, raise the number in `PREFIX` in `js/net.js`.
 
-Leaflet 1.9.4 and Leaflet.markercluster 1.5.3, PeerJS 1.5.5 and qrcode-generator 2.0.4 are bundled in `vendor/`.
+## Later: needs a scheduled job
+
+These sources do not let web pages read them (no CORS header), or need a key that must stay secret. A scheduled GitHub Action could fetch them and save small JSON files in `data/`, which the page would then read. Nothing here is set up.
+
+| What | Source | How often | Notes |
+| --- | --- | --- | --- |
+| Official weather warnings (Finland) | `alerts.fmi.fi` CAP feed | 15–30 min | Has areas, so they can be drawn on the map. CC BY 4.0. Now only a link on the Area tab |
+| Weather warnings (Europe) | `feeds.meteoalarm.org` | 30 min | Same idea, by country |
+| Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
+| Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |
+| Aircraft positions | airplanes.live | - | Needs a key, and is too live for saved files: would need a small server |
+
+Leaflet 1.9.4 and Leaflet.markercluster 1.5.3, PeerJS 1.5.5, qrcode-generator 2.0.4 and geotiff.js 3.0.5 are bundled in `vendor/`.

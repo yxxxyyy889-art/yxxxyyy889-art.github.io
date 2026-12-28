@@ -1,7 +1,7 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
 import { flowColor } from './layers.js';
 import { CONDITIONS } from './live.js';
-import { newsLinks } from './media.js';
+import { newsLinks, tagOf } from './media.js';
 import { el, formatAgo, formatClock, formatDistance, formatTemp } from './util.js';
 
 const LIST_LIMIT = 10;
@@ -78,13 +78,27 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   function news() {
     const wait = pending('news');
     if (wait) return bodies.news('', wait);
-    const { place, articles: found, error } = app.sources.news.data;
+    const { place, articles: found, error, waiting } = app.sources.news.data;
     return bodies.news(place.name,
+      waiting && hint('Looking for news…'),
       error && el('p', {}, `The news feed did not answer: ${error}. `, button('Try again', () => app.load('news'))),
       found.length > 0 && list(found, (a) => row(outside(a.url, a.title), `${a.site}${Number.isFinite(a.time) ? `, ${formatAgo(a.time)}` : ''}${a.language && a.language !== 'English' ? `, ${a.language}` : ''}`), 12),
-      !found.length && !error && hint(`Nothing about ${place.name} in the last seven days.`),
+      !found.length && !error && !waiting && hint(`Nothing about ${place.name} in the last seven days.`),
       el('p', { class: 'links' }, 'Search in: ', newsLinks(place).map(([name, url]) => outside(url, name))),
       hint('News that mention the municipality, found by the GDELT project. The map does not check them.'));
+  }
+
+  function posts() {
+    const { state, name, list: found, error } = app.posts;
+    const place = { name: name || app.sources.news.data?.place.name };
+    if (!place.name) return bodies.posts('', pending('news'));
+    if (state === 'idle') return bodies.posts('', el('p', {}, button(`Show posts tagged #${tagOf(place.name)}`, () => app.loadPosts(place.name))), hint('From Mastodon. Anybody can write these, and nobody has checked them.'));
+    const tag = outside(`https://mastodon.social/tags/${encodeURIComponent(tagOf(place.name))}`, `#${tagOf(place.name)}`);
+    return bodies.posts('',
+      error && el('p', {}, `Mastodon did not answer: ${error}. `, button('Try again', () => app.loadPosts(place.name))),
+      found.length > 0 && list(found, (p) => row(outside(p.url, p.text), `${p.by}, ${formatAgo(p.time)}`), 8),
+      !found.length && !error && hint(state === 'loading' ? 'Loading…' : 'Nothing lately.'),
+      el('p', { class: 'hint' }, 'Tagged ', tag, ' on Mastodon. Anybody can write these, so check before you rely on them.'));
   }
 
   function radio() {
@@ -105,15 +119,21 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const { lat, lon } = app.center;
     const browser = `https://browser.dataspace.copernicus.eu/?zoom=12&lat=${lat.toFixed(4)}&lng=${lon.toFixed(4)}`;
     return bodies.images('',
-      el('h3', {}, 'Satellite'), waitScenes || (scenes.length ? el('div', { class: 'thumbs' }, scenes.map((s) => picture(s.picture, new Date(s.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }), `${s.cloud} % cloud`, s.picture))) : hint('No clear satellite pictures lately.')),
+      el('h3', {}, 'Satellite'), waitScenes || (scenes.length ? el('div', { class: 'thumbs' }, scenes.map((s) => {
+        const on = app.scene.id === s.id;
+        const state = app.scene.loading === s.id ? 'Loading…' : on ? 'On the map' : `${s.cloud} % cloud`;
+        return el('button', { type: 'button', class: 'thumb', 'aria-pressed': String(on), onclick: () => app.toggleScene(s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }),
+          el('span', {}, new Date(s.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })), el('span', { class: 'dim' }, state));
+      })) : hint('No clear satellite pictures lately.')),
+      app.scene.error && el('p', { class: 'error', role: 'alert' }, `Could not show it: ${app.scene.error}.`),
       el('p', { class: 'links' }, outside(browser, 'Zoom in on the Copernicus Browser')),
-      hint('Copernicus Sentinel-2. Each picture covers about 110 km around this area.'),
+      hint('Choose a picture to see your area in it, 10 m per pixel at best (a few MB). Clouds may still cover it. Copernicus Sentinel-2, brightened.'),
       el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? el('div', { class: 'thumbs' }, nature.slice(0, 8).map((n) => picture(n.picture, n.name, `${n.date}${n.vague ? ', rough place' : ''}`, n.url, n.credit))) : hint('No openly licensed sightings here.')),
       nature.length > 0 && hint('From iNaturalist. Open a picture to see who took it and its licence.'));
   }
 
   return {
-    renderers: { onmap, flow, roadcond, maintenance, transit, articles, news, radio, images },
-    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news'], radio: ['radio'], scenes: ['images'], nature: ['images'] },
+    renderers: { onmap, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'] },
   };
 }

@@ -48,19 +48,49 @@ export const newsLinks = ({ name, country }) => [
 ];
 
 /** `guess` is a name to use when nobody answers what this place is called. */
-export async function fetchNews(center, signal, guess) {
+export async function fetchNews(center, signal, guess, show = () => {}) {
   const place = await nameOf(center, signal).catch((error) => {
     if (signal?.aborted || !guess) throw error;
     return { name: guess, country: inFinland(center) ? 'fi' : '' };
   });
+  const result = { place, articles: [], error: null, waiting: true };
+  // The name and the search links are useful at once; the feed can take a while.
+  show({ ...result });
   const query = new URLSearchParams({ query: `"${place.name.replaceAll('"', '')}"`, mode: 'artlist', format: 'json', maxrecords: 40, timespan: '7d', sort: 'datedesc' });
   try {
-    return { place, articles: normalizeNews(await fetchJson(`https://api.gdeltproject.org/api/v2/doc/doc?${query}`, { signal, timeout: 20000 })), error: null };
+    result.articles = normalizeNews(await fetchJson(`https://api.gdeltproject.org/api/v2/doc/doc?${query}`, { signal, timeout: 20000 }));
   } catch (error) {
     if (signal?.aborted) throw error;
-    return { place, articles: [], error: error.message };
+    result.error = error.message;
   }
+  return { ...result, waiting: false };
 }
+
+// --- Public posts -----------------------------------------------------------------------------------
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+/** The words of a post without its markup. The result is only ever used as plain text. */
+export const plainText = (html) => text(html).replace(/<[^>]*>/g, ' ').replace(/&(#x?[\da-f]+|\w+);/gi, (all, code) => {
+  if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? all;
+  const number = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : Number(code.slice(1));
+  return number > 0 && number < 0x110000 ? String.fromCodePoint(number) : '';
+}).replace(/\s+/g, ' ').trim();
+export const tagOf = (name) => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+export function normalizePosts(data) {
+  const writers = new Set();
+  return data.flatMap((post) => {
+    const url = safeUrl(post.url);
+    const words = plainText(post.content);
+    // Whatever its writer or their server marked as sensitive stays out.
+    const by = text(post.account?.acct);
+    // One post each, so that nobody can fill the list.
+    if (!url || !words || post.sensitive || post.spoiler_text || writers.has(by)) return [];
+    writers.add(by);
+    return [{ url, text: words.length > 220 ? `${words.slice(0, 220).replace(/\s\S*$/, '')}…` : words, by, time: Date.parse(post.created_at) }];
+  }).slice(0, 8);
+}
+export const fetchPosts = async (name, signal) => normalizePosts(await fetchJson(`https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(tagOf(name))}?limit=30`, { signal, timeout: 15000 }));
 
 // --- Radio ----------------------------------------------------------------------------------------
 
@@ -109,7 +139,7 @@ export function normalizeScenes(data, center) {
     const cloud = Math.round(properties['eo:cloud_cover']);
     const away = properties['proj:centroid'] ? distance(center, properties['proj:centroid']) : Infinity;
     // Passes at the edge of the satellite's view fill only part of their picture.
-    if (picture && !(properties['s2:nodata_pixel_percentage'] > 30) && !(days.get(day)?.away <= away)) days.set(day, { id, time: properties.datetime, cloud, picture, away });
+    if (picture && !(properties['s2:nodata_pixel_percentage'] > 30) && !(days.get(day)?.away <= away)) days.set(day, { id, time: properties.datetime, cloud, picture, away, visual: safeUrl(assets.visual?.href), epsg: properties['proj:epsg'] ?? Number(text(properties['proj:code']).replace('EPSG:', '')) });
   }
   return [...days.values()].sort((a, b) => b.time.localeCompare(a.time)).slice(0, 4);
 }

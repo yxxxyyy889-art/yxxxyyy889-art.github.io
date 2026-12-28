@@ -50,6 +50,27 @@ export function routeCircle(points) {
   return { center, radius: high(points.map((p) => distance(center, p))) };
 }
 
+/** The same shape with at most `max` points: leaves out those that change it least. */
+export function simplifyRoute(points, max) {
+  if (points.length <= max) return points;
+  for (let tolerance = 5; ; tolerance *= 1.6) {
+    const keep = new Set([0, points.length - 1]);
+    const parts = [[0, points.length - 1]];
+    while (parts.length) {
+      const [first, last] = parts.pop();
+      let far = { distance: tolerance, at: -1 };
+      for (let i = first + 1; i < last; i++) {
+        const spot = nearestOnSegment(points[i], points[first], points[last]);
+        if (spot.distance > far.distance) far = { distance: spot.distance, at: i };
+      }
+      if (far.at < 0) continue;
+      keep.add(far.at);
+      parts.push([first, far.at], [far.at, last]);
+    }
+    if (keep.size <= max) return points.filter((_, i) => keep.has(i));
+  }
+}
+
 /** Google's "encoded polyline" format: short enough to put a route in a link. */
 export function encodeRoute(points) {
   let text = '';

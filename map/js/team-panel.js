@@ -3,7 +3,8 @@ import { MAX_TEXT, tidyName } from './log.js';
 import { isSecret } from './secret.js';
 import { routeLength } from './route.js';
 import { personColor } from './layers.js';
-import { distance, el, formatAgo, formatClock, formatDistance, formatTime, loadScript } from './util.js';
+import { drawQr } from './qr.js';
+import { distance, el, formatAgo, formatClock, formatDistance, formatTime } from './util.js';
 
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 const button = (text, onclick, props = {}) => el('button', { type: 'button', class: 'btn', onclick, ...props }, text);
@@ -86,21 +87,7 @@ export function createTeamPanel(app, bodies) {
         button('Copy invite link', () => app.copyInvite())));
     const draw = async () => {
       try {
-        if (!globalThis.qrcode) await loadScript('../vendor/qrcode-generator/qrcode.js');
-        const qr = globalThis.qrcode(0, 'M');
-        qr.addData(app.inviteLink());
-        qr.make();
-        const size = qr.getModuleCount();
-        let path = '';
-        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (qr.isDark(y, x)) path += `M${x} ${y}h1v1h-1z`;
-        const svg = (tag, props) => {
-          const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-          for (const [key, value] of Object.entries(props)) node.setAttribute(key, value);
-          return node;
-        };
-        const image = svg('svg', { viewBox: `-4 -4 ${size + 8} ${size + 8}`, role: 'img', 'aria-label': 'QR code of the invite link', 'shape-rendering': 'crispEdges' });
-        image.append(svg('path', { d: path }));
-        code.replaceChildren(image);
+        code.replaceChildren(await drawQr(app.inviteLink(), 'QR code of the invite link'));
       } catch (error) {
         console.error('Drawing the QR code failed', error);
         code.replaceChildren();

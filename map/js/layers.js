@@ -2,6 +2,7 @@
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute } from './route.js';
+import { noteOwner } from './share.js';
 import { el, formatAgo, formatClock, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
@@ -219,7 +220,7 @@ export function createNotesLayer(actions) {
         const title = note.text ? `${label}: ${note.text.slice(0, 80)}` : label;
         const marker = L.marker(note, { icon: badge(letters, note.kind === 'hazard' ? 'note pin-hazard' : 'note'), title, alt: title, zIndexOffset: 2500 });
         marker.bindPopup(() => el('div', { class: 'popup' }, el('strong', {}, label), note.text && el('div', { class: 'note-text' }, note.text),
-          el('span', { class: 'dim' }, `${note.shared ? `Team, by ${note.name}` : 'Only you'}, ${formatTime(note.at)}`), el('div', { class: 'actions' }, actions(note))));
+          el('span', { class: 'dim' }, note.fromLink ? noteOwner(note) : `${noteOwner(note)}, ${formatTime(note.at)}`), el('div', { class: 'actions' }, actions(note))));
         markers.set(note.id, marker);
         group.addLayer(marker);
       }
@@ -349,6 +350,21 @@ export function createImageryLayer(map) {
         }).addTo(map),
       };
       map.fitBounds(bounds);
+    },
+  };
+}
+
+/** One satellite picture of the area, under routes and markers. */
+export function createSceneLayer(map) {
+  let shown = null;
+  return {
+    get id() { return shown?.id ?? null; },
+    set(id, picture) {
+      if (shown) {
+        shown.layer.remove();
+        URL.revokeObjectURL(shown.url);
+      }
+      shown = id ? { id, url: picture.url, layer: L.imageOverlay(picture.url, picture.bounds, { pane: 'tilePane', zIndex: 3, attribution: 'Contains modified Copernicus Sentinel data' }).addTo(map) } : null;
     },
   };
 }

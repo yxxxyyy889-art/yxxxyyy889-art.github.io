@@ -1,19 +1,22 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGENDS, NOTE_KINDS, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGENDS, NOTE_KINDS, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import {
   assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, flowLabels, maintenancePopup, shipPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
-  createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
+  createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createSceneLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
-import { fetchArticles, fetchNature, fetchNews, fetchRadio, fetchScenes } from './media.js';
+import { fetchArticles, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes } from './media.js';
 import { clearStoredMaps, startOffline } from './offline.js';
 import { createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
-import { decodeRoute, encodeRoute, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
+import { notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
+import { drawScene } from './scene.js';
+import { readShare, writeShare } from './share.js';
+import { createShareDialog } from './share-dialog.js';
 import { fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
@@ -22,7 +25,6 @@ import { debounce, el, formatClock, formatDistance, parseCoordinates, store, val
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
-const MAX_LINK_POINTS = 200;
 const REFRESH_MS = 5 * 60 * 1000;
 
 // --- State: the address first, then what was used last, then defaults -----------------------------
@@ -63,14 +65,14 @@ const ON_DEMAND = {
   trains: { tab: 'roads', every: 15 * SECOND, wide: true, fetch: fetchTrains },
   ships: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchShips(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
-  news: { tab: 'news', fetch: (signal) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName) },
+  news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   radio: { tab: 'news', fetch: (signal) => fetchRadio(app.center, signal) },
   scenes: { tab: 'news', fetch: (signal) => fetchScenes(app.center, signal) },
   nature: { tab: 'news', fetch: (signal) => fetchNature(app.center, app.radius, signal) },
 };
 
 // Read before the first saveState(), which rewrites the address.
-const sharedRoute = decodeRoute(new URLSearchParams(location.hash.slice(1)).get('p') || '');
+const shared = readShare(location.hash);
 const invitedTo = secretFrom(location.hash);
 const savedZones = store.get('zones', null);
 const app = {
@@ -84,6 +86,10 @@ const app = {
   comparison: { state: 'idle', forecasts: [] },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
   mmlKey: store.get('mmlKey', ''),
+  linkNotes: shared.notes,
+  scene: { id: null, loading: null, error: null },
+  posts: noPosts(),
+  loadPosts,
   placeName: null,
   route: { points: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...store.get('route', {}) },
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
@@ -100,7 +106,7 @@ const app = {
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
-  allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
+  allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.linkNotes.map((note) => ({ ...note, shared: false, fromLink: true })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
   editNote, showNote, exportNotes, exportData, importData, sendArea, inviteLink, copyInvite, takeRoute,
   showPerson(person) {
     setLayer('team', true);
@@ -130,7 +136,8 @@ const app = {
     }
   },
   showRoutePoint: (point) => routeLayer.showPoint(point),
-  openCamera: createCameraViewer(),
+  openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
+  toggleScene, keepLinkNotes,
   toggleImage(image) {
     imagery.toggle(image);
     panel.render('imagery');
@@ -141,7 +148,20 @@ const app = {
     places.show(place.id);
   },
 };
-app.categories = new Set(ACTIVITIES[app.activity].places);
+app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
+const cameraViewer = createCameraViewer(() => openShare());
+const openShare = createShareDialog({
+  makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
+  offer: () => ({ route: app.route.points.length > 1 ? routeLength(app.route.points) : 0, notes: notesInView().length }),
+  async copy(link) {
+    try {
+      await navigator.clipboard.writeText(link);
+      flash('Link copied.');
+    } catch {
+      prompt('Copy this link', link);
+    }
+  },
+});
 app.teamwork = createTeamwork({
   changed: (what) => teamChanged(what),
   message: (item) => gotMessage(item),
@@ -182,6 +202,7 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
   $('radar-label').textContent = `${formatClock(time)}, ${state === 'error' ? 'no image' : `${ago} min ago`}`;
 });
 const routeLayer = createRouteLayer(map, (points) => setRoute(points));
+const sceneLayer = createSceneLayer(map);
 const flow = createLabelLayer(map, 'speed');
 const roads = createRoadLayer(map);
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
@@ -289,7 +310,7 @@ const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.
 function wake() {
   if (!settled || document.hidden) return;
   for (const [key, { tab, every }] of Object.entries(ON_DEMAND)) {
-    if (!app.layers.has(key) && !tabOpen(tab)) continue;
+    if (!app.layers.has(key) && !tabOpen(tab) && !waiting[key]) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -319,6 +340,7 @@ async function load(key, { quiet = false } = {}) {
     Object.assign(source, { state: 'error', error: error.message });
   }
   panel.renderSource(key);
+  showShared(key);
 }
 
 function setArea(center, radius = app.radius, name = null) {
@@ -340,6 +362,8 @@ function setArea(center, radius = app.radius, name = null) {
     app.sources[key].state = 'loading';
   });
   settled = false;
+  app.posts = noPosts();
+  clearScene();
   for (const [key, { wide }] of Object.entries(ON_DEMAND)) {
     if (wide) continue;
     requests[key]?.abort();
@@ -453,7 +477,16 @@ function dropNote(note) {
     keepNotes();
   }
 }
+function keepLinkNotes() {
+  app.notes = [...app.notes, ...app.linkNotes];
+  app.linkNotes = [];
+  keepNotes();
+}
 function noteActions(note) {
+  if (note.fromLink) {
+    const drop = () => { map.closePopup(); app.linkNotes = app.linkNotes.filter((other) => other.id !== note.id); };
+    return [act('Keep', () => { drop(); putNote({ ...note, id: null }, false); }), act('Hide', () => { drop(); notesChanged(); })];
+  }
   return [
     act('Edit', () => editNote(note)),
     note.shared && act('Keep a copy', () => { map.closePopup(); putNote({ ...note, id: null }, false); flash('Copied to your own notes.'); }),
@@ -631,6 +664,102 @@ function exportGpx() {
   download(`${name}.gpx`, 'application/gpx+xml', toGpx(app.route.points, name));
 }
 
+// --- Satellite picture of the area ------------------------------------------------------------------
+
+let sceneRequest;
+function clearScene() {
+  sceneRequest?.abort();
+  sceneLayer.set(null);
+  app.scene = { id: null, loading: null, error: null };
+}
+async function toggleScene(scene) {
+  const wasShown = app.scene.id === scene.id;
+  clearScene();
+  if (!wasShown) {
+    const { signal } = sceneRequest = new AbortController();
+    app.scene.loading = scene.id;
+    panel.render('images');
+    try {
+      const picture = await drawScene(scene, app.center, app.radius, signal);
+      if (signal.aborted) return URL.revokeObjectURL(picture.url);
+      sceneLayer.set(scene.id, picture);
+      app.scene = { id: scene.id, loading: null, error: null };
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error('Showing the satellite picture failed', error);
+      app.scene = { id: null, loading: null, error: error.message };
+    }
+  }
+  panel.render('images');
+}
+
+// --- Public posts: only when asked for ----------------------------------------------------------------
+
+function noPosts() { return { state: 'idle', name: null, list: [], error: null }; }
+async function loadPosts(name) {
+  const mine = app.posts = { ...noPosts(), state: 'loading', name };
+  panel.render('posts');
+  try {
+    mine.list = await fetchPosts(name);
+  } catch (error) {
+    mine.error = error.message;
+  }
+  mine.state = 'ready';
+  // Another area may have been chosen meanwhile.
+  if (app.posts === mine) panel.render('posts');
+}
+
+// --- Sharing the view -------------------------------------------------------------------------------
+
+const notesInView = () => app.notes.filter((note) => map.getBounds().contains([note.lat, note.lon]));
+function shareLink({ route = true, notes = false } = {}) {
+  const bounds = map.getBounds();
+  const tab = tabs.find((other) => other.getAttribute('aria-selected') === 'true').dataset.tab;
+  const usual = ACTIVITIES[app.activity].places;
+  const extras = writeShare({
+    view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
+    day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories],
+    camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, route: route ? app.route.points : [], notes: notes ? notesInView() : [],
+  });
+  return location.href + extras;
+}
+
+/** Things that can only be shown once their data has arrived. Each is tried once. */
+const waiting = { cameras: shared.camera, imagery: shared.image, scenes: shared.scene };
+function showShared(key) {
+  const wanted = waiting[key];
+  if (!wanted || app.sources[key].state !== 'ready') return;
+  waiting[key] = null;
+  const { data } = app.sources[key];
+  if (key === 'cameras') {
+    const camera = data.find((other) => other.presets.includes(wanted.preset));
+    if (camera) app.openCamera(camera, wanted.preset, wanted.time);
+    else flash('The camera in this link is not available now.');
+  }
+  if (key === 'imagery') {
+    const image = data.images.find((other) => other.id === wanted && other.tiles);
+    if (image) app.toggleImage(image);
+    if (shared.view) map.fitBounds(shared.view, { animate: false });
+  }
+  if (key === 'scenes') {
+    const scene = data.find((other) => other.id === wanted);
+    if (scene) toggleScene(scene);
+    else flash('The satellite picture in this link has been replaced by newer ones. See the News tab.');
+  }
+}
+
+/** Keeps a section in sight while the ones above it fill up, until somebody takes over. */
+function holdSection(tab, key) {
+  const section = panel.bodies[key]?.section;
+  const view = $(`view-${tab}`);
+  if (!section || !view.contains(section)) return;
+  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
+  const stop = () => watcher.disconnect();
+  watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, stop, { once: true, capture: true, passive: true }));
+  setTimeout(stop, 15000);
+}
+
 // --- Drone zones ----------------------------------------------------------------------------------
 
 async function importZones(file) {
@@ -781,15 +910,7 @@ function buildControls() {
       { timeout: 15000 },
     );
   });
-  $('share').addEventListener('click', async () => {
-    try {
-      const { points } = app.route;
-      await navigator.clipboard.writeText(shareLink());
-      flash(routeFitsLink() ? 'Link copied, with the route.' : points.length > 1 ? 'Link copied without the route, which is too long for a link. Export it as GPX instead.' : 'Link copied.');
-    } catch {
-      flash('Could not copy. The link is in the address bar.');
-    }
-  });
+  $('share').addEventListener('click', openShare);
 
   const results = $('results');
   const choose = (place) => {
@@ -825,9 +946,6 @@ function buildControls() {
   });
 }
 
-const routeFitsLink = () => app.route.points.length > 1 && app.route.points.length <= MAX_LINK_POINTS;
-const shareLink = () => location.href + (routeFitsLink() ? `&p=${encodeURIComponent(encodeRoute(app.route.points))}` : '');
-
 function setPanel(open) {
   if (open !== document.body.classList.contains('panel-hidden')) return;
   document.body.classList.toggle('panel-hidden', !open);
@@ -843,6 +961,7 @@ const showMapOnPhone = () => { if (matchMedia('(max-width: 760px)').matches) set
 
 app.player = createPlayer($('player'), () => panel.render('radio'));
 const panel = createPanel(app);
+panel.day = shared.day;
 const teamPanel = createTeamPanel(app, panel.bodies);
 buildControls();
 if (BASEMAPS[app.base].needsKey && !app.mmlKey) setBasemap('osm');
@@ -852,15 +971,22 @@ notesLayer.set(app.allNotes());
 teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
 Object.keys(NATIONAL).forEach((key) => load(key));
-setArea(app.center);
-if (sharedRoute.length) {
+setArea(app.center, app.radius, shared.name);
+if (shared.view) map.fitBounds(shared.view, { animate: false });
+if (shared.route.length) {
   const own = app.route.points.length > 1;
-  setRoute(sharedRoute, null, !own);
+  setRoute(shared.route, null, !own);
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
 } else setRoute(app.route.points);
 
-const lastTab = app.teamwork.invite ? 'team' : store.tab.get('tab');
+const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));
+if (shared.section && lastTab === shared.tab) holdSection(shared.tab, shared.section);
+if (shared.hidden) setPanel(false);
+if (app.linkNotes.length) {
+  setLayer('notes', true);
+  flash(`This link came with ${app.linkNotes.length} note${app.linkNotes.length > 1 ? 's' : ''}. Keep them on the Plan tab, or they are gone when you close the page.`);
+}
 app.teamwork.resume();
 startOffline((text) => setNotice('offline', text));
 

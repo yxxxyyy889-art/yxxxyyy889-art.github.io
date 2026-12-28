@@ -4,6 +4,7 @@ import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summar
 import { canWorkOffline, storedMaps } from './offline.js';
 import { createMoreSections } from './more-panel.js';
 import { renderProfile } from './profile.js';
+import { noteOwner } from './share.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
@@ -26,7 +27,7 @@ const LAYOUT = {
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['measured', 'Measured nearby']],
   roads: [['onmap'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
-  news: [['news', 'News'], ['images', 'Latest pictures'], ['radio', 'Radio']],
+  news: [['news', 'News'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
   plan: [['notes', 'Notes'], ['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
@@ -114,9 +115,9 @@ export function createPanel(app) {
     bodies.notes(list.length ? String(list.length) : '',
       list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
         linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
-        el('span', { class: 'dim' }, `${note.shared ? `Team, by ${note.name}` : 'Only you'}, ${formatTime(note.at)}, ${formatDistance(note.distance)} from the centre`)))),
+        el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
       hint('Click the map and choose “Add a note here”. Notes stay in this browser unless you share them with a team.'),
-      el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
+      el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
 
   function data() {
@@ -448,6 +449,15 @@ export function createPanel(app) {
   };
   return {
     bodies,
+    get day() { return selectedDay; },
+    set day(date) { selectedDay = date; },
+    /** Key of the section at the top of an open tab. */
+    sectionAt(tab) {
+      const view = document.getElementById(`view-${tab}`);
+      if (view.scrollTop < 20) return null;
+      const { top } = view.getBoundingClientRect();
+      return LAYOUT[tab].find(([key]) => bodies[key].section.getBoundingClientRect().bottom > top + 30)?.[0];
+    },
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),
     renderSource: (source) => uses[source]?.forEach((name) => renderers[name]()),
   };

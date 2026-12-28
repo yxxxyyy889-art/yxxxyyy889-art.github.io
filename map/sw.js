@@ -13,7 +13,7 @@ const PATIENCE = 8000;
 // tests/offline.test.mjs checks that this list is complete.
 const FILES = [
   './', './style.css', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png', './data/imagery.json',
-  ...['app', 'backup', 'camera', 'conditions', 'config', 'layers', 'live', 'log', 'media', 'more-panel', 'net', 'offline', 'panel', 'player', 'profile', 'radar', 'route', 'secret', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'util', 'zones'].map((name) => `./js/${name}.js`),
+  ...['app', 'backup', 'camera', 'conditions', 'config', 'layers', 'live', 'log', 'media', 'more-panel', 'net', 'offline', 'panel', 'player', 'profile', 'qr', 'radar', 'route', 'scene', 'secret', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'util', 'zones'].map((name) => `./js/${name}.js`),
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/markercluster/leaflet.markercluster.js', './vendor/markercluster/MarkerCluster.css',
   './vendor/peerjs/peerjs.min.js', './vendor/qrcode-generator/qrcode.js',
 ];
@@ -35,7 +35,8 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
-  if (request.method !== 'GET' || !url.protocol.startsWith('http')) return;
+  // A piece of a file must not be kept as if it were the whole file.
+  if (request.method !== 'GET' || request.headers.has('range') || !url.protocol.startsWith('http')) return;
   if (url.origin === location.origin) {
     if (request.url.startsWith(self.registration.scope)) event.respondWith(appFile(event));
   } else if (TILE_HOSTS.test(url.hostname) && (request.destination === 'image' || url.hostname === 's3.amazonaws.com')) event.respondWith(tile(event));
