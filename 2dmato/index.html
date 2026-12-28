@@ -62,7 +62,11 @@
       </div>
       <p id="note" role="status" hidden></p>
       <div class="columns">
-        <div id="settings"></div>
+        <div>
+          <div id="settings"></div>
+          <button id="more" aria-expanded="false" aria-controls="extra">More options</button>
+          <div id="extra" hidden></div>
+        </div>
         <div id="kitHome">
           <div id="kit">
             <div id="arsenal" role="group" aria-label="Weapons, up to five"></div>
@@ -79,11 +83,12 @@
         <div class="keys"><dt>1–5, Q E</dt><dd>Weapons</dd></div>
         <div><dt>Gamepad</dt><dd>Sticks walk and aim, right trigger shoots, left throws the rope, A jumps, X and Y change weapon</dd></div>
         <div><dt>Modes</dt><dd>First to the kills, last one with lives, or longest in the zone. Forever never ends: crates and dirt come back, and friends come and go.</dd></div>
+        <div><dt>Teams</dt><dd>Two teams, or people together against the bots. Shots go past your own team. Scores count together.</dd></div>
         <div><dt>Dirt</dt><dd>Push into it to dig. Rock stays.</dd></div>
         <div><dt>Rope</dt><dd>Flies where you aim. Up and down climbs, jumping lets go.</dd></div>
         <div><dt>Friends</dt><dd>Opens a room. Others scan the code or open the link, up to eight worms. The one who opened it has to stay.</dd></div>
         <div><dt>Own ground</dt><dd>Draw a level, and copy a link to it for others.</dd></div>
-        <div><dt>Crates</dt><dd><i class="crate" style="--c:#d8372c"></i>health <i class="crate" style="--c:#e5b64a"></i>reload <i class="crate" style="--c:#ff7a2b"></i>double damage <i class="crate" style="--c:#4fc3ff"></i>shield <i class="crate" style="--c:#b06bff"></i>another weapon, for one clip</dd></div>
+        <div><dt>Crates</dt><dd><i class="crate" style="--c:#d8372c"></i>health <i class="crate" style="--c:#e5b64a"></i>reload <i class="crate" style="--c:#ff7a2b"></i>double damage <i class="crate" style="--c:#4fc3ff"></i>shield <i class="crate" style="--c:#b06bff"></i>another weapon, for one clip <i class="crate" style="--c:#7cc04f"></i>quick legs <i class="crate" style="--c:#ff6fae"></i>shoots and reloads twice as fast <i class="crate" style="--c:#5d6670"></i>hidden from others</dd></div>
       </dl>
       <footer>
         <a href="../">Front page</a>
@@ -165,6 +170,7 @@
         <button data-do="clear">Empty</button>
         <button data-do="solid">Full</button>
         <button data-do="color">Color</button>
+        <button data-do="scale">Size M</button>
       </div>
       <input class="text" maxlength="24" placeholder="Name of the level" aria-label="Name of the level" enterkeyhint="done">
       <div class="row">

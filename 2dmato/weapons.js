@@ -27,7 +27,19 @@ export const WEAPONS = {
   nuke: { name: 'Nuke', about: 'Slow, and best far away', speed: 1.2, push: .02, top: 2.3, blast: 38, dmg: 115, grav: .004, life: 400, clip: 1, wait: 60, load: 720, kick: .8, look: 'nuke', sound: 'whoosh', smoke: 1 },
   trap: { name: 'Booby trap', about: 'Looks like a health crate', speed: 1.3, bounce: 0, blast: 16, dmg: 62, grav: .045, near: 8, arm: 50, fuse: 3600, clip: 2, wait: 40, load: 300, look: 'trap', sound: 'throw', reach: 55 },
   blower: { name: 'Air cannon', about: 'Pushes worms, and you too', speed: 4.2, count: 5, spread: .2, hit: .8, shove: .32, grav: 0, life: 26, clip: 8, wait: 16, load: 120, kick: 1.5, look: 'puff', sound: 'whoosh', reach: 0 },
-  drill: { name: 'Drill', about: 'Tunnels in a blink', speed: 5, drill: 6, hit: 12, grav: 0, life: 13, clip: 6, wait: 12, load: 110, look: 'drill', sound: 'saw', reach: 0 }
+  drill: { name: 'Drill', about: 'Tunnels in a blink', speed: 5, drill: 6, hit: 12, grav: 0, life: 13, clip: 6, wait: 12, load: 110, look: 'drill', sound: 'saw', reach: 0 },
+  swarm: { name: 'Swarm', about: 'Six small rockets at once', speed: 1.5, count: 6, spread: .4, push: .06, top: 3.3, turn: .03, blast: 6, dmg: 13, grav: 0, life: 190, clip: 2, wait: 55, load: 250, kick: .4, look: 'mini', sound: 'whoosh' },
+  flak: { name: 'Flak', about: 'Bursts next to a worm', speed: 4.4, spread: .03, near: 17, arm: 7, blast: 7, dmg: 15, grav: .004, life: 60, split: ['shard', 10], clip: 4, wait: 28, load: 190, kick: .3, look: 'flak', sound: 'bang', reach: 180 },
+  banana: { name: 'Banana bomb', about: 'Five more come out of it', speed: 3, bounce: .6, blast: 14, dmg: 40, grav: .045, fuse: 135, split: ['slice', 5], clip: 1, wait: 50, load: 430, look: 'banana', sound: 'throw' },
+  buster: { name: 'Bunker buster', about: 'Digs in, then blows', speed: 2, push: .08, top: 4.2, bore: 15, blast: 19, dmg: 58, grav: 0, life: 260, clip: 2, wait: 45, load: 240, kick: .5, look: 'buster', sound: 'whoosh', smoke: 1 },
+  lightning: { name: 'Lightning', about: 'Jumps from worm to worm', beam: 125, bolt: 65, hit: 10, clip: 10, wait: 14, load: 190, look: 'beam', sound: 'bolt', reach: 115 },
+  freeze: { name: 'Ice gun', about: 'Slows worms down', speed: 3.8, spread: .05, hit: 5, cold: 200, dig: 1, grav: .006, life: 80, clip: 10, wait: 12, load: 170, look: 'ice', sound: 'ice', reach: 150 },
+  gas: { name: 'Gas grenade', about: 'Leaves a cloud that bites', speed: 2.8, bounce: .2, touch: true, blast: 4, dmg: 5, grav: .045, fuse: 65, split: ['fume', 16], clip: 2, wait: 45, load: 270, look: 'gas', sound: 'throw', reach: 140 },
+  blink: { name: 'Blink', about: 'Puts you where it lands', speed: 5.5, blink: true, grav: .015, life: 42, clip: 3, wait: 30, load: 210, look: 'blink', sound: 'plasma', reach: 0 },
+  harpoon: { name: 'Harpoon', about: 'Drags a worm to you', speed: 7, hit: 20, shove: -.42, dig: 1, grav: .008, life: 32, clip: 3, wait: 36, load: 160, look: 'harpoon', sound: 'throw', reach: 170 },
+  leech: { name: 'Leech gun', about: 'Heals you as it hurts', speed: 4.4, spread: .05, hit: 6, heal: .6, dig: 1, grav: 0, life: 38, clip: 16, wait: 9, load: 200, look: 'leech', sound: 'plasma', reach: 130 },
+  turret: { name: 'Turret', about: 'Shoots by itself for a while', speed: 1.4, bounce: 0, sentry: 120, arm: 40, fuse: 900, blast: 6, dmg: 9, grav: .045, clip: 1, wait: 40, load: 620, look: 'turret', sound: 'throw', reach: 110 },
+  frog: { name: 'Frog', about: 'Hops to a worm and blows', speed: 2, bounce: 0, leap: 18, near: 9, arm: 45, blast: 17, dmg: 54, grav: .045, fuse: 460, clip: 1, wait: 45, load: 360, look: 'frog', sound: 'croak', reach: 150 }
 }
 
 // What other weapons let go of. Nobody can pick these.
@@ -35,12 +47,20 @@ export const PARTS = {
   bomblet: { speed: 1.7, bounce: .35, blast: 9, dmg: 20, grav: .045, fuse: 55, look: 'bomblet' },
   spark: { speed: .5, hit: 7, dig: 2.5, grav: .035, life: 130, look: 'spark' },
   spike: { speed: 3.6, all: true, hit: 11, dig: 1.5, grav: .02, life: 60, look: 'long' },
-  fire: { speed: 1.5, hit: 1.6, grav: .03, life: 170, look: 'flame' }
+  fire: { speed: 1.5, hit: 1.6, grav: .03, life: 170, look: 'flame' },
+  shard: { speed: 3, all: true, hit: 5, dig: 1, grav: .01, life: 18, look: 'spark' },
+  slice: { speed: 2.5, bounce: .6, blast: 14, dmg: 33, grav: .045, fuse: 78, look: 'banana' },
+  fume: { speed: .75, all: true, cloud: 9, hit: 1.1, grav: 0, life: 300, look: 'fume' },
+  slug: { speed: 5, hit: 5, dig: 1, grav: 0, life: 36, look: 'shot' }
 }
 PARTS.bomblet.from = 'cluster'
 PARTS.spark.from = 'dripper'
 PARTS.spike.from = 'spikes'
 PARTS.fire.from = 'napalm'
+PARTS.shard.from = 'flak'
+PARTS.slice.from = 'banana'
+PARTS.fume.from = 'gas'
+PARTS.slug.from = 'turret'
 
 for (const all of [WEAPONS, PARTS]) for (const [key, d] of Object.entries(all)) {
   d.key = key

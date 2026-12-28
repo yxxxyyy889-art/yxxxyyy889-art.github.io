@@ -1,7 +1,8 @@
 // The computer's worms. They use the same inputs as a player.
-import { W, H, ROCK, AIR, ZONE, turn } from './shared.js'
+import { ROCK, AIR, ZONE, turn } from './shared.js'
 
-const CELL = 8, CW = W / CELL, CH = H / CELL
+const CELL = 8
+const wide = g => Math.ceil(g.w / CELL), high = g => Math.ceil(g.h / CELL)
 const rand = (a, b) => a + Math.random() * (b - a)
 // How fast they turn, how far they miss, how readily they shoot.
 const LEVELS = [
@@ -13,11 +14,11 @@ const LEVELS = [
 // What it takes to get through each square: dirt is slow, rock is closed.
 function costs(g) {
   if (g.map && g.tick - g.map.at < 45) return g.map.cost
-  const cost = new Uint8Array(CW * CH)
+  const CW = wide(g), CH = high(g), cost = new Uint8Array(CW * CH)
   for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CW; cx++) {
     let dirt = 0, rock = 0
     for (let y = 1; y < CELL; y += 2) for (let x = 1; x < CELL; x += 2) {
-      const c = g.cells[(cy * CELL + y) * W + cx * CELL + x]
+      const c = g.cells[(cy * CELL + y) * g.w + cx * CELL + x]
       if (c === ROCK) rock++
       else if (c !== AIR) dirt++
     }
@@ -29,7 +30,7 @@ function costs(g) {
 
 // Distances to a point from everywhere, going around rocks.
 function field(g, x, y) {
-  const cost = costs(g), dist = new Uint16Array(CW * CH).fill(65535)
+  const CW = wide(g), CH = high(g), cost = costs(g), dist = new Uint16Array(CW * CH).fill(65535)
   const start = Math.min(CH - 1, y / CELL | 0) * CW + Math.min(CW - 1, x / CELL | 0)
   dist[start] = 0
   const rings = [[start]]
@@ -46,7 +47,8 @@ function field(g, x, y) {
 }
 
 // A few squares down the way to the target.
-function ahead(w, dist) {
+function ahead(w, dist, g) {
+  const CW = wide(g), CH = high(g)
   let c = (w.y / CELL | 0) * CW + (w.x / CELL | 0)
   for (let k = 0; k < 4 && dist[c]; k++) {
     let best = c
@@ -66,8 +68,8 @@ const pick = list => { const a = [...list]; return a[Math.random() * a.length | 
 
 // A crate worth a detour. A trap looks just the same to a bot.
 function wish(w, g) {
-  const crates = [...g.crates.filter(c => c.kind !== 'ammo' && (c.kind !== 'health' || w.hp < 60)), ...g.shots.filter(s => s.def.look === 'trap' && s.owner !== w && w.hp < 60)]
-  let best = null, near = w.hp < 60 ? 230 : 130
+  const crates = [...g.crates.filter(c => c.kind !== 'ammo' && (c.kind !== 'health' || w.hp < g.full * .6)), ...g.shots.filter(s => s.def.look === 'trap' && s.owner !== w && !g.pals(s.owner, w) && w.hp < g.full * .6)]
+  let best = null, near = w.hp < g.full * .6 ? 230 : 130
   for (const c of crates) { const d = Math.hypot(c.x - w.x, c.y - w.y); if (d < near) { near = d; best = c } }
   return best
 }
@@ -81,9 +83,12 @@ export function think(w, g) {
   let t = null, near = Infinity
   for (const o of g.worms) {
     const d = Math.hypot(o.x - w.x, o.y - w.y)
-    if (o !== w && !o.dead && d < near) { near = d; t = o }
+    // Whoever can't be seen is found only up close.
+    if (o !== w && !g.pals(o, w) && !o.dead && d < near && (!o.ghost || d < 45)) { near = d; t = o }
   }
-  if (!t) return
+  // With nobody to fight there is still the zone.
+  if (!t && !g.zone) return
+  t ??= { x: g.zone.x, y: g.zone.y, vx: 0, vy: 0 }
 
   ai.mood = (ai.mood ?? 0) - 1
   if (ai.mood <= 0) { ai.mood = rand(35, 90); ai.side = Math.random() < .5 ? -1 : 1; ai.slip = rand(-1, 1) * level.miss; ai.eager = Math.random() < level.trigger }
@@ -105,7 +110,7 @@ export function think(w, g) {
   if (fight) {
     // Ahead of a moving target, and above it for what falls.
     const time = d.beam ? 0 : near / (d.top ? d.top * .8 : d.speed)
-    const x = t.x + t.vx * time * .8, y = t.y + (t.ground ? 0 : t.vy * time * .4) - .5 * (d.grav ?? 0) * time * time
+    const x = t.x + t.vx * time * .8, y = t.y + (t.ground ? 0 : t.vy * time * .4) - .5 * (d.grav ?? 0) * g.rules.gravity * time * time
     const want = Math.atan2(y - w.y, x - w.x) + ai.slip
     i.aim = w.aim + Math.max(-level.turn, Math.min(level.turn, turn(w.aim, want)))
     i.fire = ai.eager && !risky(d) && Math.abs(turn(i.aim, want)) < .12
@@ -119,11 +124,11 @@ export function think(w, g) {
   }
 
   if (zone && away < 12) return
-  if (!ai.dist || g.tick % 30 === w.id * 5) {
+  if (!ai.dist || g.tick % 30 === w.id * 5 % 30) {
     const to = wish(w, g) ?? (zone && !(near < 90) ? zone : t)
     ai.dist = field(g, to.x, to.y)
   }
-  const to = ahead(w, ai.dist), dx = to.x - w.x, dy = to.y - w.y
+  const to = ahead(w, ai.dist, g), dx = to.x - w.x, dy = to.y - w.y
   if (ai.stuck > 1) {
     // Something is in the way: try anything for a while.
     if (w.rope?.on && ai.mood < 5) i.rope = 1
