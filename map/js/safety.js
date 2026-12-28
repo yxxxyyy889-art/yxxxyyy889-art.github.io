@@ -1,6 +1,7 @@
 // What helps when something goes wrong, and what might: rescue and health points, lightning, radiation, earthquakes.
 import { savedPlaces } from './packs.js';
 import { FMI_WFS, PRIVATE_COFFEE, askMap, parseCoverage, readStations } from './sources.js';
+import { isCovered } from './nordic.js';
 import { boxAround, distance, fetchJson, fetchText, formatClock, formatDistance, inFinland, safeUrl, store, validPoint } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
@@ -101,7 +102,8 @@ export async function fetchLightning(center, signal) {
 // --- Radiation, from the Radiation and Nuclear Safety Authority (STUK) --------------------------------
 
 /** Microsieverts an hour: what is usual in Finland, and when STUK's network raises an alarm by itself. */
-export const DOSE = { usual: [0.05, 0.3], alarm: 0.4 };
+/** µSv/h. At `alarm` a station of STUK reports, which is far from dangerous; `avoid` and `shelter` are where people should stay in. */
+export const DOSE = { usual: [0.05, 0.3], alarm: 0.4, avoid: 10, shelter: 100 };
 export const normalizeRadiation = (xml) => readStations(xml, { DR_PT10M_avg: 'dose' }, 'Radiation station').filter((s) => Number.isFinite(s.dose));
 export const fetchRadiation = async (signal) => normalizeRadiation(await fetchText(`${FMI_WFS}stuk::observations::external-radiation::latest::multipointcoverage`, { signal }));
 
@@ -123,6 +125,7 @@ export async function fetchQuakes(center, signal) {
 /** Rules of thumb, for the next 24 hours. Edit freely. */
 const LIMITS = { gust: 20, cold: -20, hot: 27, rain: 7, visibility: 500 };
 const NEAR_STROKES = 50000;
+const OVERHEAD = 10000; // close enough for the next stroke to be here
 /** A dose rate measured longer ago than this says nothing about now. */
 const OLD_DOSE_MS = 3 * 3600000;
 /** Whether every station has been silent for so long that the readings cannot be trusted. */
@@ -139,28 +142,42 @@ export function findHazards({ hours = [], strokes = [], radiation = [], quakes =
     const hit = coming.filter((h) => Number.isFinite(h[key]) && over(h[key]));
     if (hit.length) found.push({ id, kind, level, title: title(worst(...hit.map((h) => h[key]))), text: 'From the forecast for the centre of the area, for the next 24 hours.', from: hit[0].t, until: hit.at(-1).t + 3600000 });
   };
-  forecast('gust', 'wind', 1, 'gust', (v) => v >= LIMITS.gust, Math.max, (v) => `Gusts up to ${Math.round(v)} m/s`);
+  // Where an institute warns of wind and rain, its warning is the one that counts.
+  const own = isCovered(center) ? 0 : 1;
+  forecast('gust', 'wind', own, 'gust', (v) => v >= LIMITS.gust, Math.max, (v) => `Gusts up to ${Math.round(v)} m/s`);
   forecast('cold', 'cold', 0, 'temp', (v) => v <= LIMITS.cold, Math.min, (v) => `Cold, down to ${Math.round(v)} °C`);
   forecast('hot', 'heat', 0, 'temp', (v) => v >= LIMITS.hot, Math.max, (v) => `Hot, up to ${Math.round(v)} °C`);
-  forecast('rain', 'rain', 1, 'rain', (v) => v >= LIMITS.rain, Math.max, (v) => `Heavy rain, up to ${Math.round(v)} mm in an hour`);
+  forecast('rain', 'rain', own, 'rain', (v) => v >= LIMITS.rain, Math.max, (v) => `Heavy rain, up to ${Math.round(v)} mm in an hour`);
   forecast('fog', 'weather', 0, 'visibility', (v) => v <= LIMITS.visibility, Math.min, (v) => `Fog, visibility down to ${Math.round(v / 50) * 50} m`);
   const close = strokes.map((s) => ({ ...s, distance: distance(center, s) })).filter((s) => s.distance <= NEAR_STROKES);
   if (close.length) {
     const last = Math.max(...close.map((s) => s.time));
     const nearest = close.reduce((a, b) => (b.distance < a.distance ? b : a));
     const fresh = now - last < 3600000;
+    const over = close.some((s) => s.distance <= OVERHEAD && now - s.time < 1800000);
     found.push({
-      id: 'lightning', kind: 'lightning', level: fresh ? 2 : 0, title: `Lightning ${fresh ? '' : 'earlier '}within ${NEAR_STROKES / 1000} km`,
+      id: 'lightning', kind: 'lightning', level: over ? 2 : fresh ? 1 : 0, title: `Lightning ${fresh ? '' : 'earlier '}within ${(over ? OVERHEAD : NEAR_STROKES) / 1000} km`,
       text: `${close.length} ${close.length === 1 ? 'stroke' : 'strokes'} in the last ${LIGHTNING.hours} hours. The last one was at ${formatClock(last)}, the closest one ${formatDistance(nearest.distance)} away.`, ...(!fresh && { from: last, past: true }),
     });
   }
   const high = radiation.filter((s) => s.dose >= DOSE.alarm && now - s.time < OLD_DOSE_MS && distance(center, s) <= 100000).sort((a, b) => b.dose - a.dose);
   if (high.length) {
-    found.push({ id: 'radiation', kind: 'radiation', level: 3, title: 'Radiation above the alarm level',
-      text: `${high.slice(0, 3).map((s) => `${s.name} ${s.dose.toFixed(2)} µSv/h`).join(', ')}${high.length > 3 ? ` and ${high.length - 3} more` : ''}. Usual is up to ${DOSE.usual[1]}. Check stuk.fi for what the authorities say.` });
+    // One station alone is more often a fault or a source nearby than a cloud over the country.
+    const at = (dose) => high.filter((s) => s.dose >= dose).length;
+    const level = at(DOSE.shelter) > 1 ? 4 : at(DOSE.avoid) ? 3 : high.length > 1 ? 1 : 0;
+    found.push({
+      id: 'radiation', kind: 'radiation', level, title: ['Radiation reading above usual', 'Radiation above usual', '', 'High radiation', 'Dangerous radiation'][level],
+      text: `${high.slice(0, 3).map((s) => `${s.name} ${s.dose.toFixed(2)} µSv/h`).join(', ')}${high.length > 3 ? ` and ${high.length - 3} more` : ''}. ${level < 3 ? `Usual is up to ${DOSE.usual[1]}. This is far below what is dangerous.` : high.length === 1 ? 'Only one station reports this, so it can be a fault.' : ''}`,
+      advice: level === 4 ? 'Go indoors. Close the windows and doors and turn off the ventilation. Listen to the radio, and take iodine tablets only when the authorities say so.' : level === 3 ? 'Stay indoors if you can, and check stuk.fi for what the authorities say.' : undefined,
+    });
   }
+  // Under 4 is felt at most, from 5 on things break, and from 6 on buildings.
   const shaken = quakes.find((q) => now - q.time < 7 * 86400000 && (q.distance < 100000 || q.magnitude >= 5.5));
-  if (shaken) found.push({ id: `quake-${shaken.id}`, kind: 'quake', level: shaken.magnitude >= 5.5 && now - shaken.time < 86400000 ? 2 : 0, title: `Earthquake, magnitude ${shaken.magnitude.toFixed(1)}`, text: `${shaken.place}, ${formatDistance(shaken.distance)} away.`, from: shaken.time, past: true });
+  if (shaken) {
+    const [near, day] = [shaken.distance < 100000, now - shaken.time < 86400000];
+    const level = !day ? 0 : !near ? (shaken.magnitude >= 6.5 ? 1 : 0) : shaken.magnitude >= 6 ? 4 : shaken.magnitude >= 5 ? 3 : shaken.magnitude >= 4 ? 1 : 0;
+    found.push({ id: `quake-${shaken.id}`, kind: 'quake', level, title: `Earthquake, magnitude ${shaken.magnitude.toFixed(1)}`, text: `${shaken.place}, ${formatDistance(shaken.distance)} away.`, from: shaken.time, past: true });
+  }
   return found;
 }
 

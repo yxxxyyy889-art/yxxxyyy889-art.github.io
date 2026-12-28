@@ -34,7 +34,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
       main.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', choose),
       ready && known && days(),
-      minor.length > 0 && [el('h3', {}, `Less important (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
+      minor.length > 0 && [el('h3', {}, `Good to know (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
       checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
       !isCovered(app.center) && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden and Norway only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead());
@@ -114,11 +114,11 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const [first, ...rest] = near(app.sources.radiation.data, NEAR_RADIATION).slice(0, 3);
     if (!first) return bodies.radiation('', hint('No radiation station within 100 km.'));
     const all = [first, ...rest];
-    const level = all.some((s) => s.dose >= DOSE.alarm) ? 'above the alarm level' : all.every((s) => s.dose <= DOSE.usual[1]) ? 'usual' : 'higher than usual';
+    const level = all.some((s) => s.dose >= DOSE.shelter) ? 'dangerous' : all.some((s) => s.dose >= DOSE.avoid) ? 'high' : all.every((s) => s.dose <= DOSE.usual[1]) ? 'usual' : 'higher than usual';
     return bodies.radiation(level,
       el('ul', { class: 'rows' }, all.map((s) => row(linkButton(s.name, () => app.focus(s)), el('span', {}, `${s.dose.toFixed(2)} µSv/h`), `${formatDistance(s.distance)}, ${formatTime(s.time)}`))),
       el('div', { class: 'actions' }, onMap('radiation')),
-      hint(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual, and the network raises an alarm at ${DOSE.alarm}. Rain and snow can lift it for a while. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
+      hint(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual. Rain and snow can lift it for a while. A station reports itself at ${DOSE.alarm}, which is not dangerous. Staying indoors is advised from ${DOSE.avoid} and needed from ${DOSE.shelter}. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
   }
 
   function quakes() {

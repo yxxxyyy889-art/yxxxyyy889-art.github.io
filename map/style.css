@@ -168,9 +168,9 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 .hours td:not(:last-child) { white-space: nowrap; }
 .hours thead th { position: sticky; top: 0; background: #20242d; }
 .top { font-weight: 700; background: rgba(110, 231, 160, 0.12); }
-.level-0 { color: var(--good); }
-.level-1 { color: var(--marginal); }
-.level-2 { color: var(--poor); }
+.fit-0 { color: var(--good); }
+.fit-1 { color: var(--marginal); }
+.fit-2 { color: var(--poor); }
 
 .thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
 .thumb { color: var(--text); text-decoration: none; display: grid; align-content: start; gap: 2px; padding: 4px; background: var(--field-bg); border: 1px solid var(--border-inner); font-size: 11px; text-align: left; }
@@ -431,7 +431,7 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 
 /* Following a route on the move. */
 #follow-bar { border-color: #2f80ff; max-width: 560px; }
-#follow-bar.off-route { border-color: #ff6b5e; background: #3a1614; }
+#follow-bar.off-route { border-color: #facc15; }
 .follow-turn { flex-basis: 100%; font-size: 19px; }
 .follow-turn:empty { display: none; }
 .follow-main { font-size: 17px; font-variant-numeric: tabular-nums; }
@@ -488,9 +488,28 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 /* Alerts: the colour is always next to its name. */
 .level { display: inline-block; flex: none; min-width: 52px; padding: 1px 6px; font-size: 11px; font-weight: 700; text-align: center; }
 .level-0 { background: #3a4353; color: #e2e6ee; }
-.level-1 { background: #facc15; color: #14171d; }
-.level-2 { background: #fb923c; color: #14171d; }
-.level-3 { background: #b3261e; color: #fff; }
+.level-1 { background: #2c4a75; color: #fff; }
+.level-2 { background: #facc15; color: #14171d; }
+.level-3 { background: #fb923c; color: #14171d; }
+.level-4 { background: #b3261e; color: #fff; }
+/* The bar itself stays calm: only its first word has the colour. It turns red as a whole for Extreme alone. */
+.alert-bar[class*="level-"]:not(.level-4) { background: var(--box-bg); color: var(--text); }
+.alert-bar.level-3 { box-shadow: inset 4px 0 0 #fb923c; }
+.alert-bar b.level { padding: 1px 7px; }
+.watch-band[class*="level-"]:not(.level-4):not(.silent) { background: var(--box-bg); color: var(--text); border: 1px solid var(--border); border-left: 8px solid #2c4a75; }
+.watch-band.level-2:not(.silent) { border-left-color: #facc15 !important; }
+.watch-band.level-3:not(.silent) { border-left-color: #fb923c !important; }
+.extreme { width: min(520px, calc(100vw - 20px)); padding: 0; background: #7d1812; border: 3px solid #fff; color: #fff; }
+.extreme::backdrop { background: rgba(0, 0, 0, .75); }
+.extreme > div { padding: 16px; }
+.extreme h2 { margin: 4px 0 10px; font-size: 25px; }
+.extreme p { margin: 8px 0; font-size: 15px; }
+.extreme .extreme-word { font-weight: 700; }
+.extreme .extreme-do { font-size: 20px; font-weight: 700; line-height: 1.35; }
+.extreme-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.extreme-buttons .btn { flex: 1 1 140px; min-height: 48px; font-size: 15px; font-weight: 700; }
+.extreme .hint { color: #fff; font-size: 13px; }
+
 .alert-bar { display: flex; border-bottom: 1px solid var(--border); font-size: 13px; }
 .alert-bar:not([class*="level-"]) { background: var(--box-bg); color: var(--text-muted); }
 .alert-bar.failed { background: #4a2a12; color: #ffd9b8; }

@@ -4,8 +4,9 @@ import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
-import { LEVELS, atPlaces, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
+import { createPopup } from './popup.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
@@ -602,7 +603,7 @@ const updateAlerts = debounce(() => {
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
   // The open area may be a saved one: that one is "here".
   const places = app.saved.filter((area) => distance(area, app.center) > 1000);
-  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own], places, known), app.center, app.radius, known));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
   const alerts = joinAlerts(all);
   const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
   const times = partsFor(app.center).map((key) => official?.parts[key]?.time);
@@ -613,6 +614,7 @@ const updateAlerts = debounce(() => {
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
+  if (!watch.showing) popup.show(extreme(all));
   if (app.layers.has('warnings')) drawWarnings();
   panel.render('hazards', 'glance', 'saved');
   watch.update();
@@ -623,12 +625,12 @@ function drawAlertBar() {
   const bar = $('alert-bar');
   bar.className = `alert-bar ${head.level == null ? (head.failed ? 'failed' : '') : `level-${head.level}`}`;
   $('alert-open').replaceChildren(...[
-    head.level != null && el('b', {}, LEVELS[head.level].name), el('span', { class: 'alert-text' }, head.text), head.more > 0 && el('span', { class: 'alert-count' }, `+${head.more} more`),
+    head.level != null && el('b', { class: head.level < 4 ? `level level-${head.level}` : null }, LEVELS[head.level].name), el('span', { class: 'alert-text' }, head.text), head.more > 0 && el('span', { class: 'alert-count' }, `+${head.more} more`),
     head.saved && el('span', { class: `alert-saved level-${head.saved.level}` }, `${LEVELS[head.saved.level].name}: ${head.saved.name}`),
     head.level != null && head.failed && el('b', { class: 'alert-count' }, app.watching.checked ? `Old: read ${formatTime(app.watching.checked)}` : 'Not all read'),
   ].filter(Boolean));
 }
-const drawWarnings = () => warnings.set(regionLevels(app.watching.all), known, app.watching.all.filter((a) => a.point && a.kind !== 'accident'), app.watching.all.filter((a) => a.outline && a.level > 0 && !(a.from > Date.now() + 24 * 3600000)));
+const drawWarnings = () => warnings.set(regionLevels(app.watching.all), known, app.watching.all.filter((a) => a.point && a.kind !== 'accident'), app.watching.all.filter((a) => a.outline && (a.level > 0 || a.grade > 0) && !(a.from > Date.now() + 24 * 3600000)));
 
 /** Reads everything urgent again now. */
 function checkAlerts() {
@@ -647,6 +649,11 @@ function showAlert(alert) {
   const points = [alert.outline, ...alert.regions.map((id) => known?.get(id)?.geometry)].flatMap((shape) => shape?.coordinates.flat(2) || []).map(([lon, lat]) => [lat, lon]);
   map.fitBounds(points.length ? points : FINLAND);
 }
+/** Danger to life comes up by itself, once. Everything less waits in the bar. */
+const popup = createPopup({
+  emergency: () => app.openEmergency(),
+  details(alert) { app.openAlerts.add(alert.id); app.openAlerts.add(joinAlerts(app.watching.all).find((a) => a.kind === alert.kind)?.id); openAlertsNow(); },
+});
 const watch = createWatch({
   read: () => app.watching,
   area: () => app,
@@ -1215,7 +1222,7 @@ function thingsAround() {
     ...of('note', app.allNotes(), (note) => ({ name: note.text?.slice(0, 40) || NOTE_KINDS[note.kind].label, note: NOTE_KINDS[note.kind].label })),
     ...[...(app.teamwork.team?.people.values() || [])].filter((person) => person.place).map((person) => ({ kind: 'person', id: `person|${person.id}`, name: person.name, note: `Seen ${formatClock(person.place.time)}`, lat: person.place.lat, lon: person.place.lon })),
     ...app.watching.alerts.filter((alert) => alert.point).map((alert) => ({ kind: 'alert', id: `alert|${alert.id}`, name: alert.title, note: LEVELS[alert.level].name, lat: alert.point.lat, lon: alert.point.lon, urgent: alert.level >= 2 })),
-    ...(app.sources.lightning.data?.strokes || []).filter((stroke) => Date.now() - stroke.time < 3600000).slice(0, 20).map((stroke, i) => ({ kind: 'alert', id: `stroke|${i}|${stroke.time}`, name: 'Lightning', note: `Struck ${formatClock(stroke.time)}`, lat: stroke.lat, lon: stroke.lon, urgent: true })),
+    ...(app.sources.lightning.data || []).filter((stroke) => Date.now() - stroke.time < 3600000).slice(0, 20).map((stroke, i) => ({ kind: 'alert', id: `stroke|${i}|${stroke.time}`, name: 'Lightning', note: `Struck ${formatClock(stroke.time)}`, lat: stroke.lat, lon: stroke.lon, urgent: true })),
   ];
 }
 const look = createLook({
@@ -1861,7 +1868,7 @@ function buildControls() {
 
 /** From the bar: the worst alert of here, opened, and on a phone nothing else on the screen. */
 function openAlertsNow() {
-  const worst = app.watching.alerts.find((a) => a.here && a.level >= 2);
+  const worst = app.watching.alerts.find((a) => a.here && a.level >= 1);
   if (worst) app.openAlerts.add(worst.id);
   app.jump('safety', 'hazards');
   panel.render('hazards');

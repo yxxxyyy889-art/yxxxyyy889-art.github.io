@@ -210,7 +210,7 @@ export function createLabelLayer(map, kind = '', spacing = 46) {
 const TEMP_COLORS = [[-20, '#a855f7'], [-10, '#3b82f6'], [0, '#7dd3fc'], [10, '#4ade80'], [20, '#facc15'], [27, '#fb923c'], [Infinity, '#ef4444']];
 export const tempColor = (t) => TEMP_COLORS.find(([limit]) => t < limit)[1];
 const snowColor = (cm) => (cm < 1 ? '#8a93a3' : cm < 20 ? '#7dd3fc' : cm < 50 ? '#3b82f6' : '#a855f7');
-const windColor = (w) => (w < 5 ? '#4ade80' : w < 10 ? '#facc15' : w < 15 ? '#fb923c' : '#ef4444');
+const windColor = (w) => (w < 8 ? '#4ade80' : w < 14 ? '#facc15' : w < 21 ? '#fb923c' : '#ef4444');
 
 export function stationLabels(stations, metric) {
   return stations.filter((s) => Number.isFinite(s[metric])).map((s) => ({
@@ -318,7 +318,7 @@ export function createLightningLayer(map) {
   };
 }
 export const radiationLabels = (list) => list.map((s) => ({
-  lat: s.lat, lon: s.lon, title: `Radiation: ${s.name}`, label: s.dose.toFixed(2), color: s.dose >= DOSE.alarm ? '#ef4444' : s.dose > DOSE.usual[1] ? '#fb923c' : '#4ade80',
+  lat: s.lat, lon: s.lon, title: `Radiation: ${s.name}`, label: s.dose.toFixed(2), color: s.dose >= DOSE.avoid ? '#ef4444' : s.dose > DOSE.usual[1] ? '#fb923c' : '#4ade80',
   popup: () => popup(s.name, `${s.dose.toFixed(2)} µSv/h`, `Usual in Finland: ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)}`, `Measured ${formatTime(s.time)}`, 'Radiation and Nuclear Safety Authority (STUK)'),
 }));
 

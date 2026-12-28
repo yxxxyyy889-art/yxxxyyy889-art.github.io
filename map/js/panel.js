@@ -1,4 +1,5 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
+import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
@@ -173,7 +174,7 @@ export function createPanel(app) {
     const alertCount = () => {
       const { alerts, head } = app.watching;
       const here = alerts.filter((a) => a.here && a.level > 0);
-      if (here.length) return [here.length, `worst: ${head.level == null ? '' : ['', 'yellow', 'orange', 'red'][head.level]}`];
+      if (here.length) return [here.length, `worst: ${head.level == null ? '' : ALERT_LEVELS[head.level].name.toLowerCase()}`];
       return head.failed ? ['?', 'did not load'] : app.sources.warnings.data ? ['None', 'in the sources read'] : ['…', 'loading'];
     };
     const { points } = app.route;
@@ -302,7 +303,7 @@ export function createPanel(app) {
         el('tbody', {}, rows.map(({ area, days }) => el('tr', {}, el('th', { scope: 'row' }, area.name),
           days ? dates.map((date) => {
             const good = days.find((day) => day.date === date)?.good;
-            return el('td', { class: good > 0 && good === most(date) ? 'level-0 top' : null }, good == null ? '–' : String(good));
+            return el('td', { class: good > 0 && good === most(date) ? 'fit-0 top' : null }, good == null ? '–' : String(good));
           }) : el('td', { colspan: String(dates.length) }, 'did not load')))))),
       hint('The best area of each day is highlighted. Today counts only the hours that are left.'),
       button('Update', () => app.compareSaved()),
@@ -350,7 +351,7 @@ export function createPanel(app) {
         el('span', {}, `${day.min?.toFixed(0) ?? '–'}…${day.max?.toFixed(0) ?? '–'} °C`),
         el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
         el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`),
-        el('span', { class: day.good ? 'level-0' : 'level-2' }, `${day.good} good h`)))));
+        el('span', { class: day.good ? 'fit-0' : 'fit-2' }, `${day.good} good h`)))));
   }
 
   function conditions() {
@@ -373,7 +374,7 @@ export function createPanel(app) {
             el('td', {}, formatTemp(hour.temp)),
             el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} (${hour.gust?.toFixed(0) ?? '–'}) m/s` : '–'),
             el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'),
-            el('td', { class: `level-${level}` }, [LEVELS[level], ...reasons].join(', ')));
+            el('td', { class: `fit-${level}` }, [LEVELS[level], ...reasons].join(', ')));
         })))),
       hint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
   }

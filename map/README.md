@@ -90,7 +90,25 @@ One browser hosts and the others connect to it; when it goes, another takes over
 
 ## Alerts and watch mode
 
-`js/alerts.js` puts everything urgent into one list with the European colours (notice, yellow, orange, red): official warnings, disasters abroad, and what the page reads out of the forecast, lightning, radiation, earthquakes, solar storms and accidents. `weight()` decides what comes first: level, then whether it is here, then whether it is now. The bar at the top shows the worst alert for the area.
+`js/alerts.js` puts everything urgent into one list: official warnings, disasters abroad, and what the page reads out of the forecast, lightning, radiation, earthquakes, solar storms and accidents. `weight()` decides what comes first: level, then whether it is here, then whether it is now. The bar at the top shows the worst alert for the area.
+
+### How serious is it?
+
+Everything is on one scale of five, by what it can do to people here. The words are those of the international alert format (CAP).
+
+| Level | What is on it | What the page does |
+| --- | --- | --- |
+| Info | Yellow warnings of slippery roads, cold, heat, waves or fire weather, accidents, one raised radiation reading, solar storms up to G4 | In the list only |
+| Minor | Yellow warnings of wind, rain, snow, thunder or flood, orange ones of the kinds above, lightning within 50 km | A calm bar |
+| Moderate | Orange warnings, lightning within 10 km, a G5 solar storm, an orange disaster nearby | The bar with what to do, a chime in watch mode |
+| Severe | Red warnings of wind, rain, snow, thunder or flood, an earthquake of 5 nearby, radiation of 10 µSv/h | The same with a stronger alarm |
+| Extreme | A red disaster within 150 km, an earthquake of 6 nearby, radiation of 100 µSv/h on several stations | A window comes up by itself |
+
+- An official colour compares a warning with others of its own kind, so it is told on the card ("red warning, the highest of three colours") but does not decide the level alone. `WEIGHTS` in `js/alerts.js` holds what each kind comes to. Warnings at sea count in full when the activity is on the water
+- Red disasters far away are news, not an alarm (`GDACS_LEVELS`)
+- Radiation follows what the authority has said: a station reports itself at 0.4 µSv/h, staying indoors is advised from 10 and needed from 100. One station alone never makes it Extreme, because it can be broken
+- The page cannot read Finnish emergency warnings (vaaratiedote), so its silence never means that there is none
+
 
 - A source that does not answer keeps its last answer, with its time, and is named as not read. The page must never look as if all is well because something failed, so these sources are never answered from the offline cache.
 - `COVERED` in `js/nordic.js` is a rough outline of Finland, Sweden and Norway. Outside it the page never says "no official warnings", because it does not know. Inside, `partsFor()` tells which services must have answered first.

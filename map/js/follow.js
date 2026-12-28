@@ -130,7 +130,7 @@ function beep() {
     tone.frequency.setValueAtTime(440, audio.currentTime + 0.2);
     tone.stop(audio.currentTime + 0.45);
     tone.onended = () => audio.close();
-  } catch { /* No sound here; the bar turns red as well. */ }
+  } catch { /* No sound here; the bar changes as well. */ }
 }
 
 /**

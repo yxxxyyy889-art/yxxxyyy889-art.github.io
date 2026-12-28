@@ -1,5 +1,5 @@
 // One alert as a row that opens into everything known about it. Used on the Alerts tab and in watch mode.
-import { KINDS, LEVELS, placeText, regionNames, when } from './alerts.js';
+import { KINDS, LEVELS, adviceOn, gradeText, placeText, regionNames, when } from './alerts.js';
 import { newsLinks } from './media.js';
 import { el, formatTime } from './util.js';
 
@@ -13,13 +13,14 @@ export function alertCard(alert, { known, open, show, jump }) {
   const fact = (name, value) => value && el('p', {}, el('span', { class: 'dim' }, `${name}: `), value);
   const more = () => [
     // What to do comes first: somebody in a hurry may read no further.
-    kind.advice && el('p', { class: 'advice' }, kind.advice),
+    adviceOn(alert) && el('p', { class: 'advice' }, adviceOn(alert)),
     alert.text && el('p', {}, alert.text),
     el('div', { class: 'actions' },
       show && (alert.regions.length > 0 || alert.point || alert.outline) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),
       kind.section && !(kind.section[1] === 'hazards') && el('button', { type: 'button', class: 'btn', onclick: () => jump(...kind.section) }, 'More data')),
     alert.also?.length > 0 && el('ul', { class: 'rows' }, alert.also.toSorted((a, b) => a.from - b.from).map((other) => el('li', {}, `Also ${when(other)}`, other.text && el('span', { class: 'dim' }, other.text)))),
     fact('Level', `${LEVELS[alert.level].name}: ${LEVELS[alert.level].about}`),
+    alert.grade > 0 && fact('Official grade', gradeText(alert.grade)),
     Number.isFinite(alert.chance) && fact('Chance', `${alert.chance} %`),
     names.length > 0 && fact('Areas', names.join(', ')),
     alert.sent && fact('Sent', formatTime(alert.sent)),

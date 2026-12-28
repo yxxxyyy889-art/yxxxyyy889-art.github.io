@@ -100,7 +100,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
         el('tbody', {}, rows.map(({ time, at, hour, wind, level, reasons, lat, lon }) => el('tr', { onpointerenter: () => app.showRoutePoint({ lat, lon }), onpointerleave: () => app.showRoutePoint(null) },
           el('th', { scope: 'row' }, clock(time, offset, start)), el('td', {}, at ? formatDistance(at) : 'Start'), el('td', {}, formatTemp(hour.temp)),
           el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} m/s${wind && hour.wind >= 3 ? `, ${wind}` : ''}` : '–'),
-          el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'), el('td', { class: `level-${level}` }, [LEVELS[level], ...reasons].join(', ')))))))
+          el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'), el('td', { class: `fit-${level}` }, [LEVELS[level], ...reasons].join(', ')))))))
         : hint('The hourly forecast does not reach that far. Choose an earlier start.'),
       hint(`Read at ${places.length === 1 ? 'the middle of the route' : `${places.length} places along the route`}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), '.'),
     ].filter(Boolean));

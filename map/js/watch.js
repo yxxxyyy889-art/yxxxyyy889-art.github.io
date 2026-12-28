@@ -1,7 +1,7 @@
 // Watch mode: a plain full-screen view that keeps the screen on, checks again every two minutes and gives an
 // alarm when something new and serious enough appears.
-import { KINDS, LEVELS, isNow, when } from './alerts.js';
-import { alertCard, cannotRead } from './alert-list.js';
+import { LEVELS, adviceOn, isNow, when } from './alerts.js';
+import { alertCard, badge, cannotRead } from './alert-list.js';
 import { keepAwake } from './awake.js';
 import { watchPosition } from './position.js';
 import { distance, el, formatClock, store } from './util.js';
@@ -14,7 +14,7 @@ const FORGET_MS = 3600000;
 
 export const SCOPES = { here: 'my area', saved: 'my area and saved areas', finland: 'all of Finland' };
 /** Whether an alert is about the places the user wants to hear about. */
-const concerns = (a, scope, now) => a.here || a.unsure || now - a.hereAt < FORGET_MS || (scope !== 'here' && a.places?.length > 0) || (scope === 'finland' && (a.where !== 'abroad' || a.level === 3));
+const concerns = (a, scope, now) => a.here || a.unsure || now - a.hereAt < FORGET_MS || (scope !== 'here' && a.places?.length > 0) || (scope === 'finland' && (a.where !== 'abroad' || a.level >= 3));
 
 /**
  * Which alerts deserve an alarm. The institutes send the same warning again with new words and times, so an alert
@@ -45,14 +45,14 @@ export function quietSound(seconds = 4, rate = 8000) {
 }
 
 /** Beeps: [frequency, start, length] in seconds. */
-const TONES = [[], [[660, 0, 0.25], [660, 0.4, 0.25]], [[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]], Array.from({ length: 8 }, (_, i) => [i % 2 ? 700 : 1100, i * 0.3, 0.28])];
+const TONES = [[], [[660, 0, 0.2]], [[660, 0, 0.25], [660, 0.4, 0.25]], [[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]], Array.from({ length: 8 }, (_, i) => [i % 2 ? 700 : 1100, i * 0.3, 0.28])];
 
 /**
  * hooks: read() -> {all: every alert, alerts: the joined ones, known, head: {level, text, failed}, weather, checked, covered, unread: [text]},
  * area() -> {center, radius}, move(center), check() reads the sources again, changed(on), show(alert), jump(tab, section), emergency()
  */
 export function createWatch(hooks) {
-  const settings = { from: 1, scope: 'here', sound: true, notify: false, night: false, background: false, follow: false, ...store.get('watch', {}) };
+  const settings = { from: 2, scope: 'here', sound: true, notify: false, night: false, background: false, follow: false, ...store.get('watch', {}) };
   if (globalThis.Notification?.permission !== 'granted') settings.notify = false;
   const open = new Set();
   let on = false;
@@ -89,14 +89,14 @@ export function createWatch(hooks) {
 
   const options = el('details', { class: 'watch-options' }, el('summary', {}, 'Alarm settings'),
     el('div', { class: 'watch-form' },
-      choice('from', 'Alarm from level', [[1, 'Yellow'], [2, 'Orange'], [3, 'Red only']]),
+      choice('from', 'Alarm from level', LEVELS.slice(1).map(({ name }, i) => [i + 1, i === 3 ? `${name} only` : name])),
       choice('scope', 'For', Object.entries(SCOPES)),
       tick('follow', 'Move the area with me', setFollow),
       tick('sound', 'Sound and vibration'),
       tick('notify', 'Notifications', askNotify),
       tick('background', 'Try to go on with the screen off', setBackground),
       tick('night', 'Dim for the night')),
-    el('div', { class: 'actions' }, button('Test the alarm', () => { ring(2); notify([{ id: 'test', level: 2, title: 'Test alarm', kind: 'other', regions: [], from: null, until: null }]); })),
+    el('div', { class: 'actions' }, button('Test the alarm', () => { ring(3); notify([{ id: 'test', level: 3, title: 'Test alarm', kind: 'other', regions: [], from: null, until: null }]); })),
     el('p', { class: 'hint' }, 'The alarm works while this view is open and the screen is on, which it keeps on where the browser allows. “With the screen off” plays a sound too quiet to hear, because phones stop pages that make no sound. Many phones stop them anyway after a while, so do not rely on it for a night or for anything that matters: the 112 Suomi app and a radio do not depend on this page.'));
 
   const dialog = el('dialog', { class: 'watch', 'aria-labelledby': 'watch-title' },
@@ -159,14 +159,14 @@ export function createWatch(hooks) {
       tone.start(at);
       tone.stop(at + length);
     }
-    navigator.vibrate?.(level >= 2 ? [400, 150, 400, 150, 400] : [250, 150, 250]);
+    navigator.vibrate?.(level >= 3 ? [400, 150, 400, 150, 400] : [250, 150, 250]);
   }
 
   async function notify(alerts) {
     if (!settings.notify || globalThis.Notification?.permission !== 'granted') return;
     for (const alert of alerts.slice(0, 3)) {
       const title = `${LEVELS[alert.level].name}: ${alert.title}`;
-      const extra = { body: [alert.text, alert.id !== 'test' && when(alert)].filter(Boolean).join(' '), tag: alert.id, icon: './icon-512.png', requireInteraction: alert.level >= 2 };
+      const extra = { body: [alert.text, alert.id !== 'test' && when(alert)].filter(Boolean).join(' '), tag: alert.id, icon: './icon-512.png', requireInteraction: alert.level >= 3 };
       try {
         const worker = await navigator.serviceWorker?.getRegistration();
         if (worker) await worker.showNotification(title, extra);
@@ -184,7 +184,7 @@ export function createWatch(hooks) {
   }
   const accept = () => { alarm = null; draw(); };
   function repeat() {
-    if (!alarm || alarm.level < 2 || alarm.left <= 0) return;
+    if (!alarm || alarm.level < 3 || alarm.left <= 0) return;
     alarm.left--;
     ring(alarm.level);
   }
@@ -210,9 +210,9 @@ export function createWatch(hooks) {
     const silent = toldSilence;
     clock.textContent = formatClock(Date.now());
     const worst = alerts.find((a) => a.here && a.level === head.level);
-    const advice = !silent && head.level >= 2 && KINDS[worst?.kind]?.advice;
+    const advice = !silent && head.level >= 2 && adviceOn(worst);
     band.className = `watch-band ${silent ? 'silent' : head.level == null ? '' : `level-${head.level}`}`;
-    band.replaceChildren(el('b', {}, silent ? 'Not reading warnings' : head.level == null ? 'No alert here' : `${LEVELS[head.level].name}: ${LEVELS[head.level].about}`), el('span', {}, silent ? 'Check your connection. This view does not know what is going on.' : head.text), ...(advice ? [el('span', { class: 'watch-do' }, advice)] : []));
+    band.replaceChildren(el('b', {}, silent ? 'Not reading warnings' : head.level == null ? 'No alert here' : head.text), el('span', {}, silent ? 'Check your connection. This view does not know what is going on.' : head.level == null ? head.text : [badge(head.level), ` ${LEVELS[head.level].about.replace(/^./, (c) => c.toUpperCase())}`]), ...(advice ? [el('span', { class: 'watch-do' }, advice)] : []));
     news.replaceChildren(...(alarm ? [el('div', { class: `watch-new level-${alarm.level}` }, el('b', {}, 'New'), el('span', {}, alarm.alerts.slice(0, 4).map((a) => [a.title, a.text].filter(Boolean).join(': ')).join(' ')), button('Got it', accept))] : []));
     const shown = alerts.filter((a) => a.level > 0 || (a.here && isNow(a))).slice(0, 6);
     const focused = document.activeElement?.closest?.('.alert')?.dataset.id;
@@ -264,5 +264,5 @@ export function createWatch(hooks) {
   }
   /** The area was changed. */
   const moved = () => { if (!moving) settled = false; };
-  return { start, stop, update, moved, get on() { return on; } };
+  return { start, stop, update, moved, get on() { return on; }, get showing() { return dialog.open; } };
 }
