@@ -1,9 +1,9 @@
 // The same round on several phones. The host's is the real one. It tells the
 // others what changed (its log) and where everyone is. They run the visible
 // part themselves, and move their own worm without waiting for an answer.
-import { Game } from './sim.js'
+import { Game, CRATES } from './sim.js'
 import { DEFS, WEAPONS } from './weapons.js'
-import { LOOKS } from './shared.js'
+import { LOOKS, fits } from './shared.js'
 import { packCells, unpackCells } from './level.js'
 
 export const EVERY = 3
@@ -17,8 +17,8 @@ const who = (g, w) => w ? g.worms.indexOf(w) : -1
 
 const spec = w => [w.name, w.look, w.slots.map(s => s.key), +!!w.bot]
 const row = (g, w) => {
-  const r = w.rope
-  return [whole(w.x, 10), whole(w.y, 10), whole(w.vx, 100), whole(w.vy, 100), whole(w.aim, 100), Math.ceil(w.hp), w.dead, (w.ground > 0) + (w.safe > 0) * 2 + (w.flash > 0) * 4,
+  const r = w.rope, on = (k, n) => w[k] > 0 ? n : 0
+  return [whole(w.x, 10), whole(w.y, 10), whole(w.vx, 100), whole(w.vy, 100), whole(w.aim, 100), Math.ceil(w.hp), w.dead, (w.ground > 0) + (w.safe > 0) * 2 + (w.flash > 0) * 4 + on('cold', 8) + on('speed', 16) + on('ghost', 32) + on('rapid', 64),
     Math.ceil(w.power / 60), Math.ceil(w.shield / 60), r ? [whole(r.x, 10), whole(r.y, 10), +r.on, whole(r.len, 10), who(g, r.worm)] : 0]
 }
 const tally = g => g.worms.map(w => [w.frags, w.deaths, w.lives, w.held, Math.round(w.dealt), +w.out, +w.gone])
@@ -27,7 +27,7 @@ const shot = (g, s) => [s.id, s.def.key, who(g, s.owner), ...[s.x, s.y, s.vx, s.
 // Everything that someone needs to come in, also in the middle of a round.
 export function welcome(g, you) {
   return JSON.stringify({
-    t: 'start', mode: g.mode, goal: g.goal, seed: g.seed, theme: g.theme, cells: packCells(g.cells), first: g.first ? packCells(g.first) : 0, k: g.tick, you, worms: g.worms.map(spec), w: g.worms.map(w => row(g, w)), r: tally(g),
+    t: 'start', w0: g.w, h0: g.h, rules: g.rules, mode: g.mode, goal: g.goal, seed: g.seed, theme: g.theme, cells: packCells(g.cells), first: g.first ? packCells(g.first) : 0, k: g.tick, you, worms: g.worms.map(spec), w: g.worms.map(w => row(g, w)), r: tally(g),
     crates: g.crates.map(c => [c.id, c.x, Math.round(c.y), c.kind]), shots: g.shots.map(s => [...shot(g, s), s.t, +s.still]), zone: g.zone ? [g.zone.x, g.zone.y] : 0, over: who(g, g.over)
   })
 }
@@ -77,7 +77,9 @@ export const rest = w => Object.assign(w.in, { x: 0, y: 0, fire: false })
 const truly = Game.prototype
 export class Mirror extends Game {
   constructor(m) {
-    super({ players: [], mode: m.mode, goal: m.goal, crates: 0, seed: m.seed, level: { cells: unpackCells(m.cells), first: m.first ? unpackCells(m.first) : null, theme: m.theme % 5 } })
+    const w = m.w0, h = m.h0
+    if (!fits(w, h)) throw Error('Unknown size')
+    super({ players: [], mode: m.mode, goal: m.goal, crates: 0, seed: m.seed, rules: m.rules, level: { w, h, cells: unpackCells(m.cells, w * h), first: m.first ? unpackCells(m.first, w * h) : null, theme: m.theme % 5 } })
     this.out = []
     this.press = 0
     this.seq = 0
@@ -108,6 +110,7 @@ export class Mirror extends Game {
   harm() { }
   launch() { }
   beam() { }
+  blink(s) { s.gone = true }
   burst() { }
   judge() { }
   say(type, at, more) { if (at === this.me) truly.say.call(this, type, at, more) }
@@ -145,7 +148,7 @@ export class Mirror extends Game {
   place(w, [x, y, vx, vy, aim, hp, dead, bits, power, shield, r], first, ack) {
     const at = { k: this.newest, x: x / 10, y: y / 10, vx: vx / 100, vy: vy / 100, aim: aim / 100, ground: bits & 1, rope: r ? { x: r[0] / 10, y: r[1] / 10, vx: 0, vy: 0, on: !!r[2], len: r[3] / 10, worm: this.worms[r[4]] ?? null } : null }
     const back = w.dead && !dead
-    Object.assign(w, { hp, dead, safe: bits & 2 ? 60 : 0, power: power * 60, shield: shield * 60 })
+    Object.assign(w, { hp, dead, safe: bits & 2 ? 60 : 0, cold: bits & 8, speed: bits & 16, ghost: bits & 32, rapid: bits & 64, power: power * 60, shield: shield * 60 })
     if (bits & 4) w.flash = 3
     if (dead) w.rope = null
     if (first || back || dead || !w.trail.length && w !== this.me) {
@@ -190,9 +193,9 @@ export class Mirror extends Game {
     else if (kind === 'r') { if (this.first) this.regrow(a, b, Math.min(20, c)) }
     else if (kind === 'l') { if (Object.hasOwn(DEFS, b) && this.shots.length < 600) this.shots.push({ id: a, def: DEFS[b], owner: this.worms[c], x: d, y: e, vx: f, vy: g, t: 0, hops: 0, still: false, gone: false }) }
     else if (kind === 'g') { const s = this.shots.find(s => s.id === a); if (s) s.done = true }
-    else if (kind === 'b') this.beams.push({ x0: a, y0: b, x1: c, y1: d, t: 0, life: e ? 16 : 2, rail: !!e })
+    else if (kind === 'b') this.beams.push({ x0: a, y0: b, x1: c, y1: d, t: 0, life: [2, 16, 9][e] ?? 2, kind: e })
     else if (kind === 'z') this.zone = { x: a, y: b, t: 0, owner: null, busy: false }
-    else if (kind === 'k') this.crates.push({ id: a, x: b, y: c, vy: 0, kind: ['health', 'ammo', 'power', 'shield', 'gun'].includes(d) ? d : 'ammo', gone: false })
+    else if (kind === 'k') this.crates.push({ id: a, x: b, y: c, vy: 0, kind: Object.hasOwn(CRATES, d) ? d : 'ammo', gone: false })
     else if (kind === 't') this.crates = this.crates.filter(c => c.id !== a)
     else if (kind === 'j') this.join([a, b, c, d])
     else if (kind === 'e') this.heard(a, b, c, this.worms[d] ?? null, this.worms[e] ?? null, f)

@@ -1,7 +1,7 @@
-import { Game, THEMES } from './sim.js'
-import { W, H, AIR, ROCK, LOOKS } from './shared.js'
+import { Game, THEMES, CRATES } from './sim.js'
+import { AIR, ROCK, LOOKS } from './shared.js'
 import { WEAPONS, SLOTS, STARTERS } from './weapons.js'
-import { View } from './view.js'
+import { View, CRATE } from './view.js'
 import { Input } from './input.js'
 import { play, sound, unlock } from './sound.js'
 import { icon } from './icons.js'
@@ -25,14 +25,26 @@ const CHOICES = {
   bots: ['Bots', [0, 1, 2, 3, 4, 5].map(n => [n, String(n)])],
   level: ['Skill', [[0, 'Easy'], [1, 'Normal'], [2, 'Hard']]],
   ground: ['Ground', [['caves', 'Caves'], ['open', 'Open'], ['solid', 'Solid'], ['mine', 'Own']]],
-  crates: ['Crates', [[0, 'None'], [1, 'Some'], [2, 'Many']]],
-  look: ['Worm', LOOKS.map((l, k) => [k, l])]
+  size: ['Size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['huge', 'Huge']]],
+  crates: ['Crates', [[0, 'None'], [.5, 'Few'], [1, 'Some'], [2, 'Many'], [3, 'Lots']]],
+  look: ['Worm', LOOKS.map((l, k) => [k, l])],
+  // The rest is behind More options.
+  hp: ['Health', [[50, '50'], [100, '100'], [200, '200'], [400, '400']]],
+  reload: ['Reload', [[1.7, 'Slow'], [1, 'Normal'], [.5, 'Fast'], [0, 'None']]],
+  gravity: ['Gravity', [[.5, 'Low'], [1, 'Normal'], [1.6, 'High']]],
+  respawn: ['Respawn', [[45, 'Quick'], [130, 'Normal'], [300, 'Slow']]],
+  lottery: ['Weapons', [[false, 'Picked'], [true, 'Random each life']]],
+  refill: ['Refill', [[false, 'Over time'], [true, 'When taken']]],
+  grow: ['Dirt', [[false, 'Stays dug'], [true, 'Grows back']]],
+  zoom: ['Zoom', [[.75, 'Near'], [1, 'Normal'], [1.35, 'Far']]]
 }
-const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, ground: 'caves', crates: 1, look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
+const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, refill: false, grow: false, zoom: 1 }
+const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: Object.keys(CRATES), look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
   for (const [key, [, list]] of Object.entries(CHOICES)) if (list.some(([v]) => v === old[key])) settings[key] = old[key]
   for (const key of ['sound', 'map']) if (typeof old[key] === 'boolean') settings[key] = old[key]
+  if (Array.isArray(old.kinds)) settings.kinds = Object.keys(CRATES).filter(k => old.kinds.includes(k))
   settings.name = String(old.name ?? '').slice(0, 12)
   settings.own = String(old.own ?? '')
   if (Number.isInteger(old.best) && old.best > 0) settings.best = old.best
@@ -97,7 +109,7 @@ async function start() {
   const links = guests()
   for (const l of links) players.push(person(l.info.name, seat(l.info.look), l.info.weapons))
   for (let k = 0; k < settings.bots && players.length < LOOKS.length; k++) players.push(bot(free[k], seat(-1)))
-  game = new Game({ mode, goal: GOALS[mode][settings.goal], ground: settings.ground, crates: settings.crates, level: own, players })
+  game = new Game({ mode, goal: GOALS[mode][settings.goal], ground: settings.ground, size: settings.size, crates: settings.crates, rules: settings, level: own, players })
   seats.clear()
   links.forEach((l, k) => settle(l, game.worms[k + 1]))
   if (room) game.log = []
@@ -151,7 +163,7 @@ function show(next) {
   $('resume').hidden = over
   $('again').hidden = guest
   $('again').textContent = endless() ? 'End round' : 'New round'
-  $('arms').hidden = over
+  $('arms').hidden = over || game.rules.lottery
   $('streak').textContent = `Best without dying ${top}, record ${settings.best}`
   $('streak').hidden = !settings.best
   $('quit').textContent = guest ? 'Leave' : 'Menu'
@@ -194,7 +206,8 @@ Object.assign(input.on, {
 
 // ---- what happened
 
-const TOOK = { health: 'Health', ammo: 'All loaded', power: 'Double damage', shield: 'Shield' }
+const TOOK = { health: 'Health', ammo: 'All loaded', power: 'Double damage', shield: 'Shield', speed: 'Quick legs', rapid: 'Rapid fire', ghost: 'Hidden' }
+const SHELLS = ['bang', 'tick', 'crack']
 // Kills since the last death, for each worm.
 const runs = new Map()
 let top = 0
@@ -226,7 +239,12 @@ function react() {
   for (const e of list) {
     const far = Math.hypot(e.x - me.x, e.y - me.y), mine = e.who === me, v = mine || e.type === 'zone' || e.type === 'over' ? 1 : Math.max(0, 1 - far / 300) * .7
     if (mine || !['loaded', 'pick', 'point'].includes(e.type)) play(e.type === 'fire' ? e.sound : e.type, e.type === 'boom' ? v * Math.min(1.6, .5 + e.r / 28) : v)
-    if (e.type === 'boom') view.shake = Math.max(view.shake, e.r * .45 * Math.max(0, 1 - far / 180))
+    if (e.type === 'boom') {
+      view.shake = Math.max(view.shake, e.r * .45 * Math.max(0, 1 - far / 180))
+      if (e.r > 28) view.flash = Math.max(view.flash, .75 * Math.max(0, 1 - far / 400))
+    }
+    if (e.type === 'fire' && SHELLS.includes(e.sound)) game.bit(e.x, e.y - 2, -Math.sign(Math.cos(e.who.aim ?? 0)) * (.4 + Math.random() * .5), -.8 - Math.random() * .5, 45, 0, 'shell')
+    if (e.type === 'blink') for (let k = 0; k < 14; k++) game.bit(e.x, e.y, Math.cos(k) * .9, Math.sin(k) * .9, 26, 0, 'mote')
     if (e.type === 'zone' && game.tick > 30) news('The zone moved')
     if (e.type === 'pick' && mine) view.label = { text: me.slots[me.cur].def.name, until: game.tick + 55 }
     if (e.type === 'hurt' && e.by === me && !mine) { play('hit'); view.sum(e.who, e.amount) }
@@ -242,8 +260,8 @@ function react() {
 
 let shown = null, racked = ''
 function hud() {
-  const s = me.slots[me.cur], hp = Math.ceil(me.hp), low = hp < 35 && !me.dead
-  const full = s => s.load ? 1 - s.load / s.def.load : s.ammo / s.def.clip
+  const s = me.slots[me.cur], hp = Math.ceil(me.hp / game.full * 100), low = hp < 35 && !me.dead
+  const full = s => s.load ? 1 - s.load / (game.loading(s.def) || 1) : s.ammo / s.def.clip
   $('health').firstChild.style.transform = `scaleX(${hp / 100})`
   $('health').setAttribute('aria-valuenow', hp)
   $('health').classList.toggle('low', low)
@@ -319,10 +337,45 @@ for (const [key, [title, list]] of Object.entries(CHOICES)) {
   }
   fields[key] = make('fieldset', {}, make('legend', { textContent: title }), box)
   fields[key].dataset.setting = key
-  $('settings').append(fields[key])
+  $(key in USUAL ? 'extra' : 'settings').append(fields[key])
   if (key === 'ground') $('settings').append(levels)
 }
+// Which crates there can be.
+{
+  const box = make('div', { className: 'choice', id: 'kinds' }), names = { ...TOOK, ammo: 'Reload', gun: 'Weapon' }, hint = make('p', { id: 'hint', textContent: 'Tap a crate to leave it out' })
+  for (const kind of Object.keys(CRATES)) {
+    const el = make('input', { type: 'checkbox', checked: settings.kinds.includes(kind) }), dot = make('i')
+    dot.style.setProperty('--c', CRATE[kind][0])
+    el.setAttribute('aria-label', names[kind])
+    el.addEventListener('change', () => { settings.kinds = Object.keys(CRATES).filter(k => k === kind ? el.checked : settings.kinds.includes(k)); save(); hint.textContent = `${names[kind]}: ${el.checked ? 'on' : 'off'}`; goals(); said() })
+    box.append(make('label', { title: names[kind] }, el, make('span', {}, dot)))
+  }
+  fields.kinds = make('fieldset', {}, make('legend', { textContent: 'Inside' }), box)
+  fields.kinds.dataset.setting = 'kinds'
+  fields.refill.after(fields.kinds, hint)
+  const b = make('button', { id: 'defaults', textContent: 'Reset these' })
+  b.addEventListener('click', () => {
+    for (const [k, v] of Object.entries(USUAL)) choose(k, v)
+    settings.kinds = Object.keys(CRATES)
+    for (const el of box.querySelectorAll('input')) el.checked = true
+    save(); goals(); said()
+  })
+  $('extra').append(b)
+}
+$('more').addEventListener('click', () => {
+  $('extra').hidden = !$('extra').hidden
+  $('more').setAttribute('aria-expanded', !$('extra').hidden)
+})
 function goals() {
+  const other = Object.keys(USUAL).filter(k => settings[k] !== USUAL[k]).length + (settings.kinds.length < Object.keys(CRATES).length)
+  $('more').replaceChildren('More options', ...other ? [make('b', { textContent: `${other} changed` })] : [])
+  $('defaults').hidden = !other
+  if (view.zoom !== settings.zoom) { view.zoom = settings.zoom; view.resize() }
+  // Forever does these by itself, and an own level has its size.
+  fields.refill.hidden = !settings.crates || settings.mode === 'forever'
+  fields.kinds.hidden = $('hint').hidden = !settings.crates
+  fields.grow.hidden = settings.mode === 'forever'
+  fields.size.hidden = settings.ground === 'mine'
   fields.goal.querySelectorAll('span').forEach((el, k) => { el.textContent = GOALS[settings.mode][k] + (settings.mode === 'zone' ? ' s' : '') })
   fields.goal.hidden = settings.mode === 'forever'
   levels.hidden = settings.ground !== 'mine'
@@ -398,7 +451,7 @@ function sketch(level) {
   g.fillStyle = of(t.back)
   g.fillRect(0, 0, 80, 50)
   for (let y = 0; y < 50; y++) for (let x = 0; x < 80; x++) {
-    const v = level.cells[(y * 8 + 4) * W + x * 8 + 4]
+    const s = level.w / 80, v = level.cells[((y + .5) * s | 0) * level.w + ((x + .5) * s | 0)]
     if (v !== AIR) { g.fillStyle = of(v === ROCK ? rock : t.dirt); g.fillRect(x, y, 1, 1) }
   }
   return c

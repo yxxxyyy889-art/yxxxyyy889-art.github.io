@@ -1,5 +1,5 @@
 // Ground as text: for links, for keeping levels, and for the others in a room.
-import { W, H, AIR, ROCK } from './shared.js'
+import { SIZES, AIR, ROCK } from './shared.js'
 
 const LIMIT = 700000
 const toText = bytes => {
@@ -22,8 +22,8 @@ function runs(cells) {
   }
   return out
 }
-function unroll(bytes, at) {
-  const cells = new Uint8Array(W * H)
+function unroll(bytes, at, size) {
+  const cells = new Uint8Array(size)
   let i = 0
   while (at < bytes.length && i < cells.length) {
     let v = 0, k = 1
@@ -36,7 +36,7 @@ function unroll(bytes, at) {
   return cells
 }
 export const packCells = cells => toText(Uint8Array.from(runs(cells)))
-export const unpackCells = text => unroll(toBytes(text), 0)
+export const unpackCells = (text, size) => unroll(toBytes(text), 0, size)
 
 async function through(stream, bytes) {
   const reader = new Blob([bytes]).stream().pipeThrough(stream).getReader(), parts = []
@@ -54,24 +54,30 @@ async function through(stream, bytes) {
   return all
 }
 
-// A level: {name, theme, starts: [[x, y]], spots: [[x, y]], cells}.
+// A level: {name, w, h, theme, starts: [[x, y]], spots: [[x, y]], cells}. The
+// first byte is the version. In the first one all had the normal size.
+const grid = w => w > 1020 ? 3 : 2
 export async function encode(l) {
-  const spots = list => [list.length, ...list.flatMap(([x, y]) => [x >> 2, y >> 2])], name = new TextEncoder().encode(l.name.slice(0, 24))
-  const bytes = Uint8Array.from([1, l.theme, ...spots(l.starts), ...spots(l.spots), name.length, ...name, ...runs(l.cells)])
+  const spots = list => [list.length, ...list.flatMap(([x, y]) => [x >> grid(l.w), y >> grid(l.w)])], name = new TextEncoder().encode(l.name.slice(0, 24))
+  const bytes = Uint8Array.from([2, l.w >> 4, l.theme, ...spots(l.starts), ...spots(l.spots), name.length, ...name, ...runs(l.cells)])
   try { return '1' + toText(await through(new CompressionStream('deflate-raw'), bytes)) } catch { return '0' + toText(bytes) }
 }
 export async function decode(text) {
   if (text.length > LIMIT) throw Error('Too large')
-  let b = toBytes(text.slice(1)), at = 2
+  let b = toBytes(text.slice(1)), at = 1, w = 640
   if (text[0] === '1') b = await through(new DecompressionStream('deflate-raw'), b)
-  if (b[0] !== 1) throw Error('Unknown level')
+  if (b[0] === 2) w = b[at++] * 16
+  else if (b[0] !== 1) throw Error('Unknown level')
+  const h = Object.values(SIZES).find(s => s[0] === w)?.[1]
+  if (!h) throw Error('Unknown size')
+  const theme = b[at++] % 5, step = 1 << grid(w)
   const spots = max => {
     const n = b[at++], list = []
-    for (let k = 0; k < n; k++) { const x = b[at++] * 4 + 2, y = b[at++] * 4 + 2; if (k < max && x < W && y < H) list.push([x, y]) }
+    for (let k = 0; k < n; k++) { const x = (b[at++] + .5) * step, y = (b[at++] + .5) * step; if (k < max && x < w && y < h) list.push([x, y]) }
     return list
   }
   const starts = spots(8), crates = spots(12), n = b[at++], name = new TextDecoder().decode(b.subarray(at, at += n)).slice(0, 24)
-  return { name: name || 'Level', theme: b[1] % 5, starts, spots: crates, cells: unroll(b, at) }
+  return { name: name || 'Level', w, h, theme, starts, spots: crates, cells: unroll(b, at, w * h) }
 }
 
 // ---- what is kept in this browser

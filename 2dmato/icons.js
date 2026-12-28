@@ -24,6 +24,18 @@ const ART = {
   nuke: ['yy..........', 'yyyeeeeeee..', '..eeeywyeee.', '..eeeeyeeeee', '..eeeywyeee.', 'yyyeeeeeee..', 'yy..........'],
   trap: ['.wwwwwww....', '.wwwrwww....', '.wrrrrrw....', '.wwwrwww.k..', '.wwwwwwwk.r.', '..........r.'],
   blower: ['.......c....', 'kkkkgg..ccc.', 'kkkkggcc....', 'kkkkgg..cccc', '.b.....c....', '.b......ccc.'],
+  swarm: ['..r.........', 'rwwwo..r....', '..r..rwwwo..', '.......r....', '...r........', '.rwwwo.r....', '...r..rwwwo.', '.......r....'],
+  flak: ['.........o..', '.kkkkkkk..o.', 'bkkkkkkkgo.o', 'bbkk...k..o.', 'bb.k.....o..'],
+  banana: ['........d...', '.......yy...', '......yyy...', '.....yyyy...', '..yyyyyy....', 'dyyyyy......', '..yy........'],
+  buster: ['r...........', 'rrddddddg...', '.dddddddggg.', '.dddwdddgggg', '.dddddddggg.', 'rrddddddg...', 'r...........'],
+  lightning: ['......yyy...', '.....yyy....', '....yyy.....', '...yyyyyy...', '.....yyy....', '....yyy.....', '...yy.......', '...y........'],
+  freeze: ['.....c......', '.c.w.c.w.c..', '..c..c..c...', '...ccwcc....', '.cccwwwccc..', '...ccwcc....', '..c..c..c...', '.c.w.c.w.c..'],
+  gas: ['....kk......', '...kggk.....', '..nnnnnn.y..', '..nnwnnn..y.', '..nyyynn.y..', '..nnwnnn..y.', '..nnnnnn....'],
+  blink: ['...cccc.....', '..c....c....', '.c..ww..c...', '.c.wccw.c...', '.c.wccw.c...', '.c..ww..c...', '..c....c....', '...cccc.....'],
+  harpoon: ['.........w..', '.........ww.', 'bdbdbdgggwww', '.........ww.', '.........w..'],
+  leech: ['............', '.kkkkrr.....', 'kkkrrrrkk.r.', 'bkkkrrkkkrrr', 'bb..k.....r.', 'b...........'],
+  turret: ['..rrr.......', '.kkkkggggww.', '..kkk.......', '...k........', '..ggg.......', '.g.g.g......', 'g..g..g.....'],
+  frog: ['..nn...nn...', '.nwkn.nwkn..', '.nnnnnnnnn..', 'nnnnnnnnnnn.', 'nnyyyyyyynn.', '.nnyyyyynn..', 'nn.nnnnn.nn.', 'n.........n.'],
   drill: ['............', '.kkkgw......', 'rkkkgwgw....', 'rkkkgwgwgw..', 'rkkkgwgw....', '.kkkgw......', '.b..........']
 }
 

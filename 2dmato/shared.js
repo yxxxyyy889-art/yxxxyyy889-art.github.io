@@ -1,5 +1,6 @@
-// The size of the ground and what it is made of.
-export const W = 640, H = 400
+// How large the ground can be, and what it is made of.
+export const SIZES = { small: [480, 300], normal: [640, 400], large: [960, 600], huge: [1280, 800] }
+export const fits = (w, h) => Object.values(SIZES).some(s => s[0] === w && s[1] === h)
 export const AIR = 0, DIRT = 1, ROCK = 2
 // Radius of the zone to hold.
 export const ZONE = 26

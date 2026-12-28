@@ -84,7 +84,17 @@ h1{font-size:26px;white-space:nowrap}h2{font-size:20px}
 header .main{flex:0 1 190px}
 .second{min-height:48px;border-color:#7df0c466;color:var(--mint);background:none}
 .columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px}
-#settings{display:grid;gap:7px;align-content:start}
+#settings,#extra{display:grid;gap:7px;align-content:start}
+#more{display:flex;align-items:center;width:100%;margin-top:7px;padding:0;border:0;background:none;color:var(--dim);font-size:13px}
+#more::after{content:'';width:7px;height:7px;margin:-4px 0 0 9px;border:solid;border-width:0 2px 2px 0;rotate:45deg}
+#more[aria-expanded=true]::after{margin-top:4px;rotate:225deg}
+#more b{margin-left:6px;color:var(--mint)}
+#kinds label span{gap:0}
+#kinds i{border-radius:4px;width:16px;height:16px;opacity:.25}
+#kinds input:checked+span i{opacity:1}
+#hint{margin:-2px 0 2px 62px;font-size:12px;color:var(--dim)}
+body.guest #more b,body.guest #hint{display:none}
+#defaults{justify-self:end;font-size:13px;min-height:40px}
 fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;align-items:center}
 legend{float:left;width:62px;padding:0;color:var(--dim);font-size:13px}
 .choice{flex:1;display:flex;border-radius:10px;background:#ffffff0d}
@@ -121,7 +131,7 @@ footer a{margin-right:auto;padding:12px 0;font-size:13px;color:var(--dim)}
 #partyState{margin:0 auto 0 0;color:var(--dim);font-size:13px}
 #party button{border:0;background:none;color:var(--dim);font-size:13px}
 /* A guest only picks its own worm and weapons. */
-body.guest :is([data-setting]:not([data-setting=look]),#levels,#friends,#start){display:none!important}
+body.guest :is([data-setting]:not([data-setting=look],[data-setting=zoom]),#defaults,#levels,#friends,#start){display:none!important}
 #levels{display:grid;gap:6px}
 #levelList{display:flex;gap:6px;overflow-x:auto;padding:2px}
 #levelList button{flex:none;width:84px;min-height:0;padding:0;overflow:hidden;border-radius:8px;font-size:22px;color:var(--dim);background:#ffffff0d;aspect-ratio:1.6}
@@ -159,6 +169,7 @@ button:disabled{opacity:.4;cursor:default}
   #paused .card.small{width:min(620px,100%)!important;grid-template-columns:minmax(0,1fr) 170px;grid-template-rows:auto auto auto 1fr;gap:8px 18px}
   .small header{grid-column:1/-1}
   :is(#table,#kitSpot){grid-column:1;grid-row:2/5}
+  #paused #arsenal{grid-template-columns:repeat(9,minmax(0,1fr));gap:4px}
   #resume{grid-column:2;grid-row:2}
   .small .row{grid-column:2;grid-row:3;flex-direction:column}
   .small .row button{flex:none}

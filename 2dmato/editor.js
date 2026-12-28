@@ -1,6 +1,6 @@
 // Draws a level: dirt, rock and air, where worms start and where crates fall.
 import { Game } from './sim.js'
-import { W, H, AIR, DIRT, ROCK } from './shared.js'
+import { SIZES, AIR, DIRT, ROCK } from './shared.js'
 
 const KINDS = { dirt: DIRT, rock: ROCK, air: AIR }
 const UNDO = 25
@@ -21,8 +21,7 @@ export class Editor {
     this.root = root
     this.canvas = root.querySelector('canvas')
     this.ctx = this.canvas.getContext('2d')
-    this.canvas.width = W; this.canvas.height = H
-    this.sheet = Object.assign(document.createElement('canvas'), { width: W, height: H })
+    this.sheet = document.createElement('canvas')
     this.tool = 'dirt'
     this.size = 11
     this.mirror = false
@@ -32,7 +31,8 @@ export class Editor {
     press($('[data-do=mirror]'), () => { this.mirror = !this.mirror; this.show() })
     press($('[data-do=undo]'), () => this.undo())
     press($('[data-do=color]'), () => this.build(this.ground.cells, (this.ground.theme + 1) % 5))
-    press($('[data-do=random]'), () => { this.keep(); this.build(new Game({ players: [], ground: ['caves', 'open', 'solid'][Math.random() * 3 | 0] }).cells) })
+    press($('[data-do=random]'), () => { this.keep(); this.build(new Game({ players: [], size: this.scale, ground: ['caves', 'open', 'solid'][Math.random() * 3 | 0] }).cells) })
+    press($('[data-do=scale]'), () => { const all = Object.keys(SIZES); this.keep(); this.stretch(all[(all.indexOf(this.scale) + 1) % all.length]); this.show() })
     press($('[data-do=clear]'), () => this.flood(AIR))
     press($('[data-do=solid]'), () => this.flood(DIRT))
     $('[data-do=done]').addEventListener('click', () => done(this.result(), false))
@@ -47,21 +47,37 @@ export class Editor {
     this.starts = level ? level.starts.map(p => [...p]) : []
     this.spots = level ? level.spots.map(p => [...p]) : []
     this.name.value = level?.name ?? ''
+    this.scale = Object.keys(SIZES).find(k => SIZES[k][0] === level?.w) ?? 'normal'
+    const [w, h] = SIZES[this.scale]
     // A floor to begin with, so that an empty level isn't just a pit.
-    this.build(level?.cells ?? Uint8Array.from({ length: W * H }, (_, i) => i >= W * (H - 60) ? DIRT : AIR), level?.theme ?? 0)
+    this.build(level?.cells ?? Uint8Array.from({ length: w * h }, (_, i) => i >= w * (h - 60) ? DIRT : AIR), level?.theme ?? 0)
     this.show()
   }
 
+  // The same picture in another size.
+  stretch(scale) {
+    const { w: w0, h: h0, cells } = this.ground, [w, h] = SIZES[scale], out = new Uint8Array(w * h), k = w0 / w
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = cells[Math.min(h0 - 1, y * k | 0) * w0 + Math.min(w0 - 1, x * k | 0)]
+    // The rock around the edge stays as thin as it was.
+    const at = (x, y) => out[y * w + x], e = Math.ceil(3 / k)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.min(x, y, w - 1 - x, h - 1 - y) < e) out[y * w + x] = at(Math.max(e, Math.min(w - 1 - e, x)), Math.max(e, Math.min(h - 1 - e, y)))
+    for (const key of Object.keys(MARKS)) this[key] = this[key].map(([x, y]) => [Math.round(x / k), Math.round(y / k)])
+    this.scale = scale
+    this.build(out)
+  }
+
   build(cells, theme = this.ground.theme) {
-    this.ground = new Game({ players: [], crates: 0, seed: 7, level: { cells, theme, starts: [], spots: [] } })
-    this.image = new ImageData(new Uint8ClampedArray(this.ground.px.buffer), W, H)
+    const [w, h] = SIZES[this.scale]
+    this.ground = new Game({ players: [], crates: 0, seed: 7, level: { w, h, cells, theme, starts: [], spots: [] } })
+    this.image = new ImageData(new Uint8ClampedArray(this.ground.px.buffer), w, h)
+    if (this.canvas.width !== w) for (const c of [this.canvas, this.sheet]) { c.width = w; c.height = h }
     this.paint()
   }
 
-  flood(kind) { this.keep(); this.build(new Uint8Array(W * H).fill(kind)) }
+  flood(kind) { this.keep(); this.build(new Uint8Array(this.ground.w * this.ground.h).fill(kind)) }
 
   keep() {
-    this.past.push([this.ground.cells.slice(), this.starts.map(p => [...p]), this.spots.map(p => [...p])])
+    this.past.push([this.ground.cells.slice(), this.starts.map(p => [...p]), this.spots.map(p => [...p]), this.scale])
     if (this.past.length > UNDO) this.past.shift()
     this.show()
   }
@@ -70,22 +86,24 @@ export class Editor {
     const last = this.past.pop()
     if (!last) return
     this.starts = last[1]; this.spots = last[2]
+    this.scale = last[3]
     this.build(last[0])
     this.show()
   }
 
-  result() { return { name: this.name.value.trim() || 'Level', theme: this.ground.theme, cells: this.ground.cells, starts: this.starts, spots: this.spots } }
+  result() { return { name: this.name.value.trim() || 'Level', w: this.ground.w, h: this.ground.h, theme: this.ground.theme, cells: this.ground.cells, starts: this.starts, spots: this.spots } }
 
   show() {
     for (const b of this.root.querySelectorAll('[data-draw]')) b.setAttribute('aria-pressed', b.dataset.draw === this.tool)
     for (const b of this.root.querySelectorAll('[data-size]')) b.setAttribute('aria-pressed', +b.dataset.size === this.size)
     this.root.querySelector('[data-do=mirror]').setAttribute('aria-pressed', this.mirror)
+    this.root.querySelector('[data-do=scale]').textContent = `Size ${{ small: 'S', normal: 'M', large: 'L', huge: 'XL' }[this.scale]}`
     this.root.querySelector('[data-do=undo]').disabled = !this.past.length
   }
 
   draw() {
     let id = null, last = null
-    const at = e => { const b = this.canvas.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * W, (e.clientY - b.top) / b.height * H] }
+    const at = e => { const b = this.canvas.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * this.ground.w, (e.clientY - b.top) / b.height * this.ground.h] }
     this.canvas.addEventListener('pointerdown', e => {
       e.preventDefault()
       if (id !== null || e.button) return
@@ -112,28 +130,31 @@ export class Editor {
 
   // One sign stands for one place. A tap on it takes it away.
   mark(x, y) {
-    const list = this[this.tool], old = list.findIndex(([u, v]) => Math.hypot(u - x, v - y) < 14)
+    const { w: W, h: H } = this.ground, k = W / 640, list = this[this.tool], old = list.findIndex(([u, v]) => Math.hypot(u - x, v - y) < 14 * k)
     if (old >= 0) list.splice(old, 1)
     else {
       const add = (x, y) => { if (list.length < MARKS[this.tool].most) list.push([Math.max(10, Math.min(W - 10, Math.round(x))), Math.max(10, Math.min(H - 10, Math.round(y)))]) }
       add(x, y)
-      if (this.mirror && Math.abs(x - W / 2) > 14) add(W - x, y)
+      if (this.mirror && Math.abs(x - W / 2) > 14 * k) add(W - x, y)
     }
     this.paint()
   }
 
+  // The brush is as wide on the screen whatever the size of the level.
+  get brush() { return this.size * this.ground.w / 640 }
+
   stroke([x0, y0], [x1, y1]) {
-    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / Math.max(1, this.size / 3)))
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / Math.max(1, this.brush / 3)))
     for (let k = 0; k <= n; k++) {
       const x = x0 + (x1 - x0) * k / n, y = y0 + (y1 - y0) * k / n
       this.dab(x, y)
-      if (this.mirror) this.dab(W - 1 - x, y)
+      if (this.mirror) this.dab(this.ground.w - 1 - x, y)
     }
     this.paint()
   }
 
   dab(cx, cy) {
-    const g = this.ground, r = this.size, kind = KINDS[this.tool]
+    const g = this.ground, { w: W, h: H } = g, r = this.brush, kind = KINDS[this.tool]
     // The border stays rock.
     const x0 = Math.max(3, Math.floor(cx - r)), x1 = Math.min(W - 4, Math.ceil(cx + r)), y0 = Math.max(3, Math.floor(cy - r)), y1 = Math.min(H - 4, Math.ceil(cy + r))
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) g.cells[y * W + x] = kind
@@ -141,19 +162,17 @@ export class Editor {
   }
 
   paint() {
-    const c = this.ctx, d = this.ground.dirty
+    const c = this.ctx, d = this.ground.dirty, { w: W, h: H } = this.ground, u = W / 640
     if (d) this.sheet.getContext('2d').putImageData(this.image, 0, 0, d[0], d[1], d[2] - d[0], d[3] - d[1])
     this.ground.dirty = null
     c.drawImage(this.sheet, 0, 0)
-    c.lineWidth = 3
     for (const [key, m] of Object.entries(MARKS)) for (const [x, y] of this[key]) {
-      c.fillStyle = '#120c09'
-      c.fillRect(x - 9, y - 9, 18, 18)
-      c.fillStyle = m.ink
-      if (key === 'spots') { c.fillRect(x - 6, y - 6, 12, 12); c.fillStyle = '#6b4710'; c.fillRect(x - 6, y - 1, 12, 2) }
-      else { c.fillRect(x - 5, y - 7, 2, 14); c.fillRect(x - 3, y - 7, 9, 7) }
+      const box = (a, b, w, h, ink) => { c.fillStyle = ink; c.fillRect(x + a * u, y + b * u, w * u, h * u) }
+      box(-9, -9, 18, 18, '#120c09')
+      if (key === 'spots') { box(-6, -6, 12, 12, m.ink); box(-6, -1, 12, 2, '#6b4710') }
+      else { box(-5, -7, 2, 14, m.ink); box(-3, -7, 9, 7, m.ink) }
     }
-    if (this.mirror) { c.fillStyle = '#ffffff40'; c.fillRect(W / 2 - .5, 0, 1, H) }
-    if (this.over && !MARKS[this.tool]) { c.lineWidth = 1; c.strokeStyle = '#fff'; c.beginPath(); c.arc(...this.over, this.size, 0, Math.PI * 2); c.stroke() }
+    if (this.mirror) { c.fillStyle = '#ffffff40'; c.fillRect(W / 2 - u / 2, 0, u, H) }
+    if (this.over && !MARKS[this.tool]) { c.lineWidth = u; c.strokeStyle = '#fff'; c.beginPath(); c.arc(...this.over, this.brush, 0, Math.PI * 2); c.stroke() }
   }
 }
