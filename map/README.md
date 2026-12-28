@@ -64,6 +64,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Directions (Plan tab, and the button in every pin's popup): `js/directions.js` asks Transitous for a way on foot, by bike, by car or by public transport, and works out the turns from the shape of the way, because the service does not name them. When it does not answer, short walks and rides are found along OpenStreetMap paths instead. The start and the destination are sent to Transitous
 - "Look around": `js/look.js` shows what is in which direction over the camera's picture, or over a skyline drawn from ground heights. `js/heading.js` turns the motion sensors into a view, and `js/magnetism.js` (World Magnetic Model 2025, public domain, good until the end of 2029) corrects the compass, which is 10 to 16° off in Finland. The picture never leaves the device. Trees and buildings are not in the heights
 - "Tools" (over the map): `js/instruments.js` has a compass that can point at a place, the GPS position with heights and speed, the steepness under the phone with a bubble level, the height of a tree or a building, and signals by light and whistle. All of it works without a connection, apart from the height of the ground. `watchMotion()` in `js/heading.js` reads the sensors for this and for "Look around"
+- "3D view" (under Layers, and "Fly along it in 3D" for a route): `js/model.js` draws the ground with a map on it, the route, pins, and the sun with its shadows for any day and time. `js/relief.js` has its numbers. Low land is stretched up to five times, and the light with it, so that shadows keep their true length. They come from hills only, not from trees or buildings
+- VR and AR: `js/model-xr.js` puts the same model on a table, or lets somebody in a headset stand in it at full size. The buttons only show where the browser offers WebXR: headsets, and Chrome on Android phones with AR
 - Following a route on the move: `js/follow.js`, with the position from `js/position.js`, which team sharing uses too
 - Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
@@ -149,4 +151,4 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 
 The code is under the MIT licence in the repository's `LICENSE`. Libraries in `vendor/` keep their own licences, and the data keeps the terms of its sources.
 
-Leaflet 1.9.4 and Leaflet.markercluster 1.5.3, PeerJS 1.5.5, qrcode-generator 2.0.4 and geotiff.js 3.0.5 are bundled in `vendor/`.
+Leaflet 1.9.4 and Leaflet.markercluster 1.5.3, PeerJS 1.5.5, qrcode-generator 2.0.4 geotiff.js 3.0.5 and three.js 0.188.0 (the parts that `js/model.js` and `js/model-xr.js` use, built with esbuild) are bundled in `vendor/`.

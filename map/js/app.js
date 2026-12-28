@@ -31,7 +31,9 @@ import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
 import { TRAVEL, fetchTrips, turnsOnRoute } from './directions.js';
 import { createInstruments } from './instruments.js';
+import { paintSavedTile } from './saved-map.js';
 import { createLook } from './look.js';
+import { createModel } from './model.js';
 import { readHeights } from './terrain.js';
 import { createFollower } from './follow.js';
 import { createRecorder, trackGpx } from './tracks.js';
@@ -40,7 +42,7 @@ import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleR
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
 import { createShareDialog } from './share-dialog.js';
-import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace, fetchGround } from './sources.js';
+import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
@@ -574,6 +576,7 @@ async function load(key, { quiet = false } = {}) {
   report.draw();
   showShared(key);
   look.refresh();
+  model.refresh();
 }
 
 // --- Alerts --------------------------------------------------------------------------------------
@@ -1255,7 +1258,19 @@ const instruments = createInstruments({
   look: (target, from) => app.look(target && { ...target, kind: 'place' }, from),
   emergency: () => app.openEmergency(),
 });
-Object.assign(app, { openTools: (key) => instruments.start(key) });
+const model = createModel({
+  area: () => ({ center: app.center, radius: app.radius, name: app.placeName }),
+  base: () => app.base,
+  bases: () => Object.keys(BASEMAPS).filter(usable),
+  key: () => app.mmlKey,
+  paint: paintSavedTile,
+  heights: (points, signal) => fetchGridHeights(points, signal),
+  route: () => app.route.points,
+  things: () => [...thingsAround(), ...(follower.place ? [{ ...follower.place, id: 'me', kind: 'person', name: 'You' }] : [])],
+  directions: (thing) => app.directionsTo(thing),
+  show: (thing) => focus(thing),
+});
+Object.assign(app, { openTools: (key) => instruments.start(key), openModel: (options) => model.start(options) });
 
 // --- Round trips ----------------------------------------------------------------------------------
 
@@ -1690,6 +1705,7 @@ function features() {
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
+    { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
     { label: 'Compass', where: 'Tools', words: 'kompassi suunta ilmansuunta pohjoinen north heading bearing', run: () => app.openTools('compass') },
     { label: 'GPS position and height', where: 'Tools', words: 'gps sijainti koordinaatit coordinates altitude elevation korkeus nopeus speed accuracy tarkkuus', run: () => app.openTools('position') },
     { label: 'Slope and level', where: 'Tools', words: 'kaltevuus jyrkkyys vatupassi level inclinometer avalanche lumivyory angle kulma', run: () => app.openTools('slope') },
@@ -1819,6 +1835,7 @@ function buildControls() {
   $('share').addEventListener('click', openShare);
   $('sos').addEventListener('click', app.openEmergency);
   $('directions').addEventListener('click', () => app.directionsTo(null));
+  $('model').addEventListener('click', () => { setLayerMenu(false); app.openModel(); });
   $('tools').addEventListener('click', () => app.openTools());
   $('menu-draw').addEventListener('click', () => { setLayerMenu(false); setDrawing(true); });
   $('menu-measure').addEventListener('click', () => measure.set(true));

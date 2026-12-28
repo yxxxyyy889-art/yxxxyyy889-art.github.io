@@ -524,6 +524,7 @@ export function createPanel(app) {
     const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
     const actions = el('div', { class: 'actions' }, file,
       points.length > 1 && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
+      points.length > 1 && button('Fly along it in 3D', () => app.openModel({ flying: true })),
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       button('Import GPX', () => file.click()),
       points.length > 1 && button('Export GPX', () => app.exportGpx()),

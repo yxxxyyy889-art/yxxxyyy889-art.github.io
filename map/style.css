@@ -612,3 +612,34 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .white[hidden] { display: none; }
 .white.dark { background: #000; }
 .white .btn { min-height: 56px; min-width: 160px; font-size: 18px; }
+
+/* 3D view */
+.menu-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.model[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.model .look-top, .model .model-bottom { position: static; background: var(--box-bg); }
+.model .look-top { order: -1; }
+.model-scene { position: relative; min-height: 0; overflow: hidden; touch-action: none; cursor: grab; background: #26384d; }
+.model-scene:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.model-scene canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.model-bottom { display: grid; gap: 6px; padding: 8px; background: rgba(14, 16, 20, .86); }
+.model-bottom p { margin: 0; }
+.model-bottom .btn { min-height: 38px; }
+.model-bottom [aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--link-hover); }
+.model-state { font-size: 13px; }
+.model-state:empty { display: none; }
+.model-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 12px; }
+.model-row[hidden] { display: none; }
+.model-row [type="range"] { flex: 1; min-width: 120px; accent-color: var(--link); }
+.model-row [type="date"], .model-row select { min-height: 36px; padding: 4px 6px; background: var(--field-bg); border: 1px solid var(--border); color: var(--text); color-scheme: dark; }
+.model-sun { min-width: 130px; font-variant-numeric: tabular-nums; }
+.model-xr { display: contents; }
+.model-credit { font-size: 10px; color: var(--text-muted); }
+.xr-overlay { position: fixed; inset: auto 0 0; z-index: 10; display: grid; gap: 8px; padding: 12px; background: rgba(14, 16, 20, .78); color: #fff; }
+.xr-overlay[hidden], .xr-buttons[hidden] { display: none; }
+.xr-overlay p { margin: 0; font-size: 16px; }
+.xr-overlay .btn { min-height: 48px; font-size: 14px; }
+.xr-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.xr-buttons .btn { flex: 1; }
+@media (max-width: 600px) {
+  .xr-overlay .btn { min-height: 44px; padding: 4px 6px; font-size: 13px; }
+}

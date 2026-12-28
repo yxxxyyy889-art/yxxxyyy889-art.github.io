@@ -317,6 +317,8 @@ export function fromNow(forecast, now = Date.now()) {
 export const fetchForecast = (point, signal) => firstOf([fetchOpenMeteo, fetchFmiForecast, fetchMetForecast].map((source) => async (fresh) => fromNow(await source(point, signal, fresh))), signal);
 
 /** Ground height in metres for up to 100 points. */
+/** For tens of thousands of points: only from pictures of the ground, which answer them all at once. */
+export const fetchGridHeights = (points, signal) => firstOf([readHeights, readBackupHeights].map((source) => () => source(points, signal)), signal);
 export const fetchElevations = (points, signal) => firstOf([readHeights, fetchMeteoHeights, readBackupHeights].map((source) => () => source(points, signal)), signal);
 
 async function fetchMeteoHeights(points, signal) {
