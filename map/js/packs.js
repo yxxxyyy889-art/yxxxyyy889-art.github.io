@@ -1,10 +1,11 @@
 // Areas saved for use without a connection: paths, water, names, places and ground heights.
 // The page draws its own map from them (saved-map.js), because the map servers do not allow bulk downloads.
+import { PLACE_CATEGORIES } from './config.js';
 import { GROUND_KEYS } from './journey.js';
 import { WAY_KEYS } from './paths.js';
 import { decodeRoute } from './route.js';
 import { terrainUrls } from './terrain.js';
-import { boxAround, distance, store } from './util.js';
+import { boxAround, direction, distance, formatDistance, store } from './util.js';
 
 // sw.js knows this name too.
 const CACHE = 'map-packs-1';
@@ -156,6 +157,23 @@ export function openPack(id) {
     opened.set(id, content);
   }
   return opened.get(id);
+}
+
+const plain = (words) => String(words).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+/** Places, waters and villages in the saved areas whose name fits: [{lat, lon, name}], the best first. */
+export function searchContent({ names, water, places, lipas }, query) {
+  const wanted = plain(query).trim();
+  const all = [
+    ...names, ...water.filter(({ name }) => name).map(({ name, box }) => ({ name, kind: 'water', lat: (box.north + box.south) / 2, lon: (box.west + box.east) / 2 })),
+    ...[...(places?.places || []), ...(lipas || [])].filter(({ name }) => name).map((place) => ({ ...place, kind: PLACE_CATEGORIES[place.category]?.label.toLowerCase() })),
+  ];
+  const rank = (name) => { const text = plain(name); return text === wanted ? 0 : text.startsWith(wanted) ? 1 : text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(wanted)) ? 2 : text.includes(wanted) ? 3 : 9; };
+  return wanted.length < 2 ? [] : all.map((one) => ({ lat: one.lat, lon: one.lon, title: one.name, name: [one.name, one.kind].filter(Boolean).join(', '), rank: rank(one.name) })).filter((one) => one.rank < 9).sort((a, b) => a.rank - b.rank);
+}
+export async function searchSaved(query, limit = 6) {
+  const found = (await Promise.all(packs().map((pack) => openPack(pack.id).then((content) => searchContent(content, query).map((one) => ({ ...one, name: `${one.name}, ${formatDistance(distance(pack, one))} ${direction(pack, one)} (saved area ${pack.name})` })), () => [])))).flat().sort((a, b) => a.rank - b.rank);
+  // Two sources often know the same place.
+  return found.filter((one, i) => !found.slice(0, i).some((other) => other.title === one.title && distance(other, one) < 300)).slice(0, limit);
 }
 
 /** {ways, fresh} when a saved area covers the whole box, or null. */

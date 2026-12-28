@@ -165,7 +165,7 @@ export function createPanel(app) {
     const covered = packAt(app.center);
     const reach = Math.min(app.radius, PACK_REACH) / 1000;
     return bodies.offline(list.length ? plural(list.length, 'area') : '',
-      hint(`Saves a map with paths, water and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation and hill shading then work without a connection too.`),
+      hint(`Saves a map with paths, water and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation, height curves and searching for places there then work without a connection too.`),
       savingBox, list.length > 0 && el('ul', { class: 'rows' }, list.map((pack) => el('li', { class: 'split' },
         linkButton(pack.name, () => app.openPack(pack)),
         el('span', { class: 'dim' }, `${pack.reach / 1000} km, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}`),

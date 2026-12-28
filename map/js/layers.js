@@ -4,24 +4,26 @@ import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS,
 import { decodeRoute, flatten } from './route.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
+import { paintCurves } from './contours.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
+const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
 
 export function createBasemap(name, key) {
   const { label, url, needsKey, ...options } = BASEMAPS[name];
-  if (options.saved) return createSavedLayer(options);
+  if (options.saved) return createDrawnLayer(paintSavedTile, options);
   return L.tileLayer(url, { maxZoom: MAX_ZOOM, key, ...options });
 }
 
-/** The map that is drawn here from saved areas. */
-function createSavedLayer(options) {
+/** Squares that `paint(canvas, {x, y, z})` draws anew at every zoom level. */
+function createDrawnLayer(paint, options) {
   const Layer = L.GridLayer.extend({
     createTile(at, done) {
       const canvas = el('canvas');
-      paintSavedTile(canvas, at).then(() => done(null, canvas), (error) => done(error, canvas));
+      paint(canvas, at).then(() => done(null, canvas), (error) => done(error, canvas));
       return canvas;
     },
   });
@@ -30,6 +32,7 @@ function createSavedLayer(options) {
 
 export function createTileOverlay(key) {
   const { label, group, url, wms, refresh, terrain, ...options } = TILE_OVERLAYS[key];
+  if (terrain === 'curves') return createDrawnLayer(paintCurves, { minZoom: 10, className: 'curves', attribution: MAPTERHORN, ...options });
   if (terrain) return createTerrainLayer(terrain, options);
   const settings = { maxZoom: MAX_ZOOM, zIndex: 5, day: new Date(Date.now() - 86400000).toISOString().slice(0, 10), ...options };
   return wms ? L.tileLayer.wms(url, { ...settings, ...wms }) : L.tileLayer(url, settings);
@@ -53,7 +56,7 @@ function createTerrainLayer(kind, options) {
       return canvas;
     },
   });
-  return new Layer({ maxZoom: MAX_ZOOM, maxNativeZoom: TERRAIN_ZOOM, minZoom: 6, attribution: '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>', ...options });
+  return new Layer({ maxZoom: MAX_ZOOM, maxNativeZoom: TERRAIN_ZOOM, minZoom: 6, attribution: MAPTERHORN, ...options });
 }
 
 const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el('span', {}, text), iconSize: [24, 24] });

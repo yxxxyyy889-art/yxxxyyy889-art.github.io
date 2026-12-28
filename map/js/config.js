@@ -10,7 +10,7 @@ export const RADII_KM = [2, 5, 10, 20, 30];
 
 export const BASEMAPS = {
   osm: { label: 'Standard', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19, attribution: OSM },
-  dark: { label: 'Dark', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19, attribution: OSM, className: 'tiles-dark' },
+  dark: { label: 'Dark', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19, attribution: OSM, className: 'tiles-dark', dark: true },
   topo: {
     label: 'Topographic', url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', maxNativeZoom: 17,
     attribution: `${OSM}, SRTM | &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)`,
@@ -20,12 +20,12 @@ export const BASEMAPS = {
     attribution: `${OSM} | <a href="https://github.com/cyclosm/cyclosm-cartocss-style">CyclOSM</a>`,
   },
   satellite: {
-    label: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18,
+    label: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18, dark: true,
     attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
   },
   saved: { label: 'Saved areas (offline)', saved: true, attribution: OSM },
   mmlTopo: { label: 'Terrain map (Finland)', ...mml('maastokartta', 'png') },
-  mmlPhoto: { label: 'Aerial photo (Finland)', ...mml('ortokuva', 'jpg') },
+  mmlPhoto: { label: 'Aerial photo (Finland)', ...mml('ortokuva', 'jpg'), dark: true },
 };
 
 const FMI = '&copy; <a href="https://en.ilmatieteenlaitos.fi/open-data">Finnish Meteorological Institute</a> (CC BY 4.0)';
@@ -46,6 +46,7 @@ export const TILE_OVERLAYS = {
     wms: { layers: 'lipas_kaikki_reitit', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: '<a href="https://www.lipas.fi/">LIPAS</a>, University of Jyv&auml;skyl&auml; (CC BY 4.0)',
   },
   shade: { label: 'Hill shading', group: 'Terrain', terrain: 'shade', zIndex: 3 },
+  curves: { label: 'Height curves', group: 'Terrain', terrain: 'curves', zIndex: 5 },
   steep: { label: 'Steep slopes', group: 'Terrain', terrain: 'steep', zIndex: 4, opacity: 0.6 },
   daily: {
     label: 'Satellite picture of yesterday', group: 'Weather', maxNativeZoom: 9, zIndex: 2,
@@ -182,5 +183,5 @@ export const FEATURE_WORDS = {
   places: 'paikat laavu kota shelter fire beach swim uimaranta parking', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
   street: 'katukuva panoramax', radio: 'music musiikki listen', drone: 'airfields lentokentta uas zones', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
   along: 'reitti', summary: 'yhteenveto text', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
-  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', saved: 'offline download lataa', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
+  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', saved: 'offline download lataa', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
 };

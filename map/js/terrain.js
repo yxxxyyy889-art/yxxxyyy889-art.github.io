@@ -68,7 +68,7 @@ export function terrainTile(z, x, y) {
   recent.delete(key);
   recent.set(key, found);
   found.catch(() => recent.delete(key));
-  if (recent.size > 24) recent.delete(recent.keys().next().value);
+  if (recent.size > 36) recent.delete(recent.keys().next().value);
   return found.then((heights) => ({ heights, size: MAPTERHORN.size }));
 }
 

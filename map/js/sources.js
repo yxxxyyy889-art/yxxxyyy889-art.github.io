@@ -3,7 +3,7 @@
 import { groundFromPostpass, groundQuery, groundSql } from './journey.js';
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
-import { boxOf, savedPlaces, savedWays } from './packs.js';
+import { boxOf, savedPlaces, savedWays, searchSaved } from './packs.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
@@ -553,4 +553,14 @@ export const normalizePhoton = (data) => data.features.flatMap((feature) => {
   return point && parts.length ? [{ ...point, name: parts.join(', ') }] : [];
 });
 const searchPhoton = async (query) => normalizePhoton(await fetchJson(`https://photon.komoot.io/api/?${new URLSearchParams({ q: query, limit: 5 })}`, { timeout: 12000 }));
-export const searchPlace = (query) => firstOf([() => searchNominatim(query), () => searchPhoton(query)]);
+/** The world's place names, or those of the saved areas when no search service can be reached. */
+export async function searchPlace(query) {
+  try {
+    const found = await firstOf([() => searchNominatim(query), () => searchPhoton(query)]);
+    return found.length ? found : await searchSaved(query);
+  } catch (error) {
+    const saved = await searchSaved(query);
+    if (saved.length) return saved;
+    throw error;
+  }
+}

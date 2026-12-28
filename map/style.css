@@ -353,3 +353,5 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .start-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .start-row input { flex: 1; min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; color: var(--text); color-scheme: dark; }
 progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
+/* Brown lines disappear on dark maps. */
+.dark-base .curves { filter: invert(1) hue-rotate(180deg) brightness(1.3); }

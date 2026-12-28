@@ -40,6 +40,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Printable report: `js/report.js`, with the `.reporting` styles
 - Search box: `js/find.js` finds the page's own sections, layers and map modes; extra search words are in `FEATURE_WORDS` in `js/config.js`
 - Saved areas: `js/packs.js`, drawn by `js/saved-map.js`
+- Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`
 - Rain radar timeline: `js/radar.js`

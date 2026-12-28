@@ -10,6 +10,7 @@ import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
+import { THICK_EVERY, curveStep } from './contours.js';
 import { clearStoredMaps, startOffline } from './offline.js';
 import { LAYOUT, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
@@ -162,6 +163,8 @@ const app = {
   openPack(pack) {
     openSaved(pack);
     chooseBasemap('saved');
+    setLayer('curves', true);
+    saveState();
     showMapOnPhone();
     flash('This is the saved map. Other map modes are under Layers.');
   },
@@ -288,6 +291,7 @@ function setBasemap(key) {
   $('mml-form').hidden = !BASEMAPS[key].needsKey;
   if (missing) return setNotice('basemap', `The “${BASEMAPS[key].label}” needs a free key. Enter it under Layers.`);
   app.base = key;
+  $('map').classList.toggle('dark-base', Boolean(BASEMAPS[key].dark));
   basemap?.remove();
   basemap = createBasemap(key, app.mmlKey).addTo(map);
   basemap.setZIndex(1);
@@ -321,8 +325,8 @@ function setLayer(key, on) {
   if (on && other && app.layers.has(other)) setLayer(other, false);
   if (key === 'radar') $('radar-bar').hidden = !on;
   if (key === 'rainDay') $('rain-legend').hidden = !on;
-  if (key === 'steep') $('steep-legend').hidden = !on;
-  if ((key === 'steep' || key === 'shade') && on) watchTerrain(overlayLayers[key]);
+  if (key === 'steep' || key === 'curves') $(`${key}-legend`).hidden = !on;
+  if (TILE_OVERLAYS[key]?.terrain && on) watchTerrain(overlayLayers[key]);
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (ON_DEMAND[key]) {
@@ -1147,7 +1151,11 @@ function buildControls() {
   const swatch = (color) => el('i', { style: `background:${color}` });
   $('radar-legend').append(LEGENDS.radar.from, el('span', { class: 'ramp' }, LEGENDS.radar.colors.map(swatch)), LEGENDS.radar.to);
   $('steep-legend').append('Steeper than', ...STEEP_STEPS.map(([degrees, color]) => el('span', { class: 'legend' }, swatch(color), `${degrees}°`)), el('span', { id: 'steep-far', class: 'hint' }, 'Zoom in: small slopes disappear from this far.'));
-  const showFar = () => { $('steep-far').hidden = map.getZoom() >= 12; };
+  const showFar = () => {
+    $('steep-far').hidden = map.getZoom() >= 12;
+    const step = curveStep(map.getZoom());
+    $('curves-legend').textContent = step ? `Height curves every ${step} m, thick ones every ${step * THICK_EVERY} m` : 'Zoom in to see the height curves';
+  };
   map.on('zoomend', showFar);
   showFar();
   $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
