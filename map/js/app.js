@@ -33,7 +33,7 @@ import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, f
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { debounce, el, formatClock, formatDistance, parseCoordinates, store, validPoint } from './util.js';
+import { debounce, distance, el, formatClock, formatDistance, parseCoordinates, store, validPoint } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,9 +60,11 @@ function readState() {
   };
 }
 
-const NATIONAL = { cameras: fetchCameras, stations: fetchStations, observations: fetchObservations, traffic: fetchTraffic, imagery: fetchImagery, kp: fetchKp };
+const NATIONAL = { cameras: fetchCameras, observations: fetchObservations, imagery: fetchImagery, kp: fetchKp };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
+  stations: (signal) => fetchStations(inSight, signal),
+  traffic: (signal) => fetchTraffic(app.center, app.radius, signal),
   places: (signal, show) => fetchAllPlaces(app.center, app.radius, signal, show),
 };
 const SECOND = 1000;
@@ -73,7 +75,7 @@ const SECOND = 1000;
 const ON_DEMAND = {
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
-  flow: { tab: 'roads', every: 60 * SECOND, wide: true, fetch: fetchFlow },
+  flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
   roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
   maintenance: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchMaintenance(app.center, app.radius, signal) },
   trains: { tab: 'roads', every: 15 * SECOND, wide: true, fetch: fetchTrains },
@@ -450,6 +452,16 @@ const drawPlaces = () => {
   places.set((data?.places || []).filter((p) => app.categories.has(p.category)));
   airfields.set(data?.airfields || []);
 };
+
+/** Which measuring stations are worth asking for: in the area or on the visible map. */
+const inSight = (point) => map.getBounds().contains(point) || distance(point, app.center) <= app.radius;
+/** After the map has moved: the stations that came into sight. */
+const askInSight = debounce(() => {
+  if (document.hidden) return;
+  const shown = ['stations', 'flow'].filter((key) => app.layers.has(key));
+  if (!settled || shown.some((key) => app.sources[key].state === 'loading')) return askInSight();
+  shown.forEach((key) => load(key, { quiet: true }));
+}, 1200);
 
 const requests = {};
 const loadLocalSoon = debounce(() => {
@@ -1543,11 +1555,12 @@ zones.set(app.zones);
 notesLayer.set(app.allNotes());
 teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
-Object.keys(NATIONAL).forEach((key) => load(key));
 setArea(app.center, app.radius, shared.name);
 if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
 panel.welcome(store.get('welcome', null) === 'open');
 createPinKeys(map);
+Object.keys(NATIONAL).forEach((key) => load(key));
+map.on('moveend', askInSight);
 map.on('moveend', offerSpot);
 if (shared.view) map.fitBounds(shared.view, { animate: false });
 if (shared.route.length) {

@@ -1,6 +1,6 @@
 // Things that move or change by the minute: traffic speeds, road conditions, maintenance, trains, ships.
 // All from Fintraffic's Digitraffic. Fetched only while somebody is looking; see ON_DEMAND in app.js.
-import { roadJson } from './sources.js';
+import { createReadings, roadJson } from './sources.js';
 import { boxAround, distance, fetchJson, validPoint } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
@@ -40,8 +40,8 @@ export function normalizeFlow(list, data, now = Date.now()) {
     }];
   });
 }
-const counters = once(() => roadJson('/tms/v1/stations'));
-export const fetchFlow = async (signal) => normalizeFlow(...await Promise.all([counters(), roadJson('/tms/v1/stations/data', { signal })]));
+const counters = createReadings('/tms/v1/stations', (name) => /_5MIN_/.test(name));
+export const fetchFlow = async (wanted, signal) => normalizeFlow(...await counters(wanted, signal));
 
 // --- Road conditions and their forecast ------------------------------------------------------------
 
@@ -55,7 +55,7 @@ const sentence = (code) => text(code).toLowerCase().replaceAll('_', ' ').replace
 export function normalizeRoads(shapes, data) {
   const forecasts = new Map(data.forecastSections.map((section) => [section.id, (section.forecasts || []).map((f) => ({
     time: f.time, observed: f.type === 'OBSERVATION', condition: Object.hasOwn(CONDITIONS, f.overallRoadCondition) ? f.overallRoadCondition : null,
-    surface: f.forecastConditionReason?.roadCondition ? sentence(f.forecastConditionReason.roadCondition).toLowerCase() : null, road: f.roadTemperature, air: f.temperature,
+    surface: f.roadCondition ? sentence(f.roadCondition).toLowerCase() : null, road: f.roadTemperature, air: f.temperature,
   })).filter((f) => f.condition)]));
   return shapes.features.flatMap(({ id, geometry, properties }) => {
     const line = (geometry?.coordinates || []).filter(([lon, lat]) => validPoint(lat, lon)).map(([lon, lat]) => ({ lat, lon }));
@@ -65,7 +65,7 @@ export function normalizeRoads(shapes, data) {
 }
 export async function fetchRoads(center, radius, signal) {
   const box = boxQuery(center, radius);
-  return normalizeRoads(...await Promise.all([roadJson(`/weather/v1/forecast-sections-simple?${box}`, { signal }), roadJson(`/weather/v1/forecast-sections-simple/forecasts?${box}`, { signal })]));
+  return normalizeRoads(...await Promise.all([roadJson(`/weather/v2/forecast-sections-simple?${box}`, { signal }), roadJson(`/weather/v2/forecast-sections-simple/forecasts?${box}`, { signal })]));
 }
 
 // --- Ploughs, gritters and other maintenance -------------------------------------------------------

@@ -12,3 +12,16 @@ test('the offline copy holds every file the page needs', () => {
   for (const [, path] of page.matchAll(/(?:href|src)="(\.\/[^"]+)"/g)) assert.ok(files.has(path), `${path} is missing in sw.js`);
   for (const path of files) assert.doesNotThrow(() => readFileSync(new URL(path === './' ? 'index.html' : path, root)), `${path} does not exist`);
 });
+
+test('the page announces every module that it starts with', () => {
+  const needed = new Set();
+  const visit = (name) => {
+    if (needed.has(name)) return;
+    needed.add(name);
+    for (const [, other] of readFileSync(new URL(`js/${name}`, root), 'utf8').matchAll(/^(?:import|export)[^;]*?from '\.\/([\w-]+\.js)'/gm)) visit(other);
+  };
+  visit('app.js');
+  const page = readFileSync(new URL('index.html', root), 'utf8');
+  const announced = [...page.matchAll(/rel="modulepreload" href="\.\/js\/([^"]+)"/g)].map(([, name]) => name);
+  assert.deepEqual(announced.toSorted(), [...needed].toSorted());
+});

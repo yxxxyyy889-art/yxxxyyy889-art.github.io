@@ -20,6 +20,35 @@ function pointOf(feature) {
   return validPoint(lat, lon) ? { lat, lon } : null;
 }
 
+const MOST = 25; // stations to ask for one by one; for more, one answer with all of them costs less
+const KNOWN_MS = 4 * 60000;
+
+/**
+ * Readings of measuring stations by the road. Those of all stations are 7 MB to unpack, so a few are asked for one
+ * by one. -> ask(wanted, signal) with wanted(point), giving [list of stations, {stations: [{id, sensorValues}]}].
+ */
+export function createReadings(path, needs, ask = roadJson) {
+  let list;
+  const known = new Map(); // id -> {id, sensorValues, at}
+  const learn = ({ id, sensorValues = [] }) => known.set(id, { id, sensorValues: sensorValues.filter(({ name }) => needs(name)), at: Date.now() });
+  return async function readings(wanted, signal) {
+    list ??= ask(path).catch((error) => {
+      list = undefined;
+      throw error;
+    });
+    const stations = await list;
+    const near = stations.features.filter((feature) => { const point = pointOf(feature); return point && wanted(point); }).map((feature) => feature.properties.id);
+    const missing = near.filter((id) => !(Date.now() - known.get(id)?.at < KNOWN_MS));
+    if (missing.length > MOST) (await ask(`${path}/data`, { signal })).stations.forEach(learn);
+    else {
+      const answers = await Promise.allSettled(missing.map((id) => ask(`${path}/${id}/data`, { signal })));
+      answers.forEach(({ value }) => value && learn(value));
+      if (missing.length && missing.length === near.length && answers.every(({ status }) => status === 'rejected')) throw answers[0].reason;
+    }
+    return [stations, { stations: [...known.values()] }];
+  };
+}
+
 // --- Road cameras -----------------------------------------------------------------------------
 
 export function normalizeCameras(data) {
@@ -78,15 +107,8 @@ export function normalizeStations(list, data, now = Date.now()) {
   });
 }
 
-let stationList;
-export async function fetchStations() {
-  stationList ??= roadJson('/weather/v1/stations').catch((error) => {
-    stationList = undefined;
-    throw error;
-  });
-  const [list, data] = await Promise.all([stationList, roadJson('/weather/v1/stations/data')]);
-  return normalizeStations(list, data);
-}
+const roadStations = createReadings('/weather/v2/stations', (name) => Object.hasOwn(SENSORS, name));
+export const fetchStations = async (wanted, signal) => normalizeStations(...await roadStations(wanted, signal));
 
 // --- Traffic notices --------------------------------------------------------------------------
 
@@ -104,7 +126,7 @@ export function normalizeTraffic(data) {
     return [{
       lat, lon,
       id: text(feature.properties.situationId),
-      type: feature.properties.situationType === 'ROAD_WORK' ? 'Road work' : 'Traffic notice',
+      type: /road.work/i.test(feature.properties.situationType) ? 'Road work' : 'Traffic notice',
       title: text(notice.title),
       where: text(notice.location?.description),
       start: notice.timeAndDuration?.startTime,
@@ -113,9 +135,15 @@ export function normalizeTraffic(data) {
   });
 }
 
-export const fetchTraffic = async () => normalizeTraffic(await roadJson(
-  '/traffic-message/v1/messages?inactiveHours=0&includeAreaGeometry=false&situationType=TRAFFIC_ANNOUNCEMENT&situationType=ROAD_WORK',
-));
+const WORKS_REACH = 30000; // roadworks this far around are on the map too
+/** Announcements of all Finland, which are few, and the roadworks around here. */
+export async function fetchTraffic(center, radius, signal) {
+  if (!inFinland(center)) return [];
+  const { west, south, east, north } = boxAround(center, Math.max(radius * 1.2, WORKS_REACH));
+  const box = new URLSearchParams({ xMin: west.toFixed(3), yMin: south.toFixed(3), xMax: east.toFixed(3), yMax: north.toFixed(3) });
+  const answers = await Promise.all([roadJson('/traffic-message/v2/traffic-announcements', { signal }), roadJson(`/traffic-message/v2/roadworks?${box}`, { signal })]);
+  return answers.flatMap(normalizeTraffic);
+}
 
 // --- Finnish Meteorological Institute -----------------------------------------------------------
 
@@ -428,6 +456,7 @@ export const fetchGround = (points, signal) => savedOr(boxOf(points), signal, ()
  * answers, and leave a server alone for as long as it is busy (504) or has had enough of us (429).
  */
 const recentPlaces = [];
+const REUSE_MS = 12 * 3600000;
 const WAIT_MS = { 429: 30 * 60000, 504: 60000 };
 
 export async function fetchPlaces(center, radius, signal) {
@@ -442,6 +471,9 @@ export async function fetchPlaces(center, radius, signal) {
   const pauses = store.get('pauses', {});
   let lastError;
   const saved = store.get('places', []);
+  // The same area as earlier today: nothing has changed that is worth another 200 kB.
+  const earlier = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
+  if (Date.now() - earlier?.time < REUSE_MS) return earlier.data;
   for (const { url, ask } of PLACE_SERVERS) {
     if (pauses[url] > Date.now()) continue;
     try {
@@ -457,8 +489,7 @@ export async function fetchPlaces(center, radius, signal) {
     }
   }
   // Places do not change much, so an older answer for the same area beats none.
-  const older = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
-  if (older) return { ...older.data, saved: older.time };
+  if (earlier) return { ...earlier.data, saved: earlier.time };
   const pack = await savedPlaces(center, radius);
   if (pack?.places) return { ...pack.places, saved: pack.time };
   const minutes = Math.ceil((Math.min(...PLACE_SERVERS.map(({ url }) => store.get('pauses', {})[url] || 0)) - Date.now()) / 60000);
@@ -537,7 +568,7 @@ export function normalizeImagery(data) {
   return { updated: data.updated, images: images.sort((a, b) => b.drone - a.drone || b.date.localeCompare(a.date)) };
 }
 
-export const fetchImagery = async () => normalizeImagery(await fetchJson(new URL('../data/imagery.json', import.meta.url).href));
+export const fetchImagery = async () => normalizeImagery(await fetchJson(new URL('../data/imagery.json', import.meta.url).href, { priority: 'low' }));
 
 // --- Place search -----------------------------------------------------------------------------
 

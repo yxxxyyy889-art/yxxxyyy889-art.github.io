@@ -9,7 +9,7 @@ const DATA = 'map-data-1';
 // Areas the user has saved. js/packs.js fills this one, and it is never cleaned up here.
 const PACKS = 'map-packs-1';
 const WEEK = 7 * 24 * 3600 * 1000;
-const MAX = { [TILES]: 4000, [DATA]: 150 };
+const MAX = { [TILES]: 4000, [DATA]: 400 };
 const PATIENCE = 8000;
 
 // tests/offline.test.mjs checks that this list is complete.

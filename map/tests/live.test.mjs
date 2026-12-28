@@ -21,7 +21,7 @@ test('traffic speed: the slower direction counts, old readings do not', () => {
 
 test('road conditions need a line and known conditions', () => {
   const shape = (id) => ({ id, geometry: { type: 'LineString', coordinates: [[24.9, 60.1, 0], [24.8, 60.2, 0]] }, properties: { description: 'Vt 1' } });
-  const step = (overallRoadCondition) => ({ time: '2026-12-28T16:00:00Z', type: 'FORECAST', overallRoadCondition, roadTemperature: -1, forecastConditionReason: { roadCondition: 'PARTLY_ICY' } });
+  const step = (overallRoadCondition) => ({ time: '2026-12-28T16:00:00Z', type: 'FORECAST', overallRoadCondition, roadTemperature: -1, roadCondition: 'PARTLY_ICY' });
   const roads = normalizeRoads({ features: [shape('a'), shape('b')] }, { forecastSections: [{ id: 'a', forecasts: [step('POOR_CONDITION'), step('toString')] }, { id: 'b', forecasts: [step('NOT_AVAILABLE')] }] });
   assert.equal(roads.length, 1);
   assert.deepEqual([roads[0].steps.length, roads[0].steps[0].surface, roads[0].line[0]], [1, 'partly icy', { lat: 60.1, lon: 24.9 }]);
