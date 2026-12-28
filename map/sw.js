@@ -17,7 +17,9 @@ const FILES = [
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/markercluster/leaflet.markercluster.js', './vendor/markercluster/MarkerCluster.css',
   './vendor/peerjs/peerjs.min.js', './vendor/qrcode-generator/qrcode.js',
 ];
-const TILE_HOSTS = /(^|\.)(tile\.openstreetmap\.org|opentopomap\.org|tile-cyclosm\.openstreetmap\.fr|arcgisonline\.com|tile\.waymarkedtrails\.org|avoin-karttakuva\.maanmittauslaitos\.fi)$|^lipas\.fi$|^s3\.amazonaws\.com$/;
+const TILE_HOSTS = /(^|\.)(tile\.openstreetmap\.org|opentopomap\.org|tile-cyclosm\.openstreetmap\.fr|arcgisonline\.com|tile\.waymarkedtrails\.org|avoin-karttakuva\.maanmittauslaitos\.fi)$|^lipas\.fi$|^s3\.amazonaws\.com$|^tiles\.mapterhorn\.com$/;
+// These are read as numbers rather than shown as pictures.
+const HEIGHTS = ['s3.amazonaws.com', 'tiles.mapterhorn.com'];
 // An old position of a train is worse than none, and team connections are nobody's business here.
 const NEVER = /train-locations|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
 // Times in a question would make every question a new one.
@@ -39,7 +41,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || request.headers.has('range') || !url.protocol.startsWith('http')) return;
   if (url.origin === location.origin) {
     if (request.url.startsWith(self.registration.scope)) event.respondWith(appFile(event));
-  } else if (TILE_HOSTS.test(url.hostname) && (request.destination === 'image' || url.hostname === 's3.amazonaws.com')) event.respondWith(tile(event));
+  } else if (TILE_HOSTS.test(url.hostname) && (request.destination === 'image' || HEIGHTS.includes(url.hostname))) event.respondWith(tile(event));
   else if (request.destination === '' && !NEVER.test(request.url)) event.respondWith(answer(event, url));
 });
 

@@ -92,7 +92,7 @@ test('terrain pictures: tiles, pixels and heights', () => {
   assert.equal(heightOf(128, 67, 128), 67.5);
   const far = planTiles([{ lat: 60, lon: 20 }, { lat: 70, lon: 30 }, ...Array.from({ length: 30 }, (_, i) => ({ lat: 60 + i / 3, lon: 20 + i / 3 }))]);
   assert.ok(far.tiles.length <= 16 && far.z < 13);
-  assert.equal(planTiles([center]).z, 13);
+  assert.equal(planTiles([center]).z, 10);
 });
 
 test('the box holds the circle', () => {

@@ -92,7 +92,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
     if (!isOpen) return;
     page.head.replaceChildren(el('div', {}, el('h1', {}, app.placeName || 'Area report'), el('p', {}, `${ACTIVITIES[app.activity].label}, within ${app.radius / 1000} km of ${coordinates(app.center)}`), el('p', {}, `Made ${formatTime(Date.now())}. Conditions change, so check them again before you go.`)), code);
     page.body.replaceChildren(...Object.keys(PARTS).filter((key) => chosen.has(key)).map((key) => parts[key]()).filter(Boolean),
-      el('p', { class: 'small' }, 'Sources: © OpenStreetMap contributors, LIPAS (University of Jyväskylä), Finnish Meteorological Institute, Fintraffic / digitraffic.fi, Finnish Environment Institute (Syke), Open-Meteo, MET Norway, Wikipedia.'));
+      el('p', { class: 'small' }, 'Sources: © OpenStreetMap contributors, LIPAS (University of Jyväskylä), Finnish Meteorological Institute, Fintraffic / digitraffic.fi, Finnish Environment Institute (Syke), Open-Meteo, MET Norway, Mapterhorn, Wikipedia.'));
   }
 
   function open() {

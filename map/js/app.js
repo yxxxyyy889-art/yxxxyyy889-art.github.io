@@ -1,5 +1,5 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEATURE_WORDS, LEGENDS, NOTE_KINDS, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEATURE_WORDS, LEGENDS, NOTE_KINDS, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
@@ -263,6 +263,8 @@ function setLayer(key, on) {
   if (on && other && app.layers.has(other)) setLayer(other, false);
   if (key === 'radar') $('radar-bar').hidden = !on;
   if (key === 'rainDay') $('rain-legend').hidden = !on;
+  if (key === 'steep') $('steep-legend').hidden = !on;
+  if ((key === 'steep' || key === 'shade') && on) watchTerrain(overlayLayers[key]);
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
   if (['cameras', 'traffic'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (ON_DEMAND[key]) {
@@ -271,6 +273,18 @@ function setLayer(key, on) {
     wake();
   }
   saveState();
+}
+
+/** Says so when no height picture arrives at all. One missing piece is normal. */
+function watchTerrain(layer) {
+  let drawn = false;
+  const off = () => { layer.off('tileload', load); layer.off('tileerror', fail); };
+  const load = () => { drawn = true; };
+  let failed = 0;
+  const fail = () => { if (++failed >= 4 && !drawn) { off(); flash('The ground heights are not loading right now.'); } };
+  layer.on('tileload', load);
+  layer.on('tileerror', fail);
+  layer.once('remove', off);
 }
 
 function focus(point) {
@@ -971,6 +985,10 @@ function buildControls() {
   $('radar-play').addEventListener('click', radar.togglePlay);
   const swatch = (color) => el('i', { style: `background:${color}` });
   $('radar-legend').append(LEGENDS.radar.from, el('span', { class: 'ramp' }, LEGENDS.radar.colors.map(swatch)), LEGENDS.radar.to);
+  $('steep-legend').append('Steeper than', ...STEEP_STEPS.map(([degrees, color]) => el('span', { class: 'legend' }, swatch(color), `${degrees}°`)), el('span', { id: 'steep-far', class: 'hint' }, 'Zoom in: small slopes disappear from this far.'));
+  const showFar = () => { $('steep-far').hidden = map.getZoom() >= 12; };
+  map.on('zoomend', showFar);
+  showFar();
   $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));

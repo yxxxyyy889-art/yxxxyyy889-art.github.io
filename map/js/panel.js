@@ -416,7 +416,7 @@ export function createPanel(app) {
     return bodies.route(formatDistance(metres),
       name && el('p', { class: 'verdict' }, name),
       el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
-      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights come from a terrain model, so short hills are smoothed out.')],
+      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
       problem, actions);

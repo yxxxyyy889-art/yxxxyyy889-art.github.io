@@ -7,7 +7,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Road cameras, road weather, traffic notices and speeds, road conditions, ploughs, trains, ships | Fintraffic / digitraffic.fi | Finland |
 | Forecast | Open-Meteo, then the Finnish Meteorological Institute (Nordic area), then MET Norway | World |
 | Temperature grid | Open-Meteo | World |
-| Elevation | Open-Meteo, then Terrain Tiles on AWS | World |
+| Elevation, line of sight | Mapterhorn (in Finland the National Land Survey's 2 m ground model), then Open-Meteo, then Terrain Tiles on AWS | World |
+| Hill shading, steep slopes | Mapterhorn, painted in the browser by `js/terrain.js` | World |
 | Weather stations, rain radar | Finnish Meteorological Institute | Finland |
 | Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |

@@ -44,6 +44,8 @@ export const TILE_OVERLAYS = {
     label: 'Trails and tracks (Finland)', group: 'Routes', url: 'https://lipas.fi/geoserver/lipas/wms',
     wms: { layers: 'lipas_kaikki_reitit', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: '<a href="https://www.lipas.fi/">LIPAS</a>, University of Jyv&auml;skyl&auml; (CC BY 4.0)',
   },
+  shade: { label: 'Hill shading', group: 'Terrain', terrain: 'shade', zIndex: 3 },
+  steep: { label: 'Steep slopes', group: 'Terrain', terrain: 'steep', zIndex: 4, opacity: 0.6 },
   daily: {
     label: 'Satellite picture of yesterday', group: 'Weather', maxNativeZoom: 9, zIndex: 2,
     url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/{day}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg', attribution: 'NASA EOSDIS GIBS',
@@ -62,6 +64,9 @@ export const LEGENDS = {
   radar: { from: 'Light', to: 'Heavy', colors: ['#6cebf3', '#58c797', '#409857', '#f1f35a', '#dfc40a', '#eb951a', '#e85616', '#ce0202', '#830a46', '#fa51a5'] },
   rainDay: { steps: [['0.5 mm', '#025044'], ['1 mm', '#d4eaf6'], ['2.5 mm', '#5da9d5'], ['5 mm', '#cef532'], ['10 mm', '#6b0b01'], ['15 mm', '#36023d'], ['25 mm', '#2b0355']] },
 };
+
+/** From how many degrees a slope gets which colour. Most avalanches start on slopes of 30 to 45 degrees. */
+export const STEEP_STEPS = [[10, '#ffe97a'], [15, '#ffb52e'], [20, '#f5761a'], [25, '#dd2c1c'], [30, '#a3107c'], [45, '#3a1a6e']];
 
 /** Overlays the tool draws itself. */
 export const DATA_OVERLAYS = {
@@ -175,5 +180,5 @@ export const FEATURE_WORDS = {
   places: 'paikat laavu kota shelter fire beach swim uimaranta parking', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
   street: 'katukuva panoramax', radio: 'music musiikki listen', drone: 'airfields lentokentta uas zones', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance',
   along: 'reitti', summary: 'yhteenveto text', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
-  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
+  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
 };

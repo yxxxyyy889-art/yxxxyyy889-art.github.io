@@ -1,8 +1,9 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
 import { CONDITIONS } from './live.js';
-import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute } from './route.js';
 import { noteOwner } from './share.js';
+import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
@@ -13,9 +14,31 @@ export function createBasemap(name, key) {
 }
 
 export function createTileOverlay(key) {
-  const { label, group, url, wms, refresh, ...options } = TILE_OVERLAYS[key];
+  const { label, group, url, wms, refresh, terrain, ...options } = TILE_OVERLAYS[key];
+  if (terrain) return createTerrainLayer(terrain, options);
   const settings = { maxZoom: MAX_ZOOM, zIndex: 5, day: new Date(Date.now() - 86400000).toISOString().slice(0, 10), ...options };
   return wms ? L.tileLayer.wms(url, { ...settings, ...wms }) : L.tileLayer(url, settings);
+}
+
+/** Hill shading or steepness, painted here from ground heights. */
+function createTerrainLayer(kind, options) {
+  const Layer = L.GridLayer.extend({
+    createTile({ z, x, y }, done) {
+      const canvas = el('canvas');
+      terrainTile(z, x, y).then(({ heights, size }) => {
+        canvas.width = canvas.height = size;
+        const context = canvas.getContext('2d');
+        const image = context.createImageData(size, size);
+        const metres = metresPerPixel(z, y, size);
+        if (kind === 'steep') paintSteepness(heights, size, metres, STEEP_STEPS, image.data);
+        else paintShade(heights, size, metres, z, image.data);
+        context.putImageData(image, 0, 0);
+        done(null, canvas);
+      }).catch((error) => done(error, canvas));
+      return canvas;
+    },
+  });
+  return new Layer({ maxZoom: MAX_ZOOM, maxNativeZoom: TERRAIN_ZOOM, minZoom: 6, attribution: '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>', ...options });
 }
 
 const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el('span', {}, text), iconSize: [24, 24] });

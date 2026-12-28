@@ -2,7 +2,7 @@
 // The normalise* functions are pure and covered by the tests.
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
-import { readHeights } from './terrain.js';
+import { readBackupHeights, readHeights } from './terrain.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
@@ -284,7 +284,7 @@ export function fromNow(forecast, now = Date.now()) {
 export const fetchForecast = (point, signal) => firstOf([fetchOpenMeteo, fetchFmiForecast, fetchMetForecast].map((source) => async (fresh) => fromNow(await source(point, signal, fresh))), signal);
 
 /** Ground height in metres for up to 100 points. */
-export const fetchElevations = (points, signal) => firstOf([() => fetchMeteoHeights(points, signal), () => readHeights(points, signal)], signal);
+export const fetchElevations = (points, signal) => firstOf([readHeights, fetchMeteoHeights, readBackupHeights].map((source) => () => source(points, signal)), signal);
 
 async function fetchMeteoHeights(points, signal) {
   const query = new URLSearchParams({ latitude: points.map((p) => p.lat.toFixed(5)).join(','), longitude: points.map((p) => p.lon.toFixed(5)).join(',') });
