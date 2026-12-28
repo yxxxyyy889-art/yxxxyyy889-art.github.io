@@ -14,16 +14,16 @@ const PATIENCE = 8000;
 
 // tests/offline.test.mjs checks that this list is complete.
 const FILES = [
-  './', './style.css', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png', './data/imagery.json',
-  ...['air', 'app', 'backup', 'camera', 'conditions', 'compare', 'config', 'contours', 'emergency', 'find', 'follow', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'loops', 'measure', 'media', 'more-panel', 'net', 'offline', 'packs', 'panel', 'paths', 'pins', 'player', 'position', 'profile', 'qr', 'radar', 'report', 'route', 'safety', 'safety-panel', 'saved-map', 'scene', 'secret', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'tracks', 'transit', 'util', 'zones'].map((name) => `./js/${name}.js`),
+  './', './style.css', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png', './data/imagery.json', './data/regions.json',
+  ...['air', 'alert-list', 'alerts', 'app', 'awake', 'backup', 'camera', 'conditions', 'compare', 'config', 'contours', 'emergency', 'find', 'follow', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'loops', 'measure', 'media', 'more-panel', 'net', 'offline', 'packs', 'panel', 'paths', 'pins', 'player', 'position', 'profile', 'qr', 'radar', 'report', 'route', 'safety', 'safety-panel', 'saved-map', 'scene', 'secret', 'security', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'tracks', 'transit', 'util', 'watch', 'zones'].map((name) => `./js/${name}.js`),
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/markercluster/leaflet.markercluster.js', './vendor/markercluster/MarkerCluster.css',
   './vendor/peerjs/peerjs.min.js', './vendor/qrcode-generator/qrcode.js',
 ];
 const TILE_HOSTS = /(^|\.)(tile\.openstreetmap\.org|opentopomap\.org|tile-cyclosm\.openstreetmap\.fr|arcgisonline\.com|tile\.waymarkedtrails\.org|avoin-karttakuva\.maanmittauslaitos\.fi)$|^lipas\.fi$|^s3\.amazonaws\.com$|^tiles\.mapterhorn\.com$/;
 // These are read as numbers rather than shown as pictures.
 const HEIGHTS = ['s3.amazonaws.com', 'tiles.mapterhorn.com'];
-// An old position of a train is worse than none, an old “no lightning” is dangerous, and team connections are nobody's business here.
-const NEVER = /lightning|train-locations|transitous|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
+// An old position of a train is worse than none, an old “no lightning” or “no warnings” is dangerous, and team connections are nobody's business here.
+const NEVER = /lightning|\/alert\/ows|gdacs|train-locations|transitous|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
 // Times in a question would make every question a new one.
 const TIMES = ['starttime', 'endtime', 'from', '_t'];
 
@@ -45,6 +45,12 @@ self.addEventListener('fetch', (event) => {
     if (request.url.startsWith(self.registration.scope)) event.respondWith(appFile(event));
   } else if (TILE_HOSTS.test(url.hostname) && (request.destination === 'image' || HEIGHTS.includes(url.hostname))) event.respondWith(tile(event));
   else if (request.destination === '' && !NEVER.test(request.url)) event.respondWith(answer(event, url));
+});
+
+// A tap on an alarm goes to the open page, or opens it.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then((pages) => (pages[0] ? pages[0].focus() : self.clients.openWindow('./#o=safety&s=hazards'))));
 });
 
 /** A copy that says when it was saved. */

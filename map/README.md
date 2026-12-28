@@ -6,12 +6,21 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | --- | --- | --- |
 | Road cameras, road weather, traffic notices and speeds, road conditions, ploughs, trains, ships | Fintraffic / digitraffic.fi | Finland |
 | Forecast | Open-Meteo, then the Finnish Meteorological Institute (Nordic area), then MET Norway | World |
-| Temperature grid | Open-Meteo | World |
 | Elevation, line of sight | Mapterhorn (in Finland the National Land Survey's 2 m ground model), then Open-Meteo, then Terrain Tiles on AWS | World |
 | Hill shading, steep slopes | Mapterhorn, painted in the browser by `js/terrain.js` | World |
 | Weather stations, rain radar | Finnish Meteorological Institute | Finland |
 | Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
+| Weather, sea, wildfire and flood warnings | Finnish Meteorological Institute and the Flood Centre, from the map server behind FMI's warnings page | Finland |
+| Outlines of the warning areas | FMI, saved in `data/regions.json` by `tools/update-regions.mjs` (run it once a year) | Finland |
+| Disasters abroad | GDACS (UN and European Commission) | World |
+| Clouds, day and night | EUMETSAT, with the credit it asks for | Europe, Africa |
+| Rain radar outside Finland | RainViewer: personal use only, with a link, up to zoom 7 | World |
+| Fires seen from space | NASA GIBS (VIIRS). Also shows factories and flares | World |
+| Fire danger today | EFFIS, Copernicus | Europe |
+| Wind and temperature grid | Open-Meteo | World |
+| Security news | GDELT, matched by words in `js/security.js`. Leads to read, never counted as alerts | World |
+| Military areas | OpenStreetMap (Postpass) | World |
 | Defibrillators, hospitals, pharmacies, rescue points | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Lightning, last 6 h | Finnish Meteorological Institute | Northern Europe |
 | Radiation | STUK, through the Finnish Meteorological Institute's open data | Finland |
@@ -76,13 +85,25 @@ One browser hosts and the others connect to it; when it goes, another takes over
 - There is no relay (TURN) server, so two strict networks may not reach each other. Add one to `ICE_SERVERS` in `js/config.js`.
 - After any change to the messages, raise the number in `PREFIX` in `js/net.js`.
 
+## Alerts and watch mode
+
+`js/alerts.js` puts everything urgent into one list with the European colours (notice, yellow, orange, red): official warnings, disasters abroad, and what the page reads out of the forecast, lightning, radiation, earthquakes, solar storms and accidents. `weight()` decides what comes first: level, then whether it is here, then whether it is now. The bar at the top shows the worst alert for the area.
+
+- A source that does not answer keeps its last answer, with its time, and is named as not read. The page must never look as if all is well because something failed, so these sources are never answered from the offline cache.
+- Watch mode (`js/watch.js`) keeps the screen on, reads the sources every two minutes and gives an alarm for new alerts from the chosen level. A warning that is sent again with new words gives no second alarm. After ten minutes without fresh warnings it says so.
+- "Try to go on with the screen off" plays a nearly silent sound, since phones stop pages that make none. Phones may still stop it.
+
 ## Later: needs a scheduled job
 
 These sources do not let web pages read them (no CORS header), or need a key that must stay secret. A scheduled GitHub Action could fetch them and save small JSON files in `data/`, which the page would then read. Nothing here is set up.
 
 | What | Source | How often | Notes |
 | --- | --- | --- | --- |
-| Official weather warnings (Finland) | `alerts.fmi.fi` CAP feed | 15–30 min | Has areas, so they can be drawn on the map. CC BY 4.0. Now only a link on the Area tab |
+| Alarms while the phone is locked | Web Push | - | Needs a server that checks the warnings and sends the message. Watch mode only works while the page runs |
+| Emergency warnings (vaaratiedote) | 112.fi | 2 min | The site refused automated requests when tried, so ask the Emergency Response Centre Agency first |
+| Shooting and noise notices | puolustusvoimat.fi | daily | Refused automated requests too. Now a link |
+| GPS disturbance by day | gpsjam.org CSV files | daily | Readable, but not from a web page. Now a link |
+| Military aircraft | adsb.lol `/v2/mil` | 1 min | 500 requests a day per address; whether web pages may read it is not known yet. Now a link to ADS-B Exchange |
 | Weather warnings (Europe) | `feeds.meteoalarm.org` | 30 min | Same idea, by country |
 | Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
 | Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |

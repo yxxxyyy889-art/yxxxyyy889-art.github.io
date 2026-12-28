@@ -50,7 +50,7 @@ test('hazards: only what crosses a limit, within the next day', () => {
   assert.deepEqual(findHazards({ center }, now), []);
   const [quake] = normalizeQuakes({ features: [{ id: 'a', geometry: { coordinates: [24.6, 60.3, 5] }, properties: { mag: 2.1, place: 'Espoo', time: now - 1000, url: 'https://x.test/' } }, { id: 'b', geometry: null, properties: {} }] }, center);
   const found = findHazards({ hours: [hour(1, { gust: 21.4, visibility: 210 })], strokes: [{ ...center, time: now }, { lat: 62, lon: 24, time: now }], radiation: [{ ...center, dose: 0.41, name: 'Espoo' }], quakes: [quake], center }, now);
-  assert.deepEqual(found.map((f) => f.section), ['conditions', 'conditions', 'lightning', 'radiation', 'quakes']);
+  assert.deepEqual(found.map((f) => f.kind), ['wind', 'weather', 'lightning', 'radiation', 'quake']);
   assert.match(found[0].text, /21 m\/s/);
   assert.match(found[2].text, /^1 lightning stroke /);
 });

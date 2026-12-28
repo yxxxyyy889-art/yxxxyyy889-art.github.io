@@ -33,7 +33,7 @@ export const LAYOUT = {
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['onmap'], ['departures', 'Departures'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
-  safety: [['emergency', 'Emergency'], ['hazards', 'What stands out now'], ['rescue', 'Help nearby'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
+  safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
   plan: [['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
@@ -168,9 +168,16 @@ export function createPanel(app) {
       return plain(tab, label, value, note, section);
     };
     const plain = (tab, label, value, note, section) => el('button', { type: 'button', class: 'card', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
+    const alertCount = () => {
+      const { alerts, head } = app.watching;
+      const here = alerts.filter((a) => a.here && a.level > 0);
+      if (here.length) return [here.length, `worst: ${head.level == null ? '' : ['', 'yellow', 'orange', 'red'][head.level]}`];
+      return head.failed ? ['?', 'did not load'] : app.sources.warnings.data ? ['None', 'in the sources read'] : ['…', 'loading'];
+    };
     const { points } = app.route;
     const placeData = () => app.sources.places.data;
     bodies.glance('', el('div', { class: 'cards' },
+      plain('safety', 'Alerts here', ...alertCount(), 'hazards'),
       card('forecast', 'weather', 'Weather now', () => {
         const { now } = app.sources.forecast.data;
         return [formatTemp(now.temp), `wind ${formatWind(now.wind)}`];
@@ -187,7 +194,7 @@ export function createPanel(app) {
       card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area'], 'traffic'),
       card('places', 'places', 'Places', () => [near(placeData().places).filter((p) => app.categories.has(p.category)).length, 'of the chosen types']),
       card('places', 'drone', 'Airfields', () => (placeData().airfields ? [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`] : placeData().waiting ? ['…', 'loading'] : ['–', 'did not load'])),
-      plain('safety', 'Safety', '112', 'help nearby, lightning'),
+      plain('safety', 'Help nearby', '112', 'hospitals, defibrillators', 'rescue'),
       plain('news', 'News and media', 'Open', 'news, pictures, radio'),
       plain('plan', 'Route', points.length > 1 ? formatDistance(routeLength(points)) : 'None', points.length > 1 ? app.route.name || 'drawn on the map' : 'draw one or open a GPX', 'route'),
       plain('plan', 'Notes', app.allNotes().length, 'on the map', 'notes'),

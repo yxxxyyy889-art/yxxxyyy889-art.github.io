@@ -1,0 +1,40 @@
+// One alert as a row that opens into everything known about it. Used on the Alerts tab and in watch mode.
+import { KINDS, LEVELS, placeText, regionNames, when } from './alerts.js';
+import { newsLinks } from './media.js';
+import { el, formatTime } from './util.js';
+
+const outside = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
+export const badge = (level) => el('span', { class: `level level-${level}` }, LEVELS[level].name);
+
+/** actions: {known, open: Set of ids, show(alert)?, jump(tab, section)} */
+export function alertCard(alert, { known, open, show, jump }) {
+  const kind = KINDS[alert.kind] || KINDS.other;
+  const names = regionNames(alert, known);
+  const fact = (name, value) => value && el('p', {}, el('span', { class: 'dim' }, `${name}: `), value);
+  const more = () => [
+    alert.text && el('p', {}, alert.text),
+    kind.advice && el('p', { class: 'advice' }, kind.advice),
+    alert.also?.length > 0 && el('ul', { class: 'rows' }, alert.also.toSorted((a, b) => a.from - b.from).map((other) => el('li', {}, `Also ${when(other)}`, other.text && el('span', { class: 'dim' }, other.text)))),
+    fact('Level', `${LEVELS[alert.level].name}: ${LEVELS[alert.level].about}`),
+    Number.isFinite(alert.chance) && fact('Chance', `${alert.chance} %`),
+    names.length > 0 && fact('Areas', names.join(', ')),
+    alert.sent && fact('Sent', formatTime(alert.sent)),
+    fact('From', alert.url ? outside(alert.url, alert.source) : alert.source),
+    el('div', { class: 'actions' },
+      show && (alert.regions.length > 0 || alert.point) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),
+      kind.section && !(kind.section[1] === 'hazards') && el('button', { type: 'button', class: 'btn', onclick: () => jump(...kind.section) }, 'More data')),
+    el('p', { class: 'dim' }, 'News about it: ', newsLinks({ name: alert.where === 'abroad' ? alert.title : `${kind.fi || alert.title} ${names[0] || ''}`.trim(), country: alert.where === 'abroad' ? '' : 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)])),
+  ];
+  const body = el('div', { class: 'alert-more' });
+  const details = el('details', { class: `alert alert-${alert.level}`, 'data-id': alert.id },
+    el('summary', {}, badge(alert.level), el('span', { class: 'alert-main' }, el('b', {}, alert.title), el('span', { class: 'dim' }, `${placeText(alert, known)}: ${when(alert)}${alert.also?.length ? `, and ${alert.also.length} more ${alert.also.length > 1 ? 'times' : 'time'}` : ''}`))), body);
+  // Filled when somebody opens it: there can be a hundred of these.
+  const fill = () => { if (!body.childNodes.length) body.append(...more().filter(Boolean)); };
+  if (open.has(alert.id)) { details.open = true; fill(); }
+  details.addEventListener('toggle', () => { open[details.open ? 'add' : 'delete'](alert.id); if (details.open) fill(); });
+  return details;
+}
+
+/** What no web page can read, and where to get it. */
+export const cannotRead = () => el('p', { class: 'hint' }, 'This page cannot read emergency warnings (vaaratiedote), air raid alarms or rescue missions. For those, use the ',
+  outside('https://112.fi/en/112-suomi-application', '112 Suomi app'), ', ', outside('https://112.fi/en/emergency-warnings', '112.fi'), ' and Yle on radio and TV.');

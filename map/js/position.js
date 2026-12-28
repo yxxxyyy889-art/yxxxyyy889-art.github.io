@@ -1,5 +1,6 @@
 // This device's position while it is needed. Browsers only report it while the page is open and on
 // screen, so the screen is kept on meanwhile where the browser allows it.
+import { keepAwake } from './awake.js';
 
 /** on: place({lat, lon, accuracy, heading, time}), failed(message). Returns a function that stops it. */
 export function watchPosition(on) {
@@ -8,23 +9,13 @@ export function watchPosition(on) {
     return null;
   }
   let watch = null;
-  let lock = null;
+  const awake = keepAwake();
   let stopped = false;
 
-  async function keepAwake() {
-    if (stopped || document.hidden || !navigator.wakeLock) return;
-    try {
-      const got = await navigator.wakeLock.request('screen');
-      if (stopped) got.release();
-      else lock = got;
-    } catch { /* For example low battery. It works without this while the screen is on. */ }
-  }
   function stop() {
     stopped = true;
     navigator.geolocation.clearWatch(watch);
-    document.removeEventListener('visibilitychange', keepAwake);
-    lock?.release();
-    lock = null;
+    awake.stop();
   }
 
   watch = navigator.geolocation.watchPosition(
@@ -39,8 +30,5 @@ export function watchPosition(on) {
     },
     { enableHighAccuracy: true, maximumAge: 5000 },
   );
-  // The browser takes the lock away whenever the page is hidden.
-  document.addEventListener('visibilitychange', keepAwake);
-  keepAwake();
   return stop;
 }

@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { headline, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, sortAlerts, weight, when } from '../js/alerts.js';
+import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
+import { newAlerts, quietSound, remember } from '../js/watch.js';
+
+const HOUR = 3600000;
+const now = Date.parse('2026-12-28T20:00:00Z');
+const known = readRegions(JSON.parse(readFileSync(new URL('../data/regions.json', import.meta.url))));
+const nuuksio = { lat: 60.294, lon: 24.557 };
+const kalajoki = { lat: 64.26, lon: 23.95 };
+const warning = (more = {}) => ({ properties: {
+  warning_context: 'traffic-weather', severity: 'level-2', effective_from: '2026-12-28T18:00:00Z', effective_until: '2026-12-29T22:00:00Z', publication_time: '2026-12-28T17:00:00Z',
+  info_en: 'Traffic weather warning: Bad road conditions because of snow or sleet.', reference: 'http://gml.fmi.fi/static/2025/FI/county.xml#county.1', coverage_references: null, actualization_probability: 40, ...more,
+} });
+const flood = (more = {}) => ({ properties: {
+  identifier: 'a1', language: 'en-US', severity: 'SEVERE', event: 'Flood', onset: '2026-12-27T22:00:00Z', expires: '2026-12-29T21:59:59Z', sent: '2026-12-28T13:32:34Z',
+  description: '[%22Flood Center/Syke: Ice dams can raise water, 50 % more.%22]', area_desc: '[%22Kalajoki area%22,%22Kalajoki area%22]', reference: 'x.xml#municipality.208', ...more,
+} });
+const read = (weather, floods = []) => [...normalizeWeather({ features: weather }), ...normalizeFloods({ features: floods })];
+const here = (alerts, center = nuuksio) => placeAlerts(alerts, center, 10000, known, now);
+
+test('one warning for many regions is one alert', () => {
+  const [alert, ...rest] = read([warning(), warning({ reference: 'x.xml#county.2', coverage_references: 'x.xml#municipality.92' })]);
+  assert.equal(rest.length, 0);
+  assert.deepEqual(alert.regions, ['county.1', 'county.2', 'municipality.92']);
+  assert.deepEqual([alert.kind, alert.level, alert.text, alert.chance], ['traffic', 1, 'Bad road conditions because of snow or sleet.', 40]);
+  assert.equal(read([warning({ severity: 'level-1' })]).length, 0);
+  assert.deepEqual(['level-3', 'level-4'].map((severity) => read([warning({ severity })])[0].level), [2, 3]);
+});
+
+test('kinds of warnings are told apart, and entities in Finnish texts are read', () => {
+  const kinds = ['sea-wind', 'wind', 'thunder-storm', 'sea-thunder-storm', 'forest-fire-weather', 'grass-fire-weather', 'hot-weather', 'cold-weather', 'rain', 'uv-note', 'sea-water-height-high-water', 'sea-wave-height', 'sea-icing', 'pedestrian-safety', 'news'];
+  assert.deepEqual(kinds.map((warning_context) => read([warning({ warning_context })])[0].kind), ['sea-wind', 'wind', 'thunder', 'thunder', 'fire', 'fire', 'heat', 'cold', 'rain', 'uv', 'sealevel', 'waves', 'icing', 'pavement', 'other']);
+  assert.equal(read([warning({ info_en: null, info_fi: 'Kovan tuulen varoitus: It&auml;tuulta 14 m/s.' })])[0].text, 'Kovan tuulen varoitus: Itätuulta 14 m/s.');
+});
+
+test('floods: levels, broken escapes, and warnings that were called off', () => {
+  const [alert] = read([], [flood(), flood({ language: 'fi-FI' }), flood({ reference: 'x.xml#municipality.9' })]);
+  assert.deepEqual([alert.level, alert.text, alert.area, alert.regions.length], [2, 'Ice dams can raise water, 50 % more.', 'Kalajoki area', 2]);
+  assert.equal(read([], [flood({ severity: 'MINOR', description: '[%22The flood warning has been removed.%22]' })]).length, 0);
+});
+
+test('an alert is here only when its region reaches the area', () => {
+  const alerts = read([warning()], [flood()]);
+  assert.deepEqual(here(alerts).map((a) => [a.kind, a.here]), [['traffic', true], ['flood', false]]);
+  assert.deepEqual(here(alerts, kalajoki).map((a) => a.here), [false, true]);
+  assert.equal(placeText(here(alerts)[1], known), 'Kalajoki area');
+  const lost = placeAlerts(alerts, nuuksio, 10000, null, now);
+  assert.deepEqual(lost.map((a) => [a.here, a.unsure]), [[false, true], [false, true]]);
+  assert.equal(here(read([warning({ effective_until: '2026-12-28T19:00:00Z' })])).length, 0, 'over');
+});
+
+test('the most serious comes first, then what is here, then what is now', () => {
+  const list = here(read([
+    warning(), warning({ warning_context: 'wind', effective_from: '2026-12-31T00:00:00Z', effective_until: '2026-12-31T12:00:00Z' }),
+    warning({ warning_context: 'rain', reference: 'x.xml#county.19' }), warning({ warning_context: 'wind', severity: 'level-4', reference: 'x.xml#county.19' }),
+  ]));
+  assert.deepEqual(sortAlerts(list).map((a) => [a.kind, a.level]), [['wind', 3], ['traffic', 1], ['wind', 1], ['rain', 1]]);
+  assert.ok(weight({ level: 2, here: true, from: null, until: null }, now) > weight({ level: 3, here: false, where: 'abroad', distance: 3e6, from: null, until: null }, now));
+});
+
+test('the same warning on several days is one alert here', () => {
+  const list = sortAlerts(here(read([warning(), warning({ effective_from: '2026-12-30T00:00:00Z', effective_until: '2026-12-30T12:00:00Z' }), warning({ severity: 'level-3' })], [flood(), flood({ identifier: 'a2' })])));
+  assert.equal(joinAlerts(list).length, 4);
+  assert.equal(joinAlerts(list).find((a) => a.kind === 'traffic' && a.level === 1).also.length, 1);
+});
+
+test('town names are towns', () => {
+  const names = [...known].filter(([id]) => id.startsWith('municipality.')).map(([, { name }]) => name);
+  assert.ok(names.length > 300 && names.every((name) => !/seutukunta|\d/.test(name)));
+});
+
+test('disasters: near ones, and far ones only when they are grave', () => {
+  const at = (coordinates, alertlevel, eventtype = 'WF') => ({ geometry: { coordinates }, properties: { eventtype, eventid: `${coordinates}`, alertlevel, country: 'X', fromdate: '2026-12-27T00:00:00', todate: '2026-12-29T00:00:00', severitydata: {}, url: { report: 'javascript:alert(1)' } } });
+  const list = placeAlerts(normalizeDisasters({ features: [at([26, 61], 'Green'), at([10, 45], 'Orange'), at([140, 35], 'Orange', 'EQ'), at([140, 35], 'Red', 'EQ')] }), nuuksio, 10000, known, now);
+  assert.deepEqual(list.map((a) => [a.kind, a.level, a.where]), [['fire', 0, 'finland'], ['fire', 2, 'abroad'], ['quake', 3, 'abroad']]);
+  assert.equal(list[0].url, null);
+});
+
+test('the bar never says that all is well when the warnings did not load', () => {
+  const bar = (alerts, parts, more = {}) => headline({ alerts, warnings: parts && { alerts, parts }, state: 'ready', finland: true, known, ...more }, now);
+  const fine = { weather: {}, floods: {} };
+  assert.deepEqual(bar([], { ...fine, floods: { error: 'x' } }), { level: null, text: 'Official warnings did not load', failed: true });
+  assert.equal(bar([], null, { state: 'error' }).failed, true);
+  assert.match(bar([], fine).text, /^No official warnings here or elsewhere/);
+  assert.match(bar(here(read([], [flood()])), fine).text, /Elsewhere in Finland: 1 orange/);
+  assert.match(bar([], fine, { finland: false }).text, /no official warnings for this country/);
+  const worst = bar(here(read([warning(), warning({ warning_context: 'wind', severity: 'level-3' })])), { ...fine, weather: { error: 'x' } });
+  assert.deepEqual([worst.level, worst.more, worst.failed], [2, 1, true]);
+});
+
+test('own readings: solar storms and accidents in the area', () => {
+  const accident = { id: 'G1', accident: true, title: 'Tie 1, Espoo', start: '2026-12-28T19:30:00Z', ...nuuksio };
+  const list = ownAlerts({ kp: [{ t: now, kp: 7.3 }], traffic: [accident, { ...accident, accident: false }, { ...accident, lat: 62 }, { ...accident, end: '2026-12-28T19:40:00Z' }] }, nuuksio, 10000, now);
+  assert.deepEqual(list.map((a) => a.kind), ['solar', 'accident']);
+});
+
+test('the map shows the worst level of the next day', () => {
+  const levels = regionLevels(here(read([warning(), warning({ warning_context: 'wind', severity: 'level-3' }), warning({ warning_context: 'rain', severity: 'level-4', effective_from: '2026-12-30T21:00:00Z', effective_until: '2026-12-31T00:00:00Z' })])), now);
+  assert.deepEqual([levels.get('county.1').level, levels.get('county.1').alerts.length], [2, 2]);
+});
+
+test('times are said in words', () => {
+  assert.match(when({ from: now - HOUR, until: now + HOUR }, now), /^now until /);
+  assert.equal(when({ from: null, until: null }, now), 'now');
+  assert.match(when({ from: now + HOUR, until: null }, now), /^from /);
+});
+
+test('an alarm is given once, again when it gets worse, and not for new words', () => {
+  const first = here(read([warning()]));
+  const seen = remember([], first, now);
+  const reworded = here(read([warning({ info_en: 'Traffic weather warning: Still bad.', effective_from: '2026-12-28T19:30:00Z' })]));
+  const worse = here(read([warning({ severity: 'level-3' })]));
+  const later = here(read([warning({ effective_from: '2026-12-31T00:00:00Z', effective_until: '2026-12-31T12:00:00Z' })]));
+  assert.equal(newAlerts(first, []).length, 1);
+  assert.equal(newAlerts(first, seen).length, 0);
+  assert.equal(newAlerts(reworded, seen).length, 0);
+  assert.equal(newAlerts(worse, seen).length, 1);
+  assert.equal(newAlerts(later, seen).length, 1);
+  assert.equal(newAlerts(first, [], { from: 2 }).length, 0);
+  const elsewhere = here(read([], [flood()]));
+  assert.equal(newAlerts(elsewhere, []).length, 0);
+  assert.equal(newAlerts(elsewhere, [], { scope: 'finland' }).length, 1);
+  assert.equal(remember(seen, [], now + 2 * HOUR).length, 0, 'forgotten when long gone');
+});
+
+test('the quiet sound is a sound file and not silence', () => {
+  const sound = new DataView(quietSound(1, 8000));
+  assert.equal(sound.byteLength, 44 + 16000);
+  assert.ok(Array.from({ length: 200 }, (_, i) => sound.getInt16(44 + i * 2, true)).some((v) => v !== 0));
+});
+
+test('security news: by topic and place, each story once', () => {
+  const article = (title, hoursAgo = 1) => ({ title, url: `https://x.fi/${encodeURIComponent(title)}`, domain: 'x.fi', language: 'English', seendate: new Date(now - hoursAgo * HOUR).toISOString().replace(/[-:]|\.\d+/g, '') });
+  const list = normalizeSecurity({ articles: [article('NATO exercise in Spain'), article('Drones closed the airspace in Finland - Yle', 5), article('Drones closed the airspace in Finland | Reuters'), article('Best pancakes in Helsinki')] }, now);
+  assert.deepEqual(list.map((a) => a.topic), ['air', 'military']);
+  assert.equal(topicOf('Itämeren kaapeli poikki'), 'sea');
+});
+
+test('military areas: bad shapes and doubles are left out', () => {
+  const shape = '{"type":"Polygon","coordinates":[[[24.8,60.13],[24.9,60.13],[24.9,60.14],[24.8,60.13]]]}';
+  const row = { id: 1, name: 'Miessaari', military: null, km2: 0.6, lat: 60.1326, lon: 24.7827, shape };
+  assert.deepEqual(normalizeMilitary([row, { ...row, id: 2 }, { ...row, id: 3, lat: 60, shape: '{"type":"Point","coordinates":[1,2]}' }], nuuksio).map((a) => a.name), ['Miessaari']);
+});

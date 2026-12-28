@@ -68,10 +68,10 @@ export async function fetchNews(center, signal, guess, show = () => {}) {
 
 // --- Public posts -----------------------------------------------------------------------------------
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', auml: 'ä', ouml: 'ö', aring: 'å', Auml: 'Ä', Ouml: 'Ö', Aring: 'Å' };
 /** The words of a post without its markup. The result is only ever used as plain text. */
 export const plainText = (html) => text(html).replace(/<[^>]*>/g, ' ').replace(/&(#x?[\da-f]+|\w+);/gi, (all, code) => {
-  if (code[0] !== '#') return ENTITIES[code.toLowerCase()] ?? all;
+  if (code[0] !== '#') return ENTITIES[code] ?? ENTITIES[code.toLowerCase()] ?? all;
   const number = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : Number(code.slice(1));
   return number > 0 && number < 0x110000 ? String.fromCodePoint(number) : '';
 }).replace(/\s+/g, ' ').trim();

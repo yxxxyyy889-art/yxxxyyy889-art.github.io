@@ -1,0 +1,288 @@
+// Warnings and other things that matter now, from several sources, in one list with one scale:
+// what they are, where they hold, how serious they are and what to look at first.
+import { plainText } from './media.js';
+import { decodeRoute } from './route.js';
+import { findHazards } from './safety.js';
+import { distance, fetchJson, formatClock, inFinland, safeUrl, store, validPoint } from './util.js';
+import { distanceToOutline } from './zones.js';
+
+const text = (value) => (typeof value === 'string' ? value.trim() : '');
+const HOUR = 3600000;
+
+/** The European warning colours. The word is always shown with the colour. */
+export const LEVELS = [
+  { name: 'Notice', color: '#93a4bd', about: 'good to know' },
+  { name: 'Yellow', color: '#facc15', about: 'be aware' },
+  { name: 'Orange', color: '#fb923c', about: 'be prepared' },
+  { name: 'Red', color: '#ef4444', about: 'serious danger, act now' },
+];
+
+/** What a kind of alert is called, what to do, and where in this page to read more. Edit freely. */
+export const KINDS = {
+  wind: { name: 'Wind warning', fi: 'myrsky', words: /wind/, advice: 'Stay away from trees and move loose things indoors. Trees can fall on roads and power lines.', section: ['weather', 'conditions'] },
+  'sea-wind': { name: 'Wind warning at sea', fi: 'myrsky merellä', words: /sea-wind/, advice: 'Do not go out in a small boat.', section: ['weather', 'sea'] },
+  traffic: { name: 'Bad driving conditions', fi: 'ajokeli', words: /traffic/, advice: 'Leave later or allow more time, slow down and keep a longer distance.', section: ['roads', 'roadcond'] },
+  pavement: { name: 'Slippery pavements', fi: 'liukkaus', words: /pedestrian/, advice: 'Use shoes with studs or a good grip.', section: ['weather', 'conditions'] },
+  thunder: { name: 'Severe thunderstorms', fi: 'ukkosmyrsky', words: /thunder/, advice: 'Go into a building or a car. Get off the water and away from open ground and tall trees.', section: ['safety', 'lightning'] },
+  fire: { name: 'Wildfire warning', fi: 'maastopalo', words: /fire/, advice: 'No open fires. If you see smoke in the forest, call 112 and move away across the wind.', section: ['places', 'places'] },
+  rain: { name: 'Heavy rain', fi: 'rankkasade', words: /rain/, advice: 'Keep away from streams and underpasses. Do not drive into water.', section: ['weather', 'conditions'] },
+  heat: { name: 'Hot weather', fi: 'helle', words: /hot/, advice: 'Drink often, keep to the shade and look after old people and small children.', section: ['weather', 'conditions'] },
+  cold: { name: 'Cold weather', fi: 'pakkanen', words: /cold/, advice: 'Cover your skin, dress in layers and keep trips short.', section: ['weather', 'conditions'] },
+  uv: { name: 'Strong sun', words: /uv/, advice: 'Keep to the shade around midday and cover your skin.', section: ['weather', 'sun'] },
+  sealevel: { name: 'High sea level', fi: 'merivesi', words: /sea-?water|height/, advice: 'Move boats, cars and other things away from the shore.', section: ['weather', 'sea'] },
+  waves: { name: 'High waves', fi: 'aallokko', words: /wave/, advice: 'Do not go out in a small boat.', section: ['weather', 'sea'] },
+  icing: { name: 'Ice on ships', words: /icing/, advice: 'Spray freezes on the vessel. Stay in port or in sheltered water.', section: ['weather', 'sea'] },
+  flood: { name: 'Flood warning', fi: 'tulva', words: /flood/, advice: 'Do not walk or drive into flowing water. Move things up from cellars and shores.', section: ['weather', 'lakes'] },
+  quake: { name: 'Earthquake', fi: 'maanjäristys', advice: 'Indoors, get under a table. Outdoors, move away from buildings. Aftershocks can follow.', section: ['safety', 'quakes'] },
+  radiation: { name: 'Radiation above the alarm level', fi: 'säteily', advice: 'Go indoors, close the windows and ventilation, and follow what the authorities say. Take iodine tablets only when told to.', section: ['safety', 'radiation'] },
+  lightning: { name: 'Lightning', fi: 'ukkonen', advice: 'Go into a building or a car. Wait 30 minutes after the last thunder.', section: ['safety', 'lightning'] },
+  solar: { name: 'Strong solar storm', fi: 'revontulet', advice: 'Satellite positioning and radio can be less reliable. Northern lights are likely.', section: ['drone', 'space'] },
+  accident: { name: 'Traffic accident', fi: 'onnettomuus', advice: 'Avoid the road, and leave room for emergency vehicles.', section: ['roads', 'traffic'] },
+  weather: { name: 'Weather', section: ['weather', 'conditions'] },
+  storm: { name: 'Storm', fi: 'myrsky', section: ['weather', 'conditions'] },
+  volcano: { name: 'Volcano', section: ['safety', 'hazards'] },
+  drought: { name: 'Drought', section: ['safety', 'hazards'] },
+  other: { name: 'Warning', section: ['safety', 'hazards'] },
+};
+const kindOf = (context) => ['sea-wind', 'thunder', 'traffic', 'pavement', 'fire', 'waves', 'sealevel', 'icing', 'flood', 'rain', 'heat', 'cold', 'uv', 'wind'].find((kind) => KINDS[kind].words.test(context)) || 'other';
+
+// --- Finland: the Finnish Meteorological Institute and the Flood Centre ---------------------------------
+
+const ALERTS = 'https://www.ilmatieteenlaitos.fi/geoserver/alert/ows?service=WFS&version=1.0.0&request=GetFeature&outputFormat=application/json&maxFeatures=3000&typeName=';
+export const FMI_WARNINGS = 'https://en.ilmatieteenlaitos.fi/warnings';
+const regionsIn = (p) => [...`${text(p.reference)} ${text(p.coverage_references)}`.matchAll(/#([\w.-]+)/g)].map(([, id]) => id);
+
+/** One row per region -> one alert per warning, with all its regions. */
+function gather(rows) {
+  const byKey = new Map();
+  for (const { key, regions, ...row } of rows) {
+    const known = byKey.get(key);
+    if (known) known.regions = [...new Set([...known.regions, ...regions])];
+    else byKey.set(key, { id: key, regions: [...new Set(regions)], ...row });
+  }
+  return [...byKey.values()].filter((a) => Number.isFinite(a.until));
+}
+
+export const normalizeWeather = (data) => gather(data.features.flatMap(({ properties: p }) => {
+  // level-1 means that there is nothing to warn about.
+  const level = Number(/level-(\d)/.exec(p.severity)?.[1]) - 1;
+  if (!(level >= 1)) return [];
+  const kind = kindOf(text(p.warning_context));
+  const said = plainText(p.info_en) || plainText(p.info_fi);
+  const from = Date.parse(p.effective_from);
+  const until = Date.parse(p.effective_until);
+  return [{
+    key: ['fmi', p.warning_context, level, from, until, said].join('|'), regions: regionsIn(p), kind, level: Math.min(level, 3), title: KINDS[kind].name,
+    // "Traffic weather warning: Bad road conditions …" repeats the title.
+    text: said.replace(/^[^:.]{0,60}warning[^:.]{0,30}:\s*/i, ''), from, until, sent: Date.parse(p.publication_time || p.creation_time) || null,
+    chance: Number.isFinite(p.actualization_probability) ? p.actualization_probability : null, source: 'Finnish Meteorological Institute', url: FMI_WARNINGS, official: true,
+  }];
+}));
+
+/** The flood texts are lists with only some characters escaped: [%22…%22,%22…%22] */
+function listed(value) {
+  try { return JSON.parse(text(value).replaceAll('%22', '"')).map(text); } catch { return [text(value)]; }
+}
+const FLOOD_LEVELS = { MINOR: 0, MODERATE: 1, SEVERE: 2, EXTREME: 3 };
+export const normalizeFloods = (data) => gather(data.features.flatMap(({ properties: p }) => {
+  const said = [...new Set(listed(p.description))].join(' ');
+  // A warning that was called off stays in the list for a while.
+  if (!/^en/i.test(p.language) || !Object.hasOwn(FLOOD_LEVELS, p.severity) || /warning has been (removed|cancel)/i.test(said)) return [];
+  return [{
+    key: `flood|${text(p.identifier)}`, regions: regionsIn(p), kind: 'flood', level: FLOOD_LEVELS[p.severity], title: KINDS.flood.name, area: [...new Set(listed(p.area_desc))].join(', '), text: said.replace(/^Flood cent(er|re)\/Syke:\s*/i, ''),
+    from: Date.parse(p.onset), until: Date.parse(p.expires), sent: Date.parse(p.sent) || null, source: 'Flood Centre (Syke and FMI)', url: FMI_WARNINGS, official: true,
+  }];
+}));
+
+// --- The world: GDACS, the disaster alert service of the UN and the European Commission ------------------
+
+const GDACS_KINDS = { EQ: 'quake', FL: 'flood', TC: 'storm', WF: 'fire', VO: 'volcano', DR: 'drought' };
+const GDACS_LEVELS = { green: 0, orange: 2, red: 3 };
+export const normalizeDisasters = (data) => data.features.flatMap(({ geometry, properties: p }) => {
+  const [lon, lat] = geometry?.coordinates || [];
+  const level = GDACS_LEVELS[text(p.alertlevel).toLowerCase()];
+  if (!validPoint(lat, lon) || level == null) return [];
+  const kind = GDACS_KINDS[p.eventtype] || 'other';
+  const time = (value) => Date.parse(`${text(value)}Z`);
+  return [{
+    id: `gdacs|${p.eventtype}|${p.eventid}`, regions: [], point: { lat, lon }, kind, level, title: `${KINDS[kind].name.replace(' warning', '')}, ${text(p.country) || 'at sea'}`,
+    text: text(p.severitydata?.severitytext), from: time(p.fromdate), until: time(p.todate) || null, sent: time(p.datemodified) || null, source: 'GDACS (UN and European Commission)', url: safeUrl(p.url?.report), official: true,
+  }];
+});
+
+// --- Fetching --------------------------------------------------------------------------------------------
+
+const PARTS = {
+  weather: { label: 'weather warnings', url: `${ALERTS}weather_finland_active_all`, read: normalizeWeather },
+  floods: { label: 'flood warnings', url: `${ALERTS}flood_finland_active_all`, read: normalizeFloods },
+  disasters: { label: 'disasters abroad', url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', read: normalizeDisasters },
+};
+export const OFFICIAL_PARTS = ['weather', 'floods'];
+
+/**
+ * {alerts, parts: {weather: {time, error?}, …}}. `time` is when that part was last read for certain. A part that
+ * cannot be read now keeps what was read before, and says so: silence must never look like "no warnings".
+ */
+export async function fetchWarnings(signal) {
+  const kept = store.get('warnings', {});
+  const parts = {};
+  const read = await Promise.all(Object.entries(PARTS).map(async ([key, part]) => {
+    try {
+      const alerts = part.read(await fetchJson(part.url, { signal, fresh: true, timeout: 20000 }));
+      parts[key] = { label: part.label, time: Date.now() };
+      kept[key] = { alerts, time: Date.now() };
+      return alerts;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      parts[key] = { label: part.label, time: kept[key]?.time ?? null, error: error.message };
+      return kept[key]?.alerts || [];
+    }
+  }));
+  store.set('warnings', kept);
+  return { alerts: read.flat(), parts };
+}
+
+let regions = null;
+/** Map: region id -> {name, geometry}. Outlines are GeoJSON polygons. */
+export function readRegions(data) {
+  return new Map(Object.entries(data.regions).map(([id, { n, p }]) => [id, {
+    name: n, geometry: { type: 'MultiPolygon', coordinates: p.map((line) => [decodeRoute(line, 1e3).map(({ lat, lon }) => [lon, lat])]) },
+  }]));
+}
+export async function loadRegions() {
+  regions ??= fetchJson(new URL('../data/regions.json', import.meta.url).href).then(readRegions);
+  try {
+    return await regions;
+  } catch (error) {
+    regions = null;
+    throw error;
+  }
+}
+
+// --- What this page reads out of its other sources ---------------------------------------------------------
+
+/** `data` holds what has loaded: hours, strokes, radiation, quakes, kp, traffic. */
+export function ownAlerts(data, center, radius, now = Date.now()) {
+  const alerts = findHazards({ ...data, center }, now).map((hazard) => ({
+    id: `own|${hazard.id}`, kind: hazard.kind, level: hazard.level, title: hazard.text, text: '', from: hazard.from ?? null, until: null, sent: null, source: 'This page’s own reading of the data', here: true, regions: [],
+  }));
+  const storm = (data.kp || []).find((step) => step.kp >= 7 && step.t > now - 3 * HOUR && step.t < now + 24 * HOUR);
+  if (storm) alerts.push({ id: `own|kp|${storm.t}`, kind: 'solar', level: 1, title: `Strong solar storm, Kp ${storm.kp.toFixed(0)}`, text: '', from: storm.t, until: null, sent: null, source: 'NOAA', url: 'https://www.swpc.noaa.gov/', here: true, regions: [] });
+  for (const notice of data.traffic || []) {
+    if (!notice.accident || distance(center, notice) > radius || Date.parse(notice.end) < now) continue;
+    alerts.push({ id: `traffic|${notice.id}`, kind: 'accident', level: 1, title: KINDS.accident.name, text: notice.title, point: { lat: notice.lat, lon: notice.lon }, from: Date.parse(notice.start) || null, until: null, sent: Date.parse(notice.start) || null, source: 'Fintraffic', url: 'https://liikennetilanne.fintraffic.fi/', here: true, regions: [] });
+  }
+  return alerts;
+}
+
+// --- Where, and what first -----------------------------------------------------------------------------------
+
+/** From how far a disaster abroad is worth showing, by level. */
+const REACH = [500000, 1000000, 2000000, Infinity];
+export const isNow = (alert, now = Date.now()) => !(alert.from > now) && !(alert.until < now);
+
+/** Adds `here`, `distance` and `where` to each alert, and leaves out what is over or too far away to matter. */
+export function placeAlerts(alerts, center, radius, known, now = Date.now()) {
+  const reach = new Map();
+  const away = (id) => {
+    if (!reach.has(id)) {
+      const region = known?.get(id);
+      reach.set(id, region?.geometry.coordinates.length ? distanceToOutline(center, region.geometry) : Infinity);
+    }
+    return reach.get(id);
+  };
+  return alerts.flatMap((alert) => {
+    if (alert.until < now) return [];
+    if (alert.here) return [{ ...alert, distance: alert.point ? distance(center, alert.point) : 0, where: 'here' }];
+    if (alert.point) {
+      const far = distance(center, alert.point);
+      return far > REACH[alert.level] ? [] : [{ ...alert, here: far <= Math.max(radius, 50000), distance: far, where: far <= radius ? 'here' : inFinland(alert.point) ? 'finland' : 'abroad' }];
+    }
+    const nearest = [...alert.regions].sort((a, b) => away(a) - away(b));
+    const far = nearest.length ? away(nearest[0]) : Infinity;
+    // `unsure`: without the outlines nobody can tell whether it holds here.
+    return [{ ...alert, regions: nearest, here: far <= radius, distance: far, where: far <= radius ? 'here' : 'finland', unsure: !known }];
+  });
+}
+
+/** How much an alert matters here and now: level first, then place, then time. */
+export function weight(alert, now = Date.now()) {
+  const place = alert.here ? 15 : alert.unsure ? 8 : alert.distance <= 100000 ? 4 : alert.where === 'abroad' ? -8 : 0;
+  const time = isNow(alert, now) ? 3 : alert.from - now < 24 * HOUR ? 1 : -3;
+  return alert.level * 10 + place + time;
+}
+export const SORTS = {
+  weight: { label: 'Most important first', order: (a, b) => weight(b) - weight(a) || a.distance - b.distance || (a.from ?? 0) - (b.from ?? 0) },
+  sent: { label: 'Newest first', order: (a, b) => (b.sent ?? b.from ?? 0) - (a.sent ?? a.from ?? 0) },
+  from: { label: 'By starting time', order: (a, b) => (a.from ?? 0) - (b.from ?? 0) },
+};
+export const sortAlerts = (alerts, by = 'weight') => alerts.toSorted((SORTS[by] || SORTS.weight).order);
+
+/** Days of the same warning for here become one alert, with the other days under `also`. Expects a sorted list. */
+export function joinAlerts(alerts) {
+  const firsts = new Map();
+  return alerts.flatMap((alert) => {
+    const key = `${alert.kind}|${alert.level}|${alert.source}`;
+    if (!alert.here || alert.point || !alert.official) return [alert];
+    if (firsts.has(key)) { firsts.get(key).also.push(alert); return []; }
+    const first = { ...alert, also: [] };
+    firsts.set(key, first);
+    return [first];
+  });
+}
+
+/** "Wed 30.12. 22:00" */
+function day(ms) {
+  const date = new Date(ms);
+  return `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${date.getDate()}.${date.getMonth() + 1}. ${formatClock(ms)}`;
+}
+export function when(alert, now = Date.now()) {
+  if (alert.from > now) return alert.until ? `${day(alert.from)} to ${day(alert.until)}` : `from ${day(alert.from)}`;
+  return alert.until ? `now until ${day(alert.until)}` : 'now';
+}
+/** Names of the regions: counties and sea areas first, as they say more than single towns. */
+export function regionNames(alert, known) {
+  const list = [...alert.regions].sort((a, b) => a.startsWith('municipality') - b.startsWith('municipality'));
+  return [...new Set(list.map((id) => known?.get(id)?.name).filter(Boolean))];
+}
+export function placeText(alert, known) {
+  if (alert.here && !alert.point) return 'Here';
+  if (alert.point) return alert.where === 'here' ? 'Here' : `${Math.round(alert.distance / 1000)} km away`;
+  if (alert.area) return alert.area;
+  const names = regionNames(alert, known);
+  if (!names.length) return 'Finland';
+  return `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}`;
+}
+/** The worst level in each region over the next day, for the map: Map id -> {level, alerts}. */
+export function regionLevels(alerts, now = Date.now()) {
+  const levels = new Map();
+  for (const alert of alerts) {
+    if (alert.level < 1 || alert.from > now + 24 * HOUR || alert.until < now) continue;
+    for (const id of alert.regions) {
+      const one = levels.get(id) || { level: 0, alerts: [] };
+      one.level = Math.max(one.level, alert.level);
+      one.alerts.push(alert);
+      levels.set(id, one);
+    }
+  }
+  return levels;
+}
+
+/** The parts that could not be read now: [{label, time, error}] */
+export const unread = (warnings) => Object.values(warnings?.parts || {}).filter((part) => part.error);
+
+/** What the bar at the top says. */
+export function headline({ alerts, warnings, state, finland, known }, now = Date.now()) {
+  const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
+  const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here))[0];
+  const failed = finland && (state === 'error' || OFFICIAL_PARTS.some((key) => warnings?.parts[key]?.error));
+  const [first, ...rest] = here;
+  if (first) return { level: first.level, text: `${first.title} ${isNow(first, now) ? 'now' : `from ${day(first.from)}`}`, more: rest.length, failed };
+  if (failed) return { level: null, text: 'Official warnings did not load', failed };
+  if (!warnings) return { level: null, text: 'Checking warnings…', failed: false };
+  if (!finland) return { level: null, text: worst ? `Elsewhere: ${LEVELS[worst.level].name.toLowerCase()} alert, ${worst.title}` : 'This page has no official warnings for this country', failed: false };
+  const elsewhere = alerts.filter((a) => !a.here && a.where === 'finland' && a.level > 0);
+  const top = Math.max(0, ...elsewhere.map((a) => a.level));
+  const what = known ? 'No official warnings here' : 'Warnings loaded, but not where they hold';
+  return { level: null, text: top ? `${what}. Elsewhere in Finland: ${elsewhere.filter((a) => a.level === top).length} ${LEVELS[top].name.toLowerCase()}` : `${what} or elsewhere in Finland`, failed: false };
+}

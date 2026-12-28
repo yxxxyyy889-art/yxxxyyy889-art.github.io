@@ -48,6 +48,19 @@ export const TILE_OVERLAYS = {
   shade: { label: 'Hill shading', group: 'Terrain', terrain: 'shade', zIndex: 4 },
   curves: { label: 'Height curves', group: 'Terrain', terrain: 'curves', zIndex: 6 },
   steep: { label: 'Steep slopes', group: 'Terrain', terrain: 'steep', zIndex: 5, opacity: 0.6 },
+  clouds: {
+    label: 'Clouds now', group: 'Weather', zIndex: 2, opacity: 0.65, refresh: true, url: 'https://view.eumetsat.int/geoserver/wms',
+    wms: { layers: 'mtg_fd:ir105_hrfi', format: 'image/jpeg', version: '1.3.0' }, attribution: '&copy; <a href="https://www.eumetsat.int/">EUMETSAT</a>',
+  },
+  rainWorld: { label: 'Rain radar, worldwide', group: 'Weather', rainviewer: true, maxNativeZoom: 7, opacity: 0.6, attribution: '<a href="https://www.rainviewer.com/">RainViewer</a>' },
+  fires: {
+    label: 'Fires seen from space, 2 days', group: 'Safety', days: 2, zIndex: 7, url: 'https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi',
+    wms: { layers: 'VIIRS_NOAA20_Thermal_Anomalies_375m_All,VIIRS_NOAA21_Thermal_Anomalies_375m_All', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: 'NASA EOSDIS GIBS',
+  },
+  fireRisk: {
+    label: 'Fire danger today (Europe)', group: 'Safety', zIndex: 3, opacity: 0.5, url: 'https://maps.effis.emergency.copernicus.eu/effis', today: true,
+    wms: { layers: 'mf010.fwi', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: '<a href="https://forest-fire.emergency.copernicus.eu/">EFFIS</a>, European Union',
+  },
   daily: {
     label: 'Satellite picture of yesterday', group: 'Weather', maxNativeZoom: 9, zIndex: 2,
     url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/{day}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg', attribution: 'NASA EOSDIS GIBS',
@@ -64,6 +77,7 @@ export const RADAR = { url: FMI_WMS, params: { layers: 'suomi_dbz_eureffin' }, o
 /** Colours as FMI draws them, for the legends. */
 export const LEGENDS = {
   radar: { from: 'Light', to: 'Heavy', colors: ['#6cebf3', '#58c797', '#409857', '#f1f35a', '#dfc40a', '#eb951a', '#e85616', '#ce0202', '#830a46', '#fa51a5'] },
+  fireRisk: { steps: [['Low', '#9fffbf'], ['Moderate', '#cbe04b'], ['High', '#e6a800'], ['Very high', '#dc6f0c'], ['Extreme', '#b80a14'], ['Very extreme', '#3a0412']] },
   rainDay: { steps: [['0.5 mm', '#025044'], ['1 mm', '#d4eaf6'], ['2.5 mm', '#5da9d5'], ['5 mm', '#cef532'], ['10 mm', '#6b0b01'], ['15 mm', '#36023d'], ['25 mm', '#2b0355']] },
 };
 
@@ -84,10 +98,13 @@ export const DATA_OVERLAYS = {
   radar: { label: 'Rain radar, last 2 h (Finland)', group: 'Weather' },
   ice: { label: 'Lake ice (Finland)', group: 'Weather' },
   grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
+  winds: { label: 'Wind grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
   articles: { label: 'Wikipedia articles', group: 'Area' },
   events: { label: 'Events (Helsinki region)', group: 'Area' },
   street: { label: 'Street photos', group: 'Area' },
+  warnings: { label: 'Warning areas (Finland)', group: 'Safety' },
+  military: { label: 'Military areas', group: 'Safety' },
   rescue: { label: 'Rescue and health points', group: 'Safety' },
   lightning: { label: 'Lightning, last 6 h (northern Europe)', group: 'Safety' },
   radiation: { label: 'Radiation (Finland)', group: 'Safety' },
@@ -187,7 +204,9 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
-  emergency: 'sos 112 hata hatanumero help apua police ambulance myrkytys poison paivystys', hazards: 'warnings varoitukset vaara danger alert storm myrsky', rescue: 'defibrillator aed defibrillaattori sairaala hospital apteekki pharmacy pelastus poliisi police fire life ring pelastusrengas doctor',
+  emergency: 'sos 112 hata hatanumero help apua police ambulance myrkytys poison paivystys', hazards: 'warnings varoitukset vaara danger alert alarm storm myrsky tulva flood watch', watch: 'keep awake screen on alarm halytys valvonta vahti night',
+  security: 'military armeija puolustusvoimat sotilas defence drone airspace ilmatila gps jamming hairinta border raja nato sabotage turvallisuus', military: 'armeija puolustusvoimat ampuma-alue shooting range danger area', warnings: 'varoitukset alert flood tulva storm myrsky',
+  clouds: 'pilvet satellite saa', rainWorld: 'sade sadetutka precipitation snow', winds: 'tuuli', fires: 'maastopalo metsapalo wildfire hotspots smoke savu', fireRisk: 'metsapalovaroitus maastopalo wildfire dry kuiva', rescue: 'defibrillator aed defibrillaattori sairaala hospital apteekki pharmacy pelastus poliisi police fire life ring pelastusrengas doctor',
   lightning: 'ukkonen salama thunder storm', radiation: 'sateily stuk nuclear', quakes: 'maanjaristys seismic',
   cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion', roadcond: 'ajokeli keli slippery liukas ice',
   maintenance: 'aura aurauskalusto snowplough gritting', transit: 'junat laivat', departures: 'bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',

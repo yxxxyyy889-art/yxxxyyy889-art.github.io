@@ -127,6 +127,7 @@ export function normalizeTraffic(data) {
       lat, lon,
       id: text(feature.properties.situationId),
       type: /road.work/i.test(feature.properties.situationType) ? 'Road work' : 'Traffic notice',
+      accident: /accident/i.test(feature.properties.trafficAnnouncementType),
       title: text(notice.title),
       where: text(notice.location?.description),
       start: notice.timeAndDuration?.startTime,
@@ -328,10 +329,13 @@ async function fetchMeteoHeights(points, signal) {
 /** Current temperature at several points at once. */
 export async function fetchTemperatures(points, signal) {
   const query = new URLSearchParams({
-    latitude: points.map((p) => p.lat).join(','), longitude: points.map((p) => p.lon).join(','), current: 'temperature_2m',
+    latitude: points.map((p) => p.lat).join(','), longitude: points.map((p) => p.lon).join(','), current: 'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m', wind_speed_unit: 'ms',
   });
   const data = [await fetchJson(`${METEO}?${query}`, { signal })].flat();
-  return points.map((point, i) => ({ ...point, temp: data[i]?.current?.temperature_2m }));
+  return points.map((point, i) => {
+    const now = data[i]?.current || {};
+    return { ...point, temp: now.temperature_2m, wind: now.wind_speed_10m, from: now.wind_direction_10m, gust: now.wind_gusts_10m };
+  });
 }
 
 // --- Geomagnetic activity -----------------------------------------------------------------------

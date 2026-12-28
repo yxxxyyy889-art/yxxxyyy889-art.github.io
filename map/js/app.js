@@ -3,7 +3,10 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrackLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
+import { LEVELS, OFFICIAL_PARTS, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { fetchMilitary, fetchSecurity } from './security.js';
+import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { findFeatures } from './find.js';
@@ -35,11 +38,12 @@ import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, f
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { debounce, distance, el, formatClock, formatDistance, parseCoordinates, store, validPoint } from './util.js';
+import { debounce, distance, el, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_MS = 5 * 60 * 1000;
+const GRIDS = ['grid', 'winds'];
 
 // --- State: the address first, then what was used last, then defaults -----------------------------
 
@@ -62,7 +66,7 @@ function readState() {
   };
 }
 
-const NATIONAL = { cameras: fetchCameras, observations: fetchObservations, imagery: fetchImagery, kp: fetchKp };
+const NATIONAL = { cameras: fetchCameras, observations: fetchObservations, imagery: fetchImagery, kp: fetchKp, warnings: fetchWarnings };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
   stations: (signal) => fetchStations(inSight, signal),
@@ -73,6 +77,7 @@ const SECOND = 1000;
 /**
  * Loaded only while its tab is open or its layer is on, and repeated every `every` ms if given.
  * `wide` sources cover all of Finland, so a new area does not need a new request.
+ * `alerts` sources can hold something urgent, so they are always read, after everything that is on the screen.
  */
 const ON_DEMAND = {
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
@@ -87,9 +92,11 @@ const ON_DEMAND = {
   ice: { tab: 'weather', wide: true, fetch: fetchIce },
   levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
   rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },
-  lightning: { tab: 'safety', every: 300 * SECOND, fetch: (signal) => fetchLightning(app.center, signal) },
-  radiation: { tab: 'safety', every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
-  quakes: { tab: 'safety', every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
+  lightning: { tab: 'safety', alerts: true, every: 300 * SECOND, fetch: (signal) => fetchLightning(app.center, signal) },
+  radiation: { tab: 'safety', alerts: true, every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
+  quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
+  security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: fetchSecurity },
+  military: { tab: 'safety', fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   events: { tab: 'news', fetch: (signal) => fetchEvents(app.center, app.radius, signal) },
@@ -137,6 +144,8 @@ const app = {
     if (app.sources.rescue.state === 'idle') load('rescue');
   },
   startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
+  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, finland: true, unread: [], weather: '' },
+  checkAlerts, showAlert, showFinland, startWatch: () => watch.start(),
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
@@ -146,7 +155,7 @@ const app = {
   showMoving(key, item) {
     setLayer(key, true);
     focus(item);
-    ({ stops, trains, ships, events, street, rescue })[key].show(item.id);
+    ({ stops, trains, ships, events, street, rescue, military })[key].show(item.id);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
@@ -326,12 +335,15 @@ const street = createMovingLayer('street', 'Ph', () => 'Street photo', streetPop
 const rescue = createMovingLayer('rescue', (r) => RESCUE_KINDS[r.kind].badge, (r) => `${RESCUE_KINDS[r.kind].one}${r.name ? `: ${r.name}` : ''}`, rescuePopup, true);
 const lightning = createLightningLayer(map);
 const radiation = createLabelLayer(map, 'dose');
+const winds = createLabelLayer(map);
+const warnings = createWarningLayer(map);
+const military = createMilitaryLayer(map);
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, stops: stops.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer,
+  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, stops: stops.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -403,18 +415,21 @@ function setLayer(key, on) {
   else overlayLayers[key].remove();
   const box = $(`layer-${key}`);
   if (box) box.checked = on;
-  if (key === 'grid' && on) updateGrid();
-  // Both show rain, in different colours, so only one of them makes sense at a time.
-  const other = { radar: 'rainDay', rainDay: 'radar' }[key];
-  if (on && other && app.layers.has(other)) setLayer(other, false);
+  if (GRIDS.includes(key) && on) updateGrid();
+  if (key === 'warnings' && on) { nameRegions(); drawWarnings(); }
+  // Rain in different colours, or two grids of numbers, cannot be read on top of each other.
+  for (const group of [['radar', 'rainDay', 'rainWorld'], GRIDS]) if (on && group.includes(key)) group.filter((other) => other !== key && app.layers.has(other)).forEach((other) => setLayer(other, false));
   if (key === 'radar') $('radar-bar').hidden = !on;
   if (key === 'rainDay') $('rain-legend').hidden = !on;
+  if (key === 'fireRisk') $('fire-legend').hidden = !on;
   if (key === 'steep' || key === 'curves') $(`${key}-legend`).hidden = !on;
   if (TILE_OVERLAYS[key]?.terrain && on) watchTerrain(overlayLayers[key]);
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
+  if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
+  if (key === 'warnings') panel.render('hazards');
   if (ON_DEMAND[key]) {
-    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', lightning: 'lightning', radiation: 'radiation' }[key];
+    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', lightning: 'lightning', radiation: 'radiation', military: 'security' }[key];
     if (section) panel.render(section);
     wake();
   }
@@ -474,6 +489,8 @@ const draw = {
   rescue(data) { rescue.set(data.points || []); emergency.refresh(); },
   lightning: (data) => lightning.set(data),
   radiation: (data) => radiation.set(radiationLabels(data)),
+  military: (data) => military.set(data),
+  warnings: () => nameRegions(),
   scenes: () => compare.refresh(),
   events: (data) => events.set(data),
   street: (data) => street.set(data),
@@ -508,8 +525,8 @@ const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.
 /** Loads what somebody is looking at and is not there yet, or has become old. */
 function wake() {
   if (!settled || document.hidden) return;
-  for (const [key, { tab, every }] of Object.entries(ON_DEMAND)) {
-    if (!app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
+  for (const [key, { tab, every, alerts }] of Object.entries(ON_DEMAND)) {
+    if (!alerts && !app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -529,6 +546,7 @@ async function load(key, { quiet = false } = {}) {
       if (request.signal.aborted) return;
       Object.assign(source, { state: 'ready', data, error: null, time: Date.now() });
       draw[key]?.(data);
+      if (ALERT_SOURCES.includes(key)) updateAlerts();
     };
     show(await (NATIONAL[key] || LOCAL[key] || ON_DEMAND[key].fetch)(request.signal, (data) => { show(data); if (!request.signal.aborted) panel.renderSource(key); }));
     if (request.signal.aborted) return;
@@ -538,12 +556,90 @@ async function load(key, { quiet = false } = {}) {
     // A failed background refresh keeps what is on screen; every reading carries its own time.
     if (quiet && source.state === 'ready') return void (source.time = Date.now());
     Object.assign(source, { state: 'error', error: error.message });
+    if (ALERT_SOURCES.includes(key)) updateAlerts();
     if (key === 'scenes') compare.refresh();
   }
   panel.renderSource(key);
   report.draw();
   showShared(key);
 }
+
+// --- Alerts --------------------------------------------------------------------------------------
+
+/** Every source that can say that something serious is going on, and what it is called when it fails. */
+const ALERT_NAMES = { warnings: 'official warnings', forecast: 'forecast', lightning: 'lightning', radiation: 'radiation', quakes: 'earthquakes', kp: 'solar storms', traffic: 'accidents' };
+const ALERT_SOURCES = Object.keys(ALERT_NAMES);
+let known = null; // the outlines of the warning regions
+let naming = null;
+
+/** The outlines are big, so they are only fetched once there is a warning to place. */
+function nameRegions() {
+  if (known || naming || !app.sources.warnings.data?.alerts.some((a) => a.regions.length)) return;
+  naming = loadRegions().then((regions) => { known = regions; }, (error) => console.error('The warning regions did not load', error)).finally(() => { naming = null; updateAlerts(); });
+}
+
+/** Puts together everything urgent from what has loaded, and shows it everywhere it is shown. */
+const updateAlerts = debounce(() => {
+  const data = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
+  const official = data('warnings');
+  const finland = inFinland(app.center);
+  const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
+  const all = sortAlerts(placeAlerts([...(official?.alerts || []), ...own], app.center, app.radius, known));
+  const alerts = joinAlerts(all);
+  const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error').map((key) => ALERT_NAMES[key])];
+  const times = OFFICIAL_PARTS.map((key) => official?.parts[key]?.time);
+  const now = data('forecast')?.now;
+  app.watching = {
+    ready: Boolean(official), all, alerts, known, finland, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
+    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, finland, known }),
+    weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
+  };
+  drawAlertBar();
+  if (app.layers.has('warnings')) drawWarnings();
+  panel.render('hazards', 'glance');
+  watch.update();
+}, 150);
+
+function drawAlertBar() {
+  const { head } = app.watching;
+  const bar = $('alert-bar');
+  bar.className = `alert-bar ${head.level == null ? (head.failed ? 'failed' : '') : `level-${head.level}`}`;
+  $('alert-open').replaceChildren(...[
+    head.level != null && el('b', {}, LEVELS[head.level].name), el('span', { class: 'alert-text' }, head.text), head.more > 0 && el('span', { class: 'alert-count' }, `+${head.more} more`),
+    head.level != null && head.failed && el('b', { class: 'alert-count' }, app.watching.checked ? `Old: read ${formatTime(app.watching.checked)}` : 'Not all read'),
+  ].filter(Boolean));
+}
+const drawWarnings = () => warnings.set(regionLevels(app.watching.all), known, app.watching.all.filter((a) => a.point && a.kind !== 'accident'));
+
+/** Reads everything urgent again now. */
+function checkAlerts() {
+  ALERT_SOURCES.forEach((key) => { if (app.sources[key].state !== 'loading') load(key, { quiet: app.sources[key].state === 'ready' }); });
+}
+const FINLAND = [[59.4, 19.1], [70.1, 31.6]];
+function showFinland() {
+  setLayer('warnings', true);
+  showMapOnPhone();
+  map.fitBounds(FINLAND);
+}
+function showAlert(alert) {
+  setLayer('warnings', true);
+  showMapOnPhone();
+  if (alert.point) return map.setView(alert.point, Math.max(6, Math.min(map.getZoom(), 9)));
+  const points = alert.regions.flatMap((id) => known?.get(id)?.geometry.coordinates.flat(2) || []).map(([lon, lat]) => [lat, lon]);
+  map.fitBounds(points.length ? points : FINLAND);
+}
+const watch = createWatch({
+  read: () => app.watching,
+  check: checkAlerts,
+  changed(on) {
+    $('watch').textContent = on ? 'Watching' : 'Watch';
+    $('watch').setAttribute('aria-pressed', String(on));
+  },
+  raised: (alerts) => flash(`New: ${alerts.slice(0, 3).map((a) => `${LEVELS[a.level].name}, ${a.title}, ${when(a)}`).join('. ')}`),
+  show: showAlert,
+  jump: (...to) => app.jump(...to),
+  emergency: () => app.openEmergency(),
+});
 
 function setArea(center, radius = app.radius, name = null) {
   if (!validPoint(center.lat, center.lon)) return;
@@ -557,6 +653,7 @@ function setArea(center, radius = app.radius, name = null) {
   area.fit();
   offerSpot();
   saveState();
+  updateAlerts();
   // Drop the old area's places so they are never shown for the new one.
   app.sources.places.data = null;
   drawPlaces();
@@ -582,7 +679,7 @@ function setArea(center, radius = app.radius, name = null) {
 
 let gridRequest;
 const updateGrid = debounce(async () => {
-  if (!app.layers.has('grid')) return;
+  if (!GRIDS.some((key) => app.layers.has(key))) return;
   gridRequest?.abort();
   const { signal } = gridRequest = new AbortController();
   const size = map.getSize();
@@ -595,9 +692,10 @@ const updateGrid = debounce(async () => {
     const temperatures = await fetchTemperatures(points, signal);
     if (signal.aborted) return;
     grid.set(gridLabels(temperatures));
+    winds.set(windLabels(temperatures));
     setNotice('grid', null);
   } catch (error) {
-    if (!signal.aborted) setNotice('grid', `The temperature grid did not load: ${error.message}.`);
+    if (!signal.aborted) setNotice('grid', `The weather grid did not load: ${error.message}.`);
   }
 }, 700);
 map.on('moveend', updateGrid);
@@ -1382,6 +1480,7 @@ function features() {
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
+    { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
@@ -1471,6 +1570,7 @@ function buildControls() {
   };
   map.on('zoomend', showFar);
   showFar();
+  $('fire-legend').append('Fire danger', ...LEGENDS.fireRisk.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
   $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
@@ -1508,6 +1608,8 @@ function buildControls() {
   });
   $('share').addEventListener('click', openShare);
   $('sos').addEventListener('click', app.openEmergency);
+  $('alert-open').addEventListener('click', () => { app.jump('safety', 'hazards'); $('view-safety').scrollTop = 0; });
+  $('watch').addEventListener('click', () => watch.start());
 
   const results = $('results');
   const line = (label, where, onclick) => el('button', { type: 'button', onclick }, el('span', {}, label), where && el('span', { class: 'dim' }, where));
@@ -1628,8 +1730,9 @@ function refresh() {
   if (!document.hidden) radar.refresh();
   if (document.hidden || Date.now() - lastRefresh < REFRESH_MS) return;
   lastRefresh = Date.now();
-  ['stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
+  ['warnings', 'stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
+  if (app.layers.has('rainWorld')) overlayLayers.rainWorld.reload();
 }
 setInterval(refresh, 30000);
 setInterval(wake, 5000);

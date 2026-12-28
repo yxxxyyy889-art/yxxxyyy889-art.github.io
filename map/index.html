@@ -19,6 +19,11 @@
   <link rel="modulepreload" href="./js/app.js">
   <link rel="modulepreload" href="./js/config.js">
   <link rel="modulepreload" href="./js/air.js">
+  <link rel="modulepreload" href="./js/alert-list.js">
+  <link rel="modulepreload" href="./js/alerts.js">
+  <link rel="modulepreload" href="./js/awake.js">
+  <link rel="modulepreload" href="./js/security.js">
+  <link rel="modulepreload" href="./js/watch.js">
   <link rel="modulepreload" href="./js/sources.js">
   <link rel="modulepreload" href="./js/journey.js">
   <link rel="modulepreload" href="./js/conditions.js">
@@ -85,6 +90,11 @@
     <button class="bar-btn" type="button" id="panel-toggle" aria-expanded="true" aria-controls="panel">Hide panel</button>
   </header>
 
+  <div id="alert-bar" class="alert-bar" role="region" aria-label="Alerts">
+    <button type="button" id="alert-open" aria-live="polite">Checking warnings…</button>
+    <button type="button" id="watch" aria-pressed="false">Watch</button>
+  </div>
+
   <div id="report-bar" class="report-bar" role="toolbar" aria-label="What the report holds"></div>
   <header id="report-head" class="report-head"></header>
   <main>
@@ -115,6 +125,7 @@
         <div id="steep-legend" class="map-bar" hidden></div>
         <div id="curves-legend" class="map-bar" hidden></div>
         <div id="rain-legend" class="map-bar" hidden></div>
+        <div id="fire-legend" class="map-bar" hidden></div>
         <div id="radar-bar" class="map-bar" hidden>
           <button type="button" class="btn" id="radar-play">Play</button>
           <input type="range" id="radar-time" min="0" aria-label="Radar time">
@@ -144,10 +155,10 @@
       </div>
       <div class="tabs" role="tablist" aria-label="Topics">
         <button type="button" role="tab" id="tab-area" data-tab="area" aria-controls="view-area" aria-selected="true">Area</button>
+        <button type="button" role="tab" id="tab-safety" data-tab="safety" aria-controls="view-safety" aria-selected="false" tabindex="-1">Alerts</button>
         <button type="button" role="tab" id="tab-weather" data-tab="weather" aria-controls="view-weather" aria-selected="false" tabindex="-1">Weather</button>
         <button type="button" role="tab" id="tab-roads" data-tab="roads" aria-controls="view-roads" aria-selected="false" tabindex="-1">Traffic</button>
         <button type="button" role="tab" id="tab-places" data-tab="places" aria-controls="view-places" aria-selected="false" tabindex="-1">Places</button>
-        <button type="button" role="tab" id="tab-safety" data-tab="safety" aria-controls="view-safety" aria-selected="false" tabindex="-1">Safety</button>
         <button type="button" role="tab" id="tab-news" data-tab="news" aria-controls="view-news" aria-selected="false" tabindex="-1">News</button>
         <button type="button" role="tab" id="tab-drone" data-tab="drone" aria-controls="view-drone" aria-selected="false" tabindex="-1">Drone</button>
         <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>

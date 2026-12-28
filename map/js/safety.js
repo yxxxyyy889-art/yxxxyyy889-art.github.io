@@ -123,24 +123,25 @@ export async function fetchQuakes(center, signal) {
 /** Rules of thumb, for the next 24 hours. Edit freely. */
 const LIMITS = { gust: 20, cold: -20, hot: 27, rain: 7, visibility: 500 };
 const NEAR_STROKES = 50000;
-/** [{text, section}] from whatever has loaded; `section` is where to read more. */
+/** [{id, kind, level, text}] from whatever has loaded. The levels are those of alerts.js. */
 export function findHazards({ hours = [], strokes = [], radiation = [], quakes = [], center }, now = Date.now()) {
   const found = [];
   const coming = hours.filter((h) => h.t >= now - 3600000 && h.t < now + 86400000);
   const values = (key) => coming.map((h) => h[key]).filter(Number.isFinite);
   const most = (key) => Math.max(...values(key));
   const least = (key) => Math.min(...values(key));
-  if (most('gust') >= LIMITS.gust) found.push({ text: `Gusts up to ${Math.round(most('gust'))} m/s in the next 24 hours`, section: 'conditions' });
-  if (least('temp') <= LIMITS.cold) found.push({ text: `Down to ${Math.round(least('temp'))} °C in the next 24 hours`, section: 'conditions' });
-  if (most('temp') >= LIMITS.hot) found.push({ text: `Up to ${Math.round(most('temp'))} °C in the next 24 hours`, section: 'conditions' });
-  if (most('rain') >= LIMITS.rain) found.push({ text: `Heavy rain, up to ${Math.round(most('rain'))} mm in an hour`, section: 'conditions' });
-  if (least('visibility') <= LIMITS.visibility) found.push({ text: `Fog, visibility down to ${Math.round(least('visibility') / 50) * 50} m`, section: 'conditions' });
+  const add = (id, kind, level, text, first) => found.push({ id, kind, level, text, from: first && coming.find(first)?.t });
+  if (most('gust') >= LIMITS.gust) add('gust', 'wind', 1, `Gusts up to ${Math.round(most('gust'))} m/s in the next 24 hours`, (h) => h.gust >= LIMITS.gust);
+  if (least('temp') <= LIMITS.cold) add('cold', 'cold', 0, `Down to ${Math.round(least('temp'))} °C in the next 24 hours`, (h) => h.temp <= LIMITS.cold);
+  if (most('temp') >= LIMITS.hot) add('hot', 'heat', 0, `Up to ${Math.round(most('temp'))} °C in the next 24 hours`, (h) => h.temp >= LIMITS.hot);
+  if (most('rain') >= LIMITS.rain) add('rain', 'rain', 1, `Heavy rain, up to ${Math.round(most('rain'))} mm in an hour`, (h) => h.rain >= LIMITS.rain);
+  if (least('visibility') <= LIMITS.visibility) add('fog', 'weather', 0, `Fog, visibility down to ${Math.round(least('visibility') / 50) * 50} m`, (h) => h.visibility != null && h.visibility <= LIMITS.visibility);
   const close = strokes.filter((s) => distance(center, s) <= NEAR_STROKES);
-  if (close.length) found.push({ text: `${close.length} lightning ${close.length === 1 ? 'stroke' : 'strokes'} within ${NEAR_STROKES / 1000} km in the last ${LIGHTNING.hours} hours`, section: 'lightning' });
+  if (close.length) add('lightning', 'lightning', close.some((s) => now - s.time < 3600000) ? 2 : 0, `${close.length} lightning ${close.length === 1 ? 'stroke' : 'strokes'} within ${NEAR_STROKES / 1000} km in the last ${LIGHTNING.hours} hours`);
   const high = radiation.filter((s) => s.dose >= DOSE.alarm && distance(center, s) <= 100000);
-  if (high.length) found.push({ text: `Radiation above the alarm level at ${high[0].name}`, section: 'radiation' });
+  if (high.length) add('radiation', 'radiation', 3, `Radiation above the alarm level at ${high[0].name}`);
   const shaken = quakes.find((q) => now - q.time < 7 * 86400000 && (q.distance < 100000 || q.magnitude >= 5.5));
-  if (shaken) found.push({ text: `Magnitude ${shaken.magnitude.toFixed(1)} earthquake, ${shaken.place}`, section: 'quakes' });
+  if (shaken) add(`quake-${shaken.id}`, 'quake', shaken.magnitude >= 5.5 && now - shaken.time < 86400000 ? 2 : 0, `Magnitude ${shaken.magnitude.toFixed(1)} earthquake, ${shaken.place}`);
   return found;
 }
 

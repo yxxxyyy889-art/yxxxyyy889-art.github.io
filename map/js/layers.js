@@ -2,13 +2,14 @@
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
+import { LEVELS, when } from './alerts.js';
 import { DOSE } from './safety.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
-import { distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+import { distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
@@ -33,11 +34,79 @@ function createDrawnLayer(paint, options) {
 }
 
 export function createTileOverlay(key) {
-  const { label, group, url, wms, refresh, terrain, ...options } = TILE_OVERLAYS[key];
+  const { label, group, url, wms, refresh, terrain, rainviewer, days, today, ...options } = TILE_OVERLAYS[key];
+  if (rainviewer) return createWorldRain({ maxZoom: MAX_ZOOM, zIndex: 5, ...options });
   if (terrain === 'curves') return createDrawnLayer(paintCurves, { minZoom: 10, className: 'curves', attribution: MAPTERHORN, ...options });
   if (terrain) return createTerrainLayer(terrain, options);
   const settings = { maxZoom: MAX_ZOOM, zIndex: 5, day: new Date(Date.now() - 86400000).toISOString().slice(0, 10), ...options };
+  const daysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  if (today) settings.time = daysAgo(0);
+  // One picture holds one day, so the last days are drawn on top of each other.
+  if (days) return L.layerGroup(Array.from({ length: days }, (_, i) => L.tileLayer.wms(url, { ...settings, ...wms, time: daysAgo(i) })));
   return wms ? L.tileLayer.wms(url, { ...settings, ...wms }) : L.tileLayer(url, settings);
+}
+
+/** The newest radar picture of the world. Its address has to be asked for first. */
+function createWorldRain(options) {
+  const layer = L.tileLayer('', options);
+  let path = null;
+  layer.getTileUrl = ({ x, y, z }) => (path ? `${path}/256/${z}/${x}/${y}/2/1_1.png` : L.Util.emptyImageUrl);
+  layer.reload = async () => {
+    try {
+      const { host, radar } = await fetchJson('https://api.rainviewer.com/public/weather-maps.json', { fresh: true });
+      const next = `${host}${radar.past.at(-1).path}`;
+      if (next !== path) { path = next; layer.redraw(); }
+    } catch (error) {
+      console.error('The rain radar did not load', error);
+      if (!path) layer.fire('tileerror');
+    }
+  };
+  layer.on('add', layer.reload);
+  return layer;
+}
+
+/** Regions with a warning in the next day, coloured by the worst one, and disasters as dots. */
+export function createWarningLayer(map) {
+  const group = L.layerGroup();
+  // Under routes and pins, so that they can still be tapped.
+  map.createPane('warnings').style.zIndex = 380;
+  const lines = (alerts) => alerts.map((a) => el('div', {}, el('span', { class: `level level-${a.level}` }, LEVELS[a.level].name), ` ${a.title}, ${when(a)}`));
+  return {
+    layer: group,
+    set(levels, known, points) {
+      group.clearLayers();
+      // Towns lie on top of their counties, and serious on top of mild.
+      const order = [...levels].sort(([a, x], [b, y]) => x.level - y.level || b.startsWith('county') - a.startsWith('county'));
+      for (const [id, { level, alerts }] of order) {
+        const region = known?.get(id);
+        if (!region?.geometry.coordinates.length) continue;
+        group.addLayer(L.geoJSON(region.geometry, { pane: 'warnings', style: { color: LEVELS[level].color, weight: 1.5, fillColor: LEVELS[level].color, fillOpacity: 0.22 } })
+          .bindPopup(() => popup(region.name, ...lines(alerts))));
+      }
+      for (const a of points) {
+        group.addLayer(L.circleMarker(a.point, { radius: 9, color: '#14171d', weight: 2, fillColor: LEVELS[a.level].color, fillOpacity: 0.95 }).bindPopup(() => popup(a.title, ...lines([a]), a.text, link(a.url, a.source))));
+      }
+    },
+  };
+}
+export function createMilitaryLayer(map) {
+  const group = L.layerGroup();
+  map.createPane('military').style.zIndex = 385;
+  const areas = new Map();
+  return {
+    layer: group,
+    set(list) {
+      group.clearLayers();
+      areas.clear();
+      for (const a of list) {
+        const shape = L.geoJSON(a.geometry, { pane: 'military', style: { color: '#f472b6', weight: 2, dashArray: '6 4', fillColor: '#f472b6', fillOpacity: 0.12 } })
+          .bindPopup(() => popup(a.name, a.what !== a.name && a.what, `${a.km2} km²`, 'Often closed to the public. Follow the signs.', 'From OpenStreetMap'));
+        areas.set(a.id, shape);
+        group.addLayer(shape);
+      }
+    },
+    show: (id) => areas.get(id)?.openPopup(),
+  };
 }
 
 /** Hill shading or steepness, painted here from ground heights. */
@@ -274,6 +343,16 @@ export const gridLabels = (points) => points.filter((p) => Number.isFinite(p.tem
   lat: p.lat, lon: p.lon, title: 'Modelled temperature', label: `${Math.round(p.temp) + 0}°`, color: tempColor(p.temp),
   popup: () => popup('Modelled temperature', formatTemp(p.temp), 'Weather model, not a measurement'),
 }));
+
+const ARROWS = ['↓', '↙', '←', '↖', '↑', '↗', '→', '↘'];
+/** The arrow shows where the wind blows to. */
+export const windLabels = (points) => points.filter((p) => Number.isFinite(p.wind)).map((p) => {
+  const arrow = Number.isFinite(p.from) ? ARROWS[Math.round(p.from / 45) % 8] : '';
+  return {
+    lat: p.lat, lon: p.lon, title: 'Modelled wind', label: `${Math.round(p.wind)} ${arrow}`, color: p.gust >= 21 || p.wind >= 14 ? '#f87171' : p.wind >= 8 ? '#fbbf24' : '#a5d8ff',
+    popup: () => popup('Modelled wind', formatWind(p.wind), Number.isFinite(p.gust) && `Gusts ${formatWind(p.gust)}`, 'Weather model, not a measurement'),
+  };
+});
 
 export function placePopup(place) {
   return popup(place.name || PLACE_CATEGORIES[place.category].label, place.kind || (place.name && PLACE_CATEGORIES[place.category].label),
