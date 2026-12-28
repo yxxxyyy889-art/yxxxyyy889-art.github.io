@@ -1,0 +1,70 @@
+// Compares forecast hours with an activity's limits. Pure functions.
+
+export const LEVELS = ['Good', 'Marginal', 'Poor'];
+
+const MAX_CHECKS = [
+  ['wind', 'wind', 'm/s'],
+  ['gust', 'gusts', 'm/s'],
+  ['wind120', 'wind at 120 m', 'm/s'],
+];
+
+/** {level: 0 good | 1 marginal | 2 poor, reasons: []}. A missing value never counts as good. */
+export function assessHour(hour, limits) {
+  let level = 0;
+  const reasons = [];
+  const flag = (to, reason) => {
+    level = Math.max(level, to);
+    reasons.push(reason);
+  };
+  const has = (key, name) => {
+    if (Number.isFinite(hour[key])) return true;
+    flag(1, `no ${name} data`);
+    return false;
+  };
+
+  if (limits.temp && has('temp', 'temperature')) {
+    if (hour.temp < limits.temp[0]) flag(2, `${hour.temp.toFixed(0)} °C is cold`);
+    if (hour.temp > limits.temp[1]) flag(2, `${hour.temp.toFixed(0)} °C is hot`);
+  }
+  for (const [key, name, unit] of MAX_CHECKS) {
+    if (limits[key] == null || !has(key, name)) continue;
+    if (hour[key] > limits[key]) flag(2, `${name} ${hour[key].toFixed(0)} ${unit}`);
+    else if (hour[key] > limits[key] * 0.8) flag(1, `${name} ${hour[key].toFixed(0)} ${unit}`);
+  }
+  if (limits.rain != null && has('rain', 'rain')) {
+    if (hour.rain > limits.rain) flag(2, `${hour.rain.toFixed(1)} mm/h rain or snow`);
+    else if (hour.rainChance > 50) flag(1, `${hour.rainChance} % chance of rain or snow`);
+  }
+  if (limits.visibility != null && has('visibility', 'visibility') && hour.visibility < limits.visibility) {
+    flag(2, `visibility ${(hour.visibility / 1000).toFixed(1)} km`);
+  }
+  if (limits.daylight && !hour.isDay) flag(2, 'dark');
+  return { level, reasons };
+}
+
+/** Longest run of good hours as {start, end} indexes (inclusive), or null. */
+export function bestWindow(levels) {
+  let best = null;
+  let start = -1;
+  levels.concat(2).forEach((level, i) => {
+    if (level === 0) {
+      if (start < 0) start = i;
+      return;
+    }
+    if (start >= 0 && (!best || i - start > best.end - best.start + 1)) best = { start, end: i - 1 };
+    start = -1;
+  });
+  return best;
+}
+
+export function describeLimits(limits) {
+  const parts = [];
+  if (limits.temp) parts.push(`${limits.temp[0]} to ${limits.temp[1]} °C`);
+  if (limits.wind != null) parts.push(`wind up to ${limits.wind} m/s`);
+  if (limits.gust != null) parts.push(`gusts up to ${limits.gust} m/s`);
+  if (limits.wind120 != null) parts.push(`wind at 120 m up to ${limits.wind120} m/s`);
+  if (limits.rain != null) parts.push(limits.rain ? `rain or snow up to ${limits.rain} mm/h` : 'no rain or snow');
+  if (limits.visibility != null) parts.push(`visibility over ${limits.visibility / 1000} km`);
+  if (limits.daylight) parts.push('daylight');
+  return parts.join(', ');
+}

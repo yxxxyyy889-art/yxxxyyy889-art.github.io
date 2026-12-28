@@ -1,0 +1,207 @@
+// Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
+import { BASEMAPS, PLACE_CATEGORIES, TILE_OVERLAYS } from './config.js';
+import { el, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+
+const MAX_ZOOM = 20;
+
+export function createBasemap(key) {
+  const { label, url, ...options } = BASEMAPS[key];
+  return L.tileLayer(url, { maxZoom: MAX_ZOOM, ...options });
+}
+
+export function createTileOverlay(key) {
+  const { label, group, url, wms, refresh, ...options } = TILE_OVERLAYS[key];
+  const settings = { maxZoom: MAX_ZOOM, zIndex: 5, ...options };
+  return wms ? L.tileLayer.wms(url, { ...settings, ...wms }) : L.tileLayer(url, settings);
+}
+
+const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el('span', {}, text), iconSize: [24, 24] });
+
+const link = (href, text) => safeUrl(href) && el('a', { href: safeUrl(href), target: '_blank', rel: 'noopener' }, text);
+const popup = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
+
+const cluster = (kind) => L.markerClusterGroup({
+  maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
+  iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount()), iconSize: [30, 30] }),
+});
+
+export function createCameraLayer(onOpen) {
+  const group = cluster('camera');
+  return {
+    layer: group,
+    set(cameras) {
+      group.clearLayers();
+      group.addLayers(cameras.map((camera) => L.marker(camera, { icon: badge('C', 'camera'), title: `Camera: ${camera.name}`, alt: `Camera: ${camera.name}` })
+        .on('click', () => onOpen(camera))));
+    },
+  };
+}
+
+export function createTrafficLayer() {
+  const group = cluster('traffic');
+  return {
+    layer: group,
+    set(notices) {
+      group.clearLayers();
+      group.addLayers(notices.map((n) => L.marker(n, { icon: badge('!', 'traffic'), title: n.title, alt: n.type })
+        .bindPopup(() => popup(n.type, n.title, n.where, new Date(n.start) > new Date() && `Starts ${formatTime(n.start)}`, n.end && `Until ${formatTime(n.end)}`))));
+    },
+  };
+}
+
+/**
+ * Number labels, thinned out so that they never overlap: only visible stations, and only those
+ * that keep a minimum distance on the screen to the ones already placed.
+ */
+export function createLabelLayer(map, spacing = 46) {
+  const group = L.layerGroup();
+  let items = [];
+  const draw = () => {
+    if (!map.hasLayer(group)) return;
+    group.clearLayers();
+    const bounds = map.getBounds().pad(0.1);
+    const placed = [];
+    for (const item of items) {
+      if (!bounds.contains(item)) continue;
+      const point = map.latLngToLayerPoint(item);
+      if (placed.some((other) => Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing / 2)) continue;
+      placed.push(point);
+      const icon = L.divIcon({ className: 'value-label', html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
+      group.addLayer(L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup));
+    }
+  };
+  map.on('moveend', draw);
+  group.on('add', draw);
+  return { layer: group, set(next) { items = next; draw(); } };
+}
+
+const TEMP_COLORS = [[-20, '#a855f7'], [-10, '#3b82f6'], [0, '#7dd3fc'], [10, '#4ade80'], [20, '#facc15'], [27, '#fb923c'], [Infinity, '#ef4444']];
+export const tempColor = (t) => TEMP_COLORS.find(([limit]) => t < limit)[1];
+const windColor = (w) => (w < 5 ? '#4ade80' : w < 10 ? '#facc15' : w < 15 ? '#fb923c' : '#ef4444');
+
+export function stationLabels(stations, metric) {
+  return stations.filter((s) => Number.isFinite(s[metric])).map((s) => ({
+    lat: s.lat, lon: s.lon, title: s.name,
+    label: metric === 'wind' ? s.wind.toFixed(0) : `${Math.round(s[metric]) + 0}°`,
+    color: metric === 'wind' ? windColor(s.wind) : tempColor(s[metric]),
+    popup: () => popup(s.name, `Air ${formatTemp(s.air)}`, `Road ${formatTemp(s.road)}`, `Wind ${formatWind(s.wind)}, max ${formatWind(s.gust)}`,
+      Number.isFinite(s.humidity) && `Humidity ${s.humidity} %`, `Measured ${formatTime(s.time)}`),
+  }));
+}
+
+export const gridLabels = (points) => points.filter((p) => Number.isFinite(p.temp)).map((p) => ({
+  lat: p.lat, lon: p.lon, title: 'Modelled temperature', label: `${Math.round(p.temp) + 0}°`, color: tempColor(p.temp),
+  popup: () => popup('Modelled temperature', formatTemp(p.temp), 'Weather model, not a measurement'),
+}));
+
+export function placePopup(place) {
+  return popup(place.name || PLACE_CATEGORIES[place.category].label, place.name && PLACE_CATEGORIES[place.category].label,
+    place.hours && `Open: ${place.hours}`, link(place.website, 'Website'), link(place.url, 'OpenStreetMap'));
+}
+
+export function createPlacesLayer() {
+  const group = cluster('place');
+  const markers = new Map();
+  return {
+    layer: group,
+    set(places) {
+      group.clearLayers();
+      markers.clear();
+      for (const place of places) {
+        const category = PLACE_CATEGORIES[place.category];
+        const title = place.name || category.label;
+        markers.set(place.id, L.marker(place, { icon: badge(category.badge, 'place'), title, alt: title }).bindPopup(() => placePopup(place)));
+      }
+      group.addLayers([...markers.values()]);
+    },
+    /** Zoom to a place and open it, even when it is inside a cluster. */
+    show(id) {
+      const marker = markers.get(id);
+      if (marker) group.zoomToShowLayer(marker, () => marker.openPopup());
+    },
+  };
+}
+
+export function createAirfieldLayer() {
+  const group = L.layerGroup();
+  return {
+    layer: group,
+    set(airfields) {
+      group.clearLayers();
+      for (const a of airfields) {
+        const title = a.name || a.kind;
+        group.addLayer(L.marker(a, { icon: badge(a.kind === 'Airfield' ? 'A' : 'H', 'air'), title, alt: title })
+          .bindPopup(() => popup(title, a.name && a.kind, a.code, link(a.url, 'OpenStreetMap'))));
+      }
+    },
+  };
+}
+
+export function createZoneLayer() {
+  const layer = L.geoJSON(null, {
+    style: { color: '#ff6b6b', weight: 1.5, fillOpacity: 0.12 },
+    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => popup(p.name, `Restriction: ${p.restriction}`,
+      (p.lower || p.upper) && `From ${p.lower || 'ground'} to ${p.upper || 'no stated limit'}`, p.message)),
+  });
+  return {
+    layer,
+    set(zones) {
+      layer.clearLayers();
+      if (zones.length) layer.addData({ type: 'FeatureCollection', features: zones });
+    },
+  };
+}
+
+/** Outlines of open imagery, plus at most one image shown on the map at a time. */
+export function createImageryLayer(map) {
+  const outlines = L.geoJSON(null, {
+    style: ({ properties: p }) => ({ color: p.drone ? '#f0abfc' : '#a5b4fc', weight: 1.5, fillOpacity: 0.04 }),
+    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => popup(p.title, `${p.drone ? 'Drone' : p.platform || 'Unknown source'}, ${p.date}`, p.provider)),
+  });
+  let shown = null;
+  return {
+    layer: outlines,
+    set(images) {
+      outlines.clearLayers();
+      if (images.length) outlines.addData({ type: 'FeatureCollection', features: images.map(({ outline, ...properties }) => ({ type: 'Feature', geometry: outline, properties })) });
+    },
+    get shownId() { return shown?.id ?? null; },
+    toggle(image) {
+      const wasShown = shown?.id === image.id;
+      shown?.tiles.remove();
+      shown = null;
+      if (wasShown) return;
+      const bounds = L.geoJSON(image.outline).getBounds();
+      shown = {
+        id: image.id,
+        tiles: L.tileLayer(image.tiles, {
+          maxZoom: MAX_ZOOM, zIndex: 3, bounds,
+          attribution: '&copy; <a href="https://openaerialmap.org">OpenAerialMap</a> contributors',
+        }).addTo(map),
+      };
+      map.fitBounds(bounds);
+    },
+  };
+}
+
+/** The researched area: a circle and a draggable centre. */
+export function createAreaLayer(map, onMove) {
+  const circle = L.circle([0, 0], { radius: 1, color: '#8bb8ff', weight: 2, dashArray: '6 5', fill: false, interactive: false });
+  const handle = L.marker([0, 0], {
+    draggable: true, zIndexOffset: 1000, title: 'Drag to move the area', alt: 'Centre of the area',
+    icon: L.divIcon({ className: 'area-handle', iconSize: [22, 22] }),
+  });
+  handle.on('drag', () => circle.setLatLng(handle.getLatLng()));
+  handle.on('dragend', () => {
+    const { lat, lng } = handle.getLatLng().wrap();
+    onMove({ lat, lon: lng });
+  });
+  return {
+    set({ lat, lon }, radius) {
+      circle.setLatLng([lat, lon]).setRadius(radius).addTo(map);
+      handle.setLatLng([lat, lon]).addTo(map);
+    },
+    fit: () => map.fitBounds(circle.getBounds()),
+  };
+}
+

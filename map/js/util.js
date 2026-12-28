@@ -1,0 +1,111 @@
+// Small helpers shared by every module. No Leaflet in here, so it also runs under Node for the tests.
+
+/** Build a DOM element. Strings become text nodes, so text from outside sources is never parsed as HTML. */
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value == null || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key in node && typeof value !== 'string') node[key] = value;
+    else node.setAttribute(key, value === true ? '' : value);
+  }
+  node.append(...children.flat().filter((c) => c != null && c !== false));
+  return node;
+}
+
+/** Only let http(s) links from outside sources through. */
+export function safeUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Distance in metres between two {lat, lon} points. */
+export function distance(a, b) {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLon = (b.lon - a.lon) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Items inside the circle, nearest first, each with a `distance` in metres. */
+export function within(items, center, radius) {
+  return items
+    .map((item) => ({ ...item, distance: distance(center, item) }))
+    .filter((item) => item.distance <= radius)
+    .sort((a, b) => a.distance - b.distance);
+}
+
+export function parseCoordinates(text) {
+  const match = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*°?\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*°?\s*$/.exec(text);
+  if (!match) return null;
+  const lat = Number(match[1]);
+  const lon = Number(match[2]);
+  return validPoint(lat, lon) ? { lat, lon } : null;
+}
+
+export function validPoint(lat, lon) {
+  return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
+}
+
+export const formatDistance = (m) => (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`);
+export const formatTemp = (t) => (Number.isFinite(t) ? `${(Math.round(t * 10) / 10 + 0).toFixed(1)} °C` : '–');
+export const formatWind = (w) => (Number.isFinite(w) ? `${w.toFixed(1)} m/s` : '–');
+
+export function formatTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'unknown time';
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
+  return date.toLocaleString([], { year, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+export function debounce(fn, ms) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+
+/** fetch + JSON with a timeout. Rejects with a readable message on any failure. */
+export async function fetchJson(url, { signal, timeout = 30000, ...options } = {}) {
+  const limit = AbortSignal.timeout(timeout);
+  let response;
+  try {
+    response = await fetch(url, { ...options, signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    return await response.json();
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    if (limit.aborted) throw new Error('the server took too long to answer');
+    if (error instanceof TypeError) throw new Error('could not reach the server');
+    if (error instanceof SyntaxError) throw new Error('the server sent an unreadable answer');
+    throw error;
+  }
+}
+
+export const store = {
+  get(key, fallback) {
+    try {
+      const raw = localStorage.getItem(`map_${key}`);
+      return raw == null ? fallback : JSON.parse(raw);
+    } catch {
+      return fallback;
+    }
+  },
+  /** Returns false when the browser refused (private mode, quota). */
+  set(key, value) {
+    try {
+      if (value == null) localStorage.removeItem(`map_${key}`);
+      else localStorage.setItem(`map_${key}`, JSON.stringify(value));
+      return true;
+    } catch {
+      return false;
+    }
+  },
+};

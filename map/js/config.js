@@ -1,0 +1,99 @@
+// Everything that is data rather than behaviour: map modes, overlays, place types, activities.
+
+const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land Survey of Finland</a> (CC BY 4.0), tiles by <a href="https://kartat.kapsi.fi/">Kapsi</a>';
+const KAPSI = 'https://tiles.kartat.kapsi.fi';
+
+export const DEFAULT_AREA = { lat: 60.2941, lon: 24.5567 }; // Nuuksio
+export const RADII_KM = [2, 5, 10, 20, 30];
+
+export const BASEMAPS = {
+  osm: { label: 'Standard', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19, attribution: OSM },
+  dark: { label: 'Dark', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxNativeZoom: 19, attribution: OSM, className: 'tiles-dark' },
+  topo: {
+    label: 'Topographic', url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', maxNativeZoom: 17,
+    attribution: `${OSM}, SRTM | &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)`,
+  },
+  cycle: {
+    label: 'Cycling', url: 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', subdomains: 'abc', maxNativeZoom: 19,
+    attribution: `${OSM} | <a href="https://github.com/cyclosm/cyclosm-cartocss-style">CyclOSM</a>`,
+  },
+  satellite: {
+    label: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18,
+    attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  },
+  mmlTopo: { label: 'Terrain map (Finland)', url: `${KAPSI}/peruskartta/{z}/{x}/{y}.jpg`, maxNativeZoom: 18, attribution: MML },
+  mmlPlain: { label: 'Background map (Finland)', url: `${KAPSI}/taustakartta/{z}/{x}/{y}.jpg`, maxNativeZoom: 18, attribution: MML },
+  mmlPhoto: { label: 'Aerial photo (Finland)', url: `${KAPSI}/ortokuva/{z}/{x}/{y}.jpg`, maxNativeZoom: 18, attribution: MML },
+};
+
+const WMT = (kind) => ({
+  url: `https://tile.waymarkedtrails.org/${kind}/{z}/{x}/{y}.png`, maxNativeZoom: 18,
+  attribution: `${OSM} | <a href="https://waymarkedtrails.org">Waymarked Trails</a> (CC-BY-SA)`,
+});
+
+/** Overlays that are only tiles. `group` is the heading they are listed under. */
+export const TILE_OVERLAYS = {
+  hiking: { label: 'Hiking routes', group: 'Routes', ...WMT('hiking') },
+  cycling: { label: 'Cycling routes', group: 'Routes', ...WMT('cycling') },
+  slopes: { label: 'Ski tracks and slopes', group: 'Routes', ...WMT('slopes') },
+  radar: {
+    label: 'Rain radar (Finland)', group: 'Weather', url: 'https://openwms.fmi.fi/geoserver/Radar/wms', opacity: 0.6, refresh: true,
+    wms: { layers: 'suomi_dbz_eureffin', format: 'image/png', transparent: true, version: '1.3.0' },
+    attribution: '&copy; <a href="https://en.ilmatieteenlaitos.fi/open-data">Finnish Meteorological Institute</a> (CC BY 4.0)',
+  },
+};
+
+/** Overlays the tool draws itself. */
+export const DATA_OVERLAYS = {
+  cameras: { label: 'Road cameras (Finland)', group: 'Live' },
+  traffic: { label: 'Traffic notices (Finland)', group: 'Live' },
+  stations: { label: 'Road weather stations (Finland)', group: 'Weather' },
+  grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
+  places: { label: 'Places in the area', group: 'Area' },
+  airfields: { label: 'Airfields and helipads', group: 'Drone' },
+  zones: { label: 'Imported drone zones', group: 'Drone' },
+  imagery: { label: 'Open aerial imagery (Finland)', group: 'Drone' },
+};
+
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'airfields', 'zones', 'imagery'];
+
+/** `match` lists OSM tag sets; a place belongs to the first category with a match. `*` means any value. */
+export const PLACE_CATEGORIES = {
+  shelter: { label: 'Shelters and huts', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }] },
+  fire: { label: 'Fire and barbecue spots', badge: 'Fi', match: [{ leisure: 'firepit' }, { amenity: 'bbq' }] },
+  view: { label: 'Viewpoints and towers', badge: 'Vi', match: [{ tourism: 'viewpoint' }, { man_made: 'tower', 'tower:type': 'observation' }] },
+  peak: { label: 'Peaks', badge: 'Pk', match: [{ natural: 'peak' }] },
+  nature: { label: 'Nature reserves and parks', badge: 'Na', match: [{ boundary: 'national_park' }, { leisure: 'nature_reserve' }] },
+  camp: { label: 'Camp sites', badge: 'Ca', match: [{ tourism: 'camp_site' }] },
+  swim: { label: 'Beaches and swimming', badge: 'Sw', match: [{ leisure: 'swimming_area' }, { leisure: 'bathing_place' }, { natural: 'beach' }] },
+  boat: { label: 'Slipways', badge: 'Sl', match: [{ leisure: 'slipway' }] },
+  ski: { label: 'Winter sports areas', badge: 'Sk', match: [{ landuse: 'winter_sports' }] },
+  bike: { label: 'Bike rental and repair', badge: 'Bi', match: [{ amenity: 'bicycle_rental' }, { amenity: 'bicycle_repair_station' }] },
+  model: { label: 'Model aircraft fields', badge: 'Mo', match: [{ sport: 'model_aerodrome' }] },
+  water: { label: 'Drinking water and springs', badge: 'Wa', match: [{ amenity: 'drinking_water' }, { natural: 'spring' }] },
+  toilet: { label: 'Toilets', badge: 'WC', match: [{ amenity: 'toilets' }] },
+  trailhead: { label: 'Trailheads', badge: 'Th', match: [{ highway: 'trailhead' }] },
+  parking: { label: 'Parking', badge: 'P', match: [{ amenity: 'parking' }] },
+};
+
+/**
+ * What each activity shows and which hourly conditions suit it.
+ * limits: temp [min, max] °C, wind/gust/wind120 max m/s, rain max mm/h, visibility min m, daylight.
+ * These are rules of thumb, shown to the user next to the result. Edit freely.
+ */
+export const ACTIVITIES = {
+  general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], limits: { temp: [-15, 30], wind: 10, gust: 17, rain: 0.5 } },
+  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], limits: { temp: [-15, 27], wind: 12, gust: 18, rain: 0.5 } },
+  cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], limits: { temp: [0, 28], wind: 8, gust: 14, rain: 0.2 } },
+  swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [18, 35], wind: 8, gust: 14, rain: 0.2 } },
+  skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes'], limits: { temp: [-18, 1], wind: 10, gust: 16, rain: 1 } },
+  photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-20, 32], wind: 8, gust: 14, rain: 0.1, visibility: 5000 } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [0, 35], wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, daylight: true } },
+};
+
+export const STATION_METRICS = {
+  air: { label: 'Air temperature', unit: '°' },
+  road: { label: 'Road surface temperature', unit: '°' },
+  wind: { label: 'Average wind (m/s)', unit: '' },
+};
