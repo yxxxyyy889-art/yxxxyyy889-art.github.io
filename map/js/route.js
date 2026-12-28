@@ -132,6 +132,19 @@ ${lines.join('\n')}
 `;
 }
 
+/** Notes as GPX waypoints, for watches and other map apps. */
+export function notesToGpx(notes) {
+  const points = notes.map((n) => `  <wpt lat="${n.lat.toFixed(6)}" lon="${n.lon.toFixed(6)}">
+    <time>${new Date(n.at).toISOString()}</time>
+    <name>${escapeXml(n.title)}</name>${n.text ? `\n    <desc>${escapeXml(n.text)}</desc>` : ''}
+  </wpt>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Area Research Map" xmlns="http://www.topografix.com/GPX/1/1">
+${points.join('\n')}
+</gpx>
+`;
+}
+
 /** Track points of a GPX file, or its route points when it has no track. Browser only. */
 export function parseGpx(text) {
   const xml = new DOMParser().parseFromString(text, 'application/xml');

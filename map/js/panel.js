@@ -1,11 +1,11 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
-import { ACTIVITIES, DEFAULT_SPEED, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
+import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
 import { renderProfile } from './profile.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
-import { el, formatDistance, formatTemp, formatTime, formatWind, within } from './util.js';
+import { distance, el, formatDistance, formatTemp, formatTime, formatWind, within } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const LIST_LIMIT = 12;
@@ -20,12 +20,13 @@ const clock = (time) => time.slice(11, 16);
 
 /** tab -> its sections, in order. */
 const LAYOUT = {
-  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in']],
+  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['data', 'Your data']],
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['measured', 'Measured nearby']],
   roads: [['cameras', 'Road cameras'], ['traffic', 'Traffic notices']],
   places: [['places', 'Places in the area']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
+  plan: [['notes', 'Notes'], ['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
+  team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
 export function createPanel(app) {
@@ -34,11 +35,13 @@ export function createPanel(app) {
     for (const [key, title] of sections) {
       const count = el('span', { class: 'count' });
       const body = el('div');
-      document.getElementById(`sections-${tab}`).append(el('section', {}, title && el('h2', {}, title, count), body));
+      const section = el('section', {}, title && el('h2', {}, title, count), body);
+      document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
         count.textContent = label;
         body.replaceChildren(...content.flat().filter(Boolean));
       };
+      bodies[key].section = section;
     }
   }
 
@@ -79,6 +82,7 @@ export function createPanel(app) {
       const [value, note] = state === 'ready' ? read() : state === 'error' ? ['–', 'did not load'] : ['…', 'loading'];
       return el('button', { type: 'button', class: 'card', onclick: () => app.openTab(tab) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
     };
+    const plain = (tab, label, value, note) => el('button', { type: 'button', class: 'card', onclick: () => app.openTab(tab) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
     const placeData = () => app.sources.places.data;
     bodies.glance('', el('div', { class: 'cards' },
       card('forecast', 'weather', 'Weather now', () => {
@@ -96,7 +100,25 @@ export function createPanel(app) {
       }),
       card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area']),
       card('places', 'places', 'Places', () => [near(placeData().places).filter((p) => app.categories.has(p.category)).length, 'of the chosen types']),
-      card('places', 'drone', 'Airfields', () => [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`])));
+      card('places', 'drone', 'Airfields', () => [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`]),
+      plain('plan', 'Notes', app.allNotes().length, 'on the map'),
+      plain('team', 'Team', app.teamwork.team ? 1 + [...app.teamwork.team.people.values()].filter((p) => p.online).length : 'Solo', app.teamwork.team ? 'people here' : 'start or join a team')));
+  }
+
+  function notes() {
+    const list = app.allNotes().map((note) => ({ ...note, distance: distance(app.center, note) })).sort((a, b) => b.at - a.at);
+    bodies.notes(list.length ? String(list.length) : '',
+      list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
+        linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
+        el('span', { class: 'dim' }, `${note.shared ? `Team, by ${note.name}` : 'Only you'}, ${formatTime(note.at)}, ${formatDistance(note.distance)} from the centre`)))),
+      hint('Click the map and choose “Add a note here”. Notes stay in this browser unless you share them with a team.'),
+      el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
+  }
+
+  function data() {
+    const file = el('input', { type: 'file', accept: '.json', hidden: true, onchange: () => file.files[0] && app.importData(file.files[0]) });
+    bodies.data('', hint('Saved areas, notes and your route are kept in this browser only. Export them to have a backup or to move them to another device.'),
+      el('div', { class: 'actions' }, file, button('Export', () => app.exportData()), button('Import', () => file.click())));
   }
 
   function saved() {
@@ -397,13 +419,14 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), button('Copy summary', () => app.copySummary(text)));
   }
 
-  const renderers = { glance, saved, elsewhere, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
+  const renderers = { glance, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
   /** Which sections show which source. */
   const uses = {
     forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary'],
     places: ['glance', 'places', 'drone', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'],
   };
   return {
+    bodies,
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),
     renderSource: (source) => uses[source]?.forEach((name) => renderers[name]()),
   };

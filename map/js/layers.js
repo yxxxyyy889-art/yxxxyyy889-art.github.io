@@ -1,12 +1,13 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
-import { BASEMAPS, PLACE_CATEGORIES, STATION_METRICS, TILE_OVERLAYS } from './config.js';
-import { el, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { decodeRoute } from './route.js';
+import { el, formatAgo, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
 
-export function createBasemap(key) {
-  const { label, url, ...options } = BASEMAPS[key];
-  return L.tileLayer(url, { maxZoom: MAX_ZOOM, ...options });
+export function createBasemap(name, key) {
+  const { label, url, needsKey, ...options } = BASEMAPS[name];
+  return L.tileLayer(url, { maxZoom: MAX_ZOOM, key, ...options });
 }
 
 export function createTileOverlay(key) {
@@ -120,6 +121,91 @@ export function createPlacesLayer() {
     show(id) {
       const marker = markers.get(id);
       if (marker) group.zoomToShowLayer(marker, () => marker.openPopup());
+    },
+  };
+}
+
+export function createNotesLayer(actions) {
+  const group = L.layerGroup();
+  const markers = new Map();
+  return {
+    layer: group,
+    set(notes) {
+      group.clearLayers();
+      markers.clear();
+      for (const note of notes) {
+        const { label, badge: letters } = NOTE_KINDS[note.kind];
+        const title = note.text ? `${label}: ${note.text.slice(0, 80)}` : label;
+        const marker = L.marker(note, { icon: badge(letters, note.kind === 'hazard' ? 'note pin-hazard' : 'note'), title, alt: title, zIndexOffset: 2500 });
+        marker.bindPopup(() => el('div', { class: 'popup' }, el('strong', {}, label), note.text && el('div', { class: 'note-text' }, note.text),
+          el('span', { class: 'dim' }, `${note.shared ? `Team, by ${note.name}` : 'Only you'}, ${formatTime(note.at)}`), el('div', { class: 'actions' }, actions(note))));
+        markers.set(note.id, marker);
+        group.addLayer(marker);
+      }
+    },
+    show: (id) => markers.get(id)?.openPopup(),
+  };
+}
+
+const hash = (id) => [...id].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7);
+let colors = new Map();
+/** Everybody works out the same colours from the same people, without two alike while there are enough. */
+export function assignColors(ids) {
+  colors = new Map();
+  for (const id of [...ids].sort()) {
+    const taken = [...colors.values()];
+    const start = hash(id);
+    const free = PERSON_COLORS.map((_, i) => PERSON_COLORS[(start + i) % PERSON_COLORS.length]).find((color) => !taken.includes(color));
+    colors.set(id, free || PERSON_COLORS[start % PERSON_COLORS.length]);
+  }
+}
+export const personColor = (id) => colors.get(id) || PERSON_COLORS[hash(id) % PERSON_COLORS.length];
+
+/** Teammates at their last known place, the routes they share, and spots they point at. */
+export function createTeamLayer(map) {
+  const group = L.layerGroup();
+  const people = L.layerGroup().addTo(group);
+  const routes = L.layerGroup().addTo(group);
+  const markers = new Map();
+  return {
+    layer: group,
+    setPeople(list) {
+      const here = new Set(list.map((person) => person.id));
+      for (const [id, marker] of markers) {
+        if (here.has(id)) continue;
+        people.removeLayer(marker);
+        markers.delete(id);
+      }
+      for (const person of list) {
+        const { place, name } = person;
+        const icon = L.divIcon({
+          className: `person${person.online && Date.now() - place.time < 120000 ? '' : ' person-old'}`, iconSize: [30, 30],
+          html: el('span', { style: `background:${personColor(person.id)}` }, [...name].slice(0, 2).join('')),
+        });
+        const content = () => popup(name, `Here ${formatAgo(place.time)}, within ${formatDistance(Math.max(10, place.accuracy))}`, !person.online && 'Not connected now');
+        // Moving a marker instead of replacing it keeps its popup open.
+        const marker = markers.get(person.id);
+        if (marker) marker.setLatLng(place).setIcon(icon).setPopupContent(content);
+        else {
+          const added = L.marker(place, { icon, title: name, alt: `Teammate ${name}`, zIndexOffset: 3000 }).bindPopup(content);
+          markers.set(person.id, added);
+          people.addLayer(added);
+        }
+      }
+    },
+    setRoutes(list) {
+      routes.clearLayers();
+      for (const route of list) {
+        L.polyline(decodeRoute(route.path), { color: personColor(route.from), weight: 4, opacity: 0.9, dashArray: '8 6' })
+          .bindPopup(() => popup(route.title || 'Route', `Shared by ${route.name}`)).addTo(routes);
+      }
+    },
+    showPerson: (id) => markers.get(id)?.openPopup(),
+    /** A ring that pulses for a few seconds where somebody pointed. */
+    point({ lat, lon, name }) {
+      const ring = L.marker([lat, lon], { icon: L.divIcon({ className: 'pointer', iconSize: [44, 44] }), interactive: false, zIndexOffset: 2000 })
+        .bindTooltip(name, { permanent: true, direction: 'top', offset: [0, -18] }).addTo(map);
+      setTimeout(() => ring.remove(), 9000);
     },
   };
 }

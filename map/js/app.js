@@ -1,14 +1,18 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGENDS, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGENDS, NOTE_KINDS, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import {
-  createAirfieldLayer, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
-  createPlacesLayer, createRouteLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
+  assignColors, createAirfieldLayer, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
+  createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
+import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { createPanel } from './panel.js';
 import { STEPS, createRadar } from './radar.js';
-import { decodeRoute, encodeRoute, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
+import { decodeRoute, encodeRoute, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
 import { fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
+import { createTeamPanel, secretFrom } from './team-panel.js';
+import { createTeamwork } from './teamwork.js';
 import { debounce, el, formatClock, formatDistance, parseCoordinates, store, validPoint } from './util.js';
 import { parseZones } from './zones.js';
 
@@ -45,6 +49,7 @@ const LOCAL = {
 
 // Read before the first saveState(), which rewrites the address.
 const sharedRoute = decodeRoute(new URLSearchParams(location.hash.slice(1)).get('p') || '');
+const invitedTo = secretFrom(location.hash);
 const savedZones = store.get('zones', null);
 const app = {
   ...readState(),
@@ -55,11 +60,25 @@ const app = {
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
   comparison: { state: 'idle', forecasts: [] },
+  notes: store.get('notes', []).map(cleanNote).filter(Boolean),
+  mmlKey: store.get('mmlKey', ''),
   placeName: null,
   route: { points: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...store.get('route', {}) },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
+  allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
+  editNote, showNote, exportNotes, exportData, importData, sendArea, inviteLink, copyInvite, takeRoute,
+  showPerson(person) {
+    setLayer('team', true);
+    focus(person.place);
+    teamLayer.showPerson(person.id);
+  },
+  showLine(points) {
+    setLayer('team', true);
+    showMapOnPhone();
+    map.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
+  },
   fitRoute() {
     showMapOnPhone();
     routeLayer.fit();
@@ -85,6 +104,13 @@ const app = {
   },
 };
 app.categories = new Set(ACTIVITIES[app.activity].places);
+app.teamwork = createTeamwork({
+  changed: (what) => teamChanged(what),
+  message: (item) => gotMessage(item),
+  point: (point) => teamLayer.point(point),
+  say: (text) => flash(text),
+});
+app.teamwork.invited(invitedTo);
 
 function saveState() {
   const state = {
@@ -109,6 +135,8 @@ const places = createPlacesLayer();
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
 const imagery = createImageryLayer(map);
+const notesLayer = createNotesLayer(noteActions);
+const teamLayer = createTeamLayer(map);
 const radar = createRadar(map, ({ time, index, playing, state }) => {
   const ago = Math.round((Date.now() - time) / 60000);
   $('radar-time').value = String(index);
@@ -119,23 +147,26 @@ const routeLayer = createRouteLayer(map, (points) => setRoute(points));
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const overlayLayers = {
-  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, places: places.layer,
+  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
 let basemap = null;
 function setBasemap(key) {
+  const missing = Boolean(BASEMAPS[key].needsKey && !app.mmlKey);
+  $('mml-form').hidden = !BASEMAPS[key].needsKey;
+  if (missing) return setNotice('basemap', `The “${BASEMAPS[key].label}” needs a free key. Enter it under Layers.`);
   app.base = key;
   basemap?.remove();
-  basemap = createBasemap(key).addTo(map);
+  basemap = createBasemap(key, app.mmlKey).addTo(map);
   basemap.setZIndex(1);
   // One missing tile is normal; a map mode that draws nothing at all needs explaining.
   let drawn = false;
   let failed = 0;
   basemap.on('tileload', () => { drawn = true; setNotice('basemap', null); });
-  basemap.on('tileerror', () => { if (++failed >= 4 && !drawn) setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. Try another map mode.`); });
-  setNotice('basemap', null);
+  basemap.on('tileerror', () => { if (++failed >= 4 && !drawn) setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. ${BASEMAPS[key].needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`); });
+  return setNotice('basemap', null);
 }
 
 function setLayer(key, on) {
@@ -164,7 +195,9 @@ map.on('click', (event) => {
   const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
   box.setContent(el('div', { class: 'popup' }, el('div', {}, `${lat.toFixed(5)}, ${lng.toFixed(5)}`),
     el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setArea({ lat, lon: lng }); } }, 'Research this area'),
-    !app.route.points.length && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setDrawing(true); setRoute([{ lat, lon: lng }]); } }, 'Start a route here')));
+    !app.route.points.length && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setDrawing(true); setRoute([{ lat, lon: lng }]); } }, 'Start a route here'),
+    el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); editNote({ lat, lon: lng }); } }, 'Add a note here'),
+    app.teamwork.team && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); app.teamwork.point({ lat, lon: lng }); } }, 'Point here for the team')));
   return box.openOn(map);
 });
 
@@ -283,6 +316,157 @@ function openSaved(saved) {
   setArea(saved, saved.radius, saved.name);
 }
 
+// --- Notes: the user's own in this browser, or shared with the team ---------------------------------
+
+const act = (text, onclick) => el('button', { type: 'button', class: 'btn', onclick }, text);
+
+function notesChanged() {
+  notesLayer.set(app.allNotes());
+  panel.render('notes', 'glance');
+}
+function keepNotes() {
+  if (!store.set('notes', app.notes)) flash('This browser does not allow saving, so export your notes before you close the page.');
+  notesChanged();
+}
+
+/** A form on the map, for a new note at a point or for an existing one. */
+function editNote(note) {
+  showMapOnPhone();
+  setLayer('notes', true);
+  map.closePopup();
+  const inTeam = Boolean(app.teamwork.team);
+  const kind = el('select', { 'aria-label': 'Kind of note' }, Object.entries(NOTE_KINDS).map(([key, k]) => option(key, k.label, key === (note.kind || 'note'))));
+  const text = el('textarea', { rows: '3', maxlength: String(MAX_TEXT), placeholder: 'What is here?', 'aria-label': 'Note' });
+  text.value = note.text || '';
+  const share = el('input', { type: 'checkbox', checked: note.id ? note.shared : inTeam });
+  const box = L.popup({ closeButton: false, minWidth: 230, closeOnClick: false, autoClose: false }).setLatLng(note);
+  const save = (event) => {
+    event.preventDefault();
+    box.remove();
+    putNote({ id: note.id, lat: note.lat, lon: note.lon, kind: kind.value, text: text.value }, inTeam && share.checked, note.shared);
+  };
+  box.setContent(el('form', { class: 'note-form', onsubmit: save }, kind, text, inTeam && el('label', { class: 'check' }, share, 'Share with the team'),
+    el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'btn' }, 'Save'), act('Cancel', () => box.remove()))));
+  box.openOn(map);
+  text.focus();
+}
+
+function putNote(note, shared, wasShared = false) {
+  // Moving between "only me" and "the team" makes a new note, so that the two never share an id.
+  const moved = note.id && shared !== wasShared;
+  const next = cleanNote({ ...note, id: note.id && !moved ? note.id : newId(), at: Date.now() });
+  if (moved) dropNote({ ...note, shared: wasShared });
+  if (shared) app.teamwork.putNote(next);
+  else {
+    app.notes = [...app.notes.filter((n) => n.id !== next.id), next];
+    keepNotes();
+  }
+}
+function dropNote(note) {
+  if (note.shared) app.teamwork.dropItem({ id: note.id, type: 'note' });
+  else {
+    app.notes = app.notes.filter((n) => n.id !== note.id);
+    keepNotes();
+  }
+}
+function noteActions(note) {
+  return [
+    act('Edit', () => editNote(note)),
+    note.shared && act('Keep a copy', () => { map.closePopup(); putNote({ ...note, id: null }, false); flash('Copied to your own notes.'); }),
+    act('Delete', () => { if (confirm(note.shared ? 'Delete this note for the whole team?' : 'Delete this note?')) { map.closePopup(); dropNote(note); } }),
+  ].filter(Boolean);
+}
+function showNote(note) {
+  setLayer('notes', true);
+  focus(note);
+  notesLayer.show(note.id);
+}
+
+function download(name, type, text) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function exportNotes() {
+  download('Notes.gpx', 'application/gpx+xml', notesToGpx(app.allNotes().map((note) => ({ ...note, title: NOTE_KINDS[note.kind].label }))));
+}
+function exportData() {
+  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup(app));
+}
+/** Adds to what is here; nothing is overwritten, except notes that are newer in the file. */
+async function importData(file) {
+  try {
+    const data = readBackup(await file.text());
+    const same = (a, b) => a.name === b.name && a.lat === b.lat && a.lon === b.lon;
+    const areas = data.saved.filter((area) => !app.saved.some((other) => same(area, other)));
+    const notes = data.notes.filter((note) => !app.notes.some((other) => other.id === note.id && other.at >= note.at));
+    app.saved.push(...areas);
+    keepSaved();
+    app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
+    keepNotes();
+    const route = data.route.points.length > 1 && !app.route.points.length;
+    if (route) setRoute(data.route.points, data.route.name);
+    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
+  } catch (error) {
+    flash(`Could not import ${file.name}: ${error.message}.`);
+  }
+}
+
+// --- Team -----------------------------------------------------------------------------------------
+
+function teamChanged(what) {
+  const { team, sharing, me } = app.teamwork;
+  assignColors(team ? [me.id, ...team.people.keys()] : []);
+  ({ mode: teamPanel.mode, status: teamPanel.status, people: teamPanel.people, log: teamPanel.messages })[what]();
+  if (what === 'mode') setUnread(0);
+  if (what === 'mode' && team) setLayer('team', true);
+  if (what === 'mode' || what === 'log') {
+    teamPanel.routes();
+    teamLayer.setRoutes(app.teamwork.routes().filter((route) => !app.teamwork.isMine(route)));
+    notesChanged();
+  }
+  if (what === 'mode' || what === 'people') {
+    teamLayer.setPeople(team ? [sharing.until && team.me, ...team.people.values()].filter((person) => person?.place) : []);
+    panel.render('glance');
+  }
+}
+
+let unread = 0;
+function setUnread(count) {
+  unread = count;
+  $('unread').hidden = !count;
+  $('unread').textContent = String(count);
+}
+const teamTabOpen = () => !$('view-team').hidden && !document.body.classList.contains('panel-hidden') && !document.hidden;
+function gotMessage(item) {
+  // Old messages arrive in one go when joining; only news is worth an interruption.
+  if (teamTabOpen() || Date.now() - item.at > 120000) return;
+  setUnread(unread + 1);
+  flash(`${item.name}: ${item.text.slice(0, 140)}`);
+}
+
+function sendArea() {
+  const name = app.placeName || `${app.center.lat.toFixed(4)}, ${app.center.lon.toFixed(4)}`;
+  app.teamwork.say(`Area: ${name}, ${app.radius / 1000} km`, { ...app.center, radius: app.radius });
+}
+function inviteLink() {
+  const area = `c=${app.center.lat.toFixed(4)},${app.center.lon.toFixed(4)}&r=${app.radius / 1000}&a=${app.activity}`;
+  return `${location.origin}${location.pathname}#${area}&t=${app.teamwork.secret}`;
+}
+async function copyInvite() {
+  try {
+    await navigator.clipboard.writeText(inviteLink());
+    flash('Invite link copied. Send it only to people you want in the team.');
+  } catch {
+    prompt('Invite link', inviteLink());
+  }
+}
+function takeRoute(points, name) {
+  if (app.route.points.length && !confirm('This replaces your own route. Continue?')) return;
+  setRoute(points, name || null);
+  app.fitRoute();
+}
+
 // --- Route ----------------------------------------------------------------------------------------
 
 function drawRoute() {
@@ -294,6 +478,7 @@ function drawRoute() {
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing);
   panel.render('route', 'along', 'summary');
+  teamPanel.routes();
 }
 
 function setRoute(points, name = app.route.name, keep = true) {
@@ -359,9 +544,7 @@ async function importGpx(file) {
 
 function exportGpx() {
   const name = app.route.name || 'Route';
-  const url = URL.createObjectURL(new Blob([toGpx(app.route.points, name)], { type: 'application/gpx+xml' }));
-  el('a', { href: url, download: `${name}.gpx` }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  download(`${name}.gpx`, 'application/gpx+xml', toGpx(app.route.points, name));
 }
 
 // --- Drone zones ----------------------------------------------------------------------------------
@@ -429,7 +612,9 @@ function openTab(name, showPanel = true) {
     tab.tabIndex = active ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !active;
   }
+  store.tab.set('tab', name);
   if (showPanel) setPanel(true);
+  if (teamTabOpen()) setUnread(0);
 }
 
 function setLayerMenu(open) {
@@ -448,6 +633,15 @@ function buildControls() {
 
   $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', {},
     el('input', { type: 'radio', name: 'base', value: key, checked: key === app.base, onchange: () => { setBasemap(key); saveState(); } }), el('span', {}, base.label))));
+
+  $('mml-key').value = app.mmlKey;
+  $('mml-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    app.mmlKey = $('mml-key').value.trim();
+    store.set('mmlKey', app.mmlKey);
+    setBasemap(document.querySelector('[name="base"]:checked').value);
+    saveState();
+  });
 
   const groups = Object.groupBy(Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }), ([, layer]) => layer.group);
   for (const [name, layers] of Object.entries(groups)) {
@@ -554,15 +748,20 @@ function setPanel(open) {
   $('panel-toggle').setAttribute('aria-expanded', String(open));
   $('panel-toggle').textContent = open ? 'Hide panel' : 'Show panel';
   map.invalidateSize();
+  if (teamTabOpen()) setUnread(0);
 }
 const showMapOnPhone = () => { if (matchMedia('(max-width: 760px)').matches) setPanel(false); };
 
 // --- Start ----------------------------------------------------------------------------------------
 
 const panel = createPanel(app);
+const teamPanel = createTeamPanel(app, panel.bodies);
 buildControls();
+if (BASEMAPS[app.base].needsKey && !app.mmlKey) setBasemap('osm');
 setBasemap(app.base);
 zones.set(app.zones);
+notesLayer.set(app.allNotes());
+teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
 Object.keys(NATIONAL).forEach((key) => load(key));
 setArea(app.center);
@@ -572,7 +771,14 @@ if (sharedRoute.length) {
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
 } else setRoute(app.route.points);
 
+const lastTab = app.teamwork.invite ? 'team' : store.tab.get('tab');
+if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));
+app.teamwork.resume();
+
 window.addEventListener('hashchange', () => location.reload());
+// Leaving frees the team's meeting point at once, so that somebody else can host.
+window.addEventListener('pagehide', () => app.teamwork.closing());
+window.addEventListener('pageshow', (event) => { if (event.persisted && app.teamwork.team) location.reload(); });
 
 let lastRefresh = Date.now();
 function refresh() {

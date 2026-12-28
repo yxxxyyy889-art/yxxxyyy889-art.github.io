@@ -37,6 +37,11 @@
       <div id="layer-menu" class="layer-menu" role="region" aria-label="Map mode and layers" hidden>
         <div class="menu-head"><b>Map mode</b><button type="button" class="btn" id="layers-close">Close</button></div>
         <div id="basemaps" class="basemaps" role="group" aria-label="Map mode"></div>
+        <form id="mml-form" class="mml" hidden>
+          <label>Key for the Finnish maps <input id="mml-key" type="text" autocomplete="off" spellcheck="false" required></label>
+          <button type="submit" class="btn">Use</button>
+          <p class="hint">The National Land Survey gives everybody a free key: <a href="https://www.maanmittauslaitos.fi/en/rajapinnat/api-avaimen-ohje" target="_blank" rel="noopener">how to get one</a>. It stays in this browser and is sent only to them.</p>
+        </form>
         <div id="overlays"></div>
         <label class="metric">Weather stations show <select id="metric"></select></label>
       </div>
@@ -69,6 +74,7 @@
         <button type="button" role="tab" id="tab-places" data-tab="places" aria-controls="view-places" aria-selected="false" tabindex="-1">Places</button>
         <button type="button" role="tab" id="tab-drone" data-tab="drone" aria-controls="view-drone" aria-selected="false" tabindex="-1">Drone</button>
         <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>
+        <button type="button" role="tab" id="tab-team" data-tab="team" aria-controls="view-team" aria-selected="false" tabindex="-1">Team<span id="unread" class="unread" hidden></span></button>
       </div>
       <div id="view-area" class="view" role="tabpanel" aria-labelledby="tab-area">
         <p class="hint">Centre: <span id="area-point"></span>. Click the map or drag the centre to move it.</p>
@@ -79,6 +85,7 @@
       <div id="view-places" class="view" role="tabpanel" aria-labelledby="tab-places" hidden><div id="sections-places"></div></div>
       <div id="view-drone" class="view" role="tabpanel" aria-labelledby="tab-drone" hidden><div id="sections-drone"></div></div>
       <div id="view-plan" class="view" role="tabpanel" aria-labelledby="tab-plan" hidden><div id="sections-plan"></div></div>
+      <div id="view-team" class="view" role="tabpanel" aria-labelledby="tab-team" hidden><div id="sections-team"></div></div>
     </aside>
   </main>
 

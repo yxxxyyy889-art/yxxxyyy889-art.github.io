@@ -1,8 +1,9 @@
 // Everything that is data rather than behaviour: map modes, overlays, place types, activities.
 
 const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land Survey of Finland</a> (CC BY 4.0), tiles by <a href="https://kartat.kapsi.fi/">Kapsi</a>';
-const KAPSI = 'https://tiles.kartat.kapsi.fi';
+const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land Survey of Finland</a> (CC BY 4.0)';
+// The survey's open map service wants a free personal key from everybody, so each user enters their own.
+const mml = (layer, type) => ({ url: `https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/${layer}/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.${type}?api-key={key}`, needsKey: true, maxNativeZoom: 18, attribution: MML });
 
 export const DEFAULT_AREA = { lat: 60.2941, lon: 24.5567 }; // Nuuksio
 export const RADII_KM = [2, 5, 10, 20, 30];
@@ -22,9 +23,8 @@ export const BASEMAPS = {
     label: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18,
     attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
   },
-  mmlTopo: { label: 'Terrain map (Finland)', url: `${KAPSI}/peruskartta/{z}/{x}/{y}.jpg`, maxNativeZoom: 18, attribution: MML },
-  mmlPlain: { label: 'Background map (Finland)', url: `${KAPSI}/taustakartta/{z}/{x}/{y}.jpg`, maxNativeZoom: 18, attribution: MML },
-  mmlPhoto: { label: 'Aerial photo (Finland)', url: `${KAPSI}/ortokuva/{z}/{x}/{y}.jpg`, maxNativeZoom: 18, attribution: MML },
+  mmlTopo: { label: 'Terrain map (Finland)', ...mml('maastokartta', 'png') },
+  mmlPhoto: { label: 'Aerial photo (Finland)', ...mml('ortokuva', 'jpg') },
 };
 
 const FMI = '&copy; <a href="https://en.ilmatieteenlaitos.fi/open-data">Finnish Meteorological Institute</a> (CC BY 4.0)';
@@ -63,12 +63,32 @@ export const DATA_OVERLAYS = {
   radar: { label: 'Rain radar, last 2 h (Finland)', group: 'Weather' },
   grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
+  notes: { label: 'Notes', group: 'Area' },
+  team: { label: 'Team: people and routes', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },
   zones: { label: 'Imported drone zones', group: 'Drone' },
   imagery: { label: 'Open aerial imagery (Finland)', group: 'Drone' },
 };
 
-export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'airfields', 'zones', 'imagery'];
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'notes', 'team', 'airfields', 'zones', 'imagery'];
+
+export const NOTE_KINDS = {
+  note: { label: 'Note', badge: 'N' },
+  meet: { label: 'Meeting point', badge: 'M' },
+  hazard: { label: 'Hazard', badge: '!' },
+  camp: { label: 'Camp or shelter', badge: 'Ca' },
+  water: { label: 'Water', badge: 'W' },
+  photo: { label: 'Photo spot', badge: 'Ph' },
+  find: { label: 'Find or sighting', badge: 'F' },
+};
+
+/**
+ * Tells browsers their own address as others see it, so that a team's browsers can find each other.
+ * Two strict networks also need a relay ("turn:" entry with a login), which takes an account somewhere.
+ */
+export const ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+
+export const PERSON_COLORS = ['#8bb8ff', '#ffb454', '#6ee7a0', '#ff9acb', '#c9a7ff', '#5fe0e0', '#ffe27a', '#ff9a8b'];
 
 /** `match` lists OSM tag sets; a place belongs to the first category with a match. `*` means any value. */
 export const PLACE_CATEGORIES = {
@@ -118,6 +138,8 @@ export const DEFAULT_SPEED = 4.5;
 
 /** The same area in other tools. */
 export const OTHER_TOOLS = [
+  // Their warnings feed does not let other websites read it, so a link has to do.
+  ['Weather warnings (Finland)', () => 'https://en.ilmatieteenlaitos.fi/warnings'],
   ['Windy', ({ lat, lon }) => `https://www.windy.com/?${lat},${lon},11`],
   ['OpenStreetMap', ({ lat, lon }) => `https://www.openstreetmap.org/#map=13/${lat}/${lon}`],
   ['Google Maps', ({ lat, lon }) => `https://www.google.com/maps/@${lat},${lon},13z`],

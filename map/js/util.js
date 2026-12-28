@@ -76,12 +76,27 @@ export function formatTime(value) {
 
 export const formatClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+export function formatAgo(ms) {
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  if (minutes < 1) return 'just now';
+  return minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
+}
+
 export function debounce(fn, ms) {
   let timer;
   return (...args) => {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), ms);
   };
+}
+
+export function loadScript(path) {
+  return new Promise((resolve, reject) => {
+    const script = el('script', { src: new URL(path, import.meta.url).href });
+    script.addEventListener('load', resolve);
+    script.addEventListener('error', () => { script.remove(); reject(new Error('a part of this page did not load')); });
+    document.head.append(script);
+  });
 }
 
 /** fetch with a timeout. Rejects with a readable message on any failure. */
@@ -113,6 +128,16 @@ export const store = {
     } catch {
       return fallback;
     }
+  },
+  /** For as long as this tab is open. */
+  tab: {
+    get: (key) => { try { return sessionStorage.getItem(`map_${key}`); } catch { return null; } },
+    set(key, value) {
+      try {
+        if (value == null) sessionStorage.removeItem(`map_${key}`);
+        else sessionStorage.setItem(`map_${key}`, value);
+      } catch { /* The browser allows no storage: a reload forgets this. */ }
+    },
   },
   /** Returns false when the browser refused (private mode, quota). */
   set(key, value) {
