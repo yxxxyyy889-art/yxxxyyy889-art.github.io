@@ -43,6 +43,13 @@ export function nearestOnSegment(point, a, b) {
   return { t, distance: distance(point, { lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t }) };
 }
 
+const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+/** Which way b is from a, in words. */
+export function direction(a, b) {
+  const angle = Math.atan2((b.lon - a.lon) * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), b.lat - a.lat);
+  return COMPASS[Math.round(angle / (Math.PI / 4) + 8) % 8];
+}
+
 /** Items inside the circle, nearest first, each with a `distance` in metres. */
 export function within(items, center, radius) {
   return items

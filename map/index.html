@@ -28,6 +28,8 @@
     <button class="bar-btn" type="button" id="panel-toggle" aria-expanded="true" aria-controls="panel">Hide panel</button>
   </header>
 
+  <div id="report-bar" class="report-bar" role="toolbar" aria-label="What the report holds"></div>
+  <header id="report-head" class="report-head"></header>
   <main>
     <div class="map-wrap">
       <div id="map" aria-label="Map"></div>
@@ -93,6 +95,7 @@
       <div id="view-team" class="view" role="tabpanel" aria-labelledby="tab-team" hidden><div id="sections-team"></div></div>
     </aside>
   </main>
+  <article id="report" class="report"></article>
 
   <noscript>This map needs JavaScript.</noscript>
   <script src="./vendor/leaflet/leaflet.js"></script>

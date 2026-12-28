@@ -402,10 +402,10 @@ export function createAreaLayer(map, onMove) {
       rings.forEach((circle) => circle.setLatLng([lat, lon]).setRadius(radius).addTo(map));
       handle.setLatLng([lat, lon]).addTo(map);
     },
+    bounds: () => rings[0].getBounds(),
     fit: () => map.fitBounds(rings[0].getBounds()),
   };
 }
-
 
 const MAX_HANDLES = 80;
 

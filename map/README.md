@@ -31,6 +31,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Things that move: `js/live.js`. News, radio, pictures and articles: `js/media.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
 - Share link: `js/share.js` (what goes in and how it is checked), `js/share-dialog.js`. A camera, imagery or satellite picture in a link opens once its source has loaded, see `showShared` in `js/app.js`
 - Satellite picture of the area: `js/scene.js` reads a piece of the Sentinel-2 file with geotiff.js
+- Printable report: `js/report.js`, with the `.reporting` styles
 - Search box: `js/find.js` finds the page's own sections, layers and map modes; extra search words are in `FEATURE_WORDS` in `js/config.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`

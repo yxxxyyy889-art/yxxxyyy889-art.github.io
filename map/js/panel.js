@@ -441,8 +441,8 @@ export function createPanel(app) {
       found.length > LIST_LIMIT * 3 && hint(`${found.length - LIST_LIMIT * 3} more further on.`));
   }
 
-  /** Plain text to send to the people coming along. */
-  function summary() {
+  /** Plain text to send to the people coming along, line by line. */
+  function summaryLines() {
     const { label } = ACTIVITIES[app.activity];
     const lines = [`${label}: ${app.placeName || `${app.center.lat.toFixed(4)}, ${app.center.lon.toFixed(4)}`}, within ${app.radius / 1000} km`];
     const { points, name, elevation } = app.route;
@@ -465,8 +465,11 @@ export function createPanel(app) {
       lines.push(day.always ? (day.always === 'up' ? 'The sun does not set' : 'The sun does not rise') : `Sun up ${clock(localText(day.rise, offset))}–${clock(localText(day.set, offset))}`);
       lines.push(`Forecast: ${source.name}, ${formatTime(Date.now())}`);
     }
-    const text = lines.join('\n');
-    bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), button('Copy summary', () => app.copySummary(text)));
+    return lines;
+  }
+  function summary() {
+    const text = summaryLines().join('\n');
+    bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
   const renderers = { glance, offline, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
@@ -482,6 +485,8 @@ export function createPanel(app) {
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt,
+    /** For the printed report. */
+    facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
     /** How much of a tab's top the links cover. */
     covered: (tab) => jumps[tab]?.offsetHeight || 0,
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),

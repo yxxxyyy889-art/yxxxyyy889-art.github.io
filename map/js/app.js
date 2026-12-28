@@ -16,6 +16,7 @@ import { clearStoredMaps, startOffline } from './offline.js';
 import { LAYOUT, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
+import { createReport } from './report.js';
 import { notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
@@ -146,7 +147,7 @@ const app = {
   },
   showRoutePoint: (point) => routeLayer.showPoint(point),
   openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
-  toggleScene, keepLinkNotes,
+  toggleScene, keepLinkNotes, openReport: () => report.open(),
   jump(tab, key) {
     openTab(tab);
     holdSection(tab, key);
@@ -194,8 +195,9 @@ function saveState() {
 // --- Map ----------------------------------------------------------------------------------------
 
 const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
+// The scale stacks above the credits, which can be several lines high on a phone.
+L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
-L.control.scale({ imperial: false }).addTo(map);
 map.attributionControl.addAttribution('Traffic and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a>, stations: <a href="https://en.ilmatieteenlaitos.fi/open-data">FMI</a> (CC BY 4.0)');
 
 const cameras = createCameraLayer((camera) => app.openCamera(camera));
@@ -330,7 +332,7 @@ const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.
 function wake() {
   if (!settled || document.hidden) return;
   for (const [key, { tab, every }] of Object.entries(ON_DEMAND)) {
-    if (!app.layers.has(key) && !tabOpen(tab) && !waiting[key]) continue;
+    if (!app.layers.has(key) && !tabOpen(tab) && !waiting[key] && !report.wants(key)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -360,6 +362,7 @@ async function load(key, { quiet = false } = {}) {
     Object.assign(source, { state: 'error', error: error.message });
   }
   panel.renderSource(key);
+  report.draw();
   showShared(key);
 }
 
@@ -744,6 +747,26 @@ function shareLink({ route = true, notes = false } = {}) {
   return location.href + extras;
 }
 
+let viewBefore = null;
+const report = createReport(app, { head: $('report-head'), body: $('report'), bar: $('report-bar'), map: document.querySelector('.map-wrap') }, {
+  facts: () => panel.facts(),
+  makeLink() {
+    const link = shareLink();
+    // A long route would make a code that is too dense to read from paper.
+    return link.length > 700 ? shareLink({ route: false }) : link;
+  },
+  resized(open) {
+    if (open) viewBefore = { center: map.getCenter(), zoom: map.getZoom() };
+    map.closePopup();
+    setLayerMenu(false);
+    map.invalidateSize({ animate: false });
+    if (open) map.fitBounds(area.bounds(), { animate: false, padding: [4, 4] });
+    else map.setView(viewBefore.center, viewBefore.zoom, { animate: false });
+    wake();
+  },
+  closed: () => $('query').blur(),
+});
+
 /** Things that can only be shown once their data has arrived. Each is tried once. */
 const waiting = { cameras: shared.camera, imagery: shared.image, scenes: shared.scene };
 function showShared(key) {
@@ -854,6 +877,7 @@ function features() {
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
+    { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
     { label: 'Draw route', where: 'Map', words: 'reitti measure mittaa', run: () => $('draw').click() },
   ];
@@ -996,6 +1020,7 @@ function buildControls() {
   document.addEventListener('click', (event) => { if (!$('search').contains(event.target)) results.replaceChildren(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      report.close();
       results.replaceChildren();
       setLayerMenu(false);
       if (app.route.drawing) setDrawing(false);
