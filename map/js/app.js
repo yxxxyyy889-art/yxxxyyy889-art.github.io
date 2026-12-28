@@ -24,7 +24,7 @@ import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
 import { createPinKeys } from './pins.js';
 import { createCompare, unlikeDate } from './compare.js';
-import { MAX_ROUTE, ROUTE_REACH, deletePack, lineOf, openPack, packAt, packs, savePack, saveTrail, savedWays } from './packs.js';
+import { MAX_ROUTE, ROUTE_REACH, deletePack, boxOf, lineOf, openPack, packAt, packs, savePack, saveTrail, savedWays } from './packs.js';
 import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
@@ -47,7 +47,7 @@ import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, f
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { debounce, distance, el, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint } from './util.js';
+import { debounce, distance, el, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -117,6 +117,7 @@ const ON_DEMAND = {
 
 // Read before the first saveState(), which rewrites the address.
 const shared = readShare(location.hash);
+const sharedLink = location.hash.slice(1);
 const invitedTo = secretFrom(location.hash);
 // Stays open over reloads. Somebody who follows a link came to see what is in it.
 if (!location.hash && !store.get('state', null) && !store.get('welcome', null)) store.set('welcome', 'open');
@@ -136,7 +137,7 @@ const app = {
   comparison: { state: 'idle', forecasts: [] },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
   mmlKey: store.get('mmlKey', ''),
-  linkNotes: shared.notes,
+  linkNotes: shared.notes, receivedPlan: shared.plan, receivedLink: shared.plan && sharedLink,
   scene: { id: null, loading: null, error: null },
   posts: noPosts(),
   loadPosts,
@@ -169,7 +170,9 @@ const app = {
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
   loadJourney, showSurface,
-  setRouteStart(start) { app.route.start = start; panel.render('onway', 'summary'); },
+  setRouteStart(start) { app.route.start = start; panel.render('onway', 'summary', 'tripplan'); },
+  planLink: (plan) => shareLink({ plan }), planChanged: () => panel.render('glance'),
+  download: (...file) => download(...file), flash: (text) => flash(text),
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
   allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.linkNotes.map((note) => ({ ...note, shared: false, fromLink: true })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
   editNote, showNote, exportNotes, exportData, importData, sendArea, inviteLink, copyInvite, takeRoute,
@@ -963,7 +966,7 @@ function drawRoute() {
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
   creditPaths(app.route.stops.some(({ leg }) => leg?.length));
-  panel.render('glance', 'route', 'underfoot', 'onway', 'along', 'summary');
+  panel.render('glance', 'route', 'underfoot', 'onway', 'along', 'summary', 'tripplan');
   teamPanel.routes();
 }
 
@@ -1092,7 +1095,7 @@ const follower = createFollower({
   hooks: {
     route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED, turns: turnsNow(), named: app.route.guide?.named || [] }),
     next: (at) => [...(app.route.guide?.named || []), ...panel.placesOnRoute()].filter((item) => item.at > at + 30).sort((a, b) => a.at - b.at)[0] || null,
-    newWay,
+    newWay, backBy: () => panel.tripPlan.backBy(),
     snapshot: () => ({ stops: app.route.stops, name: app.route.name, guide: app.route.guide }),
     restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
     changed(on) {
@@ -1664,10 +1667,15 @@ async function loadPosts(name) {
 
 const notesInView = () => app.notes.filter((note) => map.getBounds().contains([note.lat, note.lon]));
 /** brief: a shorter link for a QR code, with a simpler shape of the route. */
-function shareLink({ route = true, notes = false, brief = false } = {}) {
+function shareLink({ route = true, notes = false, brief = false, plan = null } = {}) {
   const bounds = map.getBounds();
   const tab = tabs.find((other) => other.getAttribute('aria-selected') === 'true').dataset.tab;
   const usual = ACTIVITIES[app.activity].places;
+  // With a trip plan, the link opens on that and shows the whole route.
+  if (plan) {
+    const box = app.route.points.length > 1 ? widen(boxOf(app.route.points), 300) : null;
+    return location.href.replace(/([#&]b=)saved(?=&|$)/, '$1osm') + writeShare({ view: box && [box.south, box.west, box.north, box.east], tab: 'plan', section: 'tripplan', name: app.placeName, route: app.route.points, plan });
+  }
   const extras = writeShare({
     view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
     day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories],
@@ -2108,5 +2116,6 @@ function refresh() {
   if (app.layers.has('rainWorld')) overlayLayers.rainWorld.reload();
 }
 setInterval(refresh, 30000);
+setInterval(() => panel.tripPlan.tick(), 20000);
 setInterval(wake, 5000);
 document.addEventListener('visibilitychange', () => { refresh(); wake(); });

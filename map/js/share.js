@@ -2,6 +2,7 @@
 // browsers do not send to any server. app.js applies what readShare() returns.
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { decodeRoute, encodeRoute, simplifyRoute } from './route.js';
+import { packPlan, unpackPlan } from './trip-plan.js';
 import { validPoint } from './util.js';
 
 const MAX_ROUTE_POINTS = 150;
@@ -12,11 +13,12 @@ const toBase64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(
 const fromBase64 = (text) => new TextDecoder().decode(Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0)));
 
 /** The extras that go after the address's own state. Leaves out whatever is not set. */
-export function writeShare({ view, tab, section, hidden, day, name, categories, camera, image, scene, compare, route, notes, brief = false }) {
+export function writeShare({ view, tab, section, hidden, day, name, categories, camera, image, scene, compare, route, notes, plan, brief = false }) {
   const params = {
     v: view?.map((value) => value.toFixed(4)).join(','), o: tab, s: section, h: hidden && '1', d: day, w: name, k: categories?.join(','),
     cam: camera?.preset, ct: camera?.time && Math.round(camera.time / 60000), i: image, sat: scene, x: compare,
     p: route?.length > 1 && encodeRoute(simplifyRoute(route, brief ? BRIEF_ROUTE_POINTS : MAX_ROUTE_POINTS)),
+    t: plan && toBase64(JSON.stringify(packPlan(plan))),
     n: notes?.length > 0 && toBase64(JSON.stringify(notes.slice(0, MAX_NOTES).map(({ lat, lon, kind, text }) => [Number(lat.toFixed(5)), Number(lon.toFixed(5)), kind, text]))),
   };
   return Object.entries(params).filter(([, value]) => value != null && value !== false && value !== '').map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('');
@@ -27,6 +29,14 @@ function readNotes(text) {
     return JSON.parse(fromBase64(text)).slice(0, MAX_NOTES).map(([lat, lon, kind, words]) => cleanNote({ id: newId(), lat, lon, kind, text: String(words ?? '').slice(0, MAX_TEXT), at: Date.now() })).filter(Boolean);
   } catch {
     return [];
+  }
+}
+
+function readPlan(text) {
+  try {
+    return unpackPlan(JSON.parse(fromBase64(text)));
+  } catch {
+    return null;
   }
 }
 
@@ -43,7 +53,7 @@ export function readShare(hash) {
     categories: params.has('k') ? params.get('k').split(',') : null,
     camera: like('cam', /^C\d{4,12}$/) && { preset: params.get('cam'), time: Number(like('ct', /^\d{7,9}$/) || 0) * 60000 },
     image: like('i', word), scene: like('sat', word), compare: other ? { right: other, at: Number(at) / 100 } : null,
-    route: decodeRoute(params.get('p') || ''), notes: params.has('n') ? readNotes(params.get('n')) : [],
+    route: decodeRoute(params.get('p') || ''), plan: params.has('t') ? readPlan(params.get('t')) : null, notes: params.has('n') ? readNotes(params.get('n')) : [],
   };
 }
 

@@ -7,6 +7,7 @@ import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
+import { createTripPlan } from './trip-plan-panel.js';
 import { createSafetySections } from './safety-panel.js';
 import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
@@ -39,7 +40,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['directions', 'Directions'], ['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  plan: [['directions', 'Directions'], ['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['tripplan', 'Trip plan to leave behind'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -179,7 +180,9 @@ export function createPanel(app) {
     };
     const { points } = app.route;
     const placeData = () => app.sources.places.data;
+    const leaving = tripPlan.card();
     bodies.glance('', el('div', { class: 'cards' },
+      leaving && plain('plan', 'Trip plan', ...leaving, 'tripplan'),
       plain('safety', 'Alerts here', ...alertCount(), 'hazards'),
       card('forecast', 'weather', 'Weather now', () => {
         const { now } = app.sources.forecast.data;
@@ -637,7 +640,8 @@ export function createPanel(app) {
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const ways = createDirectionsPanel({ app, bodies, button, hint });
-  Object.assign(renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
+  const tripPlan = createTripPlan(app, bodies, { hint, button }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
+  Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
   /** Which sections show which source. */
   const uses = {
     forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary'],
@@ -651,6 +655,7 @@ export function createPanel(app) {
     sectionAt, saving,
     unfold: (key) => fold(key, false),
     /** For the printed report. */
+    tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
     placesOnRoute, welcome,
     /** How much of a tab's top the links cover. */

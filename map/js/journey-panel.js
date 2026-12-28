@@ -125,5 +125,5 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     }
     return list;
   }
-  return { renderers: { underfoot, onway }, lines };
+  return { renderers: { underfoot, onway }, lines, tripHours: () => (app.route.points.length > 1 ? tripHours() : 0) };
 }

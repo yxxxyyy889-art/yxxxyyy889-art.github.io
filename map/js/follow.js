@@ -204,8 +204,8 @@ export function createFollower({ bar, layer, hooks }) {
     const { set } = sunTimes(Date.now(), hooks.route().points[0]);
     clockTime.hidden = !goal.value;
     sunset.hidden = !goal.value || !Number.isFinite(set);
-    // A first guess: sunset, or three hours when that is over.
-    if (goal.value && !clockTime.value) clockTime.value = clockValue(set > Date.now() + HOUR / 4 ? set : Date.now() + 3 * HOUR);
+    // A first guess: what the trip plan says, sunset, or three hours when that is over.
+    if (goal.value && !clockTime.value) clockTime.value = clockValue(hooks.backBy() || (set > Date.now() + HOUR / 4 ? set : Date.now() + 3 * HOUR));
     limit = goal.value && clockTime.value ? { goal: goal.value, deadline: nextTime(clockTime.value) } : null;
     warned = null;
     remember();

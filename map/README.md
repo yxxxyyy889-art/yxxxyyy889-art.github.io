@@ -49,6 +49,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Map modes, layers, place types and activity limits: `js/config.js`
 - One function per data source: `js/sources.js`
 - Things that move: `js/live.js`. News, radio, pictures and articles: `js/media.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
+- Trip plan to leave behind: `js/trip-plan.js` (the message, checking, calendar file), `js/trip-plan-panel.js`. The link holds the whole plan (`t=`), and nothing is stored on a server, so the page cannot know whether somebody came back
 - Share link: `js/share.js` (what goes in and how it is checked), `js/share-dialog.js`. A camera, imagery or satellite picture in a link opens once its source has loaded, see `showShared` in `js/app.js`
 - Satellite picture of the area: `js/scene.js` reads a piece of the Sentinel-2 file with geotiff.js
 - Measuring: `js/measure.js`. The line of sight uses ground heights from the elevation sources
