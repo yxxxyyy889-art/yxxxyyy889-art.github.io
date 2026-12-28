@@ -29,7 +29,7 @@ export const WEAPONS = {
   blower: { name: 'Air cannon', about: 'Pushes worms, and you too', speed: 4.2, count: 5, spread: .2, hit: .8, shove: .32, grav: 0, life: 26, clip: 8, wait: 16, load: 120, kick: 1.5, look: 'puff', sound: 'whoosh', reach: 0 },
   drill: { name: 'Drill', about: 'Tunnels in a blink', speed: 5, drill: 6, hit: 12, grav: 0, life: 13, clip: 6, wait: 12, load: 110, look: 'drill', sound: 'saw', reach: 0 },
   swarm: { name: 'Swarm', about: 'Six small rockets at once', speed: 1.5, count: 6, spread: .4, push: .06, top: 3.3, turn: .03, blast: 6, dmg: 13, grav: 0, life: 190, clip: 2, wait: 55, load: 250, kick: .4, look: 'mini', sound: 'whoosh' },
-  flak: { name: 'Flak', about: 'Bursts next to a worm', speed: 4.4, spread: .03, near: 17, arm: 7, blast: 7, dmg: 17, grav: .004, life: 60, split: ['shard', 10], clip: 4, wait: 28, load: 190, kick: .3, look: 'flak', sound: 'bang', reach: 180 },
+  flak: { name: 'Flak', about: 'Bursts next to a worm', speed: 4.4, spread: .03, near: 17, arm: 7, blast: 7, dmg: 15, grav: .004, life: 60, split: ['shard', 10], clip: 4, wait: 28, load: 190, kick: .3, look: 'flak', sound: 'bang', reach: 180 },
   banana: { name: 'Banana bomb', about: 'Five more come out of it', speed: 3, bounce: .6, blast: 14, dmg: 40, grav: .045, fuse: 135, split: ['slice', 5], clip: 1, wait: 50, load: 430, look: 'banana', sound: 'throw' },
   buster: { name: 'Bunker buster', about: 'Digs in, then blows', speed: 2, push: .08, top: 4.2, bore: 15, blast: 19, dmg: 58, grav: 0, life: 260, clip: 2, wait: 45, load: 240, kick: .5, look: 'buster', sound: 'whoosh', smoke: 1 },
   lightning: { name: 'Lightning', about: 'Jumps from worm to worm', beam: 125, bolt: 65, hit: 10, clip: 10, wait: 14, load: 190, look: 'beam', sound: 'bolt', reach: 115 },
@@ -48,9 +48,9 @@ export const PARTS = {
   spark: { speed: .5, hit: 7, dig: 2.5, grav: .035, life: 130, look: 'spark' },
   spike: { speed: 3.6, all: true, hit: 11, dig: 1.5, grav: .02, life: 60, look: 'long' },
   fire: { speed: 1.5, hit: 1.6, grav: .03, life: 170, look: 'flame' },
-  shard: { speed: 3, all: true, hit: 6, dig: 1, grav: .01, life: 18, look: 'spark' },
+  shard: { speed: 3, all: true, hit: 5, dig: 1, grav: .01, life: 18, look: 'spark' },
   slice: { speed: 2.5, bounce: .6, blast: 14, dmg: 33, grav: .045, fuse: 78, look: 'banana' },
-  fume: { speed: .75, all: true, cloud: 9, hit: 1.3, grav: 0, life: 300, look: 'fume' },
+  fume: { speed: .75, all: true, cloud: 9, hit: 1.1, grav: 0, life: 300, look: 'fume' },
   slug: { speed: 5, hit: 5, dig: 1, grav: 0, life: 36, look: 'shot' }
 }
 PARTS.bomblet.from = 'cluster'

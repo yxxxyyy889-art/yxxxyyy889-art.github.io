@@ -1,5 +1,5 @@
 import { Game, THEMES, CRATES } from './sim.js'
-import { AIR, ROCK, LOOKS } from './shared.js'
+import { AIR, ROCK, LOOKS, TEAMS } from './shared.js'
 import { WEAPONS, SLOTS, STARTERS } from './weapons.js'
 import { View, CRATE } from './view.js'
 import { Input } from './input.js'
@@ -24,6 +24,8 @@ const CHOICES = {
   goal: ['Goal', [[0, ''], [1, ''], [2, '']]],
   bots: ['Bots', [0, 1, 2, 3, 4, 5].map(n => [n, String(n)])],
   level: ['Skill', [[0, 'Easy'], [1, 'Normal'], [2, 'Hard']]],
+  teams: ['Teams', [[0, 'Off'], [1, 'Two'], [2, 'Against bots']]],
+  side: ['Side', [[0, 'Any'], [1, 'Blue'], [2, 'Red']]],
   ground: ['Ground', [['caves', 'Caves'], ['open', 'Open'], ['solid', 'Solid'], ['mine', 'Own']]],
   size: ['Size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['huge', 'Huge']]],
   crates: ['Crates', [[0, 'None'], [.5, 'Few'], [1, 'Some'], [2, 'Many'], [3, 'Lots']]],
@@ -34,12 +36,13 @@ const CHOICES = {
   gravity: ['Gravity', [[.5, 'Low'], [1, 'Normal'], [1.6, 'High']]],
   respawn: ['Respawn', [[45, 'Quick'], [130, 'Normal'], [300, 'Slow']]],
   lottery: ['Weapons', [[false, 'Picked'], [true, 'Random each life']]],
+  friendly: ['Own team', [[false, 'Safe'], [true, 'Can be hit']]],
   refill: ['Refill', [[false, 'Over time'], [true, 'When taken']]],
   grow: ['Dirt', [[false, 'Stays dug'], [true, 'Grows back']]],
   zoom: ['Zoom', [[.75, 'Near'], [1, 'Normal'], [1.35, 'Far']]]
 }
-const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, refill: false, grow: false, zoom: 1 }
-const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: Object.keys(CRATES), look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
+const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, friendly: false, refill: false, grow: false, zoom: 1 }
+const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: Object.keys(CRATES), look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
   for (const [key, [, list]] of Object.entries(CHOICES)) if (list.some(([v]) => v === old[key])) settings[key] = old[key]
@@ -74,7 +77,7 @@ addEventListener('gesturestart', e => e.preventDefault())
 
 let game, me = null, killer = null, state = 'menu', newsAt = 0, ended = 0
 
-const person = (name, look, weapons) => ({ name, look, ...LOOKS[look], weapons })
+const person = (name, look, weapons, team = 0) => ({ name, look, ...LOOKS[look], weapons, team })
 
 function bot(name, look) {
   // What only moves dirt or worms is no use to a bot.
@@ -89,7 +92,7 @@ function demo() {
   view.load(game)
 }
 
-const goalText = g => g.mode === 'kills' ? `First to ${g.goal} kills` : g.mode === 'lives' ? `${g.goal} lives each` : g.mode === 'zone' ? `Hold the zone for ${g.goal} seconds` : 'No end, just play'
+const goalText = g => g.mode === 'kills' ? `First ${g.teams ? 'team ' : ''}to ${g.goal} kills` : g.mode === 'lives' ? `${g.goal} lives each` : g.mode === 'zone' ? `Hold the zone for ${g.goal} seconds` : 'No end, just play'
 
 // Everybody gets the color they asked for, or the next free one.
 function seating() {
@@ -105,11 +108,11 @@ async function start() {
   if (room && !room.host) return
   const { mode } = settings, own = settings.ground === 'mine' ? await chosen() : null
   if (settings.ground === 'mine' && !own) return edit(null)
-  const players = [person(room ? settings.name : 'You', settings.look, settings.weapons)], free = shuffle(NAMES), seat = seating()
+  const players = [person(room ? settings.name : 'You', settings.look, settings.weapons, settings.side)], free = shuffle(NAMES), seat = seating()
   const links = guests()
-  for (const l of links) players.push(person(l.info.name, seat(l.info.look), l.info.weapons))
+  for (const l of links) players.push(person(l.info.name, seat(l.info.look), l.info.weapons, l.info.side))
   for (let k = 0; k < settings.bots && players.length < LOOKS.length; k++) players.push(bot(free[k], seat(-1)))
-  game = new Game({ mode, goal: GOALS[mode][settings.goal], ground: settings.ground, size: settings.size, crates: settings.crates, rules: settings, level: own, players })
+  game = new Game({ mode, teams: settings.teams, goal: GOALS[mode][settings.goal], ground: settings.ground, size: settings.size, crates: settings.crates, rules: settings, level: own, players })
   seats.clear()
   links.forEach((l, k) => settle(l, game.worms[k + 1]))
   if (room) game.log = []
@@ -120,7 +123,8 @@ async function start() {
 // On screen, for whoever plays here.
 function enter(worm) {
   me = worm
-  killer = null
+  killer = spied = null
+  idle = 0
   ended = 0
   input.release()
   input.both()
@@ -134,15 +138,17 @@ function enter(worm) {
   $('feed').replaceChildren()
   $('together').hidden = $('editor').hidden = true
   show('play')
-  news(goalText(game))
+  news(goalText(game) + (me.team ? `. You are ${TEAMS[me.team].name.toLowerCase()}` : ''))
 }
 
 function roster() {
-  $('scores').replaceChildren(...game.worms.map(w => row(w, make('b'))))
+  $('scores').replaceChildren(...(game.teams ? [1, 2].map(crew) : game.worms).map(w => row(w, make('b'))))
 }
 
+const crew = t => ({ ...TEAMS[t], crew: t })
+
 function row(w, ...cells) {
-  const li = make('li', { className: w === me ? 'you' : '' }, make('span', { textContent: w.name }), ...cells)
+  const li = make('li', { className: w === me || w.crew === me.team && w.crew ? 'you' : '' }, make('span', { textContent: w.name }), ...cells)
   li.style.setProperty('--c', w.color)
   return li
 }
@@ -158,7 +164,7 @@ function show(next) {
   rack(false)
   if (next !== 'pause' && next !== 'over') return
   const over = next === 'over', guest = !!room && !room.host
-  $('pausedTitle').textContent = !over ? 'Paused' : game.over === me ? 'You won' : me.out ? 'You are out' : `${game.over.name} won`
+  $('pausedTitle').textContent = !over ? 'Paused' : game.teams ? game.over.team === me.team ? 'Your team won' : `${TEAMS[game.over.team].name} won` : game.over === me ? 'You won' : me.out ? 'You are out' : `${game.over.name} won`
   if (over && guest) $('pausedTitle').textContent += '. The host starts the next round'
   $('resume').hidden = over
   $('again').hidden = guest
@@ -170,9 +176,15 @@ function show(next) {
   $('invite').hidden = guest
   $('again').classList.toggle('main', over)
   const cell = (tag, text) => make(tag, { textContent: text })
+  const line = w => row(w, cell('b', game.score(w)), cell('small', Math.round(w.dealt)), cell('small', w.deaths))
+  const squad = t => {
+    const list = game.ranking().filter(w => w.team === t), sum = k => Math.round(list.reduce((n, w) => n + w[k], 0)), head = row(crew(t), cell('b', game.total(t)), cell('small', sum('dealt')), cell('small', sum('deaths')))
+    head.classList.add('team')
+    return [head, ...list.map(line)]
+  }
   $('table').replaceChildren(
     make('li', { className: 'head' }, cell('span', ''), cell('b', { lives: 'Lives', zone: 'Zone' }[game.mode] ?? 'Kills'), cell('small', 'Damage'), cell('small', 'Deaths')),
-    ...game.ranking().map(w => row(w, cell('b', game.score(w)), cell('small', Math.round(w.dealt)), cell('small', w.deaths))))
+    ...game.teams ? (game.total(2) > game.total(1) ? [2, 1] : [1, 2]).flatMap(squad) : game.ranking().map(line))
   $(over ? guest ? 'quit' : 'again' : 'resume').focus({ preventScroll: true })
 }
 
@@ -221,14 +233,14 @@ function fell(who, by, kind) {
   while ($('feed').children.length > 3) $('feed').firstChild.remove()
   setTimeout(() => li.classList.add('old'), 3600)
   setTimeout(() => li.remove(), 4000)
-  const n = by ? (runs.get(by) ?? 0) + 1 : 0
-  if (by) runs.set(by, n)
-  if (by === me) {
+  const pal = game.pals(by, who), n = by && !pal ? (runs.get(by) ?? 0) + 1 : 0
+  if (by && !pal) runs.set(by, n)
+  if (by === me && !pal) {
     top = Math.max(top, n)
     if (n > settings.best) { settings.best = n; save() }
   }
   if (who === me) { killer = by; news(by ? `${by.name} got you` : 'You blew yourself up'); navigator.vibrate?.(80) }
-  else if (by === me) { news(`You got ${who.name}${n > 2 ? `, ${n} in a row` : ''}`); if (n > 2) play('streak') }
+  else if (by === me) { news(`You got ${who.name}${pal ? ', of your own team' : ''}${n > 2 ? `, ${n} in a row` : ''}`); if (n > 2) play('streak') }
   else if (n === 5) news(`${by.name} has 5 in a row`)
 }
 
@@ -258,7 +270,7 @@ function react() {
   }
 }
 
-let shown = null, racked = ''
+let shown = null, racked = '', counting = false
 function hud() {
   const s = me.slots[me.cur], hp = Math.ceil(me.hp / game.full * 100), low = hp < 35 && !me.dead
   const full = s => s.load ? 1 - s.load / (game.loading(s.def) || 1) : s.ammo / s.def.clip
@@ -266,8 +278,9 @@ function hud() {
   $('health').setAttribute('aria-valuenow', hp)
   $('health').classList.toggle('low', low)
   if (state === 'play') $('vignette').style.opacity = low ? .28 : 0
-  if ($('scores').children.length !== game.worms.length) roster()
-  game.worms.forEach((w, k) => {
+  if ($('scores').children.length !== (game.teams ? 2 : game.worms.length)) roster()
+  if (game.teams) [1, 2].forEach((t, k) => { $('scores').children[k].lastChild.textContent = game.total(t) })
+  else game.worms.forEach((w, k) => {
     const li = $('scores').children[k]
     li.lastChild.textContent = game.score(w)
     li.classList.toggle('out', w.out)
@@ -289,9 +302,23 @@ function hud() {
     el.className = (k === me.cur ? 'on ' : '') + (o.load ? 'loading ' : '') + (o.loan ? 'loan' : '')
   })
   if (newsAt && performance.now() > newsAt) { $('news').classList.remove('on'); newsAt = 0 }
+  const wait = me.dead && !me.out && !game.over && !newsAt
+  if (wait) $('news').textContent = `Back in ${Math.ceil(me.dead / 60)}`
+  if (wait !== counting && !newsAt) $('news').classList.toggle('on', wait)
+  counting = wait
 }
 
 // ---- the loop
+
+// Whoever is out watches the others, their own team first.
+let spied = null, idle = 0
+function spy() {
+  if (spied && !spied.dead) return spied
+  const list = game.worms.filter(w => !w.dead)
+  spied = list.find(w => game.pals(w, me)) ?? (list.includes(killer) ? killer : list[0]) ?? null
+  if (spied) news(`Watching ${spied.name}`)
+  return spied
+}
 
 const STEP = 1000 / 60
 let last = performance.now(), owed = 0
@@ -314,7 +341,9 @@ function frame(now) {
       if (me && room) after()
       // While dead, one watches whoever did it.
       const dead = me?.dead && me.dead < 95 && killer && !killer.dead
-      view.follow(!me ? game.worms[0] : dead ? killer : me, !me ? .03 : dead ? .06 : .14)
+      idle = me?.out ? idle + 1 : 0
+      const other = idle > 70 && !game.over ? spy() : dead ? killer : null
+      view.follow(!me ? game.worms[0] : other ?? me, !me ? .03 : other ? .06 : .14)
       if (game.over && ++ended === 100) show('over')
     }
     react()
@@ -370,6 +399,11 @@ function goals() {
   const other = Object.keys(USUAL).filter(k => settings[k] !== USUAL[k]).length + (settings.kinds.length < Object.keys(CRATES).length)
   $('more').replaceChildren('More options', ...other ? [make('b', { textContent: `${other} changed` })] : [])
   $('defaults').hidden = !other
+  if (settings.teams === 2 && !settings.bots) return choose('bots', 1)
+  fields.side.hidden = (room && !room.host ? asked : settings.teams) !== 1
+  // Everybody of a team has its color.
+  fields.look.hidden = (room && !room.host ? asked : settings.teams) > 0
+  fields.friendly.hidden = !settings.teams
   if (view.zoom !== settings.zoom) { view.zoom = settings.zoom; view.resize() }
   // Forever does these by itself, and an own level has its size.
   fields.refill.hidden = !settings.crates || settings.mode === 'forever'
@@ -529,6 +563,8 @@ async function copy(text, b) {
 // ---- together
 
 const seats = new Map()
+// asked: the teams that a guest's host has set.
+let asked = 0
 let room = null, away = false, silent = 0
 const guests = () => room?.host ? [...room.links].filter(l => l.info) : []
 const others = () => !!room && (!room.host || guests().length > 0) && !!me
@@ -563,7 +599,7 @@ function host() {
 // What a guest says about itself is only a wish.
 function meet(l, m) {
   const first = !l.info, weapons = [...new Set(Array.isArray(m.weapons) ? m.weapons : [])].filter(k => typeof k === 'string' && Object.hasOwn(WEAPONS, k)).slice(0, SLOTS)
-  l.info = { name: String(m.name ?? '').trim().slice(0, 12) || 'Worm', look: Number.isInteger(m.look) && LOOKS[m.look] ? m.look : 1, weapons: weapons.length ? weapons : STARTERS }
+  l.info = { name: String(m.name ?? '').trim().slice(0, 12) || 'Worm', look: Number.isInteger(m.look) && LOOKS[m.look] ? m.look : 1, weapons: weapons.length ? weapons : STARTERS, side: TEAMS[m.side] ? m.side : 0 }
   lobby()
   if (l.worm) l.worm.next = l.info.weapons
   if (!first || !me || game.over) return
@@ -577,7 +613,7 @@ function meet(l, m) {
     const here = game.worms.filter(w => !w.gone), extra = here.length >= LOOKS.length && here.find(w => w.bot)
     if (extra) game.leave(extra)
     const used = new Set(game.worms.filter(w => !w.gone).map(w => w.look)), look = !used.has(info.look) ? info.look : Math.max(0, LOOKS.findIndex((_, k) => !used.has(k)))
-    settle(l, game.add(person(info.name, look, info.weapons)))
+    settle(l, game.add(person(info.name, look, info.weapons, info.side)))
     joined(game, l.worm)
   }
   if (!l.worm.out) game.spawn(l.worm)
@@ -588,16 +624,16 @@ function meet(l, m) {
 
 // Who is here, for everybody's menu.
 function lobby() {
-  const seat = seating(), list = [[settings.name, settings.look], ...guests().map(l => [l.info.name, seat(l.info.look)])]
-  if (room?.host) room.tell({ t: 'lobby', list, playing: !!me, text: CHOICES.mode[1].find(([v]) => v === settings.mode)[1] + (settings.mode === 'forever' ? '' : `, ${GOALS[settings.mode][settings.goal]}`) })
+  const seat = seating(), team = side => settings.teams === 2 ? 1 : settings.teams ? side || -1 : 0, list = [[settings.name, settings.look, team(settings.side)], ...guests().map(l => [l.info.name, seat(l.info.look), team(l.info.side)])]
+  if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, playing: !!me, text: CHOICES.mode[1].find(([v]) => v === settings.mode)[1] + (settings.mode === 'forever' ? '' : `, ${GOALS[settings.mode][settings.goal]}`) })
   party(room?.host && list.length > 1 ? list : null, 'You start the round.')
 }
 function party(list, text) {
   $('party').hidden = !list && !text || !room
   $('partyState').textContent = text ?? ''
-  $('partyList').replaceChildren(...(list ?? []).slice(0, 8).map(([name, look]) => {
+  $('partyList').replaceChildren(...(list ?? []).slice(0, 8).map(([name, look, team]) => {
     const li = make('li', { textContent: String(name).slice(0, 12) })
-    li.style.setProperty('--c', LOOKS[look]?.color ?? '#fff')
+    li.style.setProperty('--c', team === -1 ? '#8a8178' : (TEAMS[team] ?? LOOKS[look])?.color ?? '#fff')
     return li
   }))
   $('leaveRoom').textContent = room?.host ? 'Close room' : 'Leave'
@@ -610,7 +646,7 @@ function said() {
   clearTimeout(speak)
   if (room) speak = setTimeout(() => { if (!room) return; if (room.host) lobby(); else introduce() }, 250)
 }
-const introduce = () => room.tell({ t: 'me', name: settings.name, look: settings.look, weapons: settings.weapons })
+const introduce = () => room.tell({ t: 'me', name: settings.name, look: settings.look, weapons: settings.weapons, side: settings.side })
 
 function join(code) {
   room?.close()
@@ -629,6 +665,7 @@ function join(code) {
       if (m.t === 'away') { away = m.yes === true; return }
       try {
         if (m.t === 'lobby') {
+          if (asked !== m.teams) { asked = m.teams; goals() }
           party(m.list, m.playing ? 'Joining…' : `The host starts the round. ${String(m.text).slice(0, 40)}`)
           if (!m.playing && me) { demo(); show('menu') }
         } else if (m.t === 'start') { game = new Mirror(m); enter(game.me) } else if (m.t === 's' && me) game.apply(m)
@@ -646,6 +683,8 @@ function leave(text = '') {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search)
   if (guest || !me) { demo(); show('menu') }
   party(null)
+  asked = 0
+  goals()
   note(text)
 }
 

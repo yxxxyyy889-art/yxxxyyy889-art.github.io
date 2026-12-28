@@ -140,7 +140,7 @@ export class View {
       else if (k.kind === 'ghost') { c.fillRect(x + 2, y + 2, 5, 4); for (const u of [2, 4, 6]) c.fillRect(x + u, y + 6, 1, 1); c.fillStyle = box; c.fillRect(x + 3, y + 3, 1, 1); c.fillRect(x + 5, y + 3, 1, 1) }
       else { c.fillRect(x + 2, y + 2, 5, 3); c.fillRect(x + 3, y + 5, 3, 1); c.fillRect(x + 4, y + 6, 1, 1) }
     }
-    if (me && !g.over) for (const s of g.shots) if (s.def.look === 'trap' && s.owner === me) dot(s.x, s.y - 7, 1, '#ff8268')
+    if (me && !g.over) for (const s of g.shots) if (s.def.look === 'trap' && (s.owner === me || g.pals(s.owner, me))) dot(s.x, s.y - 7, 1, '#ff8268')
 
     for (const s of g.shots) if (s.def.look === 'harpoon' && s.owner && !s.owner.dead) this.line(s.owner.x, s.owner.y, s.x, s.y, '#8a8178', 1)
     for (const w of g.worms) if (w.rope) this.line(w.x, w.y, w.rope.x, w.rope.y, '#d9c08c', 1)
@@ -150,7 +150,7 @@ export class View {
       if (w.dead || w.safe && g.tick % 10 < 4) continue
       const x = Math.round(w.x), y = Math.round(w.y)
       // Others see somebody hidden only when they shoot or get hurt.
-      const seen = !w.ghost ? 1 : w === me ? .45 : w.flash || w.hurt ? .5 : .04
+      const seen = !w.ghost ? 1 : w === me || g.pals(w, me) ? .45 : w.flash || w.hurt ? .5 : .04
       if (w.speed && Math.abs(w.vx) > .5) for (let k = 1; k < 4; k++) dot(w.x - w.vx * k * 3, w.y + (g.tick + k) % 5 - 2, 1, '#b7e88f')
       c.globalAlpha = seen
       c.drawImage(this.sprite(w, w.ground && w.step % 8 > 4 ? 'walk' : 'stand'), x - 4, y - 5)
@@ -315,7 +315,7 @@ export class View {
       big.fillText(this.label.text, p.x * d, p.y * d)
     }
     for (const w of this.game.worms) {
-      if (w === me || w.dead || w.ghost && !w.hurt) continue
+      if (w === me || w.dead || w.ghost && !w.hurt && !this.game.pals(w, me)) continue
       const p = this.where(w.x, w.y - 9), x = p.x * d, y = p.y * d, wide = 26 * d
       if (x < -50 || y < -20 || x > this.canvas.width + 50 || y > this.canvas.height + 20) continue
       big.fillStyle = '#000a'
@@ -358,7 +358,7 @@ export class View {
     if (z) { c.strokeStyle = z.owner ? z.owner.color : '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(z.x * k0, z.y * k0, ZONE * k0, 0, TAU); c.stroke() }
     for (const k of this.game.crates) { c.fillStyle = CRATE[k.kind][0]; c.fillRect(k.x * k0 - 1, k.y * k0 - 1, 3, 3) }
     for (const w of this.game.worms) {
-      if (w.dead || w.ghost && w !== me) continue
+      if (w.dead || w.ghost && w !== me && !this.game.pals(w, me)) continue
       const s = w === me ? 7 : 5
       c.fillStyle = w === me ? '#fff' : '#000'
       c.fillRect(w.x * k0 - s / 2, w.y * k0 - s / 2, s, s)

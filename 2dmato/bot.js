@@ -68,7 +68,7 @@ const pick = list => { const a = [...list]; return a[Math.random() * a.length | 
 
 // A crate worth a detour. A trap looks just the same to a bot.
 function wish(w, g) {
-  const crates = [...g.crates.filter(c => c.kind !== 'ammo' && (c.kind !== 'health' || w.hp < g.full * .6)), ...g.shots.filter(s => s.def.look === 'trap' && s.owner !== w && w.hp < g.full * .6)]
+  const crates = [...g.crates.filter(c => c.kind !== 'ammo' && (c.kind !== 'health' || w.hp < g.full * .6)), ...g.shots.filter(s => s.def.look === 'trap' && s.owner !== w && !g.pals(s.owner, w) && w.hp < g.full * .6)]
   let best = null, near = w.hp < g.full * .6 ? 230 : 130
   for (const c of crates) { const d = Math.hypot(c.x - w.x, c.y - w.y); if (d < near) { near = d; best = c } }
   return best
@@ -84,9 +84,11 @@ export function think(w, g) {
   for (const o of g.worms) {
     const d = Math.hypot(o.x - w.x, o.y - w.y)
     // Whoever can't be seen is found only up close.
-    if (o !== w && !o.dead && d < near && (!o.ghost || d < 45)) { near = d; t = o }
+    if (o !== w && !g.pals(o, w) && !o.dead && d < near && (!o.ghost || d < 45)) { near = d; t = o }
   }
-  if (!t) return
+  // With nobody to fight there is still the zone.
+  if (!t && !g.zone) return
+  t ??= { x: g.zone.x, y: g.zone.y, vx: 0, vy: 0 }
 
   ai.mood = (ai.mood ?? 0) - 1
   if (ai.mood <= 0) { ai.mood = rand(35, 90); ai.side = Math.random() < .5 ? -1 : 1; ai.slip = rand(-1, 1) * level.miss; ai.eager = Math.random() < level.trigger }

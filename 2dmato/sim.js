@@ -1,7 +1,7 @@
 // The whole game without a screen: ground, worms, weapons. One step() is 1/60 s.
 import { WEAPONS, PARTS, LOANS, SLOTS } from './weapons.js'
 import { think } from './bot.js'
-import { SIZES, AIR, DIRT, ROCK, ZONE, turn, dice, seed } from './shared.js'
+import { SIZES, TEAMS, AIR, DIRT, ROCK, ZONE, turn, dice, seed } from './shared.js'
 
 const GRAVITY = .048, WALK = 1, JUMP = 1.75
 const ROPE_SPEED = 6, ROPE_REACH = 170
@@ -42,7 +42,7 @@ export function fair(from) {
   const num = (v, a, b, other) => Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : other, f = from ?? {}
   return {
     hp: num(f.hp, 10, 500, 100), reload: num(f.reload, 0, 4, 1), gravity: num(f.gravity, .2, 3, 1), respawn: num(f.respawn, 30, 600, 130) | 0,
-    lottery: !!f.lottery, refill: !!f.refill, grow: !!f.grow, kinds: Object.keys(CRATES).filter(k => !Array.isArray(f.kinds) || f.kinds.includes(k))
+    lottery: !!f.lottery, friendly: !!f.friendly, refill: !!f.refill, grow: !!f.grow, kinds: Object.keys(CRATES).filter(k => !Array.isArray(f.kinds) || f.kinds.includes(k))
   }
 }
 const ZONE_TIME = 1500
@@ -52,8 +52,9 @@ export class Game {
   // mode: kills, lives, zone or forever. goal: kills, lives to begin with, or
   // seconds. Forever has none: its crates and its dirt come back instead.
   // level: what the editor makes, {w, h, cells, theme, starts, spots}. size: one
-  // of SIZES, without a level. crates: 0 to 3. rules: see fair().
-  constructor({ players, mode = 'kills', goal = 10, ground = 'caves', size = 'normal', crates = 1, level = null, rules = null, seed: from = seed() }) {
+  // of SIZES, without a level. crates: 0 to 3. rules: see fair(). teams: 1 for
+  // two of them, 2 for people against bots. A player can ask for a team, 1 or 2.
+  constructor({ players, mode = 'kills', goal = 10, teams = 0, ground = 'caves', size = 'normal', crates = 1, level = null, rules = null, seed: from = seed() }) {
     [this.w, this.h] = level ? [level.w, level.h] : SIZES[size] ?? SIZES.normal
     // Next to the normal size.
     this.area = this.w * this.h / 256000
@@ -61,6 +62,7 @@ export class Game {
     this.full = this.rules.hp
     this.gravity = GRAVITY * this.rules.gravity
     this.mode = mode
+    this.teams = teams
     this.endless = mode === 'forever'
     this.refill = this.endless || this.rules.refill
     this.goal = goal
@@ -84,17 +86,31 @@ export class Game {
     // How the ground was, for what grows back.
     this.first = this.endless || this.rules.grow ? level?.first ?? this.cells.slice() : null
     this.worms = []
-    for (const p of players) this.add(p)
+    players.forEach((p, k) => this.add(p, players.slice(k + 1)))
     for (const w of this.worms) this.spawn(w)
     if (mode === 'zone' && players.length) this.moveZone()
     if (crates) for (let k = this.refill ? this.room() : this.room() / 2 | 0; k > 0; k--) this.drop()
   }
 
   // Dead until it gets a place.
-  add(p) {
-    const { goal } = this
+  // The team of somebody new. later: who is still to come.
+  side(p, later) {
+    if (!this.teams) return 0
+    if (this.teams === 2) return p.bot ? 2 : 1
+    if (TEAMS[p.team]) return p.team
+    const size = t => [...this.worms.filter(w => !w.gone), ...later].reduce((n, w) => n + (w.team === t ? w.bot ? 1 : 1.01 : 0), 0)
+    return size(1) <= size(2) ? 1 : 2
+  }
+
+  pals(a, b) { return !!a && !!b && a !== b && a.team > 0 && a.team === b.team }
+
+  // Whether what one of them shoots leaves the other alone.
+  spares(a, b) { return !this.rules.friendly && this.pals(a, b) }
+
+  add(p, later = []) {
+    const { goal } = this, team = this.side(p, later)
     const w = {
-      id: this.worms.length, ...p, level: p.level ?? 1, x: this.w / 2, y: this.h / 2, vx: 0, vy: 0, hp: this.full, aim: 0, face: 1, step: 0,
+      id: this.worms.length, ...p, ...team ? { ...TEAMS[team], name: p.name } : {}, team, level: p.level ?? 1, x: this.w / 2, y: this.h / 2, vx: 0, vy: 0, hp: this.full, aim: 0, face: 1, step: 0,
       ground: 0, hop: 0, dig: 0, dead: 1, safe: 0, hurt: 0, frags: 0, deaths: 0, dealt: 0, lives: goal, out: false, gone: false, held: 0, power: 0, shield: 0, speed: 0, rapid: 0, ghost: 0, cold: 0, flash: 0, struck: 0, cur: 0, rope: null, ai: {},
       in: { x: 0, y: 0, hop: true, aim: null, fire: false, jump: 0, rope: 0, ropeAim: null },
       slots: this.arm(p.weapons)
@@ -276,6 +292,9 @@ export class Game {
 
   // ---- worms
 
+  // How far it is to the closest one who shoots at this worm.
+  alone(w, x, y) { return Math.min(400, ...this.worms.filter(o => o !== w && !o.dead).map(o => [o, Math.hypot(o.x - x, o.y - y)]).filter(([o, d]) => d < 20 || !this.pals(o, w)).map(([, d]) => d)) }
+
   spawn(w) {
     let best = null, far = -1
     for (let n = 0; n < 60; n++) {
@@ -283,11 +302,11 @@ export class Game {
       let rock = false
       for (let v = -8; v <= 8 && !rock; v += 2) for (let u = -8; u <= 8; u += 2) if (this.at(x + u, y + v) === ROCK) { rock = true; break }
       if (rock) continue
-      const d = Math.min(400, ...this.worms.filter(o => o !== w && !o.dead).map(o => Math.hypot(o.x - x, o.y - y))) + (this.at(x, y) ? 0 : 60)
+      const d = this.alone(w, x, y) + (this.at(x, y) ? 0 : 60)
       if (d > far) { far = d; best = [x, y] }
     }
     if (this.starts.length) {
-      const near = ([x, y]) => Math.min(400, ...this.worms.filter(o => o !== w && !o.dead).map(o => Math.hypot(o.x - x, o.y - y))) + rand(0, 30)
+      const near = ([x, y]) => this.alone(w, x, y) + rand(0, 30)
       best = this.starts.map(p => [near(p), p]).sort((a, b) => b[0] - a[0])[0][1]
     }
     const [x, y] = best ?? [this.w / 2, this.h / 2]
@@ -500,11 +519,12 @@ export class Game {
 
   harm(w, amount, by, vx = 0, vy = 0, def = null) {
     if (w.dead || w.safe || this.over) return
-    const self = !by || by === w
+    if (this.spares(by, w)) return
+    const self = !by || by === w, pal = this.pals(by, w)
     if (!self && by.power) amount *= 2
     if (w.shield) amount *= .35
     w.vx += vx; w.vy += vy
-    if (!self) { by.dealt += Math.min(amount, w.hp); by.struck = 8 }
+    if (!self && !pal) { by.dealt += Math.min(amount, w.hp); by.struck = 8 }
     w.hp -= amount
     w.hurt = 8
     this.bleed(w, amount, vx, vy)
@@ -516,7 +536,7 @@ export class Game {
     w.deaths++
     if (--w.lives <= 0 && this.mode === 'lives') w.out = true
     if (self) w.frags--
-    else by.frags++
+    else by.frags += pal ? -1 : 1
     this.gore(w, vx, vy)
     this.unlend(w)
     this.say('die', w, { by: self ? null : by, kind: def?.from ?? def?.key ?? '' })
@@ -526,18 +546,25 @@ export class Game {
 
   score(w) { return this.mode === 'lives' ? Math.max(0, w.lives) : this.mode === 'zone' ? w.held / 60 | 0 : w.frags }
 
+  // For a whole team.
+  total(t) {
+    const list = this.worms.filter(w => w.team === t)
+    return this.mode === 'zone' ? list.reduce((n, w) => n + w.held, 0) / 60 | 0 : list.reduce((n, w) => n + (w.gone && this.mode === 'lives' ? 0 : this.score(w)), 0)
+  }
+
   ranking() { return this.worms.filter(w => !w.gone).sort((a, b) => this.score(b) - this.score(a) || b.frags - a.frags || a.deaths - b.deaths) }
 
   judge() {
     if (this.over || this.endless || !this.worms.length) return
-    const people = this.worms.filter(w => !w.bot && !w.gone)
+    const people = this.worms.filter(w => !w.bot && !w.gone), sides = list => new Set(list.map(w => w.team || w)).size
     // Nobody has to watch the bots finish it.
-    const done = this.mode === 'lives' ? this.worms.length > 1 && this.worms.filter(w => !w.out).length < 2 || people.length && people.every(w => w.out) : this.score(this.ranking()[0]) >= this.goal
+    const done = this.mode === 'lives' ? sides(this.worms) > 1 && sides(this.worms.filter(w => !w.out)) < 2 || people.length && people.every(w => w.out) : (this.teams ? Math.max(this.total(1), this.total(2)) : this.score(this.ranking()[0])) >= this.goal
     if (done) this.finish()
   }
 
   finish() {
-    this.over = this.ranking()[0]
+    const list = this.ranking(), best = this.total(2) > this.total(1) ? 2 : 1
+    this.over = this.teams && list.find(w => w.team === best) || list[0]
     this.say('over', this.over)
   }
 
@@ -546,8 +573,8 @@ export class Game {
     if (!z || this.over) return
     if (++z.t > ZONE_TIME) return this.moveZone()
     const inside = this.worms.filter(w => !w.dead && Math.hypot(w.x - z.x, w.y - z.y) < ZONE)
-    z.owner = inside.length === 1 ? inside[0] : null
-    z.busy = inside.length > 1
+    z.busy = inside.some(w => w !== inside[0] && !this.pals(w, inside[0]))
+    if (z.busy || !inside.includes(z.owner)) z.owner = z.busy ? null : inside[0] ?? null
     if (z.owner && ++z.owner.held % 60 === 0) this.say('point', z.owner)
   }
 
@@ -596,7 +623,7 @@ export class Game {
     let best = null
     for (const w of this.worms) {
       const far = Math.hypot(w.x - x, w.y - y)
-      if (w !== owner && !w.dead && !w.ghost && !w.safe && far < reach && (!sees || !this.between(x, y, w.x, w.y))) { reach = far; best = w }
+      if (w !== owner && !this.pals(w, owner) && !w.dead && !w.ghost && !w.safe && far < reach && (!sees || !this.between(x, y, w.x, w.y))) { reach = far; best = w }
     }
     return best
   }
@@ -609,7 +636,7 @@ export class Game {
     let next = null, near = d.beam
     for (const o of this.worms) {
       const far = Math.hypot(o.x - w.x, o.y - w.y)
-      if (o !== w && !o.dead && far < near && Math.abs(turn(w.aim, Math.atan2(o.y - w.y, o.x - w.x))) < .3 && !this.between(w.x, w.y, o.x, o.y)) { near = far; next = o }
+      if (o !== w && !this.pals(o, w) && !o.dead && far < near && Math.abs(turn(w.aim, Math.atan2(o.y - w.y, o.x - w.x))) < .3 && !this.between(w.x, w.y, o.x, o.y)) { near = far; next = o }
     }
     if (!next) {
       const c = this.cast(w.x, w.y - .5, w.aim, d.beam)
@@ -627,7 +654,7 @@ export class Game {
       next = null
       for (const o of this.worms) {
         const far = Math.hypot(o.x - x, o.y - y)
-        if (!struck.includes(o) && !o.dead && far < near && !this.between(x, y, o.x, o.y)) { near = far; next = o }
+        if (!struck.includes(o) && !this.pals(o, w) && !o.dead && far < near && !this.between(x, y, o.x, o.y)) { near = far; next = o }
       }
     }
   }
@@ -645,7 +672,7 @@ export class Game {
     let x = w.x, y = w.y - .5, left = d.through ?? 0
     for (let k = 0; k < d.beam; k++) {
       x += dx; y += dy
-      const hit = this.worms.find(o => o !== w && !o.dead && Math.abs(o.x - x) <= 3 && Math.abs(o.y - y) <= 4)
+      const hit = this.worms.find(o => o !== w && !o.dead && !this.spares(w, o) && Math.abs(o.x - x) <= 3 && Math.abs(o.y - y) <= 4)
       if (hit && !struck.has(hit)) {
         struck.add(hit)
         this.harm(hit, d.hit, w, dx * d.hit * .03, dy * d.hit * .03, d)
@@ -667,7 +694,7 @@ export class Game {
     if (d.cloud) return this.waft(s)
     if (d.saw) return this.cut(s)
     if (d.hole && (s.still || s.t > d.hole)) return this.suck(s)
-    if (d.near && s.t > d.arm && this.worms.some(w => !w.dead && !w.safe && Math.hypot(w.x - s.x, w.y - s.y) < d.near)) return this.burst(s)
+    if (d.near && s.t > d.arm && this.worms.some(w => !w.dead && !w.safe && !this.spares(s.owner, w) && Math.hypot(w.x - s.x, w.y - s.y) < d.near)) return this.burst(s)
     if (d.turn) this.seek(s)
     if (d.push) {
       const v = Math.hypot(s.vx, s.vy) || 1, to = Math.min(d.top, v + d.push)
@@ -697,7 +724,7 @@ export class Game {
       const x = s.x + s.vx / n, y = s.y + s.vy / n
       // Thrown things pass worms, and only what's shot hits its owner later on.
       if ((d.bounce === undefined || d.touch) && !d.blink) for (const w of this.worms) {
-        if (w.dead || w === s.owner && (s.t < 25 || !d.blast && !d.self || d.stick) || Math.abs(w.x - x) > 3.5 || Math.abs(w.y - y) > 4.5) continue
+        if (w.dead || this.spares(s.owner, w) || w === s.owner && (s.t < 25 || !d.blast && !d.self || d.stick) || Math.abs(w.x - x) > 3.5 || Math.abs(w.y - y) > 4.5) continue
         s.x = x; s.y = y
         if (d.stick) { s.on = w; s.still = true; this.say('bounce', s); return }
         if (!w.safe && d.cold) w.cold = d.cold
@@ -793,7 +820,7 @@ export class Game {
       const f = k * (1.15 - far / d.pull)
       o.vx += dx / far * f; o.vy += dy / far * f
     }
-    for (const w of this.worms) if (!w.dead && !w.safe) pull(w, w === s.owner ? .07 : .15)
+    for (const w of this.worms) if (!w.dead && !w.safe) pull(w, w === s.owner || this.spares(s.owner, w) ? .07 : .15)
     for (const b of this.bits) pull(b, .22)
     for (const o of this.shots) if (o !== s && !o.def.hole && !o.on) pull(o, .1)
     if (s.t % 3 === 0) { const a = rand(0, Math.PI * 2), r = rand(20, 45); this.bit(s.x + Math.cos(a) * r, s.y + Math.sin(a) * r, 0, 0, 22, 0xffe08aff, 'mote') }
@@ -814,7 +841,7 @@ export class Game {
     let best = null, near = 200
     for (const w of this.worms) {
       const far = Math.hypot(w.x - s.x, w.y - s.y)
-      if (w !== s.owner && !w.dead && !w.ghost && far < near) { near = far; best = w }
+      if (w !== s.owner && !this.pals(w, s.owner) && !w.dead && !w.ghost && far < near) { near = far; best = w }
     }
     if (!best) return
     const v = Math.hypot(s.vx, s.vy), a = Math.atan2(s.vy, s.vx), to = Math.atan2(best.y - s.y, best.x - s.x)
