@@ -135,23 +135,26 @@ export function parseCoverage(xml, names) {
 
 const OBSERVED = { t2m: 'air', ws_10min: 'wind', wg_10min: 'gust', rh: 'humidity', snow_aws: 'snow', vis: 'visibility' };
 
-export function normalizeObservations(xml) {
+/** The newest reading of each quantity at every station: [{lat, lon, id, name, time, <field>: number}]. */
+export function readStations(xml, fields, unnamed) {
   const names = new Map();
   for (const [, id, body] of xml.matchAll(/<gml:Point gml:id="point-(\d+)"[^>]*>([\s\S]*?)<\/gml:Point>/g)) {
     const position = /<gml:pos>\s*(\S+)\s+(\S+)/.exec(body);
-    if (position) names.set(position.slice(1).map((v) => Number(v).toFixed(4)).join(), { id, name: /<gml:name>([^<]*)/.exec(body)?.[1] || 'Weather station' });
+    if (position) names.set(position.slice(1).map((v) => Number(v).toFixed(4)).join(), { id, name: /<gml:name>([^<]*)/.exec(body)?.[1] || unnamed });
   }
   const stations = new Map();
-  for (const { time, lat, lon, ...values } of parseCoverage(xml, OBSERVED)) {
+  for (const { time, lat, lon, ...values } of parseCoverage(xml, fields)) {
     const key = [lat, lon].map((v) => v.toFixed(4)).join();
     // Rows are oldest first, so the newest reading of each quantity wins.
-    const station = stations.get(key) || { lat, lon, id: `fmi-${names.get(key)?.id || key}`, name: names.get(key)?.name || 'Weather station', fmi: true };
+    const station = stations.get(key) || { lat, lon, id: `fmi-${names.get(key)?.id || key}`, name: names.get(key)?.name || unnamed };
     for (const [field, value] of Object.entries(values)) if (value != null) Object.assign(station, { [field]: value, time });
     stations.set(key, station);
   }
-  // Snow depth -1 means bare ground.
-  return [...stations.values()].filter((s) => s.time).map((s) => (s.snow < 0 ? { ...s, snow: 0 } : s));
+  return [...stations.values()].filter((s) => s.time);
 }
+
+// Snow depth -1 means bare ground.
+export const normalizeObservations = (xml) => readStations(xml, OBSERVED, 'Weather station').map((s) => ({ ...s, fmi: true, ...(s.snow < 0 && { snow: 0 }) }));
 
 export async function fetchObservations() {
   const start = `${new Date(Date.now() - 40 * 60000).toISOString().slice(0, 16)}:00Z`;
@@ -310,7 +313,6 @@ export const fetchKp = async () => normalizeKp(await fetchJson('https://services
 
 // --- OpenStreetMap places and airfields ---------------------------------------------------------
 
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
 const PLACE_CAP = 800;
 const PARKING_CAP = 200;
 /** Airfields matter for drones well outside a small area. */
@@ -355,6 +357,42 @@ export function normalizePlaces(data) {
   return { places, airfields, truncated: places.length - parking >= PLACE_CAP || parking >= PARKING_CAP };
 }
 
+const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
+/** The same question as placesQuery, for Postpass, which takes SQL. It searches a box, so the corners are cut off later. */
+export function placesSql(center, radius) {
+  const inBox = (r) => {
+    const { west, south, east, north } = boxAround(center, r);
+    return `geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)`;
+  };
+  const has = (tags) => `(${Object.entries(tags).map(([k, v]) => `tags->>${quote(k)}=${quote(v)}`).join(' AND ')})`;
+  const { parking, ...others } = PLACE_CATEGORIES;
+  const part = (r, where, limit) => `(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE ${inBox(r)} AND ${where} LIMIT ${limit})`;
+  return [
+    part(Math.max(radius, AIRFIELD_RADIUS), "tags->>'aeroway' IN ('aerodrome','heliport','helipad')", 200),
+    part(radius, `(${Object.values(others).flatMap((c) => c.match).map(has).join(' OR ')})`, PLACE_CAP),
+    part(radius, `${has(parking.match[0])} AND COALESCE(tags->>'access','') NOT IN ('private','no','customers','permit')`, PARKING_CAP),
+  ].join(' UNION ALL ');
+}
+
+const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' };
+/** Postpass's answer in the shape Overpass uses. */
+export const fromPostpass = (data, center, radius) => ({
+  elements: data.features.flatMap((feature) => {
+    const point = pointOf(feature);
+    const { osm_type: type, osm_id: id, tags } = feature.properties;
+    const reach = tags?.aeroway ? Math.max(radius, AIRFIELD_RADIUS) : radius;
+    return point && OSM_TYPES[type] && distance(center, point) <= reach ? [{ type: OSM_TYPES[type], id, tags, ...point }] : [];
+  }),
+});
+
+const overpass = (url, timeout) => ({ url, ask: (center, radius, signal) => fetchJson(url, { method: 'POST', body: new URLSearchParams({ data: placesQuery(center, radius) }), signal, timeout }) });
+const POSTPASS = 'https://postpass.geofabrik.de/api/interpreter';
+const PLACE_SERVERS = [
+  overpass('https://overpass-api.de/api/interpreter', 15000),
+  { url: POSTPASS, ask: async (center, radius, signal) => fromPostpass(await fetchJson(POSTPASS, { method: 'POST', body: new URLSearchParams({ data: placesSql(center, radius) }), signal, timeout: 25000 }), center, radius) },
+  overpass('https://overpass.private.coffee/api/interpreter', 40000),
+];
+
 /**
  * The place servers are free and shared, and lock out anyone who keeps asking. So: remember recent
  * answers, and leave a server alone for as long as it is busy (504) or has had enough of us (429).
@@ -371,14 +409,13 @@ export async function fetchPlaces(center, radius, signal) {
   });
   if (known) return known.data;
 
-  const body = new URLSearchParams({ data: placesQuery(center, radius) });
   const pauses = store.get('pauses', {});
   let lastError;
   const saved = store.get('places', []);
-  for (const url of OVERPASS) {
+  for (const { url, ask } of PLACE_SERVERS) {
     if (pauses[url] > Date.now()) continue;
     try {
-      const data = normalizePlaces(await fetchJson(url, { method: 'POST', body, signal, timeout: 40000 }));
+      const data = normalizePlaces(await ask(center, radius, signal));
       recentPlaces.unshift({ center, radius, data });
       recentPlaces.length = Math.min(recentPlaces.length, 10);
       store.set('places', [{ center, radius, data, time: Date.now() }, ...saved.filter((s) => distance(s.center, center) > 1 || s.radius !== radius)].slice(0, 4));
@@ -392,7 +429,7 @@ export async function fetchPlaces(center, radius, signal) {
   // Places do not change much, so an older answer for the same area beats none.
   const older = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
   if (older) return { ...older.data, saved: older.time };
-  const minutes = Math.ceil((Math.min(...OVERPASS.map((url) => store.get('pauses', {})[url] || 0)) - Date.now()) / 60000);
+  const minutes = Math.ceil((Math.min(...PLACE_SERVERS.map(({ url }) => store.get('pauses', {})[url] || 0)) - Date.now()) / 60000);
   if (minutes > 0) throw new Error(`the place servers are busy and ask for a pause of ${minutes} min`);
   throw lastError || new Error('the place servers are busy');
 }

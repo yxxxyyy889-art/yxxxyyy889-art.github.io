@@ -77,6 +77,8 @@ export const DATA_OVERLAYS = {
   grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
   articles: { label: 'Wikipedia articles', group: 'Area' },
+  events: { label: 'Events (Helsinki region)', group: 'Area' },
+  street: { label: 'Street photos', group: 'Area' },
   notes: { label: 'Notes', group: 'Area' },
   team: { label: 'Team: people and routes', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },

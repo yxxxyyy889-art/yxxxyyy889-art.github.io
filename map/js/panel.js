@@ -24,10 +24,10 @@ const clock = (time) => time.slice(11, 16);
 /** tab -> its sections, in order. */
 const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data']],
-  weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['measured', 'Measured nearby']],
+  weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['sea', 'Sea']],
   roads: [['onmap'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
-  news: [['news', 'News'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
+  news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
   plan: [['notes', 'Notes'], ['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],

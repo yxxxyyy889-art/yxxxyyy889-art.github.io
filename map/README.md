@@ -9,15 +9,18 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Temperature grid | Open-Meteo | World |
 | Elevation | Open-Meteo, then Terrain Tiles on AWS | World |
 | Weather stations, rain radar | Finnish Meteorological Institute | Finland |
-| Places | OpenStreetMap (Overpass) and LIPAS, merged | World, Finland |
-| Airfields | OpenStreetMap (Overpass) | World |
+| Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
+| Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
+| Places | OpenStreetMap (Overpass, then Postpass) and LIPAS, merged | World, Finland |
+| Airfields | OpenStreetMap (Overpass, then Postpass) | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
 | Place search and names | Nominatim, then Photon | World |
 | News | GDELT, with links to news searches | World |
 | Public posts, on request | Mastodon | World |
-| Articles | Wikipedia | World |
+| Events | Linked Events | Helsinki region |
+| Articles | Wikipedia, then Wikidata | World |
 | Radio | Radio Browser | World |
-| Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist | World |
+| Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist, Panoramax | World |
 | Kp index | NOAA | World |
 | Open drone and aerial imagery | OpenAerialMap, saved in `data/imagery.json` | Finland |
 | Drone zones | A GeoJSON or ED-269 file the user imports | The file |
@@ -59,6 +62,20 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 | Weather warnings (Europe) | `feeds.meteoalarm.org` | 30 min | Same idea, by country |
 | Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
 | Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |
-| Aircraft positions | airplanes.live | - | Needs a key, and is too live for saved files: would need a small server |
+| Aircraft positions | adsb.fi (works, no CORS), airplanes.live (key) | - | Too live for saved files: would need a small server |
+| Finnish photo and museum archives | Finna | - | Refused automated requests when tried |
+
+## Aggregators looked at
+
+| Aggregator | Verdict |
+| --- | --- |
+| Postpass, Wikidata, Linked Events, Panoramax, Open-Meteo Air Quality, FMI open data | In use |
+| Transitous (bus, tram and train departures, worldwide) | Works well. Its rules ask for an open-source licence on this repository, contact details on the page, a link to its sources, and no commercial use. Waiting for a licence |
+| CityBikes | Works. Worth adding in spring: the Helsinki stations were all empty in December |
+| SYKE hydrology (lake and river levels) | Works. Good next candidate |
+| GBIF | Works, but its recent photos are mostly the iNaturalist ones that are already here |
+| NASA EONET | Works, but slow (9 s) and mostly storms far away |
+| QLever | Works. A possible third source of OpenStreetMap places, up to two weeks old |
+| OpenAQ, WAQI, IQAir | Need a key, and add little to the above |
 
 Leaflet 1.9.4 and Leaflet.markercluster 1.5.3, PeerJS 1.5.5, qrcode-generator 2.0.4 and geotiff.js 3.0.5 are bundled in `vendor/`.

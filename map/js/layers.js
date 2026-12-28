@@ -127,8 +127,9 @@ export function createRoadLayer(map) {
 }
 
 /** Things that move: a marker is moved, not replaced, so that its popup stays open. */
-export function createMovingLayer(kind, letter, titleOf, contentOf) {
-  const group = L.layerGroup();
+/** `grouped` things share a counter when they are close, for places where several are at one spot. */
+export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = false) {
+  const group = grouped ? cluster(kind) : L.layerGroup();
   const markers = new Map();
   return {
     layer: group,
@@ -147,12 +148,18 @@ export function createMovingLayer(kind, letter, titleOf, contentOf) {
         marker.item = item;
       }
     },
-    show: (id) => markers.get(id)?.openPopup(),
+    show(id) {
+      const marker = markers.get(id);
+      if (marker && grouped) group.zoomToShowLayer(marker, () => marker.openPopup());
+      else marker?.openPopup();
+    },
   };
 }
 
 export const maintenancePopup = (m) => popup(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
 export const shipPopup = (s) => popup(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
+export const eventPopup = (e) => popup(e.name, `${formatTime(e.start)}${e.end ? ` to ${formatClock(e.end)}` : ''}`, e.place, e.free && 'Free entry', link(e.url, 'More about it'));
+export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
 /** Details of a train are fetched when somebody opens it. */
 export function trainPopup(train, fetchTrain) {
   const details = el('div', {}, 'Loading…');

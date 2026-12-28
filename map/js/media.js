@@ -167,6 +167,56 @@ export async function fetchNature(center, radius, signal) {
   return normalizeNature(await fetchJson(`https://api.inaturalist.org/v1/observations?${query}`, { signal }));
 }
 
+/** Photos taken along streets and paths. `thumb` and `sd` lie on the servers of whoever runs that part of Panoramax. */
+export function normalizeStreet(answers) {
+  const spots = [];
+  const photos = answers.flatMap((data) => data.features).sort((a, b) => text(b.properties.datetime).localeCompare(text(a.properties.datetime)));
+  for (const { id, geometry, properties, providers = [], assets } of photos) {
+    const [lon, lat] = geometry?.coordinates || [];
+    const picture = safeUrl(assets?.thumb?.href);
+    // One drive gives hundreds of nearly equal pictures.
+    if (!picture || !validPoint(lat, lon) || spots.some((other) => distance(other, { lat, lon }) < 400)) continue;
+    spots.push({ id: text(id), lat, lon, picture, large: safeUrl(assets.sd?.href) || picture, date: text(properties.datetime).slice(0, 10), credit: [text(providers.at(-1)?.name || properties['geovisio:producer']), text(properties.license)].filter(Boolean).join(', ') });
+  }
+  return spots;
+}
+/** Asks for each quarter of the area by itself, so that one long drive does not fill the whole answer. */
+export async function fetchStreet(center, radius, signal) {
+  const { west, south, east, north } = boxAround(center, radius);
+  const quarters = [[west, south, center.lon, center.lat], [center.lon, south, east, center.lat], [west, center.lat, center.lon, north], [center.lon, center.lat, east, north]];
+  const results = await Promise.allSettled(quarters.map((box) => fetchJson(`https://api.panoramax.xyz/api/search?${new URLSearchParams({ bbox: box.join(), limit: 25, sortby: '-ts' })}`, { signal, timeout: 20000 })));
+  const found = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  if (!found.length) throw results[0].reason;
+  return normalizeStreet(found);
+}
+
+// --- Events ---------------------------------------------------------------------------------------
+
+/** Linked Events covers Helsinki and its neighbours. */
+export const hasEvents = ({ lat, lon }) => lat > 59.9 && lat < 60.7 && lon > 24 && lon < 25.7;
+
+export function normalizeEvents(data, now = Date.now()) {
+  const seen = new Set();
+  const say = (words) => text(words?.en || words?.fi || words?.sv).trim();
+  return data.data.flatMap((event) => {
+    const [lon, lat] = event.location?.position?.coordinates || [];
+    const name = say(event.name);
+    const start = Date.parse(event.start_time);
+    const end = Date.parse(event.end_time);
+    const key = `${name}@${event.location?.id}`;
+    if (!name || !validPoint(lat, lon) || !Number.isFinite(start) || (end || start) < now || seen.has(key) || ['EventCancelled', 'EventPostponed'].includes(event.event_status)) return [];
+    seen.add(key);
+    return [{ id: text(event.id), lat, lon, name, start, end: end || null, place: say(event.location.name), free: Boolean(event.offers?.some((offer) => offer.is_free)), url: safeUrl(say(event.info_url)) }];
+  });
+}
+/** Today and the next two days. Exhibitions and other things that last longer than a day are left out. */
+export async function fetchEvents(center, radius, signal) {
+  if (!hasEvents(center)) return [];
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+  const query = new URLSearchParams({ dwithin_origin: `${center.lon.toFixed(4)},${center.lat.toFixed(4)}`, dwithin_metres: Math.round(radius), start: day(0), end: day(2), max_duration: 86400, include: 'location', sort: 'start_time', page_size: 80 });
+  return normalizeEvents(await fetchJson(`https://api.hel.fi/linkedevents/v1/event/?${query}`, { signal }));
+}
+
 // --- Wikipedia ------------------------------------------------------------------------------------
 
 export const normalizeArticles = (data, language) => Object.values(data.query?.pages || {}).flatMap((page) => {
@@ -180,11 +230,35 @@ async function articlesIn(language, center, radius, signal) {
   });
   return normalizeArticles(await fetchJson(`https://${language}.wikipedia.org/w/api.php?${query}`, { signal }), language);
 }
+
+/** The same articles by way of Wikidata, for when Wikipedia does not answer. Slower, and without pictures. */
+export function normalizeWikidata(data) {
+  const seen = new Set();
+  return data.results.bindings.flatMap((row) => {
+    const [, lon, lat] = (/^Point\((\S+) (\S+)\)$/.exec(row.loc?.value) || []).map(Number);
+    const url = safeUrl(row.en?.value || row.fi?.value);
+    if (!validPoint(lat, lon) || !url || seen.has(url)) return [];
+    seen.add(url);
+    return [{ id: text(row.item?.value), lat, lon, name: text(row.itemLabel?.value), about: text(row.itemDescription?.value), picture: null, url, language: row.en ? 'en' : 'fi' }];
+  });
+}
+async function articlesFromWikidata(center, radius, signal) {
+  const site = (language) => `OPTIONAL { ?${language} schema:about ?item; schema:isPartOf <https://${language}.wikipedia.org/> }`;
+  const query = `SELECT ?item ?itemLabel ?itemDescription ?loc ?en ?fi WHERE {
+    SERVICE wikibase:around { ?item wdt:P625 ?loc. bd:serviceParam wikibase:center "Point(${center.lon.toFixed(4)} ${center.lat.toFixed(4)})"^^geo:wktLiteral; wikibase:radius "${Math.min(10, radius / 1000)}"; wikibase:distance ?d. }
+    ${site('en')} ${site('fi')} FILTER(BOUND(?en)${inFinland(center) ? ' || BOUND(?fi)' : ''})
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "en,fi,sv,mul". } } ORDER BY ?d LIMIT 80`;
+  return normalizeWikidata(await fetchJson(`https://query.wikidata.org/sparql?${new URLSearchParams({ format: 'json', query })}`, { signal, timeout: 30000 }));
+}
+
 /** English articles, and in Finland also the Finnish ones about places that have no English one. */
 export async function fetchArticles(center, radius, signal) {
   const results = await Promise.allSettled(['en', ...(inFinland(center) ? ['fi'] : [])].map((language) => articlesIn(language, center, radius, signal)));
   const found = results.filter((r) => r.status === 'fulfilled').map((r) => r.value);
-  if (!found.length) throw results[0].reason;
+  if (!found.length) {
+    if (signal?.aborted) throw signal.reason;
+    return articlesFromWikidata(center, radius, signal).catch(() => { throw results[0].reason; });
+  }
   const [first, second = []] = found;
   return [...first, ...second.filter((article) => !first.some((other) => distance(article, other) < 80))];
 }

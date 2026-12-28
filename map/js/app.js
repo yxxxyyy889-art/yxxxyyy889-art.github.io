@@ -1,14 +1,15 @@
 // Ties state, sources, map layers and the panel together.
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGENDS, NOTE_KINDS, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import {
-  assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, flowLabels, maintenancePopup, shipPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
+  assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, eventPopup, flowLabels, maintenancePopup, shipPopup, streetPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
   createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createSceneLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
-import { fetchArticles, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes } from './media.js';
+import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
 import { clearStoredMaps, startOffline } from './offline.js';
 import { createPanel } from './panel.js';
 import { createPlayer } from './player.js';
@@ -64,11 +65,15 @@ const ON_DEMAND = {
   maintenance: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchMaintenance(app.center, app.radius, signal) },
   trains: { tab: 'roads', every: 15 * SECOND, wide: true, fetch: fetchTrains },
   ships: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchShips(app.center, app.radius, signal) },
+  air: { tab: 'weather', every: 1800 * SECOND, fetch: (signal) => fetchAir(app.center, signal) },
+  sea: { tab: 'weather', every: 1800 * SECOND, wide: true, fetch: fetchSea },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
+  events: { tab: 'news', fetch: (signal) => fetchEvents(app.center, app.radius, signal) },
   radio: { tab: 'news', fetch: (signal) => fetchRadio(app.center, signal) },
   scenes: { tab: 'news', fetch: (signal) => fetchScenes(app.center, signal) },
   nature: { tab: 'news', fetch: (signal) => fetchNature(app.center, app.radius, signal) },
+  street: { tab: 'news', fetch: (signal) => fetchStreet(app.center, app.radius, signal) },
 };
 
 // Read before the first saveState(), which rewrites the address.
@@ -101,7 +106,7 @@ const app = {
   showMoving(key, item) {
     setLayer(key, true);
     focus(item);
-    ({ trains, ships })[key].show(item.id);
+    ({ trains, ships, events, street })[key].show(item.id);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
@@ -209,12 +214,14 @@ const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Mainten
 const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
 const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
 const articles = createArticleLayer();
+const events = createMovingLayer('event', 'E', (e) => e.name, eventPopup, true);
+const street = createMovingLayer('street', 'Ph', () => 'Street photo', streetPopup, true);
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer,
+  flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -250,7 +257,8 @@ function setLayer(key, on) {
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
   if (['cameras', 'traffic'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (ON_DEMAND[key]) {
-    if (key === 'articles') panel.render('articles');
+    const section = { articles: 'articles', events: 'events', street: 'images' }[key];
+    if (section) panel.render(section);
     wake();
   }
   saveState();
@@ -288,6 +296,8 @@ const draw = {
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
   articles: (data) => articles.set(data),
+  events: (data) => events.set(data),
+  street: (data) => street.set(data),
 };
 // FMI's stations come first: there are fewer of them, so they would otherwise be crowded out.
 const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));

@@ -1,8 +1,9 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
+import { STATION_AIR, airStep } from './air.js';
 import { flowColor } from './layers.js';
 import { CONDITIONS } from './live.js';
-import { newsLinks, tagOf } from './media.js';
-import { el, formatAgo, formatClock, formatDistance, formatTemp } from './util.js';
+import { hasEvents, newsLinks, tagOf } from './media.js';
+import { el, formatAgo, formatClock, formatDistance, formatTemp, formatTime } from './util.js';
 
 const LIST_LIMIT = 10;
 
@@ -64,6 +65,40 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         ? list(moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 5) : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
   }
 
+  function air() {
+    const wait = pending('air');
+    if (wait) return bodies.air('', wait);
+    const { model, station } = app.sources.air.data;
+    const amounts = model && [['fine particles', model.pm25], ['coarse particles', model.pm10], ['nitrogen dioxide', model.no2], ['ozone', model.ozone]].filter(([, value]) => value != null).map(([name, value]) => `${name} ${value.toFixed(0)}`);
+    const later = model?.worst && airStep(model.worst.index).label !== airStep(model.index).label && model.worst.index > model.index;
+    return bodies.air(model ? airStep(model.index).label : STATION_AIR[station.index - 1],
+      model && el('p', {}, dot(airStep(model.index).color), `${airStep(model.index).label} now, index ${model.index.toFixed(0)}. ${later ? `${airStep(model.worst.index).label} around ${model.worst.time.slice(11, 16)}.` : 'No worse in the next 24 hours.'}`),
+      model && amounts.length > 0 && hint(`In the air: ${amounts.join(', ')} µg/m³.`),
+      model?.pollen.length > 0 && el('p', {}, `Pollen in the air: ${model.pollen.map((p) => `${p.name} ${p.amount < 1 ? 'under 1' : p.amount.toFixed(0)}`).join(', ')} grains/m³`),
+      station && el('p', {}, 'Measured: ', linkButton(station.name, () => app.focus(station)), ` ${STATION_AIR[station.index - 1].toLowerCase()} on the Finnish index, ${formatDistance(station.distance)} away, ${formatAgo(station.time)}`),
+      !model && hint('The model for this exact place did not answer.'),
+      hint('Model: ', outside('https://open-meteo.com/', 'Open-Meteo'), ' with CAMS data, on the European index where 0 is best.', station ? ' Station: Finnish Meteorological Institute.' : ''));
+  }
+
+  function sea() {
+    const wait = pending('sea');
+    if (wait) return bodies.sea('', wait);
+    const inside = near(app.sources.sea.data, 100000).slice(0, 3);
+    return bodies.sea('', inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.focus(s)),
+      el('span', {}, [Number.isFinite(s.water) && `water ${formatTemp(s.water)}`, Number.isFinite(s.level) && `level ${s.level > 0 ? '+' : ''}${s.level} cm from average`, Number.isFinite(s.waves) && `waves ${s.waves.toFixed(1)} m`].filter(Boolean).join(', ')),
+      `${formatDistance(s.distance)}, ${formatTime(s.time)}`))) : hint('No tide gauge or wave buoy within 100 km. These cover the Finnish coast.'));
+  }
+
+  function events() {
+    if (!hasEvents(app.center)) return bodies.events('', hint('Events are listed for Helsinki and its neighbours only.'));
+    const wait = pending('events');
+    if (wait) return bodies.events('', wait);
+    const found = app.sources.events.data.filter((e) => (e.end || e.start) > Date.now());
+    return bodies.events(String(found.length), found.length > 0 && el('div', { class: 'actions' }, onMap('events')),
+      found.length ? list(found, (e) => row(linkButton(e.name, () => app.showMoving('events', e)), [e.start < Date.now() ? `on now, until ${formatClock(e.end)}` : formatTime(e.start), e.place, e.free && 'free'].filter(Boolean).join(', ')), 12) : hint('Nothing listed here in the next days.'),
+      hint('One-day events from the cities’ shared ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' list (CC BY 4.0).'));
+  }
+
   const picture = (src, title, detail, href, credit) => el('a', { class: 'thumb', href, target: '_blank', rel: 'noopener', title: credit || null }, el('img', { src, alt: '', loading: 'lazy' }), el('span', {}, title), el('span', { class: 'dim' }, detail));
 
   function articles() {
@@ -116,6 +151,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const [waitScenes, waitNature] = [pending('scenes'), pending('nature')];
     const scenes = app.sources.scenes.data || [];
     const nature = app.sources.nature.data || [];
+    const street = app.sources.street.data || [];
     const { lat, lon } = app.center;
     const browser = `https://browser.dataspace.copernicus.eu/?zoom=12&lat=${lat.toFixed(4)}&lng=${lon.toFixed(4)}`;
     return bodies.images('',
@@ -128,12 +164,15 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       app.scene.error && el('p', { class: 'error', role: 'alert' }, `Could not show it: ${app.scene.error}.`),
       el('p', { class: 'links' }, outside(browser, 'Zoom in on the Copernicus Browser')),
       hint('Choose a picture to see your area in it, 10 m per pixel at best (a few MB). Clouds may still cover it. Copernicus Sentinel-2, brightened.'),
+      el('h3', {}, 'Street photos'), street.length > 0 && el('div', { class: 'actions' }, onMap('street')),
+      pending('street') || (street.length ? el('div', { class: 'thumbs' }, street.slice(0, 6).map((s) => el('button', { type: 'button', class: 'thumb', title: s.credit, onclick: () => app.showMoving('street', s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }), el('span', {}, s.date), el('span', { class: 'dim' }, s.credit)))) : hint('No open street photos here.')),
+      street.length > 0 && hint('From Panoramax, where anybody can add photos.'),
       el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? el('div', { class: 'thumbs' }, nature.slice(0, 8).map((n) => picture(n.picture, n.name, `${n.date}${n.vague ? ', rough place' : ''}`, n.url, n.credit))) : hint('No openly licensed sightings here.')),
       nature.length > 0 && hint('From iNaturalist. Open a picture to see who took it and its licence.'));
   }
 
   return {
-    renderers: { onmap, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'] },
+    renderers: { air, sea, events, onmap, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'] },
   };
 }
