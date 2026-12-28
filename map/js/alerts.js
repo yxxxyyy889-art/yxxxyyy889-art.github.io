@@ -284,14 +284,16 @@ export function joinAlerts(alerts) {
 }
 
 /** "Wed 30.12. 22:00" */
-function day(ms) {
+function day(ms, now = Date.now()) {
   const date = new Date(ms);
-  return `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${date.getDate()}.${date.getMonth() + 1}. ${formatClock(ms)}`;
+  // Words take less thinking than dates.
+  const word = [['yesterday', -1], ['today', 0], ['tomorrow', 1]].find(([, days]) => { const other = new Date(now); other.setDate(other.getDate() + days); return other.toDateString() === date.toDateString(); })?.[0];
+  return word ? `${word} ${formatClock(ms)}` : `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${date.getDate()}.${date.getMonth() + 1}. ${formatClock(ms)}`;
 }
 export function when(alert, now = Date.now()) {
-  if (alert.past) return now - alert.from < 90 * 60000 ? `${Math.max(1, Math.round((now - alert.from) / 60000))} min ago` : day(alert.from);
-  if (alert.from > now) return alert.until ? `${day(alert.from)} to ${day(alert.until)}` : `from ${day(alert.from)}`;
-  return alert.until ? `now until ${day(alert.until)}` : 'now';
+  if (alert.past) return now - alert.from < 90 * 60000 ? `${Math.max(1, Math.round((now - alert.from) / 60000))} min ago` : day(alert.from, now);
+  if (alert.from > now) return alert.until ? `${day(alert.from, now)} to ${day(alert.until, now)}` : `from ${day(alert.from, now)}`;
+  return alert.until ? `now until ${day(alert.until, now)}` : 'now';
 }
 /** Names of the regions: counties and sea areas first, as they say more than single towns. */
 export function regionNames(alert, known) {
@@ -337,7 +339,7 @@ function hereAndNow({ alerts, warnings, state, center }, now) {
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here))[0];
   const failed = covered && (state === 'error' || partsFor(center).some((key) => warnings?.parts[key]?.error));
   const [first, ...rest] = here;
-  if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${day(first.from)}`}`, more: rest.length, failed };
+  if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${day(first.from, now)}`}`, more: rest.length, failed };
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
   // Something read long ago says nothing about now.
   if (!warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };

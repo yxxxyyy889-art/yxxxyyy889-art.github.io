@@ -1,6 +1,6 @@
 // Watch mode: a plain full-screen view that keeps the screen on, checks again every two minutes and gives an
 // alarm when something new and serious enough appears.
-import { LEVELS, isNow, when } from './alerts.js';
+import { KINDS, LEVELS, isNow, when } from './alerts.js';
 import { alertCard, cannotRead } from './alert-list.js';
 import { keepAwake } from './awake.js';
 import { watchPosition } from './position.js';
@@ -209,8 +209,10 @@ export function createWatch(hooks) {
     const { alerts, known, head, weather: now, checked, unread } = hooks.read();
     const silent = toldSilence;
     clock.textContent = formatClock(Date.now());
+    const worst = alerts.find((a) => a.here && a.level === head.level);
+    const advice = !silent && head.level >= 2 && KINDS[worst?.kind]?.advice;
     band.className = `watch-band ${silent ? 'silent' : head.level == null ? '' : `level-${head.level}`}`;
-    band.replaceChildren(el('b', {}, silent ? 'Not reading warnings' : head.level == null ? 'No alert here' : `${LEVELS[head.level].name}: ${LEVELS[head.level].about}`), el('span', {}, silent ? 'Check your connection. This view does not know what is going on.' : head.text));
+    band.replaceChildren(el('b', {}, silent ? 'Not reading warnings' : head.level == null ? 'No alert here' : `${LEVELS[head.level].name}: ${LEVELS[head.level].about}`), el('span', {}, silent ? 'Check your connection. This view does not know what is going on.' : head.text), ...(advice ? [el('span', { class: 'watch-do' }, advice)] : []));
     news.replaceChildren(...(alarm ? [el('div', { class: `watch-new level-${alarm.level}` }, el('b', {}, 'New'), el('span', {}, alarm.alerts.slice(0, 4).map((a) => [a.title, a.text].filter(Boolean).join(': ')).join(' ')), button('Got it', accept))] : []));
     const shown = alerts.filter((a) => a.level > 0 || (a.here && isNow(a))).slice(0, 6);
     const focused = document.activeElement?.closest?.('.alert')?.dataset.id;

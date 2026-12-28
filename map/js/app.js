@@ -146,7 +146,7 @@ const app = {
   },
   startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
   watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], weather: '' },
-  checkAlerts, showAlert, showFinland, startWatch: () => watch.start(),
+  openAlerts: new Set(), checkAlerts, showAlert, showFinland, startWatch: () => watch.start(),
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
@@ -1627,7 +1627,7 @@ function buildControls() {
   });
   $('share').addEventListener('click', openShare);
   $('sos').addEventListener('click', app.openEmergency);
-  $('alert-open').addEventListener('click', () => { app.jump('safety', 'hazards'); $('view-safety').scrollTop = 0; });
+  $('alert-open').addEventListener('click', openAlertsNow);
   $('watch').addEventListener('click', () => watch.start());
 
   const results = $('results');
@@ -1687,8 +1687,22 @@ function buildControls() {
   });
 }
 
+/** From the bar: the worst alert of here, opened, and on a phone nothing else on the screen. */
+function openAlertsNow() {
+  const worst = app.watching.alerts.find((a) => a.here && a.level >= 2);
+  if (worst) app.openAlerts.add(worst.id);
+  app.jump('safety', 'hazards');
+  panel.render('hazards');
+  if (onPhone.matches) {
+    document.body.classList.add('panel-full');
+    $('panel-toggle').textContent = 'Show map';
+  }
+  $('view-safety').scrollTop = 0;
+}
+
 function setPanel(open) {
   if (open !== document.body.classList.contains('panel-hidden')) return;
+  document.body.classList.remove('panel-full');
   document.body.classList.toggle('panel-hidden', !open);
   $('panel-toggle').setAttribute('aria-expanded', String(open));
   $('panel-toggle').textContent = open ? 'Hide panel' : 'Show panel';
@@ -1696,7 +1710,9 @@ function setPanel(open) {
   if (open) wake();
   if (teamTabOpen()) setUnread(0);
 }
-const showMapOnPhone = () => { if (matchMedia('(max-width: 760px)').matches) setPanel(false); };
+const onPhone = matchMedia('(max-width: 760px)');
+const showMapOnPhone = () => { if (onPhone.matches) setPanel(false); };
+onPhone.addEventListener('change', () => { if (document.body.classList.contains('panel-full')) { setPanel(false); setPanel(true); } });
 
 // --- Start ----------------------------------------------------------------------------------------
 

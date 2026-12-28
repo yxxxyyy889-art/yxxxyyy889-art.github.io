@@ -17,25 +17,24 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     bodies.emergency('', el('button', { type: 'button', class: 'call', onclick: () => app.openEmergency() }, 'Emergency: call 112, find where you are'), numberList(app.center));
   }
 
-  const openAlerts = new Set();
   /** Everything that matters now, the most serious first, however it was found out. */
   function hazards() {
     const { ready, alerts, known, head, checked, unread } = app.watching;
     const source = app.sources.warnings;
     const choose = el('select', { onchange: (e) => { store.set('alertSort', e.target.value); hazards(); } }, Object.entries(SORTS).map(([key, { label }]) => el('option', { value: key, selected: key === sortKey() }, label)));
     const [minor, main] = [alerts.filter((a) => a.level === 0), alerts.filter((a) => a.level > 0)];
-    const card = (a) => alertCard(a, { known, open: openAlerts, show: app.showAlert, jump: app.jump });
+    const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump });
     const count = main.filter((a) => a.here).length;
     const focused = document.activeElement?.closest('.alert')?.dataset.id;
     bodies.hazards(main.length ? `${count} here, ${main.length - count} elsewhere` : '',
       unread.length > 0 && el('p', { class: 'error' }, `Not read now: ${unread.join(', ')}. `, button('Try again', () => app.checkAlerts())),
       !ready && source.state !== 'error' && hint('Loading…'),
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Nothing in what could be read.' : 'Nothing serious in what this page reads.'),
-      ready && known && days(),
-      main.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', choose),
       main.length > 0 && shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }),
-      minor.length > 0 && [el('h3', {}, `Less important (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
+      main.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', choose),
+      ready && known && days(),
+      minor.length > 0 && [el('h3', {}, `Less important (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
       checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
       !isCovered(app.center) && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden and Norway only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead());

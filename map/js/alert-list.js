@@ -12,17 +12,18 @@ export function alertCard(alert, { known, open, show, jump }) {
   const names = regionNames(alert, known);
   const fact = (name, value) => value && el('p', {}, el('span', { class: 'dim' }, `${name}: `), value);
   const more = () => [
-    alert.text && el('p', {}, alert.text),
+    // What to do comes first: somebody in a hurry may read no further.
     kind.advice && el('p', { class: 'advice' }, kind.advice),
+    alert.text && el('p', {}, alert.text),
+    el('div', { class: 'actions' },
+      show && (alert.regions.length > 0 || alert.point || alert.outline) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),
+      kind.section && !(kind.section[1] === 'hazards') && el('button', { type: 'button', class: 'btn', onclick: () => jump(...kind.section) }, 'More data')),
     alert.also?.length > 0 && el('ul', { class: 'rows' }, alert.also.toSorted((a, b) => a.from - b.from).map((other) => el('li', {}, `Also ${when(other)}`, other.text && el('span', { class: 'dim' }, other.text)))),
     fact('Level', `${LEVELS[alert.level].name}: ${LEVELS[alert.level].about}`),
     Number.isFinite(alert.chance) && fact('Chance', `${alert.chance} %`),
     names.length > 0 && fact('Areas', names.join(', ')),
     alert.sent && fact('Sent', formatTime(alert.sent)),
     fact('From', alert.url ? outside(alert.url, alert.source) : alert.source),
-    el('div', { class: 'actions' },
-      show && (alert.regions.length > 0 || alert.point || alert.outline) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),
-      kind.section && !(kind.section[1] === 'hazards') && el('button', { type: 'button', class: 'btn', onclick: () => jump(...kind.section) }, 'More data')),
     el('p', { class: 'dim' }, 'News about it: ', newsLinks({ name: alert.where === 'abroad' ? alert.title : `${kind.fi || alert.title} ${names[0] || ''}`.trim(), country: alert.where === 'abroad' ? '' : 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)])),
   ];
   const body = el('div', { class: 'alert-more' });

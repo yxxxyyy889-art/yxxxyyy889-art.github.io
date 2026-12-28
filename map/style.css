@@ -300,6 +300,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 
 @media (max-width: 760px) {
   .toolbar h1 { padding: 8px 10px; }
+  #search { min-width: 0; }
   /* Second row: the search and the button for the panel. */
   #search { order: 1; flex: 1 0 calc(100% - 130px); border-top: 1px solid var(--border-inner); }
   #panel-toggle { order: 2; flex: 0 1 auto; border-top: 1px solid var(--border-inner); }
@@ -475,6 +476,7 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .watch-band b { font-size: 24px; line-height: 1.2; }
 .watch-band.silent { background: #4a2a12; color: #ffd9b8; }
 .watch-new { border: 3px solid #fff; }
+.watch-do { margin-top: 6px; font-weight: 700; }
 .watch-new .btn { justify-self: start; padding: 8px 18px; font-size: 14px; }
 .watch-weather { margin: 0 0 10px; font-size: 18px; }
 .watch-list { display: grid; gap: 6px; }
@@ -490,5 +492,18 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
   .alert-bar button { padding: 9px 10px; }
   .alert-bar .alert-count:has(+ .alert-saved) { display: none; }
   .watch { font-size: 16px; }
+  /* Opened from the bar at the top: the panel covers the map, which keeps its size underneath. */
+  main { position: relative; }
+  .panel-full #panel { position: absolute; inset: 0; z-index: 1100; }
+  .panel-full .map-wrap { visibility: hidden; }
+  /* Sizes for a thumb in a hurry. */
+  .alert-bar button { min-height: 44px; }
+  .tabs button, .jumps button { min-height: 42px; }
+  #panel .btn, .alert-more .btn { min-height: 40px; }
+  .alert summary { padding: 12px 10px; }
+  .alert-more { font-size: 14px; }
+  .alert-more .advice { font-size: 16px; }
+  .alert-more a { display: inline-block; padding: 6px 0; }
+  #panel a[href^="tel:"] { display: inline-block; padding: 8px 0; }
 }
 @media print { .alert-bar { display: none; } }
