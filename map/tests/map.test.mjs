@@ -1,10 +1,10 @@
 // Run with: node --test map/tests/*.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assessHour, bestWindow, summarizeDays } from '../js/conditions.js';
+import { addKp, assessHour, bestWindow, kpNeeded, summarizeDays } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
-import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
-import { climb, formatHours, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
+import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
+import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
 import { sunTimes } from '../js/sun.js';
 import { distance, parseCoordinates, within } from '../js/util.js';
 import { distanceToOutline, insideZone, parseZones, zonesInArea } from '../js/zones.js';
@@ -185,4 +185,35 @@ test('drone zones: ED-269 circles and polygons, GeoJSON', () => {
   assert.throws(() => parseZones({ hello: 1 }), /not a GeoJSON or ED-269/);
   assert.throws(() => parseZones({ features: [{ geometry: point(24, 60) }] }), /no zones/);
   assert.throws(() => parseZones({ features: [{ geometry: { type: 'Polygon', coordinates: [[['x', 1], [2, 3], [4, 5], [6, 7]]] } }] }), /no zones/);
+});
+
+test('things along a route come in walking order', () => {
+  const line = [{ lat: 60, lon: 24 }, { lat: 60.1, lon: 24 }];
+  const found = alongRoute(line, [{ id: 'late', lat: 60.09, lon: 24.001 }, { id: 'far', lat: 60.05, lon: 24.1 }, { id: 'early', lat: 60.01, lon: 24 }], 500);
+  assert.deepEqual(found.map((f) => f.id), ['early', 'late']);
+  assert.ok(Math.abs(found[0].at - 1112) < 5);
+  const { center, radius } = routeCircle(line);
+  assert.ok(Math.abs(center.lat - 60.05) < 1e-9 && Math.abs(radius - 5560) < 10);
+});
+
+test('routes survive a link, nonsense does not', () => {
+  // The example from the format's own documentation.
+  assert.equal(encodeRoute([{ lat: 38.5, lon: -120.2 }, { lat: 40.7, lon: -120.95 }, { lat: 43.252, lon: -126.453 }]), '_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+  const points = [{ lat: 60.29411, lon: 24.5567 }, { lat: 60.3, lon: 24.6 }, { lat: -33.9, lon: 179.99999 }];
+  assert.deepEqual(decodeRoute(encodeRoute(points)), points);
+  assert.deepEqual(decodeRoute('not a route!'), []);
+  assert.deepEqual(decodeRoute(''), []);
+});
+
+test('northern lights: Kp by latitude, darkness and cloud', () => {
+  const helsinki = kpNeeded({ lat: 60.2, lon: 24.9 });
+  const utsjoki = kpNeeded({ lat: 69.9, lon: 27 });
+  assert.ok(helsinki > 3 && helsinki < 5.5 && utsjoki < 1, `${helsinki} ${utsjoki}`);
+
+  const steps = normalizeKp([{ time_tag: '2026-12-28T18:00:00', kp: 6 }, { time_tag: '2026-12-28T21:00:00', kp: '1.33' }]);
+  const t = Date.parse('2026-12-28T20:00Z');
+  const base = { cloud: 10, isDark: true };
+  const hours = addKp([{ ...base, t }, { ...base, t: t + 3600000 }, { ...base, t: t + 9 * 3600000 }, { ...base, t, isDark: false }, { ...base, t, cloud: 90 }], steps, { lat: 60.2, lon: 24.9 });
+  assert.deepEqual(hours.map((h) => h.kp), [6, 1.33, null, 6, 6]);
+  assert.deepEqual(hours.map((h) => assessHour(h, ACTIVITIES.aurora.limits).level), [0, 2, 1, 2, 2]);
 });

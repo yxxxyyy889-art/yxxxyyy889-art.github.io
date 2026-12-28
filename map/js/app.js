@@ -6,12 +6,13 @@ import {
   createPlacesLayer, createRouteLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
 import { createPanel } from './panel.js';
-import { parseGpx, routeLength, sampleRoute, toGpx } from './route.js';
-import { fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
+import { decodeRoute, encodeRoute, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
+import { fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
 import { debounce, el, formatDistance, parseCoordinates, store, validPoint } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
+const MAX_LINK_POINTS = 200;
 const REFRESH_MS = 5 * 60 * 1000;
 
 // --- State: the address first, then what was used last, then defaults -----------------------------
@@ -35,12 +36,14 @@ function readState() {
   };
 }
 
-const NATIONAL = { cameras: fetchCameras, stations: fetchStations, observations: fetchObservations, traffic: fetchTraffic, imagery: fetchImagery };
+const NATIONAL = { cameras: fetchCameras, stations: fetchStations, observations: fetchObservations, traffic: fetchTraffic, imagery: fetchImagery, kp: fetchKp };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
   places: (signal) => fetchPlaces(app.center, app.radius, signal),
 };
 
+// Read before the first saveState(), which rewrites the address.
+const sharedRoute = decodeRoute(new URLSearchParams(location.hash.slice(1)).get('p') || '');
 const savedZones = store.get('zones', null);
 const app = {
   ...readState(),
@@ -50,10 +53,11 @@ const app = {
   zoneError: null,
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
+  comparison: { state: 'idle', forecasts: [] },
   placeName: null,
   route: { points: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...store.get('route', {}) },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
-  saveArea, openSaved, deleteSaved,
+  saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
   fitRoute() {
     showMapOnPhone();
@@ -163,6 +167,7 @@ const drawPlaces = () => {
 };
 
 const requests = {};
+const loadLocalSoon = debounce(() => Object.keys(LOCAL).forEach((key) => load(key)), 500);
 async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
   const request = requests[key] = new AbortController();
@@ -199,7 +204,12 @@ function setArea(center, radius = app.radius, name = null) {
   // Drop the old area's places so they are never shown for the new one.
   app.sources.places.data = null;
   drawPlaces();
-  Object.keys(LOCAL).forEach((key) => load(key));
+  // Marked as loading at once, but fetched after a moment, so that quick changes cause one request.
+  Object.keys(LOCAL).forEach((key) => {
+    requests[key]?.abort();
+    app.sources[key].state = 'loading';
+  });
+  loadLocalSoon();
   panel.render();
 }
 
@@ -228,6 +238,7 @@ map.on('moveend', updateGrid);
 // --- Saved areas ----------------------------------------------------------------------------------
 
 function keepSaved() {
+  app.comparison = { state: 'idle', forecasts: [] };
   if (!store.set('saved', app.saved)) flash('This browser does not allow saving.');
   panel.render('saved');
 }
@@ -238,6 +249,14 @@ function saveArea(name) {
 function deleteSaved(index) {
   app.saved.splice(index, 1);
   keepSaved();
+}
+async function compareSaved() {
+  app.comparison = { state: 'loading', forecasts: [] };
+  panel.render('saved');
+  const areas = app.saved.slice();
+  const results = await Promise.allSettled(areas.map((saved) => fetchForecast(saved)));
+  app.comparison = { state: 'ready', forecasts: areas.map((saved, i) => ({ area: saved, forecast: results[i].value || null })) };
+  panel.render('saved');
 }
 function openSaved(saved) {
   if (Object.hasOwn(ACTIVITIES, saved.activity)) setActivity(saved.activity);
@@ -254,12 +273,12 @@ function drawRoute() {
   $('draw-undo').disabled = !points.length;
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing);
-  panel.render('route');
+  panel.render('route', 'along');
 }
 
-function setRoute(points, name = app.route.name) {
+function setRoute(points, name = app.route.name, keep = true) {
   Object.assign(app.route, { points, name, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' } });
-  store.set('route', points.length ? { points, name } : null);
+  if (keep) store.set('route', points.length ? { points, name } : null);
   drawRoute();
   elevationRequest?.abort();
   if (points.length > 1) loadElevationSoon();
@@ -293,6 +312,13 @@ function setDrawing(on) {
 }
 function undoPoint() {
   setRoute(app.route.points.slice(0, -1));
+}
+/** Research the smallest circle that holds the whole route. */
+function areaToRoute() {
+  const { center, radius } = routeCircle(app.route.points);
+  const km = RADII_KM.find((r) => r * 1000 >= radius);
+  if (!km) flash(`The route is wider than the largest area, so only its middle ${2 * RADII_KM.at(-1)} km is covered.`);
+  setArea(center, (km || RADII_KM.at(-1)) * 1000);
 }
 function clearRoute() {
   app.route.drawing = false;
@@ -358,7 +384,7 @@ function flash(message) {
 function toggleCategory(key) {
   app.categories[app.categories.has(key) ? 'delete' : 'add'](key);
   drawPlaces();
-  panel.render('places', 'glance');
+  panel.render('places', 'glance', 'along');
 }
 
 function setActivity(key) {
@@ -370,7 +396,7 @@ function setActivity(key) {
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
   drawPlaces();
-  panel.render('glance', 'outlook', 'conditions', 'places', 'drone', 'route');
+  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'along');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);
@@ -450,8 +476,10 @@ function buildControls() {
   });
   $('share').addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(location.href);
-      flash('Link to this view copied.');
+      const { points } = app.route;
+      const withRoute = points.length > 1 && points.length <= MAX_LINK_POINTS;
+      await navigator.clipboard.writeText(location.href + (withRoute ? `&p=${encodeURIComponent(encodeRoute(points))}` : ''));
+      flash(withRoute ? 'Link copied, with the route.' : points.length > 1 ? 'Link copied without the route, which is too long for a link. Export it as GPX instead.' : 'Link copied.');
     } catch {
       flash('Could not copy. The link is in the address bar.');
     }
@@ -509,7 +537,11 @@ zones.set(app.zones);
 [...app.layers].forEach((key) => setLayer(key, true));
 Object.keys(NATIONAL).forEach((key) => load(key));
 setArea(app.center);
-setRoute(app.route.points);
+if (sharedRoute.length) {
+  const own = app.route.points.length > 1;
+  setRoute(sharedRoute, null, !own);
+  if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
+} else setRoute(app.route.points);
 
 window.addEventListener('hashchange', () => location.reload());
 
@@ -517,7 +549,7 @@ let lastRefresh = Date.now();
 function refresh() {
   if (document.hidden || Date.now() - lastRefresh < REFRESH_MS) return;
   lastRefresh = Date.now();
-  ['stations', 'observations', 'traffic', 'forecast'].forEach((key) => load(key, { quiet: true }));
+  ['stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
 }
 setInterval(refresh, 30000);

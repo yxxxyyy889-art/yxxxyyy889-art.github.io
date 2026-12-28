@@ -188,22 +188,24 @@ export function createImageryLayer(map) {
 
 /** The researched area: a circle and a draggable centre. */
 export function createAreaLayer(map, onMove) {
-  const circle = L.circle([0, 0], { radius: 1, color: '#8bb8ff', weight: 2, dashArray: '6 5', fill: false, interactive: false });
+  // A white line under a blue one stays visible on light maps, dark maps and photos.
+  const ring = (color, weight, dashArray) => L.circle([0, 0], { radius: 1, color, weight, dashArray, fill: false, interactive: false });
+  const rings = [ring('#fff', 5), ring('#1f5fc4', 3, '8 6')];
   const handle = L.marker([0, 0], {
     draggable: true, zIndexOffset: 1000, title: 'Drag to move the area', alt: 'Centre of the area',
     icon: L.divIcon({ className: 'area-handle', iconSize: [22, 22] }),
   });
-  handle.on('drag', () => circle.setLatLng(handle.getLatLng()));
+  handle.on('drag', () => rings.forEach((circle) => circle.setLatLng(handle.getLatLng())));
   handle.on('dragend', () => {
     const { lat, lng } = handle.getLatLng().wrap();
     onMove({ lat, lon: lng });
   });
   return {
     set({ lat, lon }, radius) {
-      circle.setLatLng([lat, lon]).setRadius(radius).addTo(map);
+      rings.forEach((circle) => circle.setLatLng([lat, lon]).setRadius(radius).addTo(map));
       handle.setLatLng([lat, lon]).addTo(map);
     },
-    fit: () => map.fitBounds(circle.getBounds()),
+    fit: () => map.fitBounds(rings[0].getBounds()),
   };
 }
 

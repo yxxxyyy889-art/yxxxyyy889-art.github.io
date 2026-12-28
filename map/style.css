@@ -152,6 +152,7 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 .hours th, .hours td { padding: 4px 6px; border-bottom: 1px solid var(--border-inner); text-align: left; vertical-align: top; }
 .hours td:not(:last-child) { white-space: nowrap; }
 .hours thead th { position: sticky; top: 0; background: #20242d; }
+.top { font-weight: 700; background: rgba(110, 231, 160, 0.12); }
 .level-0 { color: var(--good); }
 .level-1 { color: var(--marginal); }
 .level-2 { color: var(--poor); }

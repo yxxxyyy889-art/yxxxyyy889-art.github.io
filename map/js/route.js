@@ -1,5 +1,5 @@
 // Route maths and GPX. No map code in here, so the tests can use it.
-import { distance, validPoint } from './util.js';
+import { distance, nearestOnSegment, validPoint } from './util.js';
 
 export const routeLength = (points) => points.slice(1).reduce((sum, point, i) => sum + distance(points[i], point), 0);
 
@@ -23,6 +23,74 @@ export function sampleRoute(points, count) {
     samples.push({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, at });
   }
   return samples;
+}
+
+/** Items within `reach` metres of the route, in the order you pass them: {...item, at, distance}. */
+export function alongRoute(points, items, reach) {
+  // Long recorded tracks have thousands of points; a few hundred are enough here.
+  const line = points.length > 400 ? sampleRoute(points, 400) : points;
+  const starts = [0];
+  for (let i = 1; i < line.length; i++) starts.push(starts[i - 1] + distance(line[i - 1], line[i]));
+  return items.flatMap((item) => {
+    let best = { distance: Infinity };
+    for (let i = 1; i < line.length; i++) {
+      const spot = nearestOnSegment(item, line[i - 1], line[i]);
+      if (spot.distance < best.distance) best = { distance: spot.distance, at: starts[i - 1] + (starts[i] - starts[i - 1]) * spot.t };
+    }
+    return best.distance <= reach ? [{ ...item, ...best }] : [];
+  }).sort((a, b) => a.at - b.at);
+}
+
+/** Middle of the route and the distance from there to its farthest point. */
+export function routeCircle(points) {
+  const lats = points.map((p) => p.lat);
+  const lons = points.map((p) => p.lon);
+  const [low, high] = [(list) => list.reduce((a, b) => Math.min(a, b)), (list) => list.reduce((a, b) => Math.max(a, b))];
+  const center = { lat: (low(lats) + high(lats)) / 2, lon: (low(lons) + high(lons)) / 2 };
+  return { center, radius: high(points.map((p) => distance(center, p))) };
+}
+
+/** Google's "encoded polyline" format: short enough to put a route in a link. */
+export function encodeRoute(points) {
+  let text = '';
+  let last = [0, 0];
+  for (const { lat, lon } of points) {
+    const next = [Math.round(lat * 1e5), Math.round(lon * 1e5)];
+    next.forEach((value, i) => {
+      const delta = value - last[i];
+      let bits = delta < 0 ? ~(delta << 1) : delta << 1;
+      for (; bits >= 0x20; bits >>>= 5) text += String.fromCharCode((0x20 | (bits & 0x1f)) + 63);
+      text += String.fromCharCode(bits + 63);
+    });
+    last = next;
+  }
+  return text;
+}
+
+/** Returns [] for text that is not an encoded route. */
+export function decodeRoute(text) {
+  const numbers = [];
+  let bits = 0;
+  let shift = 0;
+  for (const char of text) {
+    const code = char.charCodeAt(0) - 63;
+    if (code < 0 || code > 63 || shift > 30) return [];
+    bits |= (code & 0x1f) << shift;
+    shift += 5;
+    if (code >= 0x20) continue;
+    numbers.push(bits & 1 ? ~(bits >> 1) : bits >> 1);
+    bits = 0;
+    shift = 0;
+  }
+  const points = [];
+  let [lat, lon] = [0, 0];
+  for (let i = 0; i + 1 < numbers.length; i += 2) {
+    lat += numbers[i];
+    lon += numbers[i + 1];
+    if (!validPoint(lat / 1e5, lon / 1e5)) return [];
+    points.push({ lat: lat / 1e5, lon: lon / 1e5 });
+  }
+  return points.length > 1 ? points : [];
 }
 
 /** Metres up and down. Changes under `noise` are ignored, or every small error in the model would add up. */

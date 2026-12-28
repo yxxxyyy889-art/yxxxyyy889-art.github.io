@@ -1,8 +1,8 @@
 // One function per outside source: fetch, then normalise to plain objects with lat/lon.
 // The normalise* functions are pure and covered by the tests.
 import { PLACE_CATEGORIES } from './config.js';
-import { isDaylight } from './sun.js';
-import { fetchJson, fetchText, safeUrl, validPoint } from './util.js';
+import { isSunUp } from './sun.js';
+import { distance, fetchJson, fetchText, safeUrl, store, validPoint } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
 const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
@@ -169,7 +169,9 @@ const HOUR = 3600000;
 /** "2026-01-31T13:00" as the clock shows it at the place. */
 export const localText = (ms, offset) => new Date(ms + offset).toISOString().slice(0, 16);
 
-const withDaylight = (hours, point) => hours.map((hour) => ({ ...hour, isDay: isDaylight(hour.t + HOUR / 2, point) }));
+const withDaylight = (hours, point) => hours.map((hour) => ({
+  ...hour, isDay: isSunUp(hour.t + HOUR / 2, point), isDark: !isSunUp(hour.t + HOUR / 2, point, -9),
+}));
 
 export function normalizeForecast(data, point) {
   const offset = (data.utc_offset_seconds || 0) * 1000;
@@ -241,6 +243,15 @@ export async function fetchTemperatures(points, signal) {
   return points.map((point, i) => ({ ...point, temp: data[i]?.current?.temperature_2m }));
 }
 
+// --- Geomagnetic activity -----------------------------------------------------------------------
+
+/** NOAA's Kp index in three-hour steps, about a week back and three days ahead: [{t, kp}]. */
+export const normalizeKp = (data) => data
+  .map((row) => ({ t: Date.parse(`${row.time_tag}Z`), kp: Number(row.kp) }))
+  .filter((row) => Number.isFinite(row.t) && Number.isFinite(row.kp));
+
+export const fetchKp = async () => normalizeKp(await fetchJson('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json'));
+
 // --- OpenStreetMap places and airfields ---------------------------------------------------------
 
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -288,18 +299,41 @@ export function normalizePlaces(data) {
   return { places, airfields, truncated: places.length - parking >= PLACE_CAP || parking >= PARKING_CAP };
 }
 
+/**
+ * The place servers are free and shared, and lock out anyone who keeps asking. So: remember recent
+ * answers, and leave a server alone for as long as it is busy (504) or has had enough of us (429).
+ */
+const recentPlaces = [];
+const WAIT_MS = { 429: 30 * 60000, 504: 60000 };
+
 export async function fetchPlaces(center, radius, signal) {
+  // An answer for a bigger circle around this one will do, unless it was cut short.
+  const reach = (r) => Math.max(r, AIRFIELD_RADIUS);
+  const known = recentPlaces.find((r) => {
+    const shift = distance(r.center, center);
+    return r.data.truncated ? r.radius === radius && shift < 1 : shift + radius <= r.radius && shift + reach(radius) <= reach(r.radius);
+  });
+  if (known) return known.data;
+
   const body = new URLSearchParams({ data: placesQuery(center, radius) });
+  const pauses = store.get('pauses', {});
   let lastError;
   for (const url of OVERPASS) {
+    if (pauses[url] > Date.now()) continue;
     try {
-      return normalizePlaces(await fetchJson(url, { method: 'POST', body, signal, timeout: 40000 }));
+      const data = normalizePlaces(await fetchJson(url, { method: 'POST', body, signal, timeout: 40000 }));
+      recentPlaces.unshift({ center, radius, data });
+      recentPlaces.length = Math.min(recentPlaces.length, 10);
+      return data;
     } catch (error) {
       if (signal?.aborted) throw error;
       lastError = error;
+      if (WAIT_MS[error.status]) store.set('pauses', { ...store.get('pauses', {}), [url]: Date.now() + WAIT_MS[error.status] });
     }
   }
-  throw lastError;
+  const minutes = Math.ceil((Math.min(...OVERPASS.map((url) => store.get('pauses', {})[url] || 0)) - Date.now()) / 60000);
+  if (minutes > 0) throw new Error(`the place servers are busy and ask for a pause of ${minutes} min`);
+  throw lastError || new Error('the place servers are busy');
 }
 
 // --- OpenAerialMap: openly licensed drone and other aerial imagery --------------------------------

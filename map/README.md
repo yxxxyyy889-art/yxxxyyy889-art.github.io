@@ -8,6 +8,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Forecast, temperature grid, elevation | Open-Meteo | World |
 | Weather stations, rain radar, backup forecast | Finnish Meteorological Institute | Finland |
 | Places, airfields | OpenStreetMap (Overpass) | World |
+| Kp index | NOAA | World |
 | Open drone and aerial imagery | OpenAerialMap, saved in `data/imagery.json` | Finland |
 | Drone zones | A GeoJSON or ED-269 file the user imports | The file |
 
@@ -16,6 +17,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`
 - Route maths and GPX: `js/route.js`
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
+- The place servers lock out heavy users, so `fetchPlaces` remembers answers and waits when told to
 - Tests: `node --test map/tests/*.mjs`
 - Try it locally: `python3 -m http.server` in the repository root, then open `/map/`
 

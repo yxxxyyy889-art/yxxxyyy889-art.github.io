@@ -38,8 +38,36 @@ export function assessHour(hour, limits) {
   if (limits.visibility != null && has('visibility', 'visibility') && hour.visibility < limits.visibility) {
     flag(2, `visibility ${(hour.visibility / 1000).toFixed(1)} km`);
   }
+  if (limits.cloud != null && has('cloud', 'cloud')) {
+    if (hour.cloud > limits.cloud) flag(2, `${Math.round(hour.cloud)} % cloud`);
+    else if (hour.cloud > limits.cloud * 0.6) flag(1, `${Math.round(hour.cloud)} % cloud`);
+  }
+  // Kp is forecast for three days only, so a missing value says nothing about the hour.
+  if (limits.kp != null && hour.kp > limits.kp) flag(2, `Kp ${hour.kp.toFixed(0)} can disturb GPS`);
+  if (limits.aurora && has('kp', 'Kp')) {
+    if (hour.kp < hour.kpNeeded - 1) flag(2, `Kp ${hour.kp.toFixed(0)}, needs about ${hour.kpNeeded.toFixed(0)}`);
+    else if (hour.kp < hour.kpNeeded) flag(1, `Kp ${hour.kp.toFixed(0)}, needs about ${hour.kpNeeded.toFixed(0)}`);
+  }
+  if (limits.dark && !hour.isDark) flag(2, 'not dark');
   if (limits.daylight && !hour.isDay) flag(limits.daylight === 'required' ? 2 : 1, 'dark');
   return { level, reasons };
+}
+
+/**
+ * Kp at which the northern lights reach overhead here. Rule of thumb: Kp 0 reaches 66 degrees of
+ * magnetic latitude, and every step brings them 2 degrees further south.
+ */
+export function kpNeeded({ lat, lon }) {
+  const rad = Math.PI / 180;
+  const pole = { lat: 80.8, lon: -72.8 };
+  const magnetic = Math.asin(Math.sin(lat * rad) * Math.sin(pole.lat * rad) + Math.cos(lat * rad) * Math.cos(pole.lat * rad) * Math.cos((lon - pole.lon) * rad)) / rad;
+  return Math.max(0, Math.min(9, (66 - Math.abs(magnetic)) / 2));
+}
+
+/** Adds the Kp value of each hour's three-hour step, where there is one. */
+export function addKp(hours, steps, point) {
+  const needed = kpNeeded(point);
+  return hours.map((hour) => ({ ...hour, kpNeeded: needed, kp: steps?.find((step) => hour.t >= step.t && hour.t < step.t + 3 * 3600000)?.kp ?? null }));
 }
 
 /** Longest run of good hours as {start, end} indexes (inclusive), or null. */
@@ -82,6 +110,10 @@ export function describeLimits(limits) {
   if (limits.wind120 != null) parts.push(`wind at 120 m up to ${limits.wind120} m/s`);
   if (limits.rain != null) parts.push(limits.rain ? `rain or snow up to ${limits.rain} mm/h` : 'no rain or snow');
   if (limits.visibility != null) parts.push(`visibility over ${limits.visibility / 1000} km`);
+  if (limits.cloud != null) parts.push(`cloud up to ${limits.cloud} %`);
+  if (limits.kp != null) parts.push(`Kp up to ${limits.kp}`);
+  if (limits.aurora) parts.push('Kp high enough for this latitude');
+  if (limits.dark) parts.push('dark');
   if (limits.daylight) parts.push(`daylight ${limits.daylight}`);
   return parts.join(', ');
 }

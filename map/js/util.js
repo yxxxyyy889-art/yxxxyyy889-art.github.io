@@ -33,6 +33,16 @@ export function distance(a, b) {
   return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** The spot on the line a-b nearest to `point`: how far away, and how far along (0 to 1). Flat-plane maths. */
+export function nearestOnSegment(point, a, b) {
+  const kx = Math.cos(point.lat * Math.PI / 180);
+  const ax = (a.lon - point.lon) * kx, ay = a.lat - point.lat;
+  const dx = (b.lon - a.lon) * kx, dy = b.lat - a.lat;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length)) : 0;
+  return { t, distance: distance(point, { lon: a.lon + (b.lon - a.lon) * t, lat: a.lat + (b.lat - a.lat) * t }) };
+}
+
 /** Items inside the circle, nearest first, each with a `distance` in metres. */
 export function within(items, center, radius) {
   return items
@@ -77,8 +87,10 @@ async function request(url, read, { signal, timeout = 30000, ...options } = {}) 
   const limit = AbortSignal.timeout(timeout);
   try {
     const response = await fetch(url, { ...options, signal: signal ? AbortSignal.any([signal, limit]) : limit });
-    if (response.status === 429) throw new Error('the service is over its request limit for now');
-    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    if (!response.ok) {
+      const message = response.status === 429 ? 'the service is over its request limit for now' : `the server answered ${response.status}`;
+      throw Object.assign(new Error(message), { status: response.status });
+    }
     return await response[read]();
   } catch (error) {
     if (signal?.aborted) throw signal.reason;

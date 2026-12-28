@@ -80,6 +80,7 @@ export const PLACE_CATEGORIES = {
 /**
  * What each activity shows and which hourly conditions suit it. speed (km/h on flat ground) is for route times.
  * limits: temp [min, max] °C, wind/gust/wind120 max m/s, rain max mm/h, visibility min m,
+ * cloud max %, kp max, aurora (Kp must reach this latitude), dark,
  * daylight 'preferred' (dark hours are marginal) or 'required' (dark hours are poor).
  * These are rules of thumb, shown to the user next to the result. Edit freely.
  */
@@ -90,7 +91,8 @@ export const ACTIVITIES = {
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [18, 35], wind: 8, gust: 14, rain: 0.2, daylight: 'preferred' } },
   skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes'], speed: 8, limits: { temp: [-18, 1], wind: 10, gust: 16, rain: 1 } },
   photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-20, 32], wind: 8, gust: 14, rain: 0.1, visibility: 5000, daylight: 'preferred' } },
-  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [0, 35], wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, daylight: 'required' } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [0, 35], wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, kp: 5, daylight: 'required' } },
+  aurora: { label: 'Northern lights', places: ['view', 'shelter', 'fire', 'parking'], overlays: [], limits: { cloud: 40, aurora: true, dark: true } },
 };
 
 export const STATION_METRICS = {

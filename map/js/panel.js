@@ -1,14 +1,15 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
 import { ACTIVITIES, DEFAULT_SPEED, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
-import { LEVELS, assessHour, bestWindow, describeLimits, summarizeDays } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
 import { renderProfile } from './profile.js';
-import { climb, formatHours, routeLength, travelHours } from './route.js';
+import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
 import { el, formatDistance, formatTemp, formatTime, formatWind, within } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const LIST_LIMIT = 12;
+const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const outside = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -23,8 +24,8 @@ const LAYOUT = {
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['measured', 'Measured nearby']],
   roads: [['cameras', 'Road cameras'], ['traffic', 'Traffic notices']],
   places: [['places', 'Places in the area']],
-  drone: [['drone', 'Before you fly'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route']],
+  drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
+  plan: [['route', 'Route'], ['along', 'Along the route']],
 };
 
 export function createPanel(app) {
@@ -51,6 +52,7 @@ export function createPanel(app) {
   let selectedDay = null;
   const near = (list, radius = app.radius) => within(list, app.center, radius);
   const limits = () => ACTIVITIES[app.activity].limits;
+  const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(forecast.hours, app.sources.kp.data, point);
   const stations = () => ['stations', 'observations'].flatMap((key) => app.sources[key].data || []);
   const imagesHere = () => app.sources.imagery.data.images.filter((image) => distanceToOutline(app.center, image.outline) <= app.radius);
   const airfieldRadius = () => Math.max(app.radius, AIRFIELD_RADIUS);
@@ -84,7 +86,7 @@ export function createPanel(app) {
         return [formatTemp(now.temp), `wind ${formatWind(now.wind)}`];
       }),
       card('forecast', 'weather', `Best for ${ACTIVITIES[app.activity].label.toLowerCase()}`, () => {
-        const { hours } = app.sources.forecast.data;
+        const hours = allHours();
         const best = bestText(hours.slice(0, 24), hours);
         return best ? [best, 'next 24 hours'] : ['No good time', 'in the next 24 hours'];
       }),
@@ -104,7 +106,30 @@ export function createPanel(app) {
       app.saved.length > 0 && el('ul', { class: 'rows' }, app.saved.map((area, i) => el('li', { class: 'split' },
         linkButton(area.name, () => app.openSaved(area)),
         el('span', { class: 'dim' }, `${ACTIVITIES[area.activity]?.label || ''}, ${area.radius / 1000} km`),
-        button('Delete', () => app.deleteSaved(i), { 'aria-label': `Delete ${area.name}` })))));
+        button('Delete', () => app.deleteSaved(i), { 'aria-label': `Delete ${area.name}` })))),
+      app.saved.length > 1 && comparison());
+  }
+
+  /** Good hours per day in every saved area, for the chosen activity. */
+  function comparison() {
+    const { state, forecasts } = app.comparison;
+    if (state === 'idle') return button('Compare their weather', () => app.compareSaved());
+    if (state === 'loading') return hint('Loading the forecasts…');
+    const rows = forecasts.map(({ area, forecast }) => ({ area, days: forecast && summarizeDays(allHours(forecast, area), limits()) }));
+    const dates = [...new Set(rows.flatMap((r) => (r.days || []).map((day) => day.date)))].sort().slice(0, 7);
+    const most = (date) => Math.max(...rows.map((r) => r.days?.find((day) => day.date === date)?.good ?? 0));
+    return [
+      el('h3', {}, `Good hours for ${ACTIVITIES[app.activity].label.toLowerCase()}`),
+      dates.length > 0 && el('div', { class: 'hours' }, el('table', {},
+        el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Area'), dates.map((date) => el('th', { scope: 'col' }, new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }))))),
+        el('tbody', {}, rows.map(({ area, days }) => el('tr', {}, el('th', { scope: 'row' }, area.name),
+          days ? dates.map((date) => {
+            const good = days.find((day) => day.date === date)?.good;
+            return el('td', { class: good > 0 && good === most(date) ? 'level-0 top' : null }, good == null ? '–' : String(good));
+          }) : el('td', { colspan: String(dates.length) }, 'did not load')))))),
+      hint('The best area of each day is highlighted. Today counts only the hours that are left.'),
+      button('Update', () => app.compareSaved()),
+    ];
   }
 
   function elsewhere() {
@@ -117,7 +142,7 @@ export function createPanel(app) {
   function outlook() {
     const wait = pending('forecast');
     if (wait) return bodies.outlook('', wait);
-    const { hours } = app.sources.forecast.data;
+    const hours = allHours();
     const days = summarizeDays(hours, limits());
     if (selectedDay && !days.some((day) => day.date === selectedDay)) selectedDay = null;
     const pick = (date) => {
@@ -138,7 +163,8 @@ export function createPanel(app) {
   function conditions() {
     const wait = pending('forecast');
     if (wait) return bodies.conditions('', wait);
-    const { hours: all, now, source, timezone } = app.sources.forecast.data;
+    const { now, source, timezone } = app.sources.forecast.data;
+    const all = allHours();
     const { label } = ACTIVITIES[app.activity];
     const hours = selectedDay ? all.filter((hour) => hour.time.startsWith(selectedDay)) : all.slice(0, 24);
     const best = bestText(hours, all);
@@ -265,6 +291,22 @@ export function createPanel(app) {
       el('div', { class: 'actions' }, file, button('Import zone file', () => file.click()), app.zones.length > 0 && button('Remove zones', () => app.clearZones())));
   }
 
+  function space() {
+    const wait = pending('kp');
+    if (wait) return bodies.space('', wait);
+    const steps = app.sources.kp.data;
+    const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
+    const coming = steps.filter((step) => step.t + 3 * 3600000 > Date.now() && step.t < Date.now() + 24 * 3600000);
+    if (!now || !coming.length) return bodies.space('', hint('No current value available.'));
+    const peak = coming.reduce((a, b) => (b.kp > a.kp ? b : a));
+    const needed = kpNeeded(app.center);
+    const limit = ACTIVITIES.drone.limits.kp;
+    return bodies.space(`Kp ${now.kp.toFixed(1)}`,
+      el('p', {}, `Kp ${now.kp.toFixed(1)} now, up to ${peak.kp.toFixed(1)} in the next 24 hours (${formatTime(peak.t)}). ${peak.kp > limit ? 'GPS and compass can be unreliable at the peak.' : 'GPS should work normally.'}`),
+      hint(`Northern lights need about Kp ${needed.toFixed(0)} here. `, 'Source: ', outside('https://www.swpc.noaa.gov/products/planetary-k-index', 'NOAA'), '.'),
+      app.activity !== 'aurora' && button('Check the sky for northern lights', () => { app.setActivity('aurora'); app.openTab('weather'); }));
+  }
+
   function imagery() {
     const wait = pending('imagery');
     if (wait) return bodies.imagery('', wait);
@@ -306,11 +348,30 @@ export function createPanel(app) {
       problem, actions);
   }
 
-  const renderers = { glance, saved, elsewhere, outlook, conditions, sun, measured, cameras, traffic, places, drone, imagery, route };
+  function along() {
+    const { points } = app.route;
+    if (points.length < 2) return bodies.along('', hint('Draw or import a route to see the places and cameras on the way.'));
+    const items = [
+      ...(app.sources.places.data?.places || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, label: PLACE_CATEGORIES[p.category].label, open: () => app.showPlace(p) })),
+      ...(app.sources.cameras.data || []).map((c) => ({ ...c, label: 'Road camera', open: () => app.openCamera(c) })),
+    ];
+    const found = alongRoute(points, items, ROUTE_REACH);
+    const covered = points.every((p) => near([p]).length);
+    return bodies.along(String(found.length),
+      !covered && el('div', {}, hint('Part of the route is outside the researched area, so places there are missing.'), el('p', {}, button('Move the area to the route', () => app.areaToRoute()))),
+      pending('places'),
+      found.length
+        ? el('ul', { class: 'rows' }, found.slice(0, LIST_LIMIT * 3).map((item) => row(linkButton(item.name || item.label, item.open),
+          `at ${formatDistance(item.at)}${item.name ? `, ${item.label}` : ''}, ${formatDistance(item.distance)} off the route`)))
+        : hint(`Nothing within ${ROUTE_REACH} m of the route.`),
+      found.length > LIST_LIMIT * 3 && hint(`${found.length - LIST_LIMIT * 3} more further on.`));
+  }
+
+  const renderers = { glance, saved, elsewhere, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along };
   /** Which sections show which source. */
   const uses = {
-    forecast: ['glance', 'outlook', 'conditions', 'sun'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras'],
-    places: ['glance', 'places', 'drone'], imagery: ['imagery'], traffic: ['glance', 'traffic'],
+    forecast: ['glance', 'outlook', 'conditions', 'sun'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space'],
+    places: ['glance', 'places', 'drone', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'],
   };
   return {
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),

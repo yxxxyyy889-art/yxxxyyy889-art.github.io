@@ -24,7 +24,8 @@ export function sunTimes(ms, { lat, lon }, altitude = -0.833) {
   return { rise: toMs(-half), set: toMs(half) };
 }
 
-export function isDaylight(ms, point) {
-  const { always, rise, set } = sunTimes(ms, point);
+/** Is the sun higher than `altitude` degrees? The default is sunrise and sunset. */
+export function isSunUp(ms, point, altitude) {
+  const { always, rise, set } = sunTimes(ms, point, altitude);
   return always ? always === 'up' : ms >= rise && ms < set;
 }
