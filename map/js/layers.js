@@ -445,8 +445,10 @@ export function createRouteLayer(map, onMove) {
   const line = L.polyline([], { color: '#ff5fa2', weight: 4, interactive: false }).addTo(map);
   const handles = L.layerGroup().addTo(map);
   const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#ff5fa2', fillOpacity: 1, interactive: false });
+  const marked = L.layerGroup().addTo(map);
   return {
     set(stops) {
+      marked.clearLayers();
       line.setLatLngs(flatten(stops));
       handles.clearLayers();
       cursor.remove();
@@ -464,6 +466,11 @@ export function createRouteLayer(map, onMove) {
         });
         handles.addLayer(handle);
       });
+    },
+    /** Marks parts of the route: lines of points, in one colour. */
+    mark(lines, color) {
+      marked.clearLayers();
+      for (const [weight, shade] of [[10, '#fff'], [6, color]]) marked.addLayer(L.polyline(lines, { color: shade, weight, interactive: false }));
     },
     showPoint(point) {
       if (point) cursor.setLatLng(point).addTo(map);

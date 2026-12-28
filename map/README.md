@@ -17,6 +17,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |
 | Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
+| Underfoot and lighting on a route | OpenStreetMap from the same servers, only the ways next to the route; read in the browser by `js/journey.js` | World |
+| Weather on the way | The same three forecast sources, read at up to five places on the route | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
 | Place search and names | Nominatim, then Photon | World |
 | News | GDELT, with links to news searches | World |
@@ -42,6 +44,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Rain radar timeline: `js/radar.js`
 - Team: `js/net.js` (PeerJS connections), `js/secret.js` (encryption), `js/team.js` (who is here), `js/log.js` (what is shared), `js/teamwork.js` and `js/team-panel.js` (the app's side)
 - Route maths and GPX: `js/route.js`
+- What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
 - The place servers lock out heavy users, so `fetchPlaces` remembers answers and waits when told to
 - Tests: `node --test map/tests/*.mjs`

@@ -1,5 +1,6 @@
 // One function per outside source: fetch, then normalise to plain objects with lat/lon.
 // The normalise* functions are pure and covered by the tests.
+import { groundFromPostpass, groundQuery, groundSql } from './journey.js';
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
@@ -166,7 +167,7 @@ export async function fetchObservations() {
 
 const HOURLY = {
   temp: 'temperature_2m', rain: 'precipitation', rainChance: 'precipitation_probability', wind: 'wind_speed_10m',
-  gust: 'wind_gusts_10m', wind120: 'wind_speed_120m', cloud: 'cloud_cover', visibility: 'visibility',
+  gust: 'wind_gusts_10m', wind120: 'wind_speed_120m', cloud: 'cloud_cover', visibility: 'visibility', from: 'wind_direction_10m',
 };
 const METEO = 'https://api.open-meteo.com/v1/forecast';
 const HOUR = 3600000;
@@ -192,7 +193,7 @@ export function normalizeForecast(data, point) {
   };
 }
 
-const FMI_HOURLY = { Temperature: 'temp', WindSpeedMS: 'wind', HourlyMaximumGust: 'gust', Precipitation1h: 'rain', PoP: 'rainChance', TotalCloudCover: 'cloud', Visibility: 'visibility' };
+const FMI_HOURLY = { Temperature: 'temp', WindSpeedMS: 'wind', HourlyMaximumGust: 'gust', Precipitation1h: 'rain', PoP: 'rainChance', TotalCloudCover: 'cloud', Visibility: 'visibility', WindDirection: 'from' };
 
 export function normalizeFmiForecast(xml, point) {
   const rows = parseCoverage(xml, FMI_HOURLY).filter((row) => row.temp != null);
@@ -233,7 +234,7 @@ export function normalizeMetForecast(data, point) {
     const next = step.data.next_1_hours.details;
     const t = Date.parse(step.time);
     return {
-      time: localText(t, offset), t, temp: now.air_temperature ?? null, wind: now.wind_speed ?? null, gust: now.wind_speed_of_gust ?? null, cloud: now.cloud_area_fraction ?? null,
+      time: localText(t, offset), t, temp: now.air_temperature ?? null, wind: now.wind_speed ?? null, from: now.wind_from_direction ?? null, gust: now.wind_speed_of_gust ?? null, cloud: now.cloud_area_fraction ?? null,
       rain: next.precipitation_amount ?? null, rainChance: next.probability_of_precipitation == null ? null : Math.round(next.probability_of_precipitation), wind120: null, visibility: null,
     };
   });
@@ -400,6 +401,11 @@ const ask = async (url, body, signal) => fetchJson(url, { method: 'POST', body: 
 export const fetchWays = (box, signal) => firstOf([
   async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box) }, signal)),
   async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, signal)),
+], signal);
+/** The paths and roads that a route follows or touches, with what they are made of. */
+export const fetchGround = (points, signal) => firstOf([
+  async () => groundFromPostpass(await ask(POSTPASS, { 'options[geojson]': 'false', data: groundSql(points) }, signal)),
+  async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: groundQuery(points) }, signal)),
 ], signal);
 
 /**

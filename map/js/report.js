@@ -10,7 +10,7 @@ import { direction, distance, el, formatDay, formatDistance, formatTemp, formatT
 
 const PAGE_WIDTH = 703; // A4 with 12 mm margins, in CSS pixels
 const PARTS = { weather: 'Weather', places: 'Places', articles: 'Wikipedia', traffic: 'Traffic', route: 'Route', notes: 'Notes' };
-const SOURCES = { weather: ['air', 'ice'], articles: ['articles'] };
+const SOURCES = { route: ['journey'], weather: ['air', 'ice'], articles: ['articles'] };
 const PER_KIND = 4;
 
 /** Degrees, and in Finland also the ETRS-TM35FIN metres that its paper maps use. */
@@ -80,7 +80,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
       if (points.length < 2) return null;
       const slopes = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)) : null;
       return part(`Route${name ? `: ${name}` : ''}`, el('p', {}, `${formatDistance(routeLength(points))}${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}. ${facts().lines.find((line) => line.startsWith('Route'))?.replace(/^.*?, about/, 'About') || ''}`),
-        list([['Start', points[0]], ['End', points.at(-1)]].map(([label, point]) => `${label}: ${coordinates(point)}`)));
+        list([...facts().lines.filter((line) => /^(Underfoot|On the way):/.test(line)), ...[['Start', points[0]], ['End', points.at(-1)]].map(([label, point]) => `${label}: ${coordinates(point)}`)]));
     },
     notes() {
       const found = app.allNotes().map((note) => ({ ...note, away: distance(app.center, note) })).filter((note) => note.away <= app.radius * 1.5).sort((a, b) => a.away - b.away);

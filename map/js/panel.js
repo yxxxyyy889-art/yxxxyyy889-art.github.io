@@ -2,6 +2,7 @@
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
+import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
 import { renderProfile } from './profile.js';
 import { noteOwner } from './share.js';
@@ -29,12 +30,12 @@ export const LAYOUT = {
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['notes', 'Notes'], ['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
+  plan: [['notes', 'Notes'], ['route', 'Route'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
 /** Tabs with so many sections that they get a row of links to them. */
-const JUMP_TABS = ['weather', 'roads', 'news'];
+const JUMP_TABS = ['weather', 'roads', 'news', 'plan'];
 
 export function createPanel(app) {
   const bodies = {};
@@ -453,7 +454,7 @@ export function createPanel(app) {
     if (points.length > 1) {
       const metres = routeLength(points);
       const up = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)).up : 0;
-      lines.push(`Route${name ? ` "${name}"` : ''}: ${formatDistance(metres)}, about ${formatHours(travelHours(metres, up, ACTIVITIES[app.activity].speed || DEFAULT_SPEED))}`);
+      lines.push(`Route${name ? ` "${name}"` : ''}: ${formatDistance(metres)}, about ${formatHours(travelHours(metres, up, ACTIVITIES[app.activity].speed || DEFAULT_SPEED))}`, ...journey.lines());
     }
     if (app.sources.forecast.state === 'ready') {
       const all = allHours();
@@ -478,7 +479,8 @@ export function createPanel(app) {
 
   const renderers = { glance, offline, about, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside });
-  Object.assign(renderers, more.renderers);
+  const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
+  Object.assign(renderers, more.renderers, journey.renderers);
   /** Which sections show which source. */
   const uses = {
     forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary'],

@@ -17,11 +17,12 @@ import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
 import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
+import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
 import { createShareDialog } from './share-dialog.js';
-import { fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace } from './sources.js';
+import { fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace, fetchGround } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
@@ -108,7 +109,7 @@ const app = {
   loadPosts,
   placeName: null,
   follow: store.get('follow', true),
-  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...storedRoute() },
+  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
@@ -122,6 +123,8 @@ const app = {
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
+  loadJourney, showSurface,
+  setRouteStart(start) { app.route.start = start; panel.render('onway', 'summary'); },
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
   allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.linkNotes.map((note) => ({ ...note, shared: false, fromLink: true })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
   editNote, showNote, exportNotes, exportData, importData, sendArea, inviteLink, copyInvite, takeRoute,
@@ -363,6 +366,7 @@ function wake() {
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
   }
+  wakeJourney();
 }
 async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
@@ -653,7 +657,7 @@ function drawRoute() {
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
   creditPaths(app.route.stops.some(({ leg }) => leg?.length));
-  panel.render('route', 'along', 'summary');
+  panel.render('route', 'underfoot', 'onway', 'along', 'summary');
   teamPanel.routes();
 }
 
@@ -662,11 +666,12 @@ const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points
 
 function setStops(stops, name = app.route.name, keep = true, straight = null) {
   const points = flatten(stops);
-  Object.assign(app.route, { points, stops, name, straight, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' } });
+  Object.assign(app.route, { points, stops, name, straight, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' } });
+  Object.values(journeyRequests).forEach((request) => request.abort());
   if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops) } : null);
   drawRoute();
   elevationRequest?.abort();
-  if (points.length > 1) loadElevationSoon();
+  if (points.length > 1) { loadElevationSoon(); wakeSoon(); }
 }
 
 // Steps whose path is being looked for. A step is drawn straight until its path is known.
@@ -726,7 +731,50 @@ async function loadElevation() {
     if (signal.aborted) return;
     app.route.elevation = { state: 'error', error: error.message };
   }
-  panel.render('route', 'summary');
+  panel.render('route', 'onway', 'summary');
+  report.draw();
+}
+
+// What is underfoot and the weather on the way. Read only while somebody looks at them.
+const journeyRequests = {};
+const JOURNEY = {
+  async ground(points, signal) {
+    if (routeLength(points) > MAX_GROUND) throw new Error(`the route is longer than ${MAX_GROUND / 1000} km`);
+    return { data: readGround(points, await fetchGround(points, signal)) };
+  },
+  ahead: async (points, signal) => ({ places: await Promise.all(forecastSpots(points).map(async (spot) => ({ at: spot.at, forecast: await fetchForecast(spot, signal) }))) }),
+};
+async function loadJourney(key) {
+  journeyRequests[key]?.abort();
+  const { signal } = journeyRequests[key] = new AbortController();
+  const show = (state) => {
+    if (signal.aborted) return;
+    app.route[key] = { time: Date.now(), ...state };
+    if (key === 'ground' && state.state === 'ready') creditPaths(true);
+    panel.render('underfoot', 'onway', 'summary');
+    report.draw();
+  };
+  show({ state: 'loading' });
+  try {
+    show({ state: 'ready', ...await JOURNEY[key](app.route.points, signal) });
+  } catch (error) {
+    show({ state: 'error', error: error.message });
+  }
+}
+function wakeJourney() {
+  if (app.route.points.length < 2 || seeking.size || !(tabOpen('plan') || report.wants('journey'))) return;
+  if (app.route.ground.state === 'idle') loadJourney('ground');
+  const { state, time } = app.route.ahead;
+  if (state === 'idle' || (state === 'ready' && Date.now() - time > 3600 * SECOND)) loadJourney('ahead');
+}
+const wakeSoon = debounce(() => wake(), 900);
+/** Shows where the route has one kind of surface. */
+function showSurface(key) {
+  const { ground } = app.route;
+  ground.shown = key;
+  routeLayer.mark(key ? ground.data.pieces[key] : [], key ? SURFACES[key].color : '');
+  if (key) { showMapOnPhone(); routeLayer.fit(); }
+  panel.render('underfoot');
 }
 const loadElevationSoon = debounce(() => loadElevation(), 900);
 
@@ -954,7 +1002,7 @@ function setActivity(key) {
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
   drawPlaces();
-  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'along', 'summary');
+  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'onway', 'along', 'summary');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);
