@@ -1,61 +1,32 @@
-// Sticks, keys and mouse. The sticks work like those in xrscanner: a finger
-// that comes down on the middle, stays about there and goes up again soon was
-// a tap, and until that is clear the stick does nothing.
-const QUICK = 300
-const FIRE = .78, CEASE = .64
+// One stick to aim and walk, buttons for the rest, and keys and mouse on a PC.
+const AIM = .12, WALK = .45
 
 export class Input {
   constructor(hud) {
     this.move = { x: 0, y: 0 }
     this.aim = null
-    this.stickFire = this.mouseFire = false
+    this.padFire = this.mouseFire = false
     this.keys = new Set()
     this.mouse = null
     this.on = {}
-    this.last = { x: 0, at: -1e9 }
-    this.sticks = [
-      this.stick(hud.querySelector('#move'), {
-        moved: (x, y) => { this.move = { x, y }; if (Math.abs(x) > .3) this.last = { x: Math.sign(x), at: performance.now() } },
-        up: () => { this.move = { x: 0, y: 0 } },
-        tap: () => this.on.jump?.()
-      }),
-      this.aimStick = this.stick(hud.querySelector('#aim'), {
-        moved: (x, y, m) => {
-          if (m < .12) return
-          this.aim = Math.atan2(y, x)
-          this.firing(m > (this.stickFire ? CEASE : FIRE))
-        },
-        up: () => this.firing(false),
-        tap: () => this.on.rope?.()
-      })
+    this.pads = [
+      this.stick(hud.querySelector('#stick')),
+      this.button(hud.querySelector('#shoot'), () => { this.padFire = true }, () => { this.padFire = false }),
+      this.button(hud.querySelector('#weapon'), () => this.on.next?.(1)),
+      this.button(hud.querySelector('#rope'), () => this.on.rope?.()),
+      this.button(hud.querySelector('#jump'), () => this.on.jump?.())
     ]
     this.listen()
   }
 
-  firing(yes) {
-    this.stickFire = yes
-    this.aimStick.el.classList.toggle('firing', yes)
-  }
-
-  stick(el, act) {
-    const knob = el.querySelector('.knob')
-    let id = null, tap = null
-    const follow = e => {
-      const box = el.getBoundingClientRect(), travel = (box.width - knob.offsetWidth) / 2 - 3
-      const x = e.clientX - box.left - box.width / 2, y = e.clientY - box.top - box.height / 2, far = Math.hypot(x, y)
-      if (tap) {
-        if (Math.hypot(x - tap.x, y - tap.y) < .26 * travel) return
-        tap = null
-      }
-      const m = Math.min(1, Math.max(0, (far / travel - .1) / .9)), ux = far ? x / far : 0, uy = far ? y / far : 0
-      knob.style.transform = `translate(${ux * m * travel}px,${uy * m * travel}px)`
-      act.moved(ux * m, uy * m, m)
-    }
+  // Follows one finger from where it comes down until it goes up again,
+  // wherever it goes meanwhile. The return value lets go of it.
+  hold(el, { down, moved, up }) {
+    let id = null
     const free = () => {
-      id = tap = null
+      id = null
       el.classList.remove('held')
-      knob.style.transform = ''
-      act.up()
+      up?.()
     }
     el.addEventListener('pointerdown', e => {
       e.preventDefault()
@@ -63,22 +34,33 @@ export class Input {
       id = e.pointerId
       try { el.setPointerCapture(id) } catch { }
       el.classList.add('held')
-      const box = el.getBoundingClientRect(), travel = (box.width - knob.offsetWidth) / 2 - 3
-      const x = e.clientX - box.left - box.width / 2, y = e.clientY - box.top - box.height / 2
-      if (Math.hypot(x, y) < .45 * travel) tap = { x, y, at: performance.now() }
-      follow(e)
+      down(e)
     })
-    el.addEventListener('pointermove', e => { if (e.pointerId === id) follow(e) })
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, e => {
-      if (e.pointerId !== id) return
-      const tapped = tap && type === 'pointerup' && performance.now() - tap.at < QUICK
-      free()
-      if (!tapped) return
-      knob.animate?.([{ scale: .8 }, { scale: 1.3 }, { scale: 1 }], { duration: 240, easing: 'ease-out' })
-      act.tap()
-    })
+    if (moved) el.addEventListener('pointermove', e => { if (e.pointerId === id) moved(e) })
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, e => { if (e.pointerId === id) free() })
     el.addEventListener('contextmenu', e => e.preventDefault())
-    return { el, free }
+    return free
+  }
+
+  button(el, down, up) { return this.hold(el, { down, up }) }
+
+  stick(el) {
+    const knob = el.querySelector('.knob')
+    const follow = e => {
+      const box = el.getBoundingClientRect(), travel = (box.width - knob.offsetWidth) / 2 - 3
+      const x = e.clientX - box.left - box.width / 2, y = e.clientY - box.top - box.height / 2, far = Math.hypot(x, y)
+      const m = Math.min(1, far / travel), ux = far ? x / far : 0, uy = far ? y / far : 0
+      knob.style.transform = `translate(${ux * m * travel}px,${uy * m * travel}px)`
+      if (m > AIM) this.aim = Math.atan2(uy, ux)
+      // A light push only aims. Nearly straight up or down one stays put, and
+      // it takes a steep push to dig down instead of ahead.
+      const go = Math.min(1, Math.max(0, (m - WALK) / .25))
+      this.move = {
+        x: Math.abs(ux) < .3 ? 0 : Math.sign(ux) * Math.min(1, Math.abs(ux) * 1.4) * go,
+        y: (uy > 0 && uy < .6 ? Math.min(.4, uy) : uy) * go
+      }
+    }
+    return this.hold(el, { down: follow, moved: follow, up: () => { knob.style.transform = ''; this.move = { x: 0, y: 0 } } })
   }
 
   listen() {
@@ -113,7 +95,7 @@ export class Input {
   release() {
     this.keys.clear()
     this.mouseFire = false
-    for (const s of this.sticks) s.free()
+    for (const free of this.pads) free()
   }
 
   // What the player's worm is to do now.
@@ -121,14 +103,12 @@ export class Input {
     const k = c => this.keys.has(c) ? 1 : 0
     const x = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'))
     const y = Math.min(1, k('KeyS') + k('ArrowDown')) - Math.min(1, k('KeyW') + k('ArrowUp'))
-    if (x) this.last = { x, at: performance.now() }
     into.x = x || this.move.x
     into.y = y || this.move.y
-    into.fire = this.stickFire || this.mouseFire
+    // With the stick, up is a way to aim. Jumping has its button.
+    into.hop = !!y
+    into.fire = this.padFire || this.mouseFire
     if (this.mouse && !document.body.classList.contains('touch')) this.aim = Math.atan2(this.mouse.y - from.y, this.mouse.x - from.x)
     into.aim = this.aim
   }
-
-  // A tap takes the finger off the stick, so a jump goes on the way it went.
-  get lean() { return performance.now() - this.last.at < 450 ? this.last.x : 0 }
 }

@@ -38,7 +38,7 @@ export class Game {
     this.worms = players.map((p, id) => ({
       id, ...p, level: p.level ?? 1, x: W / 2, y: H / 2, vx: 0, vy: 0, hp: 100, aim: 0, face: 1, step: 0,
       ground: 0, hop: 0, dig: 0, dead: 0, safe: 0, hurt: 0, frags: 0, deaths: 0, cur: 0, rope: null, ai: {},
-      in: { x: 0, y: 0, aim: null, fire: false, jump: 0, rope: 0, ropeAim: null },
+      in: { x: 0, y: 0, hop: true, aim: null, fire: false, jump: 0, rope: 0, ropeAim: null },
       slots: p.weapons.map(key => ({ key, def: WEAPONS[key], ammo: WEAPONS[key].clip, wait: 0, load: 0 }))
     }))
     for (const w of this.worms) w.dead = 1
@@ -231,7 +231,7 @@ export class Game {
       else if (w.ground) this.jump(w)
       else i.jump--
     }
-    if (i.y < -.55 && !hooked && w.ground && !w.hop) this.jump(w)
+    if (i.hop && i.y < -.55 && !hooked && w.ground && !w.hop) this.jump(w)
 
     if (i.rope) {
       i.rope = 0

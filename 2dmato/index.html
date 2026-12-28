@@ -28,14 +28,14 @@
     <p id="news" role="status"></p>
     <div id="slots" role="group" aria-label="Weapons"></div>
     <div class="pads">
-      <div class="stick" id="move" role="application" aria-label="Move. Push up to hop, tap the middle to jump">
-        <b class="knob"><svg viewBox="0 0 24 24"><path d="M12 16V5m-5 5 5-5 5 5M6 20h12"/></svg></b>
+      <div class="stick" id="stick" role="application" aria-label="Aim. Push past the ring to walk that way too">
+        <b class="knob"></b>
       </div>
-      <div class="right">
-        <button id="weapon" aria-label="Next weapon"><i></i><span></span><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
-        <div class="stick" id="aim" role="application" aria-label="Aim. Push to the edge to fire, tap the middle for the rope">
-          <b class="knob"><svg viewBox="0 0 24 24"><path d="M12 21V3M4 12v1a8 8 0 0 0 16 0v-1M4 12l-2 3m2-3 2 3m14-3-2 3m2-3 2 3"/></svg></b>
-        </div>
+      <div class="pedals">
+        <button id="shoot" aria-label="Shoot, hold to go on"><i></i><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 .1 0M12 2v5m0 10v5M2 12h5m10 0h5M12 12h.1"/></svg></button>
+        <button id="weapon" aria-label="Next weapon"><svg viewBox="0 0 24 24"><path d="M4 9h15m-4-4 4 4-4 4M20 16H5"/></svg><span></span></button>
+        <button id="rope" aria-label="Rope"><svg viewBox="0 0 24 24"><path d="M12 21V3M4 12v1a8 8 0 0 0 16 0v-1M4 12l-2 3m2-3 2 3m14-3-2 3m2-3 2 3"/></svg></button>
+        <button id="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 17V4m-6 6 6-6 6 6M4 20h16"/></svg></button>
       </div>
     </div>
   </div>
@@ -78,9 +78,9 @@
       </div>
       <h2>Controls</h2>
       <dl id="help">
-        <div class="touch"><dt>Left stick</dt><dd>Walk, and dig by pushing into dirt. Up hops. <b>Tap the middle</b> to jump.</dd></div>
-        <div class="touch"><dt>Right stick</dt><dd>Aim. Push it to the edge to fire. <b>Tap the middle</b> to throw the rope or let go of it.</dd></div>
-        <div class="touch"><dt>On the rope</dt><dd>Left stick up and down climbs. Jumping lets go.</dd></div>
+        <div class="touch"><dt>Stick</dt><dd>A light push aims. Push past the ring to walk that way as well, and into dirt to dig.</dd></div>
+        <div class="touch"><dt>Buttons</dt><dd>Shoot (hold it to go on), next weapon, rope and jump.</dd></div>
+        <div class="touch"><dt>Rope</dt><dd>It flies where you aim. Then the stick climbs up and down. Press again or jump to let go.</dd></div>
         <div class="keys"><dt>A D, W S</dt><dd>Walk, hop, dig down. Up and down climb the rope.</dd></div>
         <div class="keys"><dt>Space</dt><dd>Jump</dd></div>
         <div class="keys"><dt>Mouse</dt><dd>Aim, left button fires, right button or Shift for the rope</dd></div>

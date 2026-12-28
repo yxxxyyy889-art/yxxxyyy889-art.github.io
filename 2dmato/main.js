@@ -16,10 +16,10 @@ const LOOKS = [
 const NAMES = ['Kasti', 'Onki', 'Multa', 'Kiemura', 'Liero', 'Luikero', 'Mutka', 'Tahma']
 const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(v => v[1])
 
-const settings = { bots: 2, level: 1, goal: 10, sound: true, taught: false, weapons: STARTERS.slice() }
+const settings = { bots: 2, level: 1, goal: 10, sound: true, shown: false, weapons: STARTERS.slice() }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
-  for (const [key, ok] of [['bots', [1, 2, 3]], ['level', [0, 1, 2]], ['goal', [5, 10, 20]], ['sound', [true, false]], ['taught', [true, false]]]) if (ok.includes(old[key])) settings[key] = old[key]
+  for (const [key, ok] of [['bots', [1, 2, 3]], ['level', [0, 1, 2]], ['goal', [5, 10, 20]], ['sound', [true, false]], ['shown', [true, false]]]) if (ok.includes(old[key])) settings[key] = old[key]
   const kept = Array.isArray(old.weapons) ? [...new Set(old.weapons)].filter(k => Object.hasOwn(WEAPONS, k)).slice(0, SLOTS) : []
   if (kept.length) settings.weapons = kept
 } catch { }
@@ -76,9 +76,9 @@ function start() {
     return el
   }))
   show('play')
-  if (settings.taught || !document.body.classList.contains('touch')) return news(`First to ${settings.goal} kills`)
-  news('Tap the left stick to jump, the right one for the rope. Push the right one to its edge to fire.', 7000)
-  settings.taught = true
+  if (settings.shown || !document.body.classList.contains('touch')) return news(`First to ${settings.goal} kills`)
+  news('A light push on the stick aims. Push past the ring to walk.', 6000)
+  settings.shown = true
   save()
 }
 
@@ -124,8 +124,6 @@ Object.assign(input.on, {
     if (state !== 'play' || me.dead) return
     // Held for a moment, for a tap just before landing.
     me.in.jump = 9
-    const way = input.lean
-    if (way && me.ground && !input.move.x) me.vx = way
   },
   rope() { if (state === 'play' && !me.dead) me.in.rope = 1 },
   next(step) { if (state === 'play') game.pick(me, step) },
@@ -160,10 +158,10 @@ function hud() {
   $('health').setAttribute('aria-valuenow', hp)
   $('health').classList.toggle('low', hp < 35)
   game.worms.forEach((w, k) => { $('scores').children[k].lastChild.textContent = w.frags })
-  $('weapon').children[0].style.transform = `scaleX(${full(s)})`
-  $('weapon').children[1].textContent = s.def.name
-  $('weapon').classList.toggle('loading', !!s.load)
-  $('aim').classList.toggle('roped', !!me.rope)
+  $('shoot').firstChild.style.transform = `scaleY(${full(s)})`
+  $('shoot').classList.toggle('loading', !!s.load)
+  $('weapon').lastChild.textContent = s.def.name
+  $('rope').classList.toggle('roped', !!me.rope)
   me.slots.forEach((o, k) => {
     const el = $('slots').children[k]
     el.firstChild.style.transform = `scaleX(${full(o)})`
@@ -240,9 +238,6 @@ $('again').addEventListener('click', start)
 $('resume').addEventListener('click', pause)
 $('pause').addEventListener('click', pause)
 $('quit').addEventListener('click', () => { demo(); show('menu') })
-// On the way down already, a thumb has no time to spare.
-$('weapon').addEventListener('pointerdown', e => { e.preventDefault(); input.on.next(1) })
-$('weapon').addEventListener('click', e => { if (!e.detail) input.on.next(1) })
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') show('pause') })
 
 arsenal()
