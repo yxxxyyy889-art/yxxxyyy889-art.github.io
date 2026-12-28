@@ -30,8 +30,14 @@ export const THEMES = [
   { dirt: [112, 74, 44], back: [35, 27, 24], rock: [1.04, 1.06, 1.12] },
   { dirt: [150, 102, 42], back: [45, 35, 21], rock: [.96, 1.02, 1.04] }
 ]
-// Above this the noise is air.
-const HOLLOW = { caves: .53, open: .465, solid: .64 }
+// Where there is air, from three layers of noise: large, medium and small.
+const over = k => (b, m, s) => b * .55 + m * .32 + s * .13 > k
+const SHAPES = {
+  caves: over(.53), open: over(.465), solid: over(.64),
+  tunnels: (b, m, s) => Math.min(Math.abs(b - .5), Math.abs(m - .52) * .62) < .03 + s * .028,
+  // More of it further down, and a floor. down goes from 0 to 1.
+  islands: (b, m, s, down) => m * .62 + b * .2 + s * .18 > .33 + .07 * down + Math.max(0, down - .87) * 5
+}
 // What can be in a crate, and how often.
 export const CRATES = { health: 3, gun: 2, ammo: 1, power: 1, shield: 1, speed: 1, rapid: 1, ghost: 1 }
 // These last for a while. So does the cold.
@@ -67,7 +73,7 @@ export class Game {
     this.refill = this.endless || this.rules.refill
     this.goal = goal
     this.seed = from
-    this.hollow = HOLLOW[ground] ?? HOLLOW.caves
+    this.shape = SHAPES[ground] ?? SHAPES.caves
     this.starts = level?.starts ?? []
     this.spots = level?.spots ?? []
     this.plenty = crates
@@ -152,7 +158,7 @@ export class Game {
     const { w, h, cells } = this, [d0, d1, d2] = dirt, [b0, b1, b2] = back, [r0, r1, r2] = tone
     for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
       const s = small(x, y), s2 = stone2(x, y), t = tint(x, y), g = roll() * 14 - 7
-      if (!level) cells[i] = stone(x, y) * .72 + s2 * .28 > .74 ? ROCK : big(x, y) * .55 + mid(x, y) * .32 + s * .13 > this.hollow ? AIR : DIRT
+      if (!level) cells[i] = stone(x, y) * .72 + s2 * .28 > .74 ? ROCK : this.shape(big(x, y), mid(x, y), s, y / h) ? AIR : DIRT
       if (Math.min(x, y, w - 1 - x, h - 1 - y) < 3) cells[i] = ROCK
       this.back[i] = pack(b0 + t * 14 + g * .5, b1 + t * 10 + g * .5, b2 + t * 6 + g * .5)
       // Dirt has darker lumps, and here and there a crumb.

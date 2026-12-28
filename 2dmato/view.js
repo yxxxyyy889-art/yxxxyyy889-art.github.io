@@ -22,7 +22,7 @@ export class View {
     map.width = 160; map.height = 100
     this.mapCtx = map.getContext('2d', { alpha: false })
     this.cam = { x: 320, y: 200 }
-    this.zoom = 1
+    this.zoom = this.big = 1
     this.flash = 0
     this.lights = new Map()
     this.shake = 0
@@ -57,7 +57,7 @@ export class View {
     this.small.width = Math.ceil(this.vw) + 2
     this.small.height = Math.ceil(this.vh) + 2
     // Room below the ground, so that thumbs never cover the worm.
-    this.below = touch ? Math.min(this.vh * .3, 190 * dpr / this.scale) : 0
+    this.below = touch ? Math.min(this.vh * .3, 190 * this.big * dpr / this.scale) : 0
   }
 
   // From the game to CSS pixels.

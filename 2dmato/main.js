@@ -26,7 +26,7 @@ const CHOICES = {
   level: ['Skill', [[0, 'Easy'], [1, 'Normal'], [2, 'Hard']]],
   teams: ['Teams', [[0, 'Off'], [1, 'Two'], [2, 'Against bots']]],
   side: ['Side', [[0, 'Any'], [1, 'Blue'], [2, 'Red']]],
-  ground: ['Ground', [['caves', 'Caves'], ['open', 'Open'], ['solid', 'Solid'], ['mine', 'Own']]],
+  ground: ['Ground', [['caves', 'Caves'], ['open', 'Open'], ['solid', 'Solid'], ['tunnels', 'Tunnels'], ['islands', 'Islands'], ['mine', 'Own']]],
   size: ['Size', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large'], ['huge', 'Huge']]],
   crates: ['Crates', [[0, 'None'], [.5, 'Few'], [1, 'Some'], [2, 'Many'], [3, 'Lots']]],
   look: ['Worm', LOOKS.map((l, k) => [k, l])],
@@ -39,9 +39,13 @@ const CHOICES = {
   friendly: ['Own team', [[false, 'Safe'], [true, 'Can be hit']]],
   refill: ['Refill', [[false, 'Over time'], [true, 'When taken']]],
   grow: ['Dirt', [[false, 'Stays dug'], [true, 'Grows back']]],
-  zoom: ['Zoom', [[.75, 'Near'], [1, 'Normal'], [1.35, 'Far']]]
+  zoom: ['Zoom', [[.75, 'Near'], [1, 'Normal'], [1.35, 'Far']]],
+  // For fingers.
+  keys: ['Buttons', [[.86, 'Small'], [1, 'Normal'], [1.1, 'Large']]],
+  hand: ['Stick', [['left', 'Left'], ['right', 'Right']]]
 }
-const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, friendly: false, refill: false, grow: false, zoom: 1 }
+const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, friendly: false, refill: false, grow: false, zoom: 1, keys: 1, hand: 'left' }
+const PERSONAL = ['zoom', 'keys', 'hand']
 const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: Object.keys(CRATES), look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
@@ -357,7 +361,7 @@ function frame(now) {
 const fields = {}
 const levels = make('div', { id: 'levels', hidden: true }, make('div', { id: 'levelList' }), make('div', { id: 'levelTools' }))
 for (const [key, [title, list]] of Object.entries(CHOICES)) {
-  const box = make('div', { className: 'choice' })
+  const box = make('div', { className: `choice${key === 'ground' ? ' six' : ''}` })
   for (const [value, text] of list) {
     const el = make('input', { type: 'radio', name: key, checked: settings[key] === value }), sign = make('span', { textContent: text.color ? '' : text })
     if (text.color) { const dot = make('i'); dot.style.setProperty('--c', text.color); sign.append(dot); el.setAttribute('aria-label', `Color ${value + 1}`) }
@@ -404,7 +408,9 @@ function goals() {
   // Everybody of a team has its color.
   fields.look.hidden = (room && !room.host ? asked : settings.teams) > 0
   fields.friendly.hidden = !settings.teams
-  if (view.zoom !== settings.zoom) { view.zoom = settings.zoom; view.resize() }
+  document.body.classList.toggle('righty', settings.hand === 'right')
+  document.body.style.setProperty('--big', settings.keys)
+  if (view.zoom !== settings.zoom || view.big !== settings.keys) { view.zoom = settings.zoom; view.big = settings.keys; view.resize() }
   // Forever does these by itself, and an own level has its size.
   fields.refill.hidden = !settings.crates || settings.mode === 'forever'
   fields.kinds.hidden = $('hint').hidden = !settings.crates
@@ -622,10 +628,21 @@ function meet(l, m) {
   news(`${info.name} joined`)
 }
 
+// The round in a few words, for those who can't change it.
+function terms() {
+  const name = key => CHOICES[key][1].find(([v]) => v === settings[key])[1].toLowerCase(), list = [CHOICES.mode[1].find(([v]) => v === settings.mode)[1]]
+  if (settings.mode !== 'forever') list[0] += ` ${GOALS[settings.mode][settings.goal]}`
+  if (settings.teams) list.push(settings.teams === 2 ? 'against bots' : 'two teams')
+  if (settings.size !== 'normal' && settings.ground !== 'mine') list.push(`${name('size')} map`)
+  if (settings.crates !== 1) list.push(settings.crates ? `${name('crates')}${settings.crates > 2 ? ' of' : ''} crates` : 'no crates')
+  for (const key of Object.keys(USUAL)) if (settings[key] !== USUAL[key] && !PERSONAL.includes(key) && !fields[key].hidden) list.push(`${CHOICES[key][0].toLowerCase()} ${name(key)}`)
+  return list.join(', ')
+}
+
 // Who is here, for everybody's menu.
 function lobby() {
   const seat = seating(), team = side => settings.teams === 2 ? 1 : settings.teams ? side || -1 : 0, list = [[settings.name, settings.look, team(settings.side)], ...guests().map(l => [l.info.name, seat(l.info.look), team(l.info.side)])]
-  if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, playing: !!me, text: CHOICES.mode[1].find(([v]) => v === settings.mode)[1] + (settings.mode === 'forever' ? '' : `, ${GOALS[settings.mode][settings.goal]}`) })
+  if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, playing: !!me, text: terms() })
   party(room?.host && list.length > 1 ? list : null, 'You start the round.')
 }
 function party(list, text) {
@@ -666,7 +683,7 @@ function join(code) {
       try {
         if (m.t === 'lobby') {
           if (asked !== m.teams) { asked = m.teams; goals() }
-          party(m.list, m.playing ? 'Joining…' : `The host starts the round. ${String(m.text).slice(0, 40)}`)
+          party(m.list, m.playing ? 'Joining…' : `The host starts the round. ${String(m.text).slice(0, 200)}`)
           if (!m.playing && me) { demo(); show('menu') }
         } else if (m.t === 'start') { game = new Mirror(m); enter(game.me) } else if (m.t === 's' && me) game.apply(m)
       } catch { room.end('Something went wrong with the round. Join again.') }

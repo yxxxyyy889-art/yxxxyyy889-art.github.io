@@ -36,17 +36,21 @@ img{image-rendering:pixelated;pointer-events:none;display:block}
 
 .pads{position:absolute;left:calc(12px + var(--l));right:calc(12px + var(--r));bottom:calc(12px + var(--b));display:none;align-items:flex-end;justify-content:space-between}
 body.touch .pads{display:flex}
+/* The same the other way around: shoot stays on the outside. */
+body.righty .pads{flex-direction:row-reverse}
+body.righty .pedals{direction:rtl}
+body:not(.touch) :is([data-setting=keys],[data-setting=hand]){display:none}
 .left{display:grid;justify-items:center;gap:8px}
 /* Two switches, always the same size: what is off is only gray. */
 #does{display:flex;border-radius:20px;background:var(--dark);pointer-events:auto}
 #does button{width:50px;min-height:40px;padding:0;display:grid;place-items:center;border:0;background:none;color:var(--mint);touch-action:none;transition:opacity .12s}
 #does [aria-pressed=false]{color:#fff;opacity:.28}
-.stick{--size:clamp(124px,min(38vw,40vh),168px);position:relative;width:var(--size);height:var(--size);border-radius:50%;background:#14100e66;border:1px solid #ffffff40;pointer-events:auto;touch-action:none}
+.stick{--size:calc(clamp(124px,min(38vw,40vh),168px)*var(--big,1));position:relative;width:var(--size);height:var(--size);border-radius:50%;background:#14100e66;border:1px solid #ffffff40;pointer-events:auto;touch-action:none}
 .stick.held{border-color:var(--mint)}
 .knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:#e6dcd3b8;box-shadow:0 2px 6px #0006;pointer-events:none;transition:transform 90ms ease-out}
 .stick.held .knob{background:var(--mint);transition:none}
 /* Places and colors as in xrscanner. */
-.pedals{--key:clamp(62px,min(21vw,22vh),86px);display:grid;grid-template-columns:repeat(2,var(--key));grid-auto-rows:var(--key);gap:clamp(7px,1.8vw,12px)}
+.pedals{--key:calc(clamp(62px,min(21vw,22vh),86px)*var(--big,1));display:grid;grid-template-columns:repeat(2,var(--key));grid-auto-rows:var(--key);gap:clamp(7px,1.8vw,12px)}
 .pedals button{position:relative;overflow:hidden;min-height:0;padding:0;border-radius:22px;display:grid;place-items:center;pointer-events:auto;touch-action:none;color:var(--key-ink);border-color:color-mix(in srgb,var(--edge) 60%,transparent);background:var(--base)}
 .pedals svg{position:relative;width:32px;height:32px}
 .pedals button.held{color:#10221f;background:var(--edge);transform:scale(.95)}
@@ -98,6 +102,7 @@ body.guest #more b,body.guest #hint{display:none}
 fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;align-items:center}
 legend{float:left;width:62px;padding:0;color:var(--dim);font-size:13px}
 .choice{flex:1;display:flex;border-radius:10px;background:#ffffff0d}
+.choice.six{display:grid;grid-template-columns:repeat(3,1fr)}
 fieldset label{position:relative;flex:1;min-width:0}
 fieldset label input{position:absolute;opacity:0;inset:0;margin:0}
 fieldset label span{display:grid;place-items:center;height:40px;border-radius:10px;font-size:14px;cursor:pointer;color:#d5cbc2}
@@ -131,7 +136,7 @@ footer a{margin-right:auto;padding:12px 0;font-size:13px;color:var(--dim)}
 #partyState{margin:0 auto 0 0;color:var(--dim);font-size:13px}
 #party button{border:0;background:none;color:var(--dim);font-size:13px}
 /* A guest only picks its own worm and weapons. */
-body.guest :is([data-setting]:not([data-setting=look],[data-setting=side],[data-setting=zoom]),#defaults,#levels,#friends,#start){display:none!important}
+body.guest :is([data-setting]:not([data-setting=look],[data-setting=side],[data-setting=zoom],[data-setting=keys],[data-setting=hand]),#defaults,#levels,#friends,#start){display:none!important}
 #levels{display:grid;gap:6px}
 #levelList{display:flex;gap:6px;overflow-x:auto;padding:2px}
 #levelList button{flex:none;width:84px;min-height:0;padding:0;overflow:hidden;border-radius:8px;font-size:22px;color:var(--dim);background:#ffffff0d;aspect-ratio:1.6}
