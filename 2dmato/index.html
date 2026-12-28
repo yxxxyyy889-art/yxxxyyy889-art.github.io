@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#14100e">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>2D Mato</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+  <canvas id="screen" aria-label="Game"></canvas>
+
+  <div id="hud" hidden>
+    <div class="top">
+      <div class="me">
+        <div id="health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+        <canvas id="map" aria-hidden="true"></canvas>
+      </div>
+      <ol id="scores" aria-label="Scores"></ol>
+      <button id="pause" class="square" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+    </div>
+    <p id="news" role="status"></p>
+    <div id="slots" role="group" aria-label="Weapons"></div>
+    <div class="pads">
+      <div class="stick" id="move" role="application" aria-label="Move. Push up to hop, tap the middle to jump">
+        <b class="knob"><svg viewBox="0 0 24 24"><path d="M12 16V5m-5 5 5-5 5 5M6 20h12"/></svg></b>
+      </div>
+      <div class="right">
+        <button id="weapon" aria-label="Next weapon"><i></i><span></span><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        <div class="stick" id="aim" role="application" aria-label="Aim. Push to the edge to fire, tap the middle for the rope">
+          <b class="knob"><svg viewBox="0 0 24 24"><path d="M12 21V3M4 12v1a8 8 0 0 0 16 0v-1M4 12l-2 3m2-3 2 3m14-3-2 3m2-3 2 3"/></svg></b>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main id="menu" class="panel">
+    <div class="card">
+      <header>
+        <div>
+          <h1>2D Mato</h1>
+          <p class="sub">Dig, swing and blow up the other worms.</p>
+        </div>
+        <button id="start" class="main">Play</button>
+      </header>
+      <div class="columns">
+        <div>
+          <fieldset data-setting="bots"><legend>Opponents</legend>
+            <label><input type="radio" name="bots" value="1"><span>1</span></label>
+            <label><input type="radio" name="bots" value="2"><span>2</span></label>
+            <label><input type="radio" name="bots" value="3"><span>3</span></label>
+          </fieldset>
+          <fieldset data-setting="level"><legend>Skill</legend>
+            <label><input type="radio" name="level" value="0"><span>Easy</span></label>
+            <label><input type="radio" name="level" value="1"><span>Normal</span></label>
+            <label><input type="radio" name="level" value="2"><span>Hard</span></label>
+          </fieldset>
+          <fieldset data-setting="goal"><legend>Kills to win</legend>
+            <label><input type="radio" name="goal" value="5"><span>5</span></label>
+            <label><input type="radio" name="goal" value="10"><span>10</span></label>
+            <label><input type="radio" name="goal" value="20"><span>20</span></label>
+          </fieldset>
+          <div class="row">
+            <button id="sound" aria-pressed="true">Sound on</button>
+            <button id="full" hidden>Full screen</button>
+          </div>
+        </div>
+        <div>
+          <h2>Weapons <span id="count"></span></h2>
+          <div id="arsenal"></div>
+        </div>
+      </div>
+      <h2>Controls</h2>
+      <dl id="help">
+        <div class="touch"><dt>Left stick</dt><dd>Walk, and dig by pushing into dirt. Up hops. <b>Tap the middle</b> to jump.</dd></div>
+        <div class="touch"><dt>Right stick</dt><dd>Aim. Push it to the edge to fire. <b>Tap the middle</b> to throw the rope or let go of it.</dd></div>
+        <div class="touch"><dt>On the rope</dt><dd>Left stick up and down climbs. Jumping lets go.</dd></div>
+        <div class="keys"><dt>A D, W S</dt><dd>Walk, hop, dig down. Up and down climb the rope.</dd></div>
+        <div class="keys"><dt>Space</dt><dd>Jump</dd></div>
+        <div class="keys"><dt>Mouse</dt><dd>Aim, left button fires, right button or Shift for the rope</dd></div>
+        <div class="keys"><dt>1–5, Q E, wheel</dt><dd>Weapons</dd></div>
+      </dl>
+      <a class="home" href="../">Back to the front page</a>
+    </div>
+  </main>
+
+  <div id="paused" class="panel" hidden>
+    <div class="card small" role="dialog" aria-modal="true" aria-labelledby="pausedTitle">
+      <h2 id="pausedTitle">Paused</h2>
+      <ol id="table"></ol>
+      <button id="resume" class="main">Continue</button>
+      <button id="again">New round</button>
+      <button id="quit">Menu</button>
+    </div>
+  </div>
+
+  <script type="module" src="main.js"></script>
+</body>
+
+</html>
