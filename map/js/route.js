@@ -3,6 +3,23 @@ import { distance, nearestOnSegment, validPoint } from './util.js';
 
 export const routeLength = (points) => points.slice(1).reduce((sum, point, i) => sum + distance(points[i], point), 0);
 
+/**
+ * A route is a list of stops, the points that somebody placed. `leg` holds the points on the way there
+ * from the stop before, when that way follows paths.
+ */
+export const flatten = (stops) => stops.flatMap(({ lat, lon, leg = [] }) => [...leg, { lat, lon }]);
+/** Which of the points are stops, for storing. Null when all of them are. */
+export function stopIndexes(stops) {
+  let at = -1;
+  const indexes = stops.map(({ leg = [] }) => (at += leg.length + 1));
+  return at + 1 === stops.length ? null : indexes;
+}
+export function toStops(points, indexes) {
+  const fits = Array.isArray(indexes) && indexes.at(-1) === points.length - 1 && indexes.every((at, i) => Number.isInteger(at) && at > (i ? indexes[i - 1] : -1));
+  if (!fits) return points.map(({ lat, lon }) => ({ lat, lon }));
+  return indexes.map((at, i) => ({ ...points[at], leg: points.slice(i ? indexes[i - 1] + 1 : 0, at) }));
+}
+
 /** Evenly spaced points along the route, ends included, each with its distance from the start. */
 export function sampleRoute(points, count) {
   const total = routeLength(points);
@@ -89,7 +106,7 @@ export function encodeRoute(points) {
 }
 
 /** Returns [] for text that is not an encoded route. */
-export function decodeRoute(text) {
+export function decodeRoute(text, scale = 1e5) {
   const numbers = [];
   let bits = 0;
   let shift = 0;
@@ -108,8 +125,8 @@ export function decodeRoute(text) {
   for (let i = 0; i + 1 < numbers.length; i += 2) {
     lat += numbers[i];
     lon += numbers[i + 1];
-    if (!validPoint(lat / 1e5, lon / 1e5)) return [];
-    points.push({ lat: lat / 1e5, lon: lon / 1e5 });
+    if (!validPoint(lat / scale, lon / scale)) return [];
+    points.push({ lat: lat / scale, lon: lon / scale });
   }
   return points.length > 1 ? points : [];
 }

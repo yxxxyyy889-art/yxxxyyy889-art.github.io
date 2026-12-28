@@ -2,6 +2,7 @@
 // The normalise* functions are pure and covered by the tests.
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
+import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
 
@@ -387,11 +388,19 @@ export const fromPostpass = (data, center, radius) => ({
 
 const overpass = (url, timeout) => ({ url, ask: (center, radius, signal) => fetchJson(url, { method: 'POST', body: new URLSearchParams({ data: placesQuery(center, radius) }), signal, timeout }) });
 const POSTPASS = 'https://postpass.geofabrik.de/api/interpreter';
+const PRIVATE_COFFEE = 'https://overpass.private.coffee/api/interpreter';
+// Not overpass-api.de: its owner asks every site that uses it to show an e-mail address.
 const PLACE_SERVERS = [
-  overpass('https://overpass-api.de/api/interpreter', 15000),
   { url: POSTPASS, ask: async (center, radius, signal) => fromPostpass(await fetchJson(POSTPASS, { method: 'POST', body: new URLSearchParams({ data: placesSql(center, radius) }), signal, timeout: 25000 }), center, radius) },
-  overpass('https://overpass.private.coffee/api/interpreter', 40000),
+  overpass(PRIVATE_COFFEE, 40000),
 ];
+
+const ask = async (url, body, signal) => fetchJson(url, { method: 'POST', body: new URLSearchParams(body), signal, timeout: 25000 });
+/** Paths and roads in a box, for routes that follow them. */
+export const fetchWays = (box, signal) => firstOf([
+  async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box) }, signal)),
+  async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, signal)),
+], signal);
 
 /**
  * The place servers are free and shared, and lock out anyone who keeps asking. So: remember recent

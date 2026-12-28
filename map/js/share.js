@@ -5,17 +5,18 @@ import { decodeRoute, encodeRoute, simplifyRoute } from './route.js';
 import { validPoint } from './util.js';
 
 const MAX_ROUTE_POINTS = 150;
+const BRIEF_ROUTE_POINTS = 40;
 const MAX_NOTES = 50;
 
 const toBase64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 const fromBase64 = (text) => new TextDecoder().decode(Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0)));
 
 /** The extras that go after the address's own state. Leaves out whatever is not set. */
-export function writeShare({ view, tab, section, hidden, day, name, categories, camera, image, scene, route, notes }) {
+export function writeShare({ view, tab, section, hidden, day, name, categories, camera, image, scene, route, notes, brief = false }) {
   const params = {
     v: view?.map((value) => value.toFixed(4)).join(','), o: tab, s: section, h: hidden && '1', d: day, w: name, k: categories?.join(','),
     cam: camera?.preset, ct: camera?.time && Math.round(camera.time / 60000), i: image, sat: scene,
-    p: route?.length > 1 && encodeRoute(simplifyRoute(route, MAX_ROUTE_POINTS)),
+    p: route?.length > 1 && encodeRoute(simplifyRoute(route, brief ? BRIEF_ROUTE_POINTS : MAX_ROUTE_POINTS)),
     n: notes?.length > 0 && toBase64(JSON.stringify(notes.slice(0, MAX_NOTES).map(({ lat, lon, kind, text }) => [Number(lat.toFixed(5)), Number(lon.toFixed(5)), kind, text]))),
   };
   return Object.entries(params).filter(([, value]) => value != null && value !== false && value !== '').map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('');

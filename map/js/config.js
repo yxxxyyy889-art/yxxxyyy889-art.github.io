@@ -1,6 +1,6 @@
 // Everything that is data rather than behaviour: map modes, overlays, place types, activities.
 
-const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+export const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land Survey of Finland</a> (CC BY 4.0)';
 // The survey's open map service wants a free personal key from everybody, so each user enters their own.
 const mml = (layer, type) => ({ url: `https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/${layer}/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.${type}?api-key={key}`, needsKey: true, maxNativeZoom: 18, attribution: MML });

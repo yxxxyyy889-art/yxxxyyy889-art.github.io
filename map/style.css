@@ -236,7 +236,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .camera-head .actions { flex-wrap: nowrap; margin: 0; }
 .share { width: min(440px, calc(100vw - 16px)); }
 .share .inline { align-items: stretch; margin-top: 8px; }
-.share .qr svg { width: min(260px, 100%); margin: 8px auto; }
+.share .qr svg { max-width: 100%; margin: 8px auto; }
 .thumb[aria-pressed="true"] { border-color: var(--link); background: var(--btn-grad-active); }
 
 /* Map content */
@@ -322,8 +322,8 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .reporting .report-head { display: flex; justify-content: space-between; gap: 16px; max-width: 703px; margin: 0 auto; padding: 14px 12px 10px; }
 .report-head h1 { margin: 0 0 6px; font-size: 20px; }
 .report-head p { margin: 0 0 3px; }
-.report-head .qr { flex: none; width: 104px; font-size: 9.5px; text-align: center; }
-.report-head .qr svg { display: block; width: 104px; background: #fff; fill: #000; }
+.report-head .qr { flex: none; width: 136px; font-size: 9.5px; text-align: center; }
+.report-head .qr svg { display: block; width: 136px; background: #fff; fill: #000; }
 .reporting .report { display: block; max-width: 703px; margin: 0 auto; padding: 4px 12px 24px; }
 .report h2 { margin: 14px 0 5px; padding-bottom: 3px; border-bottom: 1px solid var(--border); font-size: 14px; break-after: avoid; }
 .report ul { margin: 0; padding-left: 18px; }

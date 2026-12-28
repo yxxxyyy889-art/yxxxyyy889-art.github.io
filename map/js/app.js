@@ -1,5 +1,5 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEATURE_WORDS, LEGENDS, NOTE_KINDS, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
@@ -14,12 +14,13 @@ import { LAYOUT, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
+import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
-import { notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
+import { flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
 import { createShareDialog } from './share-dialog.js';
-import { fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
+import { fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
@@ -83,6 +84,10 @@ const ON_DEMAND = {
 const shared = readShare(location.hash);
 const invitedTo = secretFrom(location.hash);
 const savedZones = store.get('zones', null);
+function storedRoute() {
+  const { points = [], name = null, stops } = store.get('route', null) || {};
+  return { points, name, stops: toStops(points, stops) };
+}
 const app = {
   ...readState(),
   sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL, ...ON_DEMAND }).map((key) => [key, { state: 'idle', data: null, error: null }])),
@@ -99,7 +104,8 @@ const app = {
   posts: noPosts(),
   loadPosts,
   placeName: null,
-  route: { points: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...store.get('route', {}) },
+  follow: store.get('follow', true),
+  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...storedRoute() },
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
@@ -214,7 +220,7 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
   $('radar-play').textContent = playing ? 'Pause' : 'Play';
   $('radar-label').textContent = `${formatClock(time)}, ${state === 'error' ? 'no image' : `${ago} min ago`}`;
 });
-const routeLayer = createRouteLayer(map, (points) => setRoute(points));
+const routeLayer = createRouteLayer(map, (index, point) => moveStop(index, point));
 const sceneLayer = createSceneLayer(map);
 const flow = createLabelLayer(map, 'speed');
 const ice = createLabelLayer(map, 'ice', 56);
@@ -295,7 +301,7 @@ function focus(point) {
 map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
   if (measure.active()) return measure.add({ lat, lon: lng });
-  if (app.route.drawing) return setRoute([...app.route.points, { lat, lon: lng }]);
+  if (app.route.drawing) return addStop({ lat, lon: lng });
   const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
   box.setContent(el('div', { class: 'popup' }, el('div', {}, `${lat.toFixed(5)}, ${lng.toFixed(5)}`),
     el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setArea({ lat, lon: lng }); } }, 'Research this area'),
@@ -623,24 +629,79 @@ function takeRoute(points, name) {
 
 // --- Route ----------------------------------------------------------------------------------------
 
+// The paths are OpenStreetMap's, also when the map under them is not.
+let pathsCredited = false;
+function creditPaths(on) {
+  if (on === pathsCredited) return;
+  pathsCredited = on;
+  map.attributionControl[on ? 'addAttribution' : 'removeAttribution'](OSM);
+}
+
 function drawRoute() {
   const { points, drawing } = app.route;
-  routeLayer.set(points);
+  routeLayer.set(app.route.stops);
   $('draw-bar').hidden = !drawing;
   $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Click the map to add points';
+  $('draw-state').textContent = seeking.size ? 'Finding the path…' : app.route.straight || '';
   $('draw-undo').disabled = !points.length;
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
+  creditPaths(app.route.stops.some(({ leg }) => leg?.length));
   panel.render('route', 'along', 'summary');
   teamPanel.routes();
 }
 
-function setRoute(points, name = app.route.name, keep = true) {
-  Object.assign(app.route, { points, name, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' } });
-  if (keep) store.set('route', points.length ? { points, name } : null);
+/** Replaces the whole route. Every point becomes a stop, unless `indexes` says which are. */
+const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points, indexes), name, keep);
+
+function setStops(stops, name = app.route.name, keep = true, straight = null) {
+  const points = flatten(stops);
+  Object.assign(app.route, { points, stops, name, straight, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' } });
+  if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops) } : null);
   drawRoute();
   elevationRequest?.abort();
   if (points.length > 1) loadElevationSoon();
+}
+
+// Steps whose path is being looked for. A step is drawn straight until its path is known.
+const seeking = new Set();
+const pathBetween = createPathfinder(fetchWays);
+async function followPath(stop) {
+  const start = app.route.stops[app.route.stops.indexOf(stop) - 1];
+  if (!app.follow || !start) return;
+  const current = () => { const at = app.route.stops.indexOf(stop); return at > 0 && app.route.stops[at - 1] === start ? at : 0; };
+  seeking.add(stop);
+  drawRoute();
+  let leg = null;
+  let problem = null;
+  try {
+    leg = await pathBetween(start, stop, app.activity === 'cycling' ? 'bike' : 'foot');
+  } catch (error) {
+    problem = `Straight line: ${error.message}.`;
+  }
+  seeking.delete(stop);
+  // Somebody may have moved, undone or replaced this step in the meantime.
+  const at = current();
+  if (!at) return drawRoute();
+  if (problem) {
+    app.route.straight = problem;
+    return drawRoute();
+  }
+  // The stop objects stay the same, because other searches still look for them.
+  stop.leg = leg;
+  setStops([...app.route.stops], app.route.name, true, app.route.straight);
+}
+function addStop(point) {
+  const stop = { ...point };
+  setStops([...app.route.stops, stop]);
+  followPath(stop);
+}
+function moveStop(index, point) {
+  const moved = { ...point };
+  const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
+  setStops(app.route.stops.map((stop, i) => (i === index ? moved : i === index + 1 ? next : stop)));
+  followPath(moved);
+  if (next) followPath(next);
 }
 
 let elevationRequest;
@@ -687,7 +748,7 @@ function setDrawing(on) {
   drawRoute();
 }
 function undoPoint() {
-  setRoute(app.route.points.slice(0, -1));
+  setStops(app.route.stops.slice(0, -1));
 }
 /** Research the smallest circle that holds the whole route. */
 function areaToRoute() {
@@ -766,14 +827,15 @@ async function loadPosts(name) {
 // --- Sharing the view -------------------------------------------------------------------------------
 
 const notesInView = () => app.notes.filter((note) => map.getBounds().contains([note.lat, note.lon]));
-function shareLink({ route = true, notes = false } = {}) {
+/** brief: a shorter link for a QR code, with a simpler shape of the route. */
+function shareLink({ route = true, notes = false, brief = false } = {}) {
   const bounds = map.getBounds();
   const tab = tabs.find((other) => other.getAttribute('aria-selected') === 'true').dataset.tab;
   const usual = ACTIVITIES[app.activity].places;
   const extras = writeShare({
     view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
     day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories],
-    camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, route: route ? app.route.points : [], notes: notes ? notesInView() : [],
+    camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
   });
   return location.href + extras;
 }
@@ -782,7 +844,7 @@ let viewBefore = null;
 const report = createReport(app, { head: $('report-head'), body: $('report'), bar: $('report-bar'), map: document.querySelector('.map-wrap') }, {
   facts: () => panel.facts(),
   makeLink() {
-    const link = shareLink();
+    const link = shareLink({ brief: true });
     // A long route would make a code that is too dense to read from paper.
     return link.length > 700 ? shareLink({ route: false }) : link;
   },
@@ -998,6 +1060,8 @@ function buildControls() {
     setDrawing(!app.route.drawing);
   });
   $('measure').addEventListener('click', () => measure.set(!measure.active()));
+  $('draw-follow').checked = app.follow;
+  $('draw-follow').addEventListener('change', () => { app.follow = $('draw-follow').checked; store.set('follow', app.follow); });
   $('draw-undo').addEventListener('click', undoPoint);
   $('draw-done').addEventListener('click', () => {
     setDrawing(false);
@@ -1101,7 +1165,7 @@ if (shared.route.length) {
   const own = app.route.points.length > 1;
   setRoute(shared.route, null, !own);
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
-} else setRoute(app.route.points);
+} else setStops(app.route.stops);
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));

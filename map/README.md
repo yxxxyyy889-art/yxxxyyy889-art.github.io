@@ -13,8 +13,9 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
 | Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
-| Places | OpenStreetMap (Overpass, then Postpass) and LIPAS, merged | World, Finland |
-| Airfields | OpenStreetMap (Overpass, then Postpass) | World |
+| Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
+| Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
+| Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
 | Place search and names | Nominatim, then Photon | World |
 | News | GDELT, with links to news searches | World |

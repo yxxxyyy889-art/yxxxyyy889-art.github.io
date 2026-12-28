@@ -3,9 +3,9 @@ import { drawQr } from './qr.js';
 import { el, formatDistance } from './util.js';
 
 /** Longer codes get so dense that phones struggle to read them from a screen. */
-const MAX_QR = 1100;
+const MAX_QR = 800;
 
-/** makeLink({route, notes}) -> address; offer() -> {route: metres, notes: count} */
+/** makeLink({route, notes, brief}) -> address; offer() -> {route: metres, notes: count} */
 export function createShareDialog({ makeLink, offer, copy, inTeam }) {
   const withRoute = el('input', { type: 'checkbox' });
   const withNotes = el('input', { type: 'checkbox' });
@@ -30,14 +30,18 @@ export function createShareDialog({ makeLink, offer, copy, inTeam }) {
   async function update() {
     const mine = ++run;
     address.value = makeLink({ route: withRoute.checked, notes: withNotes.checked });
-    if (address.value.length > MAX_QR) {
+    const short = makeLink({ route: withRoute.checked, notes: withNotes.checked, brief: true });
+    if (short.length > MAX_QR) {
       code.replaceChildren();
       problem.textContent = `This is too much for a QR code. Send the link instead${withNotes.checked || withRoute.checked ? ', or leave something out' : ''}.`;
       return;
     }
-    problem.textContent = '';
+    problem.textContent = short === address.value ? '' : 'The code holds a simpler shape of the route than the link.';
     try {
-      const image = await drawQr(address.value, 'QR code of the link', 'L');
+      const image = await drawQr(short, 'QR code of the link', 'L');
+      // Whole pixels per square keep the edges sharp, which is what a camera needs.
+      const squares = image.viewBox.baseVal.width;
+      image.style.width = `${squares * Math.max(2, Math.floor(Math.min(380, innerWidth - 60) / squares))}px`;
       if (mine === run) code.replaceChildren(image);
     } catch (error) {
       console.error('Drawing the QR code failed', error);

@@ -408,7 +408,7 @@ export function createPanel(app) {
       points.length > 0 && button('Clear', () => app.clearRoute()));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
     if (points.length < 2) {
-      return bodies.route('', hint(drawing ? 'Click the map to add points.' : 'Draw a route on the map to measure it, or open a GPX file. It stays in this browser.'), problem, actions);
+      return bodies.route('', hint(drawing ? 'Click the map to add points.' : 'Draw a route on the map, or open a GPX file. A drawn route follows paths and roads unless you turn that off. It stays in this browser.'), problem, actions);
     }
     const metres = routeLength(points);
     const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];

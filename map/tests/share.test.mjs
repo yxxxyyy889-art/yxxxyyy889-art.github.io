@@ -59,3 +59,11 @@ test('public posts: words only, nothing marked sensitive', () => {
   const post = (more) => ({ url: 'https://m.s/1', content: '<p>Hei</p>', account: { acct: 'a@b' }, created_at: '2026-12-28T10:00:00Z', ...more });
   assert.deepEqual(normalizePosts([post(), post({ content: '<p>Taas</p>' }), post({ sensitive: true }), post({ spoiler_text: 'x' }), post({ url: 'javascript:1' }), post({ content: '<p></p>' })]).map((p) => [p.text, p.by]), [['Hei', 'a@b']]);
 });
+
+test('a brief link has a simpler route', () => {
+  const route = Array.from({ length: 400 }, (_, i) => ({ lat: 60 + i / 5000, lon: 24 + Math.sin(i / 9) / 100 }));
+  const [full, brief] = [false, true].map((on) => writeShare({ route, notes: [], brief: on }));
+  assert.ok(brief.length < 330 && brief.length < full.length / 2, `${brief.length} of ${full.length}`);
+  const read = readShare(brief).route;
+  assert.ok(read.length <= 40 && read.length > 10);
+});

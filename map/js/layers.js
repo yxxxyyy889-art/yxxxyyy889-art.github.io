@@ -1,7 +1,7 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
-import { decodeRoute } from './route.js';
+import { decodeRoute, flatten } from './route.js';
 import { noteOwner } from './share.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
@@ -432,24 +432,27 @@ export function createAreaLayer(map, onMove) {
 
 const MAX_HANDLES = 80;
 
-/** The planned route. Its points can be dragged, unless there are too many of them, as in most GPX files. */
-export function createRouteLayer(map, onChange) {
+/** The planned route. Its stops can be dragged, unless there are too many of them, as in most GPX files. */
+export function createRouteLayer(map, onMove) {
   const line = L.polyline([], { color: '#ff5fa2', weight: 4, interactive: false }).addTo(map);
   const handles = L.layerGroup().addTo(map);
   const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#ff5fa2', fillOpacity: 1, interactive: false });
   return {
-    set(points) {
-      line.setLatLngs(points);
+    set(stops) {
+      line.setLatLngs(flatten(stops));
       handles.clearLayers();
       cursor.remove();
-      const editable = points.length <= MAX_HANDLES;
-      points.forEach((point, i) => {
-        if (!editable && i > 0 && i < points.length - 1) return;
-        const handle = L.marker(point, { draggable: editable, icon: L.divIcon({ className: 'route-handle', iconSize: [14, 14] }), title: `Route point ${i + 1}`, alt: `Route point ${i + 1}`, zIndexOffset: 900 });
-        handle.on('drag', () => line.setLatLngs(points.map((p, k) => (k === i ? handle.getLatLng() : p))));
+      const editable = stops.length <= MAX_HANDLES;
+      stops.forEach((stop, i) => {
+        if (!editable && i > 0 && i < stops.length - 1) return;
+        const handle = L.marker(stop, { draggable: editable, icon: L.divIcon({ className: 'route-handle', iconSize: [14, 14] }), title: `Route point ${i + 1}`, alt: `Route point ${i + 1}`, zIndexOffset: 900 });
+        handle.on('drag', () => {
+          const { lat, lng } = handle.getLatLng();
+          line.setLatLngs(flatten(stops.map((s, k) => (k === i ? { lat, lon: lng } : k === i + 1 ? { ...s, leg: [] } : s))));
+        });
         handle.on('dragend', () => {
           const { lat, lng } = handle.getLatLng();
-          onChange(points.map((p, k) => (k === i ? { lat, lon: lng } : p)));
+          onMove(i, { lat, lon: lng });
         });
         handles.addLayer(handle);
       });
