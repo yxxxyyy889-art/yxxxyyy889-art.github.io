@@ -1,5 +1,5 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
-import { BASEMAPS, PLACE_CATEGORIES, TILE_OVERLAYS } from './config.js';
+import { BASEMAPS, PLACE_CATEGORIES, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { el, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
@@ -77,14 +77,16 @@ export function createLabelLayer(map, spacing = 46) {
 
 const TEMP_COLORS = [[-20, '#a855f7'], [-10, '#3b82f6'], [0, '#7dd3fc'], [10, '#4ade80'], [20, '#facc15'], [27, '#fb923c'], [Infinity, '#ef4444']];
 export const tempColor = (t) => TEMP_COLORS.find(([limit]) => t < limit)[1];
+const snowColor = (cm) => (cm < 1 ? '#8a93a3' : cm < 20 ? '#7dd3fc' : cm < 50 ? '#3b82f6' : '#a855f7');
 const windColor = (w) => (w < 5 ? '#4ade80' : w < 10 ? '#facc15' : w < 15 ? '#fb923c' : '#ef4444');
 
 export function stationLabels(stations, metric) {
   return stations.filter((s) => Number.isFinite(s[metric])).map((s) => ({
     lat: s.lat, lon: s.lon, title: s.name,
-    label: metric === 'wind' ? s.wind.toFixed(0) : `${Math.round(s[metric]) + 0}°`,
-    color: metric === 'wind' ? windColor(s.wind) : tempColor(s[metric]),
-    popup: () => popup(s.name, `Air ${formatTemp(s.air)}`, `Road ${formatTemp(s.road)}`, `Wind ${formatWind(s.wind)}, max ${formatWind(s.gust)}`,
+    label: `${Math.round(s[metric]) + 0}${STATION_METRICS[metric].unit}`,
+    color: (metric === 'wind' ? windColor : metric === 'snow' ? snowColor : tempColor)(s[metric]),
+    popup: () => popup(s.name, `Air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `Road ${formatTemp(s.road)}`, `Wind ${formatWind(s.wind)}, max ${formatWind(s.gust)}`,
+      Number.isFinite(s.snow) && `Snow ${s.snow.toFixed(0)} cm`, Number.isFinite(s.visibility) && `Visibility ${(s.visibility / 1000).toFixed(0)} km`,
       Number.isFinite(s.humidity) && `Humidity ${s.humidity} %`, `Measured ${formatTime(s.time)}`),
   }));
 }
@@ -205,3 +207,35 @@ export function createAreaLayer(map, onMove) {
   };
 }
 
+
+const MAX_HANDLES = 80;
+
+/** The planned route. Its points can be dragged, unless there are too many of them, as in most GPX files. */
+export function createRouteLayer(map, onChange) {
+  const line = L.polyline([], { color: '#ff5fa2', weight: 4, interactive: false }).addTo(map);
+  const handles = L.layerGroup().addTo(map);
+  const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#ff5fa2', fillOpacity: 1, interactive: false });
+  return {
+    set(points) {
+      line.setLatLngs(points);
+      handles.clearLayers();
+      cursor.remove();
+      const editable = points.length <= MAX_HANDLES;
+      points.forEach((point, i) => {
+        if (!editable && i > 0 && i < points.length - 1) return;
+        const handle = L.marker(point, { draggable: editable, icon: L.divIcon({ className: 'route-handle', iconSize: [14, 14] }), title: `Route point ${i + 1}`, alt: `Route point ${i + 1}`, zIndexOffset: 900 });
+        handle.on('drag', () => line.setLatLngs(points.map((p, k) => (k === i ? handle.getLatLng() : p))));
+        handle.on('dragend', () => {
+          const { lat, lng } = handle.getLatLng();
+          onChange(points.map((p, k) => (k === i ? { lat, lon: lng } : p)));
+        });
+        handles.addLayer(handle);
+      });
+    },
+    showPoint(point) {
+      if (point) cursor.setLatLng(point).addTo(map);
+      else cursor.remove();
+    },
+    fit: () => line.getLatLngs().length > 1 && map.fitBounds(line.getBounds(), { padding: [30, 30] }),
+  };
+}

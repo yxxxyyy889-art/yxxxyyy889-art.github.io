@@ -22,7 +22,6 @@
       <button class="bar-btn" type="submit">Search</button>
       <div id="results" class="results" aria-live="polite"></div>
     </form>
-    <button class="bar-btn" type="button" id="locate">My location</button>
     <button class="bar-btn" type="button" id="share">Copy link</button>
     <button class="bar-btn" type="button" id="panel-toggle" aria-expanded="true" aria-controls="panel">Hide panel</button>
   </header>
@@ -30,29 +29,47 @@
   <main>
     <div class="map-wrap">
       <div id="map" aria-label="Map"></div>
-      <div id="notice" class="notice" role="status"></div>
-    </div>
-
-    <aside id="panel" aria-label="Area details and layers">
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" id="tab-area" aria-controls="view-area" aria-selected="true">Area</button>
-        <button type="button" role="tab" id="tab-layers" aria-controls="view-layers" aria-selected="false" tabindex="-1">Map and layers</button>
+      <div class="map-tools">
+        <button type="button" id="layers" aria-expanded="false" aria-controls="layer-menu">Layers</button>
+        <button type="button" id="draw" aria-pressed="false">Draw route</button>
+        <button type="button" id="locate">My location</button>
       </div>
-
-      <div id="view-area" class="view" role="tabpanel" aria-labelledby="tab-area">
-        <div class="area-form">
-          <label>Activity <select id="activity"></select></label>
-          <label>Radius <select id="radius"></select></label>
-        </div>
-        <p class="hint">Centre: <span id="area-point"></span>. Click the map or drag the centre to move it.</p>
-        <div id="area-sections"></div>
-      </div>
-
-      <div id="view-layers" class="view" role="tabpanel" aria-labelledby="tab-layers" hidden>
-        <fieldset id="basemaps"><legend>Map mode</legend></fieldset>
+      <div id="layer-menu" class="layer-menu" role="region" aria-label="Map mode and layers" hidden>
+        <div class="menu-head"><b>Map mode</b><button type="button" class="btn" id="layers-close">Close</button></div>
+        <div id="basemaps" class="basemaps" role="group" aria-label="Map mode"></div>
         <div id="overlays"></div>
         <label class="metric">Weather stations show <select id="metric"></select></label>
       </div>
+      <div id="draw-bar" class="draw-bar" hidden>
+        <b id="draw-length" aria-live="polite"></b>
+        <button type="button" class="btn" id="draw-undo">Undo</button>
+        <button type="button" class="btn" id="draw-done">Done</button>
+      </div>
+      <div id="notice" class="notice" role="status"></div>
+    </div>
+
+    <aside id="panel" aria-label="Area details">
+      <div class="area-form">
+        <label>Activity <select id="activity"></select></label>
+        <label>Radius <select id="radius"></select></label>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Topics">
+        <button type="button" role="tab" id="tab-area" data-tab="area" aria-controls="view-area" aria-selected="true">Area</button>
+        <button type="button" role="tab" id="tab-weather" data-tab="weather" aria-controls="view-weather" aria-selected="false" tabindex="-1">Weather</button>
+        <button type="button" role="tab" id="tab-roads" data-tab="roads" aria-controls="view-roads" aria-selected="false" tabindex="-1">Roads</button>
+        <button type="button" role="tab" id="tab-places" data-tab="places" aria-controls="view-places" aria-selected="false" tabindex="-1">Places</button>
+        <button type="button" role="tab" id="tab-drone" data-tab="drone" aria-controls="view-drone" aria-selected="false" tabindex="-1">Drone</button>
+        <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>
+      </div>
+      <div id="view-area" class="view" role="tabpanel" aria-labelledby="tab-area">
+        <p class="hint">Centre: <span id="area-point"></span>. Click the map or drag the centre to move it.</p>
+        <div id="sections-area"></div>
+      </div>
+      <div id="view-weather" class="view" role="tabpanel" aria-labelledby="tab-weather" hidden><div id="sections-weather"></div></div>
+      <div id="view-roads" class="view" role="tabpanel" aria-labelledby="tab-roads" hidden><div id="sections-roads"></div></div>
+      <div id="view-places" class="view" role="tabpanel" aria-labelledby="tab-places" hidden><div id="sections-places"></div></div>
+      <div id="view-drone" class="view" role="tabpanel" aria-labelledby="tab-drone" hidden><div id="sections-drone"></div></div>
+      <div id="view-plan" class="view" role="tabpanel" aria-labelledby="tab-plan" hidden><div id="sections-plan"></div></div>
     </aside>
   </main>
 

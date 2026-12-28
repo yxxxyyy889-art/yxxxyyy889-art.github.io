@@ -1,9 +1,11 @@
 // Run with: node --test map/tests/*.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assessHour, bestWindow } from '../js/conditions.js';
+import { assessHour, bestWindow, summarizeDays } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
-import { normalizeCameras, normalizeForecast, normalizeImagery, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
+import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
+import { climb, formatHours, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
+import { sunTimes } from '../js/sun.js';
 import { distance, parseCoordinates, within } from '../js/util.js';
 import { distanceToOutline, insideZone, parseZones, zonesInArea } from '../js/zones.js';
 
@@ -51,12 +53,66 @@ test('traffic notices use the first point of any geometry', () => {
   assert.equal(notices[0].type, 'Road work');
 });
 
-test('forecast starts at the current hour', () => {
+const espoo = { lat: 60.2941, lon: 24.5567 };
+
+test('forecast starts at the current hour and knows day from night', () => {
   const time = Array.from({ length: 48 }, (_, i) => `2026-01-0${1 + Math.floor(i / 24)}T${String(i % 24).padStart(2, '0')}:00`);
-  const forecast = normalizeForecast({ current: { time: '2026-01-01T13:45' }, hourly: { time, temperature_2m: time.map((_, i) => i) } });
-  assert.equal(forecast.hours.length, 24);
+  const forecast = normalizeForecast({ utc_offset_seconds: 7200, current: { time: '2026-01-01T13:45' }, hourly: { time, temperature_2m: time.map((_, i) => i) } }, espoo);
+  assert.equal(forecast.hours.length, 35);
   assert.equal(forecast.hours[0].temp, 13);
+  assert.equal(forecast.hours[0].t, Date.parse('2026-01-01T11:00Z'));
   assert.equal(forecast.hours[0].wind, null);
+  assert.equal(forecast.hours[0].isDay, true);
+  assert.equal(forecast.hours[8].isDay, false);
+});
+
+const coverage = (fields, positions, values, extra = '') => `${extra}<gmlcov:positions>\n ${positions.join('\n ')}\n </gmlcov:positions>
+<gml:doubleOrNilReasonTupleList>\n ${values.join('\n ')}\n </gml:doubleOrNilReasonTupleList>${fields.map((f) => `<swe:field name="${f}"  xlink:href="x"/>`).join('')}`;
+
+test('FMI forecast: local time, missing values stay missing', () => {
+  const xml = coverage(['Temperature', 'Precipitation1h', 'PoP', 'Visibility'], ['60.29 24.55 1798470000', '60.29 24.55 1798473600'], ['2.9 0.15 98.3 NaN', 'NaN NaN NaN NaN']);
+  const { hours, offset } = normalizeFmiForecast(xml, espoo);
+  assert.equal(offset, 7200000);
+  assert.equal(hours.length, 1);
+  assert.deepEqual([hours[0].time, hours[0].temp, hours[0].rainChance, hours[0].visibility], ['2026-12-28T17:00', 2.9, 98, null]);
+  assert.throws(() => normalizeFmiForecast('<empty/>', espoo), /no forecast/);
+});
+
+test('FMI stations: newest value of each quantity, bare ground is 0 cm', () => {
+  const place = '<gml:Point gml:id="point-100683" srsName="x"><gml:name>Porvoo</gml:name><gml:pos>60.30373 25.54916 </gml:pos></gml:Point>';
+  const xml = coverage(['t2m', 'snow_aws'], ['60.30373 25.54916  1000', '60.30373 25.54916  1600', '61.0 25.0 1000'], ['4.5 -1.0', '4.6 NaN', 'NaN NaN'], place);
+  assert.deepEqual(normalizeObservations(xml), [{ lat: 60.30373, lon: 25.54916, id: 'fmi-100683', name: 'Porvoo', fmi: true, air: 4.6, snow: 0, time: 1600000 }]);
+});
+
+test('sun: known times, polar night and midnight sun', () => {
+  const minutes = (ms) => new Date(ms).getUTCHours() * 60 + new Date(ms).getUTCMinutes();
+  const equator = sunTimes(Date.parse('2026-03-20T12:00Z'), { lat: 0, lon: 0 });
+  assert.ok(Math.abs(minutes(equator.rise) - 364) < 4 && Math.abs(minutes(equator.set) - 1091) < 4);
+  const utsjoki = { lat: 69.9, lon: 27 };
+  assert.deepEqual(sunTimes(Date.parse('2026-12-28T12:00Z'), utsjoki), { always: 'down' });
+  assert.deepEqual(sunTimes(Date.parse('2026-06-20T12:00Z'), utsjoki), { always: 'up' });
+});
+
+test('days are summarised with their good hours', () => {
+  const hour = (time, temp) => ({ time, temp, wind: 1, gust: 2, rain: 0.1, isDay: true });
+  const days = summarizeDays([hour('2026-01-01T23:00', -30), hour('2026-01-02T00:00', 1), hour('2026-01-02T01:00', 3)], ACTIVITIES.general.limits);
+  assert.deepEqual(days.map((d) => [d.date, d.min, d.max, d.good]), [['2026-01-01', -30, -30, 0], ['2026-01-02', 1, 3, 2]]);
+  assert.ok(Math.abs(days[1].rain - 0.2) < 1e-9);
+});
+
+test('route: length, even samples, climb, time and GPX', () => {
+  const points = [{ lat: 60, lon: 24 }, { lat: 60.01, lon: 24 }, { lat: 60.04, lon: 24 }];
+  const total = routeLength(points);
+  assert.ok(Math.abs(total - 4448) < 5);
+  const samples = sampleRoute(points, 5);
+  assert.deepEqual(samples.map((s) => s.lat.toFixed(3)), ['60.000', '60.010', '60.020', '60.030', '60.040']);
+  assert.deepEqual(sampleRoute([points[0], points[0]], 5), []);
+  assert.deepEqual(climb([10, 12, 9, 30, 28, 10]), { up: 20, down: 20 });
+  assert.equal(travelHours(8000, 600, 4), 3);
+  assert.equal(formatHours(1.999), '2 h 0 min');
+  const gpx = toGpx(points, 'A & <b>');
+  assert.match(gpx, /<name>A &#38; &#60;b&#62;<\/name>/);
+  assert.equal(gpx.match(/<trkpt /g).length, 3);
 });
 
 test('places are sorted into categories and airfields', () => {
@@ -95,7 +151,8 @@ test('conditions: limits, near-limits and missing data', () => {
   assert.deepEqual(assessHour(calm, limits), { level: 0, reasons: [] });
   assert.equal(assessHour({ ...calm, gust: 9 }, limits).level, 1);
   assert.equal(assessHour({ ...calm, gust: 12 }, limits).level, 2);
-  assert.deepEqual(assessHour({ ...calm, isDay: 0 }, limits), { level: 2, reasons: ['dark'] });
+  assert.deepEqual(assessHour({ ...calm, isDay: false }, limits), { level: 2, reasons: ['dark'] });
+  assert.deepEqual(assessHour({ ...calm, isDay: false }, ACTIVITIES.hiking.limits), { level: 1, reasons: ['dark'] });
   assert.deepEqual(assessHour({ ...calm, wind120: null }, limits), { level: 1, reasons: ['no wind at 120 m data'] });
 });
 

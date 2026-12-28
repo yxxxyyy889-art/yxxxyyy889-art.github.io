@@ -48,7 +48,7 @@ export const TILE_OVERLAYS = {
 export const DATA_OVERLAYS = {
   cameras: { label: 'Road cameras (Finland)', group: 'Live' },
   traffic: { label: 'Traffic notices (Finland)', group: 'Live' },
-  stations: { label: 'Road weather stations (Finland)', group: 'Weather' },
+  stations: { label: 'Weather stations (Finland)', group: 'Weather' },
   grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },
@@ -78,22 +78,34 @@ export const PLACE_CATEGORIES = {
 };
 
 /**
- * What each activity shows and which hourly conditions suit it.
- * limits: temp [min, max] °C, wind/gust/wind120 max m/s, rain max mm/h, visibility min m, daylight.
+ * What each activity shows and which hourly conditions suit it. speed (km/h on flat ground) is for route times.
+ * limits: temp [min, max] °C, wind/gust/wind120 max m/s, rain max mm/h, visibility min m,
+ * daylight 'preferred' (dark hours are marginal) or 'required' (dark hours are poor).
  * These are rules of thumb, shown to the user next to the result. Edit freely.
  */
 export const ACTIVITIES = {
-  general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], limits: { temp: [-15, 30], wind: 10, gust: 17, rain: 0.5 } },
-  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], limits: { temp: [-15, 27], wind: 12, gust: 18, rain: 0.5 } },
-  cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], limits: { temp: [0, 28], wind: 8, gust: 14, rain: 0.2 } },
-  swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [18, 35], wind: 8, gust: 14, rain: 0.2 } },
-  skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes'], limits: { temp: [-18, 1], wind: 10, gust: 16, rain: 1 } },
-  photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-20, 32], wind: 8, gust: 14, rain: 0.1, visibility: 5000 } },
-  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [0, 35], wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, daylight: true } },
+  general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, limits: { temp: [-15, 30], wind: 10, gust: 17, rain: 0.5, daylight: 'preferred' } },
+  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], speed: 4, limits: { temp: [-15, 27], wind: 12, gust: 18, rain: 0.5, daylight: 'preferred' } },
+  cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], speed: 16, limits: { temp: [0, 28], wind: 8, gust: 14, rain: 0.2, daylight: 'preferred' } },
+  swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [18, 35], wind: 8, gust: 14, rain: 0.2, daylight: 'preferred' } },
+  skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes'], speed: 8, limits: { temp: [-18, 1], wind: 10, gust: 16, rain: 1 } },
+  photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-20, 32], wind: 8, gust: 14, rain: 0.1, visibility: 5000, daylight: 'preferred' } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [0, 35], wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, daylight: 'required' } },
 };
 
 export const STATION_METRICS = {
   air: { label: 'Air temperature', unit: '°' },
   road: { label: 'Road surface temperature', unit: '°' },
   wind: { label: 'Average wind (m/s)', unit: '' },
+  snow: { label: 'Snow depth (cm)', unit: '' },
 };
+
+export const DEFAULT_SPEED = 4.5;
+
+/** The same area in other tools. */
+export const OTHER_TOOLS = [
+  ['Windy', ({ lat, lon }) => `https://www.windy.com/?${lat},${lon},11`],
+  ['OpenStreetMap', ({ lat, lon }) => `https://www.openstreetmap.org/#map=13/${lat}/${lon}`],
+  ['Google Maps', ({ lat, lon }) => `https://www.google.com/maps/@${lat},${lon},13z`],
+  ['Mapillary street photos', ({ lat, lon }) => `https://www.mapillary.com/app/?lat=${lat}&lng=${lon}&z=13`],
+];

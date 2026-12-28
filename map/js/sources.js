@@ -1,7 +1,8 @@
 // One function per outside source: fetch, then normalise to plain objects with lat/lon.
 // The normalise* functions are pure and covered by the tests.
 import { PLACE_CATEGORIES } from './config.js';
-import { fetchJson, safeUrl, validPoint } from './util.js';
+import { isDaylight } from './sun.js';
+import { fetchJson, fetchText, safeUrl, validPoint } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
 const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
@@ -112,40 +113,123 @@ export const fetchTraffic = async () => normalizeTraffic(await roadJson(
   '/traffic-message/v1/messages?inactiveHours=0&includeAreaGeometry=false&situationType=TRAFFIC_ANNOUNCEMENT&situationType=ROAD_WORK',
 ));
 
+// --- Finnish Meteorological Institute -----------------------------------------------------------
+
+const FMI = 'https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=fmi::';
+
+/**
+ * FMI's "multipointcoverage" XML: a block of "lat lon time" lines and a block of value lines in the
+ * same order. Returns [{lat, lon, time, <field>: number | null}].
+ */
+export function parseCoverage(xml, names) {
+  const block = (tag) => (new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml)?.[1] || '').trim().split('\n').filter(Boolean).map((line) => line.trim().split(/\s+/).map(Number));
+  const fields = [...xml.matchAll(/<swe:field name="([^"]+)"/g)].map((match) => match[1]);
+  const values = block('gml:doubleOrNilReasonTupleList');
+  return block('gmlcov:positions').map(([lat, lon, time], i) => {
+    const row = { lat, lon, time: time * 1000 };
+    fields.forEach((field, k) => { if (names[field]) row[names[field]] = Number.isFinite(values[i]?.[k]) ? values[i][k] : null; });
+    return row;
+  });
+}
+
+const OBSERVED = { t2m: 'air', ws_10min: 'wind', wg_10min: 'gust', rh: 'humidity', snow_aws: 'snow', vis: 'visibility' };
+
+export function normalizeObservations(xml) {
+  const names = new Map();
+  for (const [, id, body] of xml.matchAll(/<gml:Point gml:id="point-(\d+)"[^>]*>([\s\S]*?)<\/gml:Point>/g)) {
+    const position = /<gml:pos>\s*(\S+)\s+(\S+)/.exec(body);
+    if (position) names.set(position.slice(1).map((v) => Number(v).toFixed(4)).join(), { id, name: /<gml:name>([^<]*)/.exec(body)?.[1] || 'Weather station' });
+  }
+  const stations = new Map();
+  for (const { time, lat, lon, ...values } of parseCoverage(xml, OBSERVED)) {
+    const key = [lat, lon].map((v) => v.toFixed(4)).join();
+    // Rows are oldest first, so the newest reading of each quantity wins.
+    const station = stations.get(key) || { lat, lon, id: `fmi-${names.get(key)?.id || key}`, name: names.get(key)?.name || 'Weather station', fmi: true };
+    for (const [field, value] of Object.entries(values)) if (value != null) Object.assign(station, { [field]: value, time });
+    stations.set(key, station);
+  }
+  // Snow depth -1 means bare ground.
+  return [...stations.values()].filter((s) => s.time).map((s) => (s.snow < 0 ? { ...s, snow: 0 } : s));
+}
+
+export async function fetchObservations() {
+  const start = `${new Date(Date.now() - 40 * 60000).toISOString().slice(0, 16)}:00Z`;
+  return normalizeObservations(await fetchText(`${FMI}observations::weather::multipointcoverage&bbox=19,59.4,31.7,70.2&timestep=10&starttime=${start}&parameters=${Object.keys(OBSERVED)}`));
+}
+
 // --- Forecast ---------------------------------------------------------------------------------
 
 const HOURLY = {
   temp: 'temperature_2m', rain: 'precipitation', rainChance: 'precipitation_probability', wind: 'wind_speed_10m',
-  gust: 'wind_gusts_10m', wind120: 'wind_speed_120m', cloud: 'cloud_cover', visibility: 'visibility', isDay: 'is_day',
+  gust: 'wind_gusts_10m', wind120: 'wind_speed_120m', cloud: 'cloud_cover', visibility: 'visibility',
 };
 const METEO = 'https://api.open-meteo.com/v1/forecast';
+const HOUR = 3600000;
 
-export function normalizeForecast(data, hours = 24) {
-  // Times are local to the place and have no offset, so they are compared as text.
-  const from = `${data.current.time.slice(0, 13)}:00`;
-  const all = data.hourly.time.map((time, i) => ({
-    time, ...Object.fromEntries(Object.entries(HOURLY).map(([key, name]) => [key, data.hourly[name]?.[i] ?? null])),
+/** "2026-01-31T13:00" as the clock shows it at the place. */
+export const localText = (ms, offset) => new Date(ms + offset).toISOString().slice(0, 16);
+
+const withDaylight = (hours, point) => hours.map((hour) => ({ ...hour, isDay: isDaylight(hour.t + HOUR / 2, point) }));
+
+export function normalizeForecast(data, point) {
+  const offset = (data.utc_offset_seconds || 0) * 1000;
+  const toMs = (time) => Date.parse(`${time}Z`) - offset;
+  const from = Math.floor(toMs(data.current.time) / HOUR) * HOUR;
+  const hours = data.hourly.time.map((time, i) => ({
+    time, t: toMs(time), ...Object.fromEntries(Object.entries(HOURLY).map(([key, name]) => [key, data.hourly[name]?.[i] ?? null])),
   }));
   return {
-    now: {
-      temp: data.current.temperature_2m, feels: data.current.apparent_temperature, wind: data.current.wind_speed_10m,
-      windFrom: data.current.wind_direction_10m, rain: data.current.precipitation,
-    },
-    hours: all.filter((hour) => hour.time >= from).slice(0, hours),
-    sunrise: data.daily?.sunrise?.[0] ?? null,
-    sunset: data.daily?.sunset?.[0] ?? null,
-    timezone: text(data.timezone),
-    elevation: data.elevation,
+    now: { temp: data.current.temperature_2m, feels: data.current.apparent_temperature, wind: data.current.wind_speed_10m },
+    hours: withDaylight(hours.filter((hour) => hour.t >= from), point),
+    offset, timezone: text(data.timezone), source: { name: 'Open-Meteo', url: 'https://open-meteo.com/' },
   };
 }
 
-export async function fetchForecast({ lat, lon }, signal) {
+const FMI_HOURLY = { Temperature: 'temp', WindSpeedMS: 'wind', HourlyMaximumGust: 'gust', Precipitation1h: 'rain', PoP: 'rainChance', TotalCloudCover: 'cloud', Visibility: 'visibility' };
+
+export function normalizeFmiForecast(xml, point) {
+  const rows = parseCoverage(xml, FMI_HOURLY).filter((row) => row.temp != null);
+  if (!rows.length) throw new Error('no forecast for this place');
+  const timezone = 'Europe/Helsinki';
+  const clock = new Date(rows[0].time).toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T');
+  const offset = Date.parse(`${clock}Z`) - rows[0].time;
+  const hours = rows.map(({ time, lat, lon, ...values }) => ({ time: localText(time, offset), t: time, wind120: null, ...values, rainChance: values.rainChance == null ? null : Math.round(values.rainChance) }));
+  return {
+    now: { temp: hours[0].temp, feels: null, wind: hours[0].wind },
+    hours: withDaylight(hours, point), offset, timezone,
+    source: { name: 'Finnish Meteorological Institute', url: 'https://en.ilmatieteenlaitos.fi/open-data' },
+  };
+}
+
+async function fetchOpenMeteo(point, signal) {
   const query = new URLSearchParams({
-    latitude: lat.toFixed(4), longitude: lon.toFixed(4), timezone: 'auto', forecast_days: 3, wind_speed_unit: 'ms',
-    current: 'temperature_2m,apparent_temperature,wind_speed_10m,wind_direction_10m,precipitation',
-    hourly: Object.values(HOURLY).join(','), daily: 'sunrise,sunset',
+    latitude: point.lat.toFixed(4), longitude: point.lon.toFixed(4), timezone: 'auto', forecast_days: 7, wind_speed_unit: 'ms',
+    current: 'temperature_2m,apparent_temperature,wind_speed_10m', hourly: Object.values(HOURLY).join(','),
   });
-  return normalizeForecast(await fetchJson(`${METEO}?${query}`, { signal }));
+  return normalizeForecast(await fetchJson(`${METEO}?${query}`, { signal }), point);
+}
+
+async function fetchFmiForecast(point, signal) {
+  const until = `${new Date(Date.now() + 7 * 24 * HOUR).toISOString().slice(0, 13)}:00:00Z`;
+  return normalizeFmiForecast(await fetchText(`${FMI}forecast::edited::weather::scandinavia::point::multipointcoverage&latlon=${point.lat.toFixed(4)},${point.lon.toFixed(4)}&timestep=60&endtime=${until}&parameters=${Object.keys(FMI_HOURLY)}`, { signal }), point);
+}
+
+/** Open-Meteo covers the world and has more detail; FMI steps in for the Nordic area when it fails. */
+export async function fetchForecast(point, signal) {
+  try {
+    return await fetchOpenMeteo(point, signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return fetchFmiForecast(point, signal).catch(() => { throw error; });
+  }
+}
+
+/** Ground height in metres for up to 100 points. */
+export async function fetchElevations(points, signal) {
+  const query = new URLSearchParams({ latitude: points.map((p) => p.lat.toFixed(5)).join(','), longitude: points.map((p) => p.lon.toFixed(5)).join(',') });
+  const { elevation } = await fetchJson(`https://api.open-meteo.com/v1/elevation?${query}`, { signal });
+  if (elevation?.length !== points.length) throw new Error('the server sent an unreadable answer');
+  return elevation;
 }
 
 /** Current temperature at several points at once. */

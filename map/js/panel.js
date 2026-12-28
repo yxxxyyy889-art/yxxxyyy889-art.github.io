@@ -1,177 +1,317 @@
-// Renders the "Area" tab. Reads the app's data and calls back into its actions; keeps no data itself.
-import { ACTIVITIES, PLACE_CATEGORIES } from './config.js';
-import { LEVELS, assessHour, bestWindow, describeLimits } from './conditions.js';
-import { AIRFIELD_RADIUS, cameraImage } from './sources.js';
-import { el, formatDistance, formatTemp, formatTime, formatWind, store, within } from './util.js';
+// Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
+import { ACTIVITIES, DEFAULT_SPEED, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
+import { LEVELS, assessHour, bestWindow, describeLimits, summarizeDays } from './conditions.js';
+import { renderProfile } from './profile.js';
+import { climb, formatHours, routeLength, travelHours } from './route.js';
+import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
+import { sunTimes } from './sun.js';
+import { el, formatDistance, formatTemp, formatTime, formatWind, within } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const LIST_LIMIT = 12;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const outside = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
+const button = (text, onclick, props = {}) => el('button', { type: 'button', class: 'btn', onclick, ...props }, text);
+const linkButton = (text, onclick) => el('button', { type: 'button', class: 'link', onclick }, text);
+const row = (title, ...details) => el('li', {}, title, details.filter(Boolean).map((detail) => (typeof detail === 'string' ? el('span', { class: 'dim' }, detail) : detail)));
+const clock = (time) => time.slice(11, 16);
 
-/** Placeholder for a source that has no data yet, or null when it is ready to show. */
-function pending(source, retry) {
-  if (source.state === 'loading') return hint('Loading…');
-  if (source.state === 'error') return el('p', { class: 'error' }, `Could not load this: ${source.error}. `, el('button', { type: 'button', class: 'btn', onclick: retry }, 'Try again'));
-  return source.state === 'ready' ? null : hint('Not loaded yet.');
-}
+/** tab -> its sections, in order. */
+const LAYOUT = {
+  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in']],
+  weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['measured', 'Measured nearby']],
+  roads: [['cameras', 'Road cameras'], ['traffic', 'Traffic notices']],
+  places: [['places', 'Places in the area']],
+  drone: [['drone', 'Before you fly'], ['imagery', 'Open aerial imagery']],
+  plan: [['route', 'Route']],
+};
 
-export function createPanel(root, app) {
-  const closed = new Set(store.get('closed', []));
-  const sections = {};
-  for (const [key, title] of [['conditions', 'Conditions'], ['measured', 'Measured nearby'], ['cameras', 'Road cameras'], ['places', 'Places'], ['drone', 'Drone'], ['imagery', 'Open aerial imagery'], ['traffic', 'Traffic notices']]) {
-    const count = el('span', { class: 'count' });
-    const body = el('div', { class: 'section-body' });
-    const details = el('details', { open: !closed.has(key) }, el('summary', {}, title, count), body);
-    details.addEventListener('toggle', () => {
-      closed[details.open ? 'delete' : 'add'](key);
-      store.set('closed', [...closed]);
-    });
-    root.append(details);
-    sections[key] = (label, ...content) => {
-      count.textContent = label;
-      body.replaceChildren(...content.flat().filter(Boolean));
-    };
+export function createPanel(app) {
+  const bodies = {};
+  for (const [tab, sections] of Object.entries(LAYOUT)) {
+    for (const [key, title] of sections) {
+      const count = el('span', { class: 'count' });
+      const body = el('div');
+      document.getElementById(`sections-${tab}`).append(el('section', {}, title && el('h2', {}, title, count), body));
+      bodies[key] = (label, ...content) => {
+        count.textContent = label;
+        body.replaceChildren(...content.flat().filter(Boolean));
+      };
+    }
   }
 
-  const near = (source, radius = app.radius) => within(source.data, app.center, radius);
+  /** Placeholder for a source without data, or null when it is ready to show. */
+  function pending(key) {
+    const source = app.sources[key];
+    if (source.state === 'error') return el('p', { class: 'error' }, `Could not load this: ${source.error}. `, button('Try again', () => app.load(key)));
+    return source.state === 'ready' ? null : hint('Loading…');
+  }
+
+  let selectedDay = null;
+  const near = (list, radius = app.radius) => within(list, app.center, radius);
+  const limits = () => ACTIVITIES[app.activity].limits;
+  const stations = () => ['stations', 'observations'].flatMap((key) => app.sources[key].data || []);
+  const imagesHere = () => app.sources.imagery.data.images.filter((image) => distanceToOutline(app.center, image.outline) <= app.radius);
+  const airfieldRadius = () => Math.max(app.radius, AIRFIELD_RADIUS);
+
+  function dayName(date, hours) {
+    const index = (Date.parse(date) - Date.parse(hours[0].time.slice(0, 10))) / 86400000;
+    return ['Today', 'Tomorrow'][index] || new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
+  }
+
+  function bestText(hours, all) {
+    const best = bestWindow(hours.map((hour) => assessHour(hour, limits()).level));
+    if (!best) return null;
+    const { offset } = app.sources.forecast.data;
+    if (best.end - best.start === 23) return 'any time';
+    return `${dayName(hours[best.start].time.slice(0, 10), all)} ${clock(hours[best.start].time)}–${clock(localText(hours[best.end].t + 3600000, offset))}`;
+  }
+
+  // --- Area ---
+
+  function glance() {
+    /** One number per topic; opens the tab it comes from. */
+    const card = (key, tab, label, read) => {
+      const { state } = app.sources[key];
+      const [value, note] = state === 'ready' ? read() : state === 'error' ? ['–', 'did not load'] : ['…', 'loading'];
+      return el('button', { type: 'button', class: 'card', onclick: () => app.openTab(tab) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
+    };
+    const placeData = () => app.sources.places.data;
+    bodies.glance('', el('div', { class: 'cards' },
+      card('forecast', 'weather', 'Weather now', () => {
+        const { now } = app.sources.forecast.data;
+        return [formatTemp(now.temp), `wind ${formatWind(now.wind)}`];
+      }),
+      card('forecast', 'weather', `Best for ${ACTIVITIES[app.activity].label.toLowerCase()}`, () => {
+        const { hours } = app.sources.forecast.data;
+        const best = bestText(hours.slice(0, 24), hours);
+        return best ? [best, 'next 24 hours'] : ['No good time', 'in the next 24 hours'];
+      }),
+      card('cameras', 'roads', 'Road cameras', () => {
+        const list = near(app.sources.cameras.data);
+        return [list.length, list[0] ? `nearest ${formatDistance(list[0].distance)}` : 'in this area'];
+      }),
+      card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area']),
+      card('places', 'places', 'Places', () => [near(placeData().places).filter((p) => app.categories.has(p.category)).length, 'of the chosen types']),
+      card('places', 'drone', 'Airfields', () => [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`])));
+  }
+
+  function saved() {
+    const name = el('input', { type: 'text', maxlength: '60', value: app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
+    const form = el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); app.saveArea(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
+    bodies.saved(app.saved.length ? String(app.saved.length) : '', form,
+      app.saved.length > 0 && el('ul', { class: 'rows' }, app.saved.map((area, i) => el('li', { class: 'split' },
+        linkButton(area.name, () => app.openSaved(area)),
+        el('span', { class: 'dim' }, `${ACTIVITIES[area.activity]?.label || ''}, ${area.radius / 1000} km`),
+        button('Delete', () => app.deleteSaved(i), { 'aria-label': `Delete ${area.name}` })))));
+  }
+
+  function elsewhere() {
+    const point = { lat: app.center.lat.toFixed(4), lon: app.center.lon.toFixed(4) };
+    bodies.elsewhere('', el('p', { class: 'links' }, OTHER_TOOLS.map(([name, url]) => outside(url(point), name))));
+  }
+
+  // --- Weather ---
+
+  function outlook() {
+    const wait = pending('forecast');
+    if (wait) return bodies.outlook('', wait);
+    const { hours } = app.sources.forecast.data;
+    const days = summarizeDays(hours, limits());
+    if (selectedDay && !days.some((day) => day.date === selectedDay)) selectedDay = null;
+    const pick = (date) => {
+      selectedDay = date;
+      outlook();
+      conditions();
+    };
+    return bodies.outlook('', el('div', { class: 'days' },
+      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours')),
+      days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pick(day.date) },
+        el('b', {}, dayName(day.date, hours)),
+        el('span', {}, `${day.min?.toFixed(0) ?? '–'}…${day.max?.toFixed(0) ?? '–'} °C`),
+        el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
+        el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`),
+        el('span', { class: day.good ? 'level-0' : 'level-2' }, `${day.good} good h`)))));
+  }
 
   function conditions() {
-    const wait = pending(app.sources.forecast, () => app.load('forecast'));
-    if (wait) return sections.conditions('', wait);
-    const { now, hours, sunrise, sunset, timezone } = app.sources.forecast.data;
-    const { label, limits } = ACTIVITIES[app.activity];
-    const results = hours.map((hour) => assessHour(hour, limits));
-    const best = bestWindow(results.map((r) => r.level));
-    const clock = (time) => time.slice(11, 16);
-    const endOf = (i) => (hours[i + 1] ? clock(hours[i + 1].time) : `${String((Number(hours[i].time.slice(11, 13)) + 1) % 24).padStart(2, '0')}:00`);
-    const day = (time) => (time.slice(0, 10) === hours[0].time.slice(0, 10) ? 'today' : 'tomorrow');
-    const verdict = best
-      ? `Best time: ${day(hours[best.start].time)} ${clock(hours[best.start].time)} to ${endOf(best.end)}`
-      : 'No good hours in the next 24 hours';
-
-    return sections.conditions(formatTemp(now.temp),
-      el('p', {}, `Now ${formatTemp(now.temp)}, feels like ${formatTemp(now.feels)}, wind ${formatWind(now.wind)}`),
-      sunrise && sunset && hint(`Sunrise ${clock(sunrise)}, sunset ${clock(sunset)} (${timezone})`),
-      el('p', { class: 'verdict' }, `${label}: ${verdict}`),
-      el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Next 24 hours' }, el('table', {},
+    const wait = pending('forecast');
+    if (wait) return bodies.conditions('', wait);
+    const { hours: all, now, source, timezone } = app.sources.forecast.data;
+    const { label } = ACTIVITIES[app.activity];
+    const hours = selectedDay ? all.filter((hour) => hour.time.startsWith(selectedDay)) : all.slice(0, 24);
+    const best = bestText(hours, all);
+    return bodies.conditions(selectedDay ? dayName(selectedDay, all) : 'Next 24 hours',
+      el('p', {}, `Now ${formatTemp(now.temp)}${Number.isFinite(now.feels) ? `, feels like ${formatTemp(now.feels)}` : ''}, wind ${formatWind(now.wind)}`),
+      el('p', { class: 'verdict' }, best ? `Best time for ${label.toLowerCase()}: ${best}` : `No good hours for ${label.toLowerCase()} in this period`),
+      el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Hourly forecast' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Time', 'Temp', 'Wind (gusts)', 'Rain', label].map((h) => el('th', { scope: 'col' }, h)))),
-        el('tbody', {}, hours.map((hour, i) => el('tr', {},
-          el('th', { scope: 'row' }, clock(hour.time)),
-          el('td', {}, formatTemp(hour.temp)),
-          el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} (${hour.gust?.toFixed(0) ?? '–'}) m/s` : '–'),
-          el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'),
-          el('td', { class: `level-${results[i].level}` }, [LEVELS[results[i].level], ...results[i].reasons].join(', '))))))),
-      hint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits)}. Forecast: `, outside('https://open-meteo.com/', 'Open-Meteo'), ' (CC BY 4.0).'));
+        el('tbody', {}, hours.map((hour) => {
+          const { level, reasons } = assessHour(hour, limits());
+          return el('tr', {},
+            el('th', { scope: 'row' }, clock(hour.time)),
+            el('td', {}, formatTemp(hour.temp)),
+            el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} (${hour.gust?.toFixed(0) ?? '–'}) m/s` : '–'),
+            el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'),
+            el('td', { class: `level-${level}` }, [LEVELS[level], ...reasons].join(', ')));
+        })))),
+      hint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
+  }
+
+  function sun() {
+    const wait = pending('forecast');
+    if (wait) return bodies.sun('', wait);
+    const { offset } = app.sources.forecast.data;
+    const day = selectedDay ? Date.parse(`${selectedDay}T12:00Z`) - offset : Date.now();
+    const span = (altitude, up, down) => {
+      const times = sunTimes(day, app.center, altitude);
+      return times.always ? { text: times.always === 'up' ? up : down } : { rise: clock(localText(times.rise, offset)), set: clock(localText(times.set, offset)), hours: (times.set - times.rise) / 3600000 };
+    };
+    const sunUp = span(-0.833, 'The sun does not set.', 'The sun does not rise.');
+    const light = span(-6, 'It does not get dark.', 'It stays dark all day.');
+    const high = span(6, '', 'The sun stays low all day, so the light is soft whenever it is up.');
+    return bodies.sun('',
+      el('p', {}, sunUp.text || `Sun up ${sunUp.rise}–${sunUp.set}, ${formatHours(sunUp.hours)}`),
+      hint(light.text || `Light enough to see ${light.rise}–${light.set}.`, ' ', sunUp.rise ? high.text ?? `Golden light until ${high.rise} and from ${high.set}.` : ''));
   }
 
   function measured() {
-    const wait = pending(app.sources.stations, () => app.load('stations'));
-    if (wait) return sections.measured('', wait);
-    const inside = near(app.sources.stations);
-    const list = inside.length ? inside : near(app.sources.stations, 100000).slice(0, 1);
-    if (!list.length) return sections.measured('0', hint('No road weather station within 100 km. These cover Finland only.'));
-    return sections.measured(String(inside.length),
-      !inside.length && hint('None inside the area. The nearest one is:'),
-      el('ul', { class: 'rows' }, list.slice(0, LIST_LIMIT).map((s) => el('li', {},
-        el('button', { type: 'button', class: 'link', onclick: () => app.focus(s) }, s.name),
-        el('span', {}, `air ${formatTemp(s.air)}, road ${formatTemp(s.road)}, wind ${formatWind(s.wind)}`),
-        el('span', { class: 'dim' }, `${formatDistance(s.distance)}, ${formatTime(s.time)}`)))));
+    const waiting = ['stations', 'observations'].map(pending);
+    const list = stations();
+    if (!list.length) return bodies.measured('', waiting.find(Boolean) || hint('No measurements available.'));
+    const inside = near(list);
+    const shown = inside.length ? inside : near(list, 100000).slice(0, 1);
+    return bodies.measured(String(inside.length), waiting,
+      !shown.length && hint('No weather station within 100 km. These cover Finland only.'),
+      shown.length > 0 && !inside.length && hint('None inside the area. The nearest one is:'),
+      el('ul', { class: 'rows' }, shown.slice(0, LIST_LIMIT).map((s) => row(linkButton(s.name, () => app.focus(s)),
+        el('span', {}, [`air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `road ${formatTemp(s.road)}`, Number.isFinite(s.wind) && `wind ${formatWind(s.wind)}`, Number.isFinite(s.snow) && `snow ${s.snow.toFixed(0)} cm`].filter(Boolean).join(', ')),
+        `${s.fmi ? 'Weather station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`))));
   }
 
+  // --- Roads ---
+
   function cameras() {
-    const wait = pending(app.sources.cameras, () => app.load('cameras'));
-    if (wait) return sections.cameras('', wait);
-    const inside = near(app.sources.cameras);
-    if (!inside.length) return sections.cameras('0', hint('No road cameras in this area. These cover Finland only.'));
-    return sections.cameras(String(inside.length),
+    const wait = pending('cameras');
+    if (wait) return bodies.cameras('', wait);
+    const inside = near(app.sources.cameras.data);
+    if (!inside.length) return bodies.cameras('0', hint('No road cameras in this area. These cover Finland only.'));
+    return bodies.cameras(String(inside.length),
       el('div', { class: 'thumbs' }, inside.slice(0, LIST_LIMIT).map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }),
         el('span', {}, camera.name), el('span', { class: 'dim' }, formatDistance(camera.distance))))),
       inside.length > LIST_LIMIT && hint(`${inside.length - LIST_LIMIT} more on the map.`));
   }
 
+  function traffic() {
+    const wait = pending('traffic');
+    if (wait) return bodies.traffic('', wait);
+    const inside = near(app.sources.traffic.data);
+    if (!inside.length) return bodies.traffic('0', hint('No notices in this area. These cover Finland only.'));
+    return bodies.traffic(String(inside.length),
+      el('ul', { class: 'rows' }, inside.slice(0, LIST_LIMIT).map((n) => row(linkButton(n.title || n.type, () => app.focus(n)),
+        [n.type, formatDistance(n.distance), new Date(n.start) > new Date() && `from ${formatTime(n.start)}`, n.end && `until ${formatTime(n.end)}`].filter(Boolean).join(', ')))),
+      inside.length > LIST_LIMIT && hint(`${inside.length - LIST_LIMIT} more on the map.`));
+  }
+
+  // --- Places ---
+
   function places() {
-    const wait = pending(app.sources.places, () => app.load('places'));
-    if (wait) return sections.places('', wait);
+    const wait = pending('places');
+    if (wait) return bodies.places('', wait);
     const { places: all, truncated } = app.sources.places.data;
-    const inside = within(all, app.center, app.radius);
+    const inside = near(all);
     const chosen = inside.filter((p) => app.categories.has(p.category));
     const totals = Object.groupBy(inside, (p) => p.category);
-    return sections.places(String(chosen.length),
+    return bodies.places(String(chosen.length),
       el('div', { class: 'chips' }, Object.entries(PLACE_CATEGORIES).map(([key, category]) => el('button', {
         type: 'button', class: 'chip', 'aria-pressed': String(app.categories.has(key)), onclick: () => app.toggleCategory(key),
       }, el('b', {}, category.badge), ` ${category.label} (${totals[key]?.length || 0})`))),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       chosen.length
-        ? el('ul', { class: 'rows' }, chosen.slice(0, LIST_LIMIT * 2).map((p) => el('li', {},
-          el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(p) }, p.name || PLACE_CATEGORIES[p.category].label),
-          el('span', { class: 'dim' }, `${p.name ? `${PLACE_CATEGORIES[p.category].label}, ` : ''}${formatDistance(p.distance)}`))))
+        ? el('ul', { class: 'rows' }, chosen.slice(0, LIST_LIMIT * 2).map((p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].label, () => app.showPlace(p)),
+          `${p.name ? `${PLACE_CATEGORIES[p.category].label}, ` : ''}${formatDistance(p.distance)}`)))
         : hint('Nothing mapped here for the chosen types.'),
       chosen.length > LIST_LIMIT * 2 && hint(`${chosen.length - LIST_LIMIT * 2} more on the map.`));
   }
 
+  // --- Drone ---
+
   function drone() {
-    const wait = pending(app.sources.places, () => app.load('places'));
-    const radius = Math.max(app.radius, AIRFIELD_RADIUS);
-    const airfields = wait ? [] : within(app.sources.places.data.airfields, app.center, radius);
+    const wait = pending('places');
+    const radius = airfieldRadius();
+    const airfields = wait ? [] : near(app.sources.places.data.airfields, radius);
     const zones = zonesInArea(app.zones, app.center, app.radius);
-    const file = el('input', { type: 'file', accept: '.json,.geojson,application/json', hidden: true, onchange: () => file.files[0] && app.importZones(file.files[0]) });
-    return sections.drone('',
+    const file = el('input', { type: 'file', accept: '.json,.geojson,application/json', hidden: true, id: 'zone-file', onchange: () => file.files[0] && app.importZones(file.files[0]) });
+    return bodies.drone('',
       el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight: ',
         outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'),
+      app.activity !== 'drone' && el('p', {}, button('Check weather for drone flying', () => app.setActivity('drone'))),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || (airfields.length
-        ? el('ul', { class: 'rows' }, airfields.slice(0, LIST_LIMIT).map((a) => el('li', {},
-          el('button', { type: 'button', class: 'link', onclick: () => app.focus(a) }, a.name || a.kind),
-          el('span', { class: 'dim' }, [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))))
+        ? el('ul', { class: 'rows' }, airfields.slice(0, LIST_LIMIT).map((a) => row(linkButton(a.name || a.kind, () => app.focus(a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', '))))
         : hint('None mapped in OpenStreetMap.')),
       el('h3', {}, 'Drone zones'),
       app.zones.length
         ? [
           hint(`${plural(app.zones.length, 'zone')} from ${app.zoneFile.name}, imported ${formatTime(app.zoneFile.time)}.`),
           zones.length
-            ? el('ul', { class: 'rows' }, zones.map((z) => el('li', {}, el('span', {}, z.name),
-              el('span', { class: 'dim' }, `${z.restriction}, ${z.lower || 'ground'} to ${z.upper || 'no stated limit'}, ${z.distance ? formatDistance(z.distance) : 'covers the centre'}`))))
+            ? el('ul', { class: 'rows' }, zones.map((z) => row(z.name, `${z.restriction}, ${z.lower || 'ground'} to ${z.upper || 'no stated limit'}, ${z.distance ? formatDistance(z.distance) : 'covers the centre'}`)))
             : hint('No zone in that file touches this area.'),
         ]
         : hint('No zones loaded, so none are shown. Download the current UAS zone file from Droneinfo (ED-269 or GeoJSON) and import it here. It stays in this browser.'),
       app.zoneError && el('p', { class: 'error', role: 'alert' }, app.zoneError),
-      el('div', { class: 'actions' }, file, el('button', { type: 'button', class: 'btn', onclick: () => file.click() }, 'Import zone file'),
-        app.zones.length > 0 && el('button', { type: 'button', class: 'btn', onclick: () => app.clearZones() }, 'Remove zones')));
+      el('div', { class: 'actions' }, file, button('Import zone file', () => file.click()), app.zones.length > 0 && button('Remove zones', () => app.clearZones())));
   }
 
   function imagery() {
-    const wait = pending(app.sources.imagery, () => app.load('imagery'));
-    if (wait) return sections.imagery('', wait);
-    const { images: all, updated } = app.sources.imagery.data;
-    const images = all.filter((image) => distanceToOutline(app.center, image.outline) <= app.radius);
-    const source = hint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(updated)}.`);
-    if (!images.length) return sections.imagery('0', hint('No open imagery in this area.'), source);
-    return sections.imagery(String(images.length),
-      el('ul', { class: 'rows' }, images.slice(0, LIST_LIMIT).map((image) => el('li', {}, el('span', {}, image.title),
-        el('span', { class: 'dim' }, [image.drone ? 'Drone' : image.platform, image.date, Number.isFinite(image.gsd) && `${Math.max(1, Math.round(image.gsd * 100))} cm per pixel`, image.provider].filter(Boolean).join(', ')),
-        image.tiles && el('button', { type: 'button', class: 'btn', onclick: () => app.toggleImage(image) }, app.shownImage === image.id ? 'Hide from map' : 'Show on map')))),
-      images.length > LIST_LIMIT && hint(`${images.length - LIST_LIMIT} more outlined on the map.`),
-      source);
+    const wait = pending('imagery');
+    if (wait) return bodies.imagery('', wait);
+    const images = imagesHere();
+    const source = hint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
+    if (!images.length) return bodies.imagery('0', hint('No open imagery in this area.'), source);
+    return bodies.imagery(String(images.length),
+      el('ul', { class: 'rows' }, images.slice(0, LIST_LIMIT).map((image) => row(image.title,
+        [image.drone ? 'Drone' : image.platform, image.date, Number.isFinite(image.gsd) && `${Math.max(1, Math.round(image.gsd * 100))} cm per pixel`, image.provider].filter(Boolean).join(', '),
+        image.tiles && button(app.shownImage === image.id ? 'Hide from map' : 'Show on map', () => app.toggleImage(image))))),
+      images.length > LIST_LIMIT && hint(`${images.length - LIST_LIMIT} more outlined on the map.`), source);
   }
 
-  function traffic() {
-    const wait = pending(app.sources.traffic, () => app.load('traffic'));
-    if (wait) return sections.traffic('', wait);
-    const inside = near(app.sources.traffic);
-    if (!inside.length) return sections.traffic('0', hint('No notices in this area. These cover Finland only.'));
-    return sections.traffic(String(inside.length),
-      el('ul', { class: 'rows' }, inside.slice(0, LIST_LIMIT).map((n) => el('li', {},
-        el('button', { type: 'button', class: 'link', onclick: () => app.focus(n) }, n.title || n.type),
-        el('span', { class: 'dim' }, [n.type, formatDistance(n.distance), new Date(n.start) > new Date() && `from ${formatTime(n.start)}`, n.end && `until ${formatTime(n.end)}`].filter(Boolean).join(', '))))),
-      inside.length > LIST_LIMIT && hint(`${inside.length - LIST_LIMIT} more on the map.`));
+  // --- Plan ---
+
+  function route() {
+    const { points, drawing, elevation, name } = app.route;
+    const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
+    const actions = el('div', { class: 'actions' }, file,
+      button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
+      button('Import GPX', () => file.click()),
+      points.length > 0 && button('Undo last point', () => app.undoPoint()),
+      points.length > 1 && button('Export GPX', () => app.exportGpx()),
+      points.length > 1 && button('Show whole route', () => app.fitRoute()),
+      points.length > 0 && button('Clear', () => app.clearRoute()));
+    const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
+    if (points.length < 2) {
+      return bodies.route('', hint(drawing ? 'Click the map to add points.' : 'Draw a route on the map to measure it, or open a GPX file. It stays in this browser.'), problem, actions);
+    }
+    const metres = routeLength(points);
+    const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];
+    const slopes = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)) : null;
+    return bodies.route(formatDistance(metres),
+      name && el('p', { class: 'verdict' }, name),
+      el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
+      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights come from a 90 m terrain model, so short hills are smoothed out.')],
+      elevation.state === 'loading' && hint('Loading elevation…'),
+      elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
+      problem, actions);
   }
 
-  const renderers = { conditions, measured, cameras, places, drone, imagery, traffic };
+  const renderers = { glance, saved, elsewhere, outlook, conditions, sun, measured, cameras, traffic, places, drone, imagery, route };
   /** Which sections show which source. */
-  const uses = { forecast: ['conditions'], stations: ['measured'], cameras: ['cameras'], places: ['places', 'drone'], imagery: ['imagery'], traffic: ['traffic'] };
+  const uses = {
+    forecast: ['glance', 'outlook', 'conditions', 'sun'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras'],
+    places: ['glance', 'places', 'drone'], imagery: ['imagery'], traffic: ['glance', 'traffic'],
+  };
   return {
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),
     renderSource: (source) => uses[source]?.forEach((name) => renderers[name]()),

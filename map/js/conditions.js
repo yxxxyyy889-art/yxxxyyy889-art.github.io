@@ -38,7 +38,7 @@ export function assessHour(hour, limits) {
   if (limits.visibility != null && has('visibility', 'visibility') && hour.visibility < limits.visibility) {
     flag(2, `visibility ${(hour.visibility / 1000).toFixed(1)} km`);
   }
-  if (limits.daylight && !hour.isDay) flag(2, 'dark');
+  if (limits.daylight && !hour.isDay) flag(limits.daylight === 'required' ? 2 : 1, 'dark');
   return { level, reasons };
 }
 
@@ -57,6 +57,23 @@ export function bestWindow(levels) {
   return best;
 }
 
+/** One entry per calendar day: extremes, rain total and how many hours suit the activity. */
+export function summarizeDays(hours, limits) {
+  const range = (list, key, pick) => {
+    const values = list.map((hour) => hour[key]).filter(Number.isFinite);
+    return values.length ? pick(...values) : null;
+  };
+  return Object.entries(Object.groupBy(hours, (hour) => hour.time.slice(0, 10))).map(([date, list]) => ({
+    date,
+    hours: list,
+    min: range(list, 'temp', Math.min),
+    max: range(list, 'temp', Math.max),
+    wind: range(list, 'wind', Math.max),
+    rain: list.some((hour) => Number.isFinite(hour.rain)) ? list.reduce((sum, hour) => sum + (hour.rain || 0), 0) : null,
+    good: list.filter((hour) => assessHour(hour, limits).level === 0).length,
+  }));
+}
+
 export function describeLimits(limits) {
   const parts = [];
   if (limits.temp) parts.push(`${limits.temp[0]} to ${limits.temp[1]} °C`);
@@ -65,6 +82,6 @@ export function describeLimits(limits) {
   if (limits.wind120 != null) parts.push(`wind at 120 m up to ${limits.wind120} m/s`);
   if (limits.rain != null) parts.push(limits.rain ? `rain or snow up to ${limits.rain} mm/h` : 'no rain or snow');
   if (limits.visibility != null) parts.push(`visibility over ${limits.visibility / 1000} km`);
-  if (limits.daylight) parts.push('daylight');
+  if (limits.daylight) parts.push(`daylight ${limits.daylight}`);
   return parts.join(', ');
 }

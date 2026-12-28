@@ -1,0 +1,30 @@
+// Sunrise and sunset from the standard low-precision solar position formulas (good to a minute or two).
+const RAD = Math.PI / 180;
+const DAY = 86400000;
+const TILT = 23.4397 * RAD;
+
+/**
+ * Times the sun passes `altitude` degrees on the solar day nearest to `ms`.
+ * {rise, set} in ms, or {always: 'up' | 'down'} when it never passes that height.
+ */
+export function sunTimes(ms, { lat, lon }, altitude = -0.833) {
+  const west = -lon / 360;
+  const cycle = Math.round(ms / DAY - 10957.5 - 0.0009 - west); // 10957.5: days from 1970 to J2000
+  const transit = (turn) => 0.0009 + west + turn + cycle;
+  const anomaly = (357.5291 + 0.98560028 * transit(0)) * RAD;
+  const center = (1.9148 * Math.sin(anomaly) + 0.02 * Math.sin(2 * anomaly) + 0.0003 * Math.sin(3 * anomaly)) * RAD;
+  const longitude = anomaly + center + 102.9372 * RAD + Math.PI;
+  const declination = Math.asin(Math.sin(longitude) * Math.sin(TILT));
+  const correction = 0.0053 * Math.sin(anomaly) - 0.0069 * Math.sin(2 * longitude);
+  const cos = (Math.sin(altitude * RAD) - Math.sin(lat * RAD) * Math.sin(declination)) / (Math.cos(lat * RAD) * Math.cos(declination));
+  if (cos > 1) return { always: 'down' };
+  if (cos < -1) return { always: 'up' };
+  const half = Math.acos(cos) / (2 * Math.PI);
+  const toMs = (turn) => (transit(turn) + correction + 10957.5) * DAY;
+  return { rise: toMs(-half), set: toMs(half) };
+}
+
+export function isDaylight(ms, point) {
+  const { always, rise, set } = sunTimes(ms, point);
+  return always ? always === 'up' : ms >= rise && ms < set;
+}

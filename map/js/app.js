@@ -3,11 +3,12 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, RADI
 import { createCameraViewer } from './camera.js';
 import {
   createAirfieldLayer, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
-  createPlacesLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
+  createPlacesLayer, createRouteLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
 import { createPanel } from './panel.js';
-import { fetchCameras, fetchForecast, fetchImagery, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
-import { debounce, el, parseCoordinates, store, validPoint } from './util.js';
+import { parseGpx, routeLength, sampleRoute, toGpx } from './route.js';
+import { fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
+import { debounce, el, formatDistance, parseCoordinates, store, validPoint } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +35,7 @@ function readState() {
   };
 }
 
-const NATIONAL = { cameras: fetchCameras, stations: fetchStations, traffic: fetchTraffic, imagery: fetchImagery };
+const NATIONAL = { cameras: fetchCameras, stations: fetchStations, observations: fetchObservations, traffic: fetchTraffic, imagery: fetchImagery };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
   places: (signal) => fetchPlaces(app.center, app.radius, signal),
@@ -48,7 +49,17 @@ const app = {
   zoneFile: savedZones?.file || null,
   zoneError: null,
   get shownImage() { return imagery.shownId; },
-  load, setArea, focus, importZones, clearZones, toggleCategory,
+  saved: store.get('saved', []),
+  placeName: null,
+  route: { points: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ...store.get('route', {}) },
+  load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
+  saveArea, openSaved, deleteSaved,
+  setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
+  fitRoute() {
+    showMapOnPhone();
+    routeLayer.fit();
+  },
+  showRoutePoint: (point) => routeLayer.showPoint(point),
   openCamera: createCameraViewer(),
   toggleImage(image) {
     imagery.toggle(image);
@@ -75,7 +86,7 @@ function saveState() {
 const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.control.scale({ imperial: false }).addTo(map);
-map.attributionControl.addAttribution('Roads and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a> (CC BY 4.0)');
+map.attributionControl.addAttribution('Roads and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a>, stations: <a href="https://en.ilmatieteenlaitos.fi/open-data">FMI</a> (CC BY 4.0)');
 
 const cameras = createCameraLayer((camera) => app.openCamera(camera));
 const traffic = createTrafficLayer();
@@ -85,6 +96,7 @@ const places = createPlacesLayer();
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
 const imagery = createImageryLayer(map);
+const routeLayer = createRouteLayer(map, (points) => setRoute(points));
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const overlayLayers = {
@@ -124,10 +136,12 @@ function focus(point) {
 
 map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
+  if (app.route.drawing) return setRoute([...app.route.points, { lat, lon: lng }]);
   const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
   box.setContent(el('div', { class: 'popup' }, el('div', {}, `${lat.toFixed(5)}, ${lng.toFixed(5)}`),
-    el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setArea({ lat, lon: lng }); } }, 'Research this area')));
-  box.openOn(map);
+    el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setArea({ lat, lon: lng }); } }, 'Research this area'),
+    !app.route.points.length && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setDrawing(true); setRoute([{ lat, lon: lng }]); } }, 'Start a route here')));
+  return box.openOn(map);
 });
 
 // --- Loading ------------------------------------------------------------------------------------
@@ -135,10 +149,13 @@ map.on('click', (event) => {
 const draw = {
   cameras: (data) => cameras.set(data),
   traffic: (data) => traffic.set(data),
-  stations: (data) => stations.set(stationLabels(data, app.metric)),
+  stations: () => drawStations(),
+  observations: () => drawStations(),
   places: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
 };
+// FMI's stations come first: there are fewer of them, so they would otherwise be crowded out.
+const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));
 const drawPlaces = () => {
   const data = app.sources.places.data;
   places.set((data?.places || []).filter((p) => app.categories.has(p.category)));
@@ -169,10 +186,12 @@ async function load(key, { quiet = false } = {}) {
   panel.renderSource(key);
 }
 
-function setArea(center, radius = app.radius) {
+function setArea(center, radius = app.radius, name = null) {
   if (!validPoint(center.lat, center.lon)) return;
   app.center = { lat: center.lat, lon: center.lon };
   app.radius = radius;
+  app.placeName = name;
+  $('radius').value = String(radius / 1000);
   $('area-point').textContent = `${center.lat.toFixed(4)}, ${center.lon.toFixed(4)}`;
   area.set(app.center, radius);
   area.fit();
@@ -205,6 +224,99 @@ const updateGrid = debounce(async () => {
   }
 }, 700);
 map.on('moveend', updateGrid);
+
+// --- Saved areas ----------------------------------------------------------------------------------
+
+function keepSaved() {
+  if (!store.set('saved', app.saved)) flash('This browser does not allow saving.');
+  panel.render('saved');
+}
+function saveArea(name) {
+  app.saved.push({ name: name || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}`, ...app.center, radius: app.radius, activity: app.activity });
+  keepSaved();
+}
+function deleteSaved(index) {
+  app.saved.splice(index, 1);
+  keepSaved();
+}
+function openSaved(saved) {
+  if (Object.hasOwn(ACTIVITIES, saved.activity)) setActivity(saved.activity);
+  setArea(saved, saved.radius, saved.name);
+}
+
+// --- Route ----------------------------------------------------------------------------------------
+
+function drawRoute() {
+  const { points, drawing } = app.route;
+  routeLayer.set(points);
+  $('draw-bar').hidden = !drawing;
+  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Click the map to add points';
+  $('draw-undo').disabled = !points.length;
+  $('draw').setAttribute('aria-pressed', String(drawing));
+  $('map').classList.toggle('drawing', drawing);
+  panel.render('route');
+}
+
+function setRoute(points, name = app.route.name) {
+  Object.assign(app.route, { points, name, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' } });
+  store.set('route', points.length ? { points, name } : null);
+  drawRoute();
+  elevationRequest?.abort();
+  if (points.length > 1) loadElevationSoon();
+}
+
+let elevationRequest;
+async function loadElevation() {
+  elevationRequest?.abort();
+  const { signal } = elevationRequest = new AbortController();
+  const samples = sampleRoute(app.route.points, 100);
+  if (!samples.length) return;
+  app.route.elevation = { state: 'loading' };
+  panel.render('route');
+  try {
+    const heights = await fetchElevations(samples, signal);
+    if (signal.aborted) return;
+    app.route.elevation = { state: 'ready', samples: samples.map((sample, i) => ({ ...sample, height: heights[i] })) };
+  } catch (error) {
+    if (signal.aborted) return;
+    app.route.elevation = { state: 'error', error: error.message };
+  }
+  panel.render('route');
+}
+const loadElevationSoon = debounce(() => loadElevation(), 900);
+
+function setDrawing(on) {
+  app.route.drawing = on;
+  map.closePopup();
+  if (on) showMapOnPhone();
+  drawRoute();
+}
+function undoPoint() {
+  setRoute(app.route.points.slice(0, -1));
+}
+function clearRoute() {
+  app.route.drawing = false;
+  setRoute([], null);
+}
+
+async function importGpx(file) {
+  try {
+    const points = parseGpx(await file.text());
+    app.route.drawing = false;
+    setRoute(points, file.name.replace(/\.gpx$/i, ''));
+    routeLayer.fit();
+  } catch (error) {
+    app.route.error = `Could not import ${file.name}: ${error.message}.`;
+    panel.render('route');
+  }
+}
+
+function exportGpx() {
+  const name = app.route.name || 'Route';
+  const url = URL.createObjectURL(new Blob([toGpx(app.route.points, name)], { type: 'application/gpx+xml' }));
+  el('a', { href: url, download: `${name}.gpx` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
 
 // --- Drone zones ----------------------------------------------------------------------------------
 
@@ -246,21 +358,38 @@ function flash(message) {
 function toggleCategory(key) {
   app.categories[app.categories.has(key) ? 'delete' : 'add'](key);
   drawPlaces();
-  panel.render('places');
+  panel.render('places', 'glance');
 }
 
 function setActivity(key) {
   const before = ACTIVITIES[app.activity].overlays;
   app.activity = key;
+  $('activity').value = key;
   app.categories = new Set(ACTIVITIES[key].places);
   before.forEach((overlay) => setLayer(overlay, false));
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
   drawPlaces();
-  panel.render('conditions', 'places');
+  panel.render('glance', 'outlook', 'conditions', 'places', 'drone', 'route');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);
+
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+function openTab(name, showPanel = true) {
+  for (const tab of tabs) {
+    const active = tab.dataset.tab === name;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  if (showPanel) setPanel(true);
+}
+
+function setLayerMenu(open) {
+  $('layer-menu').hidden = !open;
+  $('layers').setAttribute('aria-expanded', String(open));
+}
 
 function buildControls() {
   const activity = $('activity');
@@ -269,10 +398,10 @@ function buildControls() {
 
   const radius = $('radius');
   radius.append(...RADII_KM.map((km) => option(String(km), `${km} km`, km * 1000 === app.radius)));
-  radius.addEventListener('change', () => setArea(app.center, Number(radius.value) * 1000));
+  radius.addEventListener('change', () => setArea(app.center, Number(radius.value) * 1000, app.placeName));
 
-  $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', { class: 'check' },
-    el('input', { type: 'radio', name: 'base', value: key, checked: key === app.base, onchange: () => { setBasemap(key); saveState(); } }), base.label)));
+  $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', {},
+    el('input', { type: 'radio', name: 'base', value: key, checked: key === app.base, onchange: () => { setBasemap(key); saveState(); } }), el('span', {}, base.label))));
 
   const groups = Object.groupBy(Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }), ([, layer]) => layer.group);
   for (const [name, layers] of Object.entries(groups)) {
@@ -285,25 +414,31 @@ function buildControls() {
   metric.addEventListener('change', () => {
     app.metric = metric.value;
     saveState();
-    if (app.sources.stations.data) draw.stations(app.sources.stations.data);
+    drawStations();
   });
 
-  const tabs = [...document.querySelectorAll('[role="tab"]')];
-  const selectTab = (tab) => tabs.forEach((t) => {
-    t.setAttribute('aria-selected', String(t === tab));
-    t.tabIndex = t === tab ? 0 : -1;
-    $(t.getAttribute('aria-controls')).hidden = t !== tab;
-  });
   tabs.forEach((tab, i) => {
-    tab.addEventListener('click', () => selectTab(tab));
+    tab.addEventListener('click', () => openTab(tab.dataset.tab));
     tab.addEventListener('keydown', (event) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      const next = tabs[(i + 1) % tabs.length];
-      selectTab(next);
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (!step) return;
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      openTab(next.dataset.tab);
       next.focus();
     });
   });
 
+  $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
+  $('layers-close').addEventListener('click', () => setLayerMenu(false));
+  $('draw').addEventListener('click', () => {
+    if (!app.route.drawing) openTab('plan', false);
+    setDrawing(!app.route.drawing);
+  });
+  $('draw-undo').addEventListener('click', undoPoint);
+  $('draw-done').addEventListener('click', () => {
+    setDrawing(false);
+    openTab('plan');
+  });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
   $('locate').addEventListener('click', () => {
     if (!navigator.geolocation) return flash('This browser cannot tell where you are.');
@@ -325,7 +460,7 @@ function buildControls() {
   const results = $('results');
   const choose = (place) => {
     results.replaceChildren();
-    setArea(place);
+    setArea(place, app.radius, place.name?.split(',')[0]);
   };
   $('search').addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -343,10 +478,21 @@ function buildControls() {
     }
   });
   document.addEventListener('click', (event) => { if (!$('search').contains(event.target)) results.replaceChildren(); });
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape') results.replaceChildren(); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      results.replaceChildren();
+      setLayerMenu(false);
+      if (app.route.drawing) setDrawing(false);
+    }
+    if (event.key === '/' && !event.target.closest('input, select, textarea')) {
+      event.preventDefault();
+      $('query').focus();
+    }
+  });
 }
 
 function setPanel(open) {
+  if (open !== document.body.classList.contains('panel-hidden')) return;
   document.body.classList.toggle('panel-hidden', !open);
   $('panel-toggle').setAttribute('aria-expanded', String(open));
   $('panel-toggle').textContent = open ? 'Hide panel' : 'Show panel';
@@ -356,13 +502,14 @@ const showMapOnPhone = () => { if (matchMedia('(max-width: 760px)').matches) set
 
 // --- Start ----------------------------------------------------------------------------------------
 
-const panel = createPanel($('area-sections'), app);
+const panel = createPanel(app);
 buildControls();
 setBasemap(app.base);
 zones.set(app.zones);
 [...app.layers].forEach((key) => setLayer(key, true));
 Object.keys(NATIONAL).forEach((key) => load(key));
 setArea(app.center);
+setRoute(app.route.points);
 
 window.addEventListener('hashchange', () => location.reload());
 
@@ -370,7 +517,7 @@ let lastRefresh = Date.now();
 function refresh() {
   if (document.hidden || Date.now() - lastRefresh < REFRESH_MS) return;
   lastRefresh = Date.now();
-  ['stations', 'traffic', 'forecast'].forEach((key) => load(key, { quiet: true }));
+  ['stations', 'observations', 'traffic', 'forecast'].forEach((key) => load(key, { quiet: true }));
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
 }
 setInterval(refresh, 30000);

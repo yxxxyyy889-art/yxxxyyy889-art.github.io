@@ -72,14 +72,14 @@ export function debounce(fn, ms) {
   };
 }
 
-/** fetch + JSON with a timeout. Rejects with a readable message on any failure. */
-export async function fetchJson(url, { signal, timeout = 30000, ...options } = {}) {
+/** fetch with a timeout. Rejects with a readable message on any failure. */
+async function request(url, read, { signal, timeout = 30000, ...options } = {}) {
   const limit = AbortSignal.timeout(timeout);
-  let response;
   try {
-    response = await fetch(url, { ...options, signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    const response = await fetch(url, { ...options, signal: signal ? AbortSignal.any([signal, limit]) : limit });
+    if (response.status === 429) throw new Error('the service is over its request limit for now');
     if (!response.ok) throw new Error(`the server answered ${response.status}`);
-    return await response.json();
+    return await response[read]();
   } catch (error) {
     if (signal?.aborted) throw signal.reason;
     if (limit.aborted) throw new Error('the server took too long to answer');
@@ -88,6 +88,8 @@ export async function fetchJson(url, { signal, timeout = 30000, ...options } = {
     throw error;
   }
 }
+export const fetchJson = (url, options) => request(url, 'json', options);
+export const fetchText = (url, options) => request(url, 'text', options);
 
 export const store = {
   get(key, fallback) {
