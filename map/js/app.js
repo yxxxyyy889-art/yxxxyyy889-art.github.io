@@ -1,9 +1,9 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
 import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -20,6 +20,7 @@ import { deletePack, packAt, packs, savePack } from './packs.js';
 import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
+import { createFollower } from './follow.js';
 import { flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
@@ -720,6 +721,7 @@ function setStops(stops, name = app.route.name, keep = true, straight = null) {
   drawRoute();
   elevationRequest?.abort();
   if (points.length > 1) { loadElevationSoon(); wakeSoon(); }
+  follower.routeChanged();
 }
 
 // Steps whose path is being looked for. A step is drawn straight until its path is known.
@@ -825,6 +827,27 @@ function showSurface(key) {
   panel.render('underfoot');
 }
 const loadElevationSoon = debounce(() => loadElevation(), 900);
+
+const follower = createFollower({
+  bar: $('follow-bar'),
+  layer: createFollowLayer(map),
+  hooks: {
+    route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: ACTIVITIES[app.activity].speed || DEFAULT_SPEED }),
+    next: (at) => panel.placesOnRoute().find((item) => item.at > at + 30) || null,
+    changed(on) {
+      document.body.classList.toggle('following', on);
+      if (on) {
+        measure.set(false);
+        if (app.route.drawing) setDrawing(false);
+        showMapOnPhone();
+      }
+      panel.render('route');
+    },
+    say: flash,
+  },
+});
+map.on('dragstart', follower.letGo);
+app.follower = follower;
 
 const measure = createMeasure({
   layer: createMeasureLayer(map),
@@ -1074,6 +1097,7 @@ function features() {
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
+    { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
     { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
     { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
@@ -1273,6 +1297,7 @@ if (shared.route.length) {
   setRoute(shared.route, null, !own);
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
 } else setStops(app.route.stops);
+follower.resume();
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));

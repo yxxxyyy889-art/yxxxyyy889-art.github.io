@@ -355,3 +355,14 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 /* Brown lines disappear on dark maps. */
 .dark-base .curves { filter: invert(1) hue-rotate(180deg) brightness(1.3); }
+
+/* Following a route on the move. */
+#follow-bar { border-color: #2f80ff; max-width: 560px; }
+#follow-bar.off-route { border-color: #ff6b5e; background: #3a1614; }
+.follow-main { font-size: 17px; font-variant-numeric: tabular-nums; }
+.follow-state:empty, .follow-facts:empty { display: none; }
+.follow-state { flex-basis: 100%; }
+.off-route .follow-state { font-weight: bold; }
+.follow-dot { display: grid; place-items: center; background: #2f80ff; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 4px rgba(0, 0, 0, .6); }
+.follow-dot i { position: absolute; inset: -17px 0 auto; margin: auto; width: 0; height: 0; border: 7px solid transparent; border-bottom: 11px solid #2f80ff; border-top: 0; transform-origin: 50% 24px; }
+.follow-dot i[hidden] { display: none; }

@@ -423,6 +423,7 @@ export function createPanel(app) {
     const { points, drawing, elevation, name } = app.route;
     const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
     const actions = el('div', { class: 'actions' }, file,
+      points.length > 1 && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start())),
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       button('Import GPX', () => file.click()),
       points.length > 0 && button('Undo last point', () => app.undoPoint()),
@@ -443,6 +444,19 @@ export function createPanel(app) {
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
       problem, actions);
+  }
+
+  /** Chosen kinds of places near the route, in the order you pass them. Kept until something changes. */
+  let onRoute = {};
+  function placesOnRoute() {
+    const { points } = app.route;
+    const all = app.sources.places.data?.places;
+    const kinds = [...app.categories].join();
+    if (onRoute.points !== points || onRoute.all !== all || onRoute.kinds !== kinds) {
+      const items = (all || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, name: p.name || PLACE_CATEGORIES[p.category].label }));
+      onRoute = { points, all, kinds, found: points.length > 1 ? alongRoute(points, items, ROUTE_REACH) : [] };
+    }
+    return onRoute.found;
   }
 
   function along() {
@@ -511,6 +525,7 @@ export function createPanel(app) {
     sectionAt, saving,
     /** For the printed report. */
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
+    placesOnRoute,
     /** How much of a tab's top the links cover. */
     covered: (tab) => jumps[tab]?.offsetHeight || 0,
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),

@@ -497,6 +497,27 @@ export function createRouteLayer(map, onMove) {
   };
 }
 
+/** Yourself on the way: the part of the route behind you, how accurate the position is, and which way you go. */
+export function createFollowLayer(map) {
+  const done = L.polyline([], { color: '#14171d', weight: 5, opacity: 0.75, interactive: false });
+  const around = L.circle([0, 0], { radius: 0, color: '#2f80ff', weight: 1, fillOpacity: 0.12, interactive: false });
+  const arrow = el('i');
+  const dot = L.marker([0, 0], { icon: L.divIcon({ className: 'follow-dot', iconSize: [20, 20], html: arrow }), interactive: false, keyboard: false, alt: 'You', zIndexOffset: 1200 });
+  const all = L.layerGroup([done, around, dot]);
+  return {
+    set(place, points) {
+      done.setLatLngs(points);
+      around.setLatLng(place).setRadius(place.accuracy || 0);
+      dot.setLatLng(place);
+      all.addTo(map);
+      arrow.hidden = place.heading == null;
+      arrow.style.transform = `rotate(${place.heading || 0}deg)`;
+    },
+    show: (place) => map.setView(place, Math.max(map.getZoom(), 15)),
+    clear: () => all.remove(),
+  };
+}
+
 /** What is being measured: a line, its closing side and inside from three points on, and what blocks the view. */
 export function createMeasureLayer(map) {
   const shape = L.polygon([], { stroke: false, fillColor: '#ffb000', fillOpacity: 0.18, interactive: false }).addTo(map);
