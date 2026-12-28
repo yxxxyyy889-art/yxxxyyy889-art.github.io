@@ -34,6 +34,15 @@ body.touch .pads{display:flex}
 .stick.held{border-color:var(--mint)}
 .knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;display:grid;place-items:center;background:#4a3d36;border:2px solid #e6dcd3;box-shadow:0 2px 6px #0007;pointer-events:none;transition:transform 90ms ease-out}
 .stick.held .knob{background:var(--mint);border-color:#dcfff5;color:#09221b;transition:none}
+.left{display:grid;justify-items:center;gap:8px}
+#still{display:flex;align-items:center;gap:7px;padding:0 13px 0 10px;border-radius:22px;background:var(--dark);font-size:13px;white-space:nowrap;pointer-events:auto;touch-action:none}
+#still svg{width:20px;height:20px}
+#still .stay,#still[aria-pressed=true] .go{display:none}
+#still[aria-pressed=true] .stay{display:inline}
+#still[aria-pressed=true]{color:#2b1e00;background:#ffcf61;border-color:#fff0c9}
+#still.held{transform:scale(.95)}
+#still[aria-pressed=true]+.stick{border-color:#ffcf61}
+#still[aria-pressed=true]+.held .knob{background:#ffcf61;border-color:#fff0c9}
 /* Places and colors as in xrscanner. */
 .pedals{--key:clamp(62px,min(21vw,22vh),86px);display:grid;grid-template-columns:repeat(2,var(--key));grid-auto-rows:var(--key);gap:clamp(7px,1.8vw,12px)}
 .pedals button{position:relative;overflow:hidden;min-height:0;padding:0 4px;border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;pointer-events:auto;touch-action:none;color:var(--key-ink);border-color:var(--edge);background:var(--base)}

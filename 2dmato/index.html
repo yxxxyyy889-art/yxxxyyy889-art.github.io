@@ -28,8 +28,11 @@
     <p id="news" role="status"></p>
     <div id="slots" role="group" aria-label="Weapons"></div>
     <div class="pads">
-      <div class="stick" id="stick" role="application" aria-label="Walk and aim">
-        <b class="knob"></b>
+      <div class="left">
+        <button id="still" aria-pressed="false" aria-label="Aim only"><svg viewBox="0 0 24 24"><path class="go" d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/><path class="stay" d="M12 5a7 7 0 1 0 .1 0M12 2v5m0 10v5M2 12h5m10 0h5M12 12h.1"/></svg><span>Move + aim</span></button>
+        <div class="stick" id="stick" role="application" aria-label="Walk and aim">
+          <b class="knob"></b>
+        </div>
       </div>
       <div class="pedals">
         <button id="weapon" aria-label="Next weapon"><svg viewBox="0 0 24 24"><path d="M4 9h15m-4-4 4 4-4 4M20 16H5"/></svg><span></span></button>
@@ -79,6 +82,7 @@
       <h2>Controls</h2>
       <dl id="help">
         <div class="touch"><dt>Stick</dt><dd>Walks and aims where you push it. Push into dirt to dig, steeply down to dig down.</dd></div>
+        <div class="touch"><dt>Above the stick</dt><dd>Swaps between move + aim and aim only, where you stand still.</dd></div>
         <div class="touch"><dt>Buttons</dt><dd>Next weapon, shoot (hold it to go on), rope and jump.</dd></div>
         <div class="touch"><dt>Rope</dt><dd>It flies where you aim. Then the stick climbs up and down. Press again or jump to let go.</dd></div>
         <div class="keys"><dt>A D, W S</dt><dd>Walk, hop, dig down. Up and down climb the rope.</dd></div>

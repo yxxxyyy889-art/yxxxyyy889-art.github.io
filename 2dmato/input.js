@@ -5,12 +5,13 @@ export class Input {
   constructor(hud) {
     this.move = { x: 0, y: 0 }
     this.aim = null
-    this.padFire = this.mouseFire = false
+    this.padFire = this.mouseFire = this.still = false
     this.keys = new Set()
     this.mouse = null
     this.on = {}
     this.pads = [
       this.stick(hud.querySelector('#stick')),
+      this.button(this.swap = hud.querySelector('#still'), () => this.stay(!this.still)),
       this.button(hud.querySelector('#shoot'), () => { this.padFire = true }, () => { this.padFire = false }),
       this.button(hud.querySelector('#weapon'), () => this.on.next?.(1)),
       this.button(hud.querySelector('#rope'), () => this.on.rope?.()),
@@ -40,6 +41,13 @@ export class Input {
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(type, e => { if (e.pointerId === id) free() })
     el.addEventListener('contextmenu', e => e.preventDefault())
     return free
+  }
+
+  // Whether the stick only aims. Also works while a finger is on the stick.
+  stay(yes) {
+    this.still = yes
+    this.swap.setAttribute('aria-pressed', yes)
+    this.swap.lastElementChild.textContent = yes ? 'Aim only' : 'Move + aim'
   }
 
   button(el, down, up) { return this.hold(el, { down, up }) }
@@ -103,8 +111,8 @@ export class Input {
     const k = c => this.keys.has(c) ? 1 : 0
     const x = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'))
     const y = Math.min(1, k('KeyS') + k('ArrowDown')) - Math.min(1, k('KeyW') + k('ArrowUp'))
-    into.x = x || this.move.x
-    into.y = y || this.move.y
+    into.x = x || (this.still ? 0 : this.move.x)
+    into.y = y || (this.still ? 0 : this.move.y)
     // With the stick, up is a way to aim. Jumping has its button.
     into.hop = !!y
     into.fire = this.padFire || this.mouseFire

@@ -66,6 +66,7 @@ function start() {
   me = game.worms[0]
   ended = 0
   input.release()
+  input.stay(false)
   input.aim = 0
   view.load(game)
   view.follow(me, 1)
