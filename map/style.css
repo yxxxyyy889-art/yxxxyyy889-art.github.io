@@ -111,8 +111,15 @@ select { padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--
 .verdict { font-weight: 700; }
 
 section { margin-bottom: 18px; overflow-wrap: anywhere; }
-h2 { margin: 0 0 8px; padding-bottom: 5px; border-bottom: 1px solid var(--border-inner); font-size: 13px; }
-.count { float: right; color: var(--text-muted); font-weight: 400; }
+h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; border-bottom: 1px solid var(--border-inner); font-size: 13px; }
+/* A heading folds its section away. */
+.fold { flex: 1; padding: 3px 0 5px; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
+.fold::before { content: ''; display: inline-block; width: 5px; height: 5px; margin: 0 9px 2px 1px; border: solid var(--text-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.fold[aria-expanded="false"]::before { margin-bottom: 1px; transform: rotate(-45deg); }
+.fold:hover { color: var(--link); }
+.show-all { display: block; margin-top: 7px; font-size: 12px; }
+.btn.main { border-color: var(--link); }
+.count { color: var(--text-muted); font-weight: 400; }
 h3 { margin: 10px 0 4px; font-size: 12px; }
 
 .btn { padding: 4px 10px; background: var(--btn-grad); border: 1px solid var(--border); color: var(--text); font-size: 12px; }
@@ -303,6 +310,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   .map-wrap { flex: 1 1 45%; }
   #panel { flex: 1 1 55%; border-left: 0; border-top: 1px solid var(--border); }
   .check { padding: 8px 0; }
+  .fold { padding: 8px 0; }
+  .show-all { padding: 8px 0; margin-top: 2px; }
   .chip { padding: 7px 9px; }
 }
 .value-label span { white-space: nowrap; }

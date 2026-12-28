@@ -12,7 +12,7 @@ import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
 import { THICK_EVERY, curveStep } from './contours.js';
 import { clearStoredMaps, startOffline } from './offline.js';
-import { LAYOUT, createPanel } from './panel.js';
+import { LAYOUT, NEED_ROUTE, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
@@ -197,6 +197,10 @@ const app = {
   openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
   toggleScene, keepLinkNotes, openReport: () => report.open(),
   jump(tab, key) {
+    if (NEED_ROUTE.includes(key) && app.route.points.length < 2) {
+      flash('Draw a route or open a GPX file first.');
+      return app.jump(tab, 'route');
+    }
     openTab(tab);
     holdSection(tab, key);
   },
@@ -709,7 +713,7 @@ function drawRoute() {
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
   creditPaths(app.route.stops.some(({ leg }) => leg?.length));
-  panel.render('route', 'underfoot', 'onway', 'along', 'summary');
+  panel.render('glance', 'route', 'underfoot', 'onway', 'along', 'summary');
   teamPanel.routes();
 }
 
@@ -1097,6 +1101,7 @@ function holdSection(tab, key) {
   const section = panel.bodies[key]?.section;
   const view = $(`view-${tab}`);
   if (!section || !view.contains(section)) return;
+  panel.unfold(key);
   const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - panel.covered(tab) - 10; });
   const stop = () => watcher.disconnect();
   watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);

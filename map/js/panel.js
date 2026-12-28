@@ -11,10 +11,11 @@ import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
-import { distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within } from './util.js';
+import { distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
-const LIST_LIMIT = 12;
+const SHORT = 6; // rows until somebody asks for all
+const LONGEST = 100;
 const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -32,26 +33,41 @@ export const LAYOUT = {
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['notes', 'Notes'], ['route', 'Route'], ['tracks', 'Recorded tracks'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary']],
+  plan: [['route', 'Route'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
 /** Tabs with so many sections that they get a row of links to them. */
 const JUMP_TABS = ['weather', 'roads', 'news', 'plan'];
 
+/** Sections that say nothing before there is a route. */
+export const NEED_ROUTE = ['underfoot', 'onway', 'along'];
+
 export function createPanel(app) {
   const bodies = {};
+  const folded = new Set(store.get('folded', []));
+  function fold(key, on) {
+    const { heading, body } = bodies[key];
+    if (!heading) return;
+    heading.setAttribute('aria-expanded', String(!on));
+    body.hidden = on;
+    if (folded.has(key) === on) return;
+    folded[on ? 'add' : 'delete'](key);
+    store.set('folded', [...folded]);
+  }
   for (const [tab, sections] of Object.entries(LAYOUT)) {
     for (const [key, title] of sections) {
       const count = el('span', { class: 'count' });
       const body = el('div');
-      const section = el('section', {}, title && el('h2', {}, title, count), body);
+      const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => fold(key, !folded.has(key)) }, title);
+      const section = el('section', {}, title && el('h2', {}, heading, count), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
         count.textContent = label;
-        body.replaceChildren(...content.flat().filter(Boolean));
+        body.replaceChildren(...content.flat(2).filter(Boolean));
       };
-      bodies[key].section = section;
+      Object.assign(bodies[key], { section, heading, body });
+      fold(key, folded.has(key));
     }
   }
 
@@ -80,6 +96,35 @@ export function createPanel(app) {
     if (view.scrollTop < 20) return null;
     const top = view.getBoundingClientRect().top + (jumps[tab]?.offsetHeight || 0);
     return LAYOUT[tab].find(([key]) => bodies[key].section.getBoundingClientRect().bottom > top + 30)?.[0];
+  }
+
+  // Which long lists somebody has opened, until the page is closed.
+  const opened = new Set();
+  /** A list that starts short. draw(item) gives a row, or a picture when `kind` is 'thumbs'. */
+  function shortList(section, items, draw, { limit = SHORT, kind = 'rows', id = section } = {}) {
+    const all = opened.has(id);
+    const shown = items.slice(0, all ? LONGEST : limit).map(draw);
+    // One hidden row is not worth a button.
+    if (items.length === limit + 1 && !all) shown.push(draw(items[limit]));
+    const turn = () => {
+      opened[all ? 'delete' : 'add'](id);
+      renderers[section]();
+      const button = bodies[section].body.querySelector(`[data-list="${id}"]`);
+      button?.focus({ preventScroll: true });
+      if (all) button?.scrollIntoView({ block: 'nearest' });
+    };
+    return [
+      el(kind === 'rows' ? 'ul' : 'div', { class: kind }, shown),
+      items.length > limit + 1 && el('button', { type: 'button', class: 'link show-all', 'data-list': id, 'aria-expanded': String(all), onclick: turn }, all ? 'Show fewer' : `Show ${items.length > LONGEST ? `the first ${LONGEST} of ${items.length}` : `all ${items.length}`}`),
+    ];
+  }
+  /** Leaves out the sections about a route while there is none. */
+  function showRouteSections() {
+    const on = app.route.points.length > 1;
+    for (const key of NEED_ROUTE) {
+      bodies[key].section.hidden = !on;
+      jumps.plan.querySelector(`[data-section="${key}"]`).hidden = !on;
+    }
   }
 
   /** Placeholder for a source without data, or null when it is ready to show. */
@@ -114,12 +159,13 @@ export function createPanel(app) {
 
   function glance() {
     /** One number per topic; opens the tab it comes from. */
-    const card = (key, tab, label, read) => {
+    const card = (key, tab, label, read, section) => {
       const { state } = app.sources[key];
       const [value, note] = state === 'ready' ? read() : state === 'error' ? ['–', 'did not load'] : ['…', 'loading'];
-      return el('button', { type: 'button', class: 'card', onclick: () => app.openTab(tab) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
+      return plain(tab, label, value, note, section);
     };
-    const plain = (tab, label, value, note) => el('button', { type: 'button', class: 'card', onclick: () => app.openTab(tab) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
+    const plain = (tab, label, value, note, section) => el('button', { type: 'button', class: 'card', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
+    const { points } = app.route;
     const placeData = () => app.sources.places.data;
     bodies.glance('', el('div', { class: 'cards' },
       card('forecast', 'weather', 'Weather now', () => {
@@ -134,12 +180,13 @@ export function createPanel(app) {
       card('cameras', 'roads', 'Road cameras', () => {
         const list = near(app.sources.cameras.data);
         return [list.length, list[0] ? `nearest ${formatDistance(list[0].distance)}` : 'in this area'];
-      }),
-      card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area']),
+      }, 'cameras'),
+      card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area'], 'traffic'),
       card('places', 'places', 'Places', () => [near(placeData().places).filter((p) => app.categories.has(p.category)).length, 'of the chosen types']),
       card('places', 'drone', 'Airfields', () => (placeData().airfields ? [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`] : placeData().waiting ? ['…', 'loading'] : ['–', 'did not load'])),
       plain('news', 'News and media', 'Open', 'news, pictures, radio'),
-      plain('plan', 'Notes', app.allNotes().length, 'on the map'),
+      plain('plan', 'Route', points.length > 1 ? formatDistance(routeLength(points)) : 'None', points.length > 1 ? app.route.name || 'drawn on the map' : 'draw one or open a GPX', 'route'),
+      plain('plan', 'Notes', app.allNotes().length, 'on the map', 'notes'),
       plain('team', 'Team', app.teamwork.team ? 1 + [...app.teamwork.team.people.values()].filter((p) => p.online).length : 'Solo', app.teamwork.team ? 'people here' : 'start or join a team')));
   }
 
@@ -174,7 +221,7 @@ export function createPanel(app) {
       left && el('p', {}, `A recording from ${trackWhen(left)}, was cut off after ${formatDistance(left.metres)}.`),
       el('div', { class: 'actions' },
         left && [button('Continue it', () => app.record('goOn')), button('Save it as it is', () => recorder.finish())],
-        !left && (recorder.active ? button('Finish recording', () => recorder.finish()) : button('Record my track', () => app.record('start')))),
+        !left && (recorder.active ? button('Finish recording', () => recorder.finish()) : button('Record my track', () => app.record('start'), { class: 'btn main' }))),
       recorder.list.length > 0 && el('ul', { class: 'rows' }, recorder.list.map((track) => el('li', {},
         el('button', { type: 'button', class: 'link', 'aria-expanded': String(track === shown), onclick: () => app.showTrack(track === shown ? null : track) }, track.name),
         el('span', { class: 'dim' }, trackFacts(track)),
@@ -332,7 +379,7 @@ export function createPanel(app) {
     return bodies.measured(String(inside.length), waiting,
       !shown.length && hint('No weather station within 100 km. These cover Finland only.'),
       shown.length > 0 && !inside.length && hint('None inside the area. The nearest one is:'),
-      el('ul', { class: 'rows' }, shown.slice(0, LIST_LIMIT).map((s) => row(linkButton(s.name, () => app.focus(s)),
+      el('ul', { class: 'rows' }, shown.slice(0, 12).map((s) => row(linkButton(s.name, () => app.focus(s)),
         el('span', {}, [`air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `road ${formatTemp(s.road)}`, Number.isFinite(s.wind) && `wind ${formatWind(s.wind)}`, Number.isFinite(s.snow) && `snow ${s.snow.toFixed(0)} cm`].filter(Boolean).join(', ')),
         `${s.fmi ? 'Weather station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`))));
   }
@@ -345,10 +392,9 @@ export function createPanel(app) {
     const inside = near(app.sources.cameras.data);
     if (!inside.length) return bodies.cameras('0', hint('No road cameras in this area. These cover Finland only.'));
     return bodies.cameras(String(inside.length),
-      el('div', { class: 'thumbs' }, inside.slice(0, LIST_LIMIT).map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
+      shortList('cameras', inside, (camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }),
-        el('span', {}, camera.name), el('span', { class: 'dim' }, formatDistance(camera.distance))))),
-      inside.length > LIST_LIMIT && hint(`${inside.length - LIST_LIMIT} more on the map.`));
+        el('span', {}, camera.name), el('span', { class: 'dim' }, formatDistance(camera.distance))), { kind: 'thumbs' }));
   }
 
   function traffic() {
@@ -357,9 +403,8 @@ export function createPanel(app) {
     const inside = near(app.sources.traffic.data);
     if (!inside.length) return bodies.traffic('0', hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length),
-      el('ul', { class: 'rows' }, inside.slice(0, LIST_LIMIT).map((n) => row(linkButton(n.title || n.type, () => app.focus(n)),
-        [n.type, formatDistance(n.distance), new Date(n.start) > new Date() && `from ${formatTime(n.start)}`, n.end && `until ${formatTime(n.end)}`].filter(Boolean).join(', ')))),
-      inside.length > LIST_LIMIT && hint(`${inside.length - LIST_LIMIT} more on the map.`));
+      shortList('traffic', inside, (n) => row(linkButton(n.title || n.type, () => app.focus(n)),
+        [n.type, formatDistance(n.distance), new Date(n.start) > new Date() && `from ${formatTime(n.start)}`, n.end && `until ${formatTime(n.end)}`].filter(Boolean).join(', '))));
   }
 
   // --- Places ---
@@ -381,10 +426,9 @@ export function createPanel(app) {
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       chosen.length
-        ? el('ul', { class: 'rows' }, chosen.slice(0, LIST_LIMIT * 2).map((p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].label, () => app.showPlace(p)),
-          `${p.name ? `${PLACE_CATEGORIES[p.category].label}, ` : ''}${formatDistance(p.distance)}`)))
-        : hint('Nothing mapped here for the chosen types.'),
-      chosen.length > LIST_LIMIT * 2 && hint(`${chosen.length - LIST_LIMIT * 2} more on the map.`));
+        ? shortList('places', chosen, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].label, () => app.showPlace(p)),
+          `${p.name ? `${PLACE_CATEGORIES[p.category].label}, ` : ''}${formatDistance(p.distance)}`), { limit: 15 })
+        : hint('Nothing mapped here for the chosen types.'));
   }
 
   // --- Drone ---
@@ -403,7 +447,7 @@ export function createPanel(app) {
       app.activity !== 'drone' && el('p', {}, button('Check weather for drone flying', () => app.setActivity('drone'))),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
-        ? el('ul', { class: 'rows' }, airfields.slice(0, LIST_LIMIT).map((a) => row(linkButton(a.name || a.kind, () => app.focus(a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', '))))
+        ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.focus(a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))
         : hint('None mapped in OpenStreetMap.')),
       el('h3', {}, 'Drone zones'),
       app.zones.length
@@ -441,22 +485,21 @@ export function createPanel(app) {
     const source = hint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
     if (!images.length) return bodies.imagery('0', hint('No open imagery in this area.'), source);
     return bodies.imagery(String(images.length),
-      el('ul', { class: 'rows' }, images.slice(0, LIST_LIMIT).map((image) => row(image.title,
+      shortList('imagery', images, (image) => row(image.title,
         [image.drone ? 'Drone' : image.platform, image.date, Number.isFinite(image.gsd) && `${Math.max(1, Math.round(image.gsd * 100))} cm per pixel`, image.provider].filter(Boolean).join(', '),
-        image.tiles && button(app.shownImage === image.id ? 'Hide from map' : 'Show on map', () => app.toggleImage(image))))),
-      images.length > LIST_LIMIT && hint(`${images.length - LIST_LIMIT} more outlined on the map.`), source);
+        image.tiles && button(app.shownImage === image.id ? 'Hide from map' : 'Show on map', () => app.toggleImage(image)))), source);
   }
 
   // --- Plan ---
 
   function route() {
+    showRouteSections();
     const { points, drawing, elevation, name } = app.route;
     const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
     const actions = el('div', { class: 'actions' }, file,
-      points.length > 1 && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start())),
+      points.length > 1 && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       button('Import GPX', () => file.click()),
-      points.length > 0 && button('Undo last point', () => app.undoPoint()),
       points.length > 1 && button('Export GPX', () => app.exportGpx()),
       points.length > 1 && button('Show whole route', () => app.fitRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute()));
@@ -502,10 +545,9 @@ export function createPanel(app) {
       !covered && el('div', {}, hint('Part of the route is outside the researched area, so places there are missing.'), el('p', {}, button('Move the area to the route', () => app.areaToRoute()))),
       pending('places'),
       found.length
-        ? el('ul', { class: 'rows' }, found.slice(0, LIST_LIMIT * 3).map((item) => row(linkButton(item.name || item.label, item.open),
-          `at ${formatDistance(item.at)}${item.name ? `, ${item.label}` : ''}, ${formatDistance(item.distance)} off the route`)))
-        : hint(`Nothing within ${ROUTE_REACH} m of the route.`),
-      found.length > LIST_LIMIT * 3 && hint(`${found.length - LIST_LIMIT * 3} more further on.`));
+        ? shortList('along', found, (item) => row(linkButton(item.name || item.label, item.open),
+          `at ${formatDistance(item.at)}${item.name ? `, ${item.label}` : ''}, ${formatDistance(item.distance)} off the route`), { limit: 8 })
+        : hint(`Nothing within ${ROUTE_REACH} m of the route.`));
   }
 
   /** Plain text to send to the people coming along, line by line. */
@@ -540,7 +582,7 @@ export function createPanel(app) {
   }
 
   const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
-  const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside });
+  const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   Object.assign(renderers, more.renderers, journey.renderers);
   /** Which sections show which source. */
@@ -553,6 +595,7 @@ export function createPanel(app) {
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt, saving,
+    unfold: (key) => fold(key, false),
     /** For the printed report. */
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
     placesOnRoute,
