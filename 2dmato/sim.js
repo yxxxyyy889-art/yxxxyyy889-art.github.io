@@ -1,5 +1,5 @@
 // The whole game without a screen: ground, worms, weapons. One step() is 1/60 s.
-import { WEAPONS, PARTS } from './weapons.js'
+import { WEAPONS, PARTS, LOANS } from './weapons.js'
 import { think } from './bot.js'
 import { W, H, AIR, DIRT, ROCK, ZONE, turn, dice, seed } from './shared.js'
 
@@ -32,12 +32,13 @@ export const THEMES = [
 ]
 // Above this the noise is air.
 const HOLLOW = { caves: .53, open: .465, solid: .64 }
-const CRATES = ['health', 'health', 'health', 'ammo', 'ammo', 'power', 'shield']
+const CRATES = ['health', 'health', 'health', 'ammo', 'power', 'shield', 'gun', 'gun']
 const ZONE_TIME = 1500
 
 export class Game {
   // players: [{name, color, bot, level, weapons}]
-  // mode: kills, lives or zone. goal: kills, lives to begin with, or seconds.
+  // mode: kills, lives, zone or forever. goal: kills, lives to begin with, or
+  // seconds. Forever has none: its crates and its dirt come back instead.
   // level: what the editor makes, {cells, theme, starts, spots}. crates: 0 to 2.
   constructor({ players, mode = 'kills', goal = 10, ground = 'caves', crates = 1, level = null, seed: from = seed() }) {
     this.mode = mode
@@ -59,11 +60,13 @@ export class Game {
     this.booms = []
     this.events = []
     this.makeGround(level)
+    // How the ground was, for what grows back.
+    this.first = mode === 'forever' ? level?.first ?? this.cells.slice() : null
     this.worms = []
     for (const p of players) this.add(p)
     for (const w of this.worms) this.spawn(w)
     if (mode === 'zone' && players.length) this.moveZone()
-    if (crates > 1) for (let k = 0; k < 4; k++) this.drop()
+    if (crates > 1 || crates && this.first) for (let k = 0; k < (this.first ? this.room() : 4); k++) this.drop()
   }
 
   // Dead until it gets a place.
@@ -73,10 +76,25 @@ export class Game {
       id: this.worms.length, ...p, level: p.level ?? 1, x: W / 2, y: H / 2, vx: 0, vy: 0, hp: 100, aim: 0, face: 1, step: 0,
       ground: 0, hop: 0, dig: 0, dead: 1, safe: 0, hurt: 0, frags: 0, deaths: 0, dealt: 0, lives: goal, out: false, gone: false, held: 0, power: 0, shield: 0, flash: 0, struck: 0, cur: 0, rope: null, ai: {},
       in: { x: 0, y: 0, hop: true, aim: null, fire: false, jump: 0, rope: 0, ropeAim: null },
-      slots: p.weapons.map(key => ({ key, def: WEAPONS[key], ammo: WEAPONS[key].clip, wait: 0, load: 0 }))
+      slots: this.arm(p.weapons)
     }
     this.worms.push(w)
     return w
+  }
+
+  arm(keys) { return keys.map(key => ({ key, def: WEAPONS[key], ammo: WEAPONS[key].clip, wait: 0, load: 0 })) }
+
+  // A weapon from a crate, on top of one's own, until its clip is empty.
+  lend(w, key) {
+    this.unlend(w)
+    w.prev = w.cur
+    w.slots.push({ ...this.arm([key])[0], loan: true })
+    w.cur = w.slots.length - 1
+  }
+  unlend(w) {
+    if (!w.slots.at(-1).loan) return
+    w.slots.pop()
+    if (w.cur >= w.slots.length) w.cur = Math.min(w.prev, w.slots.length - 1)
   }
 
   // Someone left the room.
@@ -169,6 +187,31 @@ export class Game {
     this.soil(Math.max(0, x0 - 1), Math.max(0, y0 - 1), x1 + 2, y1 + 2)
   }
 
+  // Dirt that was dug away comes back, but only next to some that is left.
+  regrow(cx, cy, r) {
+    const spots = []
+    let near = false
+    for (let y = Math.max(0, cy - r); y <= Math.min(H - 1, cy + r); y++) for (let x = Math.max(0, cx - r); x <= Math.min(W - 1, cx + r); x++) {
+      const i = y * W + x
+      if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) continue
+      if (this.cells[i]) near = true
+      else if (this.first[i] === DIRT) spots.push(i)
+    }
+    if (!near || !spots.length) return
+    this.log?.push(['r', cx, cy, r])
+    for (const i of spots) { this.cells[i] = DIRT; this.px[i] = this.dirtInk[i] }
+    this.rim(cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1)
+    this.soil(Math.max(0, cx - r - 1), Math.max(0, cy - r - 1), Math.min(W, cx + r + 2), Math.min(H, cy + r + 2))
+  }
+
+  grow() {
+    if (!this.first || this.over || this.tick % 3) return
+    const x = rand(8, W - 8) | 0, y = rand(8, H - 8) | 0, r = rand(4, 9) | 0
+    // Not on top of anybody or anything.
+    if (this.worms.some(w => !w.dead && Math.hypot(w.x - x, w.y - y) < 45) || [...this.crates, ...this.shots].some(o => Math.hypot(o.x - x, o.y - y) < r + 9)) return
+    this.regrow(x, y, r)
+  }
+
   stain(x, y) {
     x = Math.floor(x); y = Math.floor(y)
     if (x < 0 || y < 0 || x >= W || y >= H) return
@@ -221,7 +264,9 @@ export class Game {
     const [x, y] = best ?? [W / 2, H / 2]
     this.carve(x, y, 9)
     Object.assign(w, { x, y, vx: 0, vy: 0, hp: 100, dead: 0, safe: 100, rope: null, hurt: 0, power: 0, shield: 0, hop: 0, ai: {} })
-    for (const s of w.slots) Object.assign(s, { ammo: s.def.clip, wait: 0, load: 0 })
+    // Other weapons picked meanwhile.
+    w.slots = this.arm(w.next ?? w.slots.filter(s => !s.loan).map(s => s.key))
+    w.cur = Math.min(w.cur, w.slots.length - 1)
     this.say('spawn', w)
   }
 
@@ -251,6 +296,7 @@ export class Game {
     this.shots = this.shots.filter(s => !s.gone)
     this.drift()
     this.supply()
+    this.grow()
     this.hold()
     this.judge()
     for (const b of this.booms) b.t++
@@ -408,14 +454,17 @@ export class Game {
   take(w, c) {
     if (c.gone) return
     if (c.kind === 'health') { if (w.hp >= 100) return; w.hp = Math.min(100, w.hp + 45) }
+    else if (c.kind === 'gun') { const free = LOANS.filter(k => !w.slots.some(s => s.key === k)); this.lend(w, free[Math.random() * free.length | 0]) }
     else if (c.kind === 'ammo') for (const s of w.slots) Object.assign(s, { ammo: s.def.clip, load: 0 })
     else w[c.kind] = 720
     c.gone = true
+    // The next one goes somewhere else.
+    this.last = c
     this.log?.push(['t', c.id])
     this.say('take', w, { kind: c.kind })
   }
 
-  harm(w, amount, by, vx = 0, vy = 0) {
+  harm(w, amount, by, vx = 0, vy = 0, def = null) {
     if (w.dead || w.safe || this.over) return
     const self = !by || by === w
     if (!self && by.power) amount *= 2
@@ -435,7 +484,8 @@ export class Game {
     if (self) w.frags--
     else by.frags++
     this.gore(w, vx, vy)
-    this.say('die', w, { by: self ? null : by })
+    this.unlend(w)
+    this.say('die', w, { by: self ? null : by, kind: def?.from ?? def?.key ?? '' })
   }
 
   // ---- who wins
@@ -445,12 +495,16 @@ export class Game {
   ranking() { return this.worms.filter(w => !w.gone).sort((a, b) => this.score(b) - this.score(a) || b.frags - a.frags || a.deaths - b.deaths) }
 
   judge() {
-    if (this.over) return
-    if (!this.worms.length) return
-    const top = this.ranking()[0], people = this.worms.filter(w => !w.bot && !w.gone)
+    if (this.over || this.first || !this.worms.length) return
+    const people = this.worms.filter(w => !w.bot && !w.gone)
     // Nobody has to watch the bots finish it.
-    const done = this.mode === 'lives' ? this.worms.length > 1 && this.worms.filter(w => !w.out).length < 2 || people.length && people.every(w => w.out) : this.score(top) >= this.goal
-    if (done) { this.over = top; this.say('over', top) }
+    const done = this.mode === 'lives' ? this.worms.length > 1 && this.worms.filter(w => !w.out).length < 2 || people.length && people.every(w => w.out) : this.score(this.ranking()[0]) >= this.goal
+    if (done) this.finish()
+  }
+
+  finish() {
+    this.over = this.ranking()[0]
+    this.say('over', this.over)
   }
 
   hold() {
@@ -485,7 +539,7 @@ export class Game {
     const s = w.slots[w.cur], d = s.def
     if (s.wait || s.load) return
     s.wait = d.wait
-    if (--s.ammo <= 0) s.load = d.load
+    if (--s.ammo <= 0) { if (s.loan) this.unlend(w); else s.load = d.load }
     w.safe = 0
     w.flash = 3
     const x = w.x + Math.cos(w.aim) * 5, y = w.y - .5 + Math.sin(w.aim) * 5
@@ -516,7 +570,7 @@ export class Game {
       const hit = this.worms.find(o => o !== w && !o.dead && Math.abs(o.x - x) <= 3 && Math.abs(o.y - y) <= 4)
       if (hit && !struck.has(hit)) {
         struck.add(hit)
-        this.harm(hit, d.hit, w, dx * d.hit * .03, dy * d.hit * .03)
+        this.harm(hit, d.hit, w, dx * d.hit * .03, dy * d.hit * .03, d)
         if (!d.through) break
       }
       const c = this.at(x, y)
@@ -558,7 +612,7 @@ export class Game {
         if (w.dead || w === s.owner && (s.t < 25 || !d.blast && !d.self || d.stick) || Math.abs(w.x - x) > 3.5 || Math.abs(w.y - y) > 4.5) continue
         s.x = x; s.y = y
         if (d.stick) { s.on = w; s.still = true; this.say('bounce', s); return }
-        if (d.hit) this.harm(w, d.hit, s.owner, s.vx * (d.shove ?? .09), s.vy * (d.shove ?? .09))
+        if (d.hit) this.harm(w, d.hit, s.owner, s.vx * (d.shove ?? .09), s.vy * (d.shove ?? .09), d)
         if (d.blast) return this.burst(s)
         if (d.fill) this.fill(x, y, d.fill)
         s.gone = true
@@ -600,7 +654,7 @@ export class Game {
     }
     if (c && s.t % 2) this.carve(x, y, d.dig, 1)
     s.x = x; s.y = y
-    if (s.t % 7 === 0) for (const w of this.worms) if (w !== o && !w.dead && Math.abs(w.x - x) < 7 && Math.abs(w.y - y) < 8) this.harm(w, d.hit, o, s.vx * .1, s.vy * .1)
+    if (s.t % 7 === 0) for (const w of this.worms) if (w !== o && !w.dead && Math.abs(w.x - x) < 7 && Math.abs(w.y - y) < 8) this.harm(w, d.hit, o, s.vx * .1, s.vy * .1, d)
   }
 
   suck(s) {
@@ -651,7 +705,7 @@ export class Game {
       const dx = w.x - s.x, dy = w.y - s.y, far = Math.hypot(dx, dy)
       if (w.dead || far > reach) continue
       const k = Math.min(1, 1.25 * (1 - far / reach))
-      this.harm(w, d.dmg * k, s.owner, dx / (far || 1) * k * 1.9, dy / (far || 1) * k * 1.9 - k * .5)
+      this.harm(w, d.dmg * k, s.owner, dx / (far || 1) * k * 1.9, dy / (far || 1) * k * 1.9 - k * .5, d)
     }
     this.say('boom', s, { r })
     if (d.split) for (let k = 0; k < d.split[1]; k++) {
@@ -699,19 +753,21 @@ export class Game {
   }
 
   supply() {
-    if (this.plenty && this.tick % (this.plenty > 1 ? 200 : 480) === 0) this.drop()
+    if (this.plenty && this.tick % (this.first ? 30 : this.plenty > 1 ? 200 : 480) === 0) this.drop()
     this.settle()
   }
 
+  room() { return this.plenty > 1 ? 8 : 4 }
+
   // Levels can say where crates turn up.
   drop() {
-    if (this.crates.length >= (this.plenty > 1 ? 8 : 4)) return
-    const free = this.spots.filter(([x, y]) => !this.crates.some(c => Math.abs(c.x - x) < 14 && Math.abs(c.y - y) < 40))
+    if (this.crates.length >= this.room()) return
+    const { last } = this, free = this.spots.filter(([x, y]) => !(this.spots.length > 1 && last && Math.abs(last.x - x) < 9 && Math.abs(last.y - y) < 40) && !this.crates.some(c => Math.abs(c.x - x) < 14 && Math.abs(c.y - y) < 40))
     if (this.spots.length && !free.length) return
     for (let n = 0; n < 40; n++) {
       const [x, y] = free.length ? free[Math.random() * free.length | 0] : [Math.round(rand(20, W - 20)), Math.round(rand(20, H - 20))]
       if (free.length) this.carve(x, y, 6)
-      else if (this.blocked(x, y)) continue
+      else if (this.blocked(x, y) || n < 25 && this.worms.some(w => !w.dead && Math.hypot(w.x - x, w.y - y) < 70)) continue
       const c = { id: ++this.count, x, y, vy: 0, kind: CRATES[Math.random() * CRATES.length | 0], gone: false }
       this.crates.push(c)
       this.log?.push(['k', c.id, x, y, c.kind])

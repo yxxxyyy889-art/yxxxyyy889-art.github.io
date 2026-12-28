@@ -1,7 +1,7 @@
 // A room: one host, and the others connected straight to it with PeerJS. Its
 // server only introduces them to each other.
 const PREFIX = 'mato2d-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 export const MOST = 7
 // The relays that PeerJS brings along are gone, see xrscanner/src/room.ts. Two
 // networks that let nothing in would need one here.

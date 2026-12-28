@@ -27,6 +27,10 @@ img{image-rendering:pixelated;pointer-events:none;display:block}
 #scores .out{opacity:.35}
 #scores span{display:none}
 #pause{justify-self:end;width:44px;margin:-8px -8px 0 0;padding:0;display:grid;place-items:center;border:0;background:none;pointer-events:auto;filter:drop-shadow(0 1px 2px #000)}
+#feed{position:absolute;right:calc(12px + var(--r));top:calc(48px + var(--t));margin:0;padding:0;list-style:none;display:grid;justify-items:end;gap:3px;font-size:12px;font-weight:650;text-shadow:0 1px 2px #000}
+#feed li{display:flex;align-items:center;gap:6px;transition:opacity .4s}
+#feed li.old{opacity:0}
+#feed img{width:24px}
 #news{position:absolute;top:calc(44px + var(--t));left:50%;translate:-50% 0;width:max-content;max-width:min(420px,100vw - 220px);margin:0;line-height:1.3;font-weight:700;text-align:center;text-shadow:0 1px 3px #000,0 0 8px #000;opacity:0;transition:opacity .25s}
 #news.on{opacity:1}
 
@@ -63,6 +67,7 @@ body.touch #slots{display:none}
 #slots img{width:36px}
 #slots i{position:absolute;left:8px;right:8px;bottom:5px;height:2px;transform-origin:0 0;background:var(--mint)}
 #slots .loading i{background:#ff8268}
+#slots .loan i{background:#b06bff}#weapon.loan{--edge:#b06bff}
 #slots .on{opacity:1;box-shadow:inset 0 0 0 1.5px var(--mint)}
 
 .panel{position:fixed;inset:0;overflow:auto;display:grid;background:#0d0a0990;padding:calc(10px + var(--t)) calc(12px + var(--r)) calc(10px + var(--b)) calc(12px + var(--l));overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -149,7 +154,21 @@ button:disabled{opacity:.4;cursor:default}
 .desk b{width:var(--s);height:var(--s);border-radius:50%;background:currentColor}
 @media (orientation:portrait){#editor{grid-template-columns:minmax(0,1fr);align-content:center}}
 .row{display:flex;gap:8px}
-.row button{flex:1}
+.row button{flex:1;padding:0 8px;white-space:nowrap}
+@media (max-height:480px) and (min-width:540px){
+  #paused .card.small{width:min(620px,100%)!important;grid-template-columns:minmax(0,1fr) 170px;grid-template-rows:auto auto auto 1fr;gap:8px 18px}
+  .small header{grid-column:1/-1}
+  :is(#table,#kitSpot){grid-column:1;grid-row:2/5}
+  #resume{grid-column:2;grid-row:2}
+  .small .row{grid-column:2;grid-row:3;flex-direction:column}
+  .small .row button{flex:none}
+  #streak{grid-column:2;grid-row:4}
+}
+#streak{margin:0;font-size:13px;color:var(--dim)}
+#arms[aria-expanded=true]{border-color:var(--mint);color:var(--mint)}
+/* Picking weapons takes the place of the scores. */
+#paused .card:has(#kitSpot:not([hidden])){width:min(400px,100%)}
+#paused .card:has(#kitSpot:not([hidden])) :is(#table,#streak){display:none}
 #table{list-style:none;margin:0 0 4px;padding:0;font-variant-numeric:tabular-nums}
 #table li{display:grid;grid-template-columns:8px 1fr 34px 62px 52px;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #ffffff12}
 #table .you{font-weight:700}
@@ -160,5 +179,5 @@ button:disabled{opacity:.4;cursor:default}
 @media (max-width:620px){.columns{grid-template-columns:1fr;gap:16px}.card{padding:14px}header .main{flex:1 1 80px}h1{font-size:21px}}
 @media (max-width:480px){.top{gap:6px}.me{width:80px}#scores{padding:0 3px}#scores li{padding:0 4px;gap:3px;font-size:12px}}
 @media (min-width:900px){#scores span{display:inline;font-weight:500}.me{width:128px}}
-@media (orientation:portrait){#news{top:calc(92px + var(--t));max-width:84vw}}
+@media (orientation:portrait){#news{top:calc(122px + var(--t));max-width:84vw}}
 @media (prefers-reduced-motion:reduce){#vignette{transition:none}}

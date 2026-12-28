@@ -27,7 +27,7 @@ const shot = (g, s) => [s.id, s.def.key, who(g, s.owner), ...[s.x, s.y, s.vx, s.
 // Everything that someone needs to come in, also in the middle of a round.
 export function welcome(g, you) {
   return JSON.stringify({
-    t: 'start', mode: g.mode, goal: g.goal, seed: g.seed, theme: g.theme, cells: packCells(g.cells), k: g.tick, you, worms: g.worms.map(spec), w: g.worms.map(w => row(g, w)), r: tally(g),
+    t: 'start', mode: g.mode, goal: g.goal, seed: g.seed, theme: g.theme, cells: packCells(g.cells), first: g.first ? packCells(g.first) : 0, k: g.tick, you, worms: g.worms.map(spec), w: g.worms.map(w => row(g, w)), r: tally(g),
     crates: g.crates.map(c => [c.id, c.x, Math.round(c.y), c.kind]), shots: g.shots.map(s => [...shot(g, s), s.t, +s.still]), zone: g.zone ? [g.zone.x, g.zone.y] : 0, over: who(g, g.over)
   })
 }
@@ -42,7 +42,11 @@ export function news(g, links) {
     t: 's', k: g.tick, w: g.worms.map(w => row(g, w)), o: g.log.splice(0), p: g.shots.filter(s => s.def.big && (!s.still || !s.told || s.on || s.def.hole)).map(s => { s.told = s.still; return [s.id, whole(s.x, 10), whole(s.y, 10), whole(s.vx, 100), whole(s.vy, 100), +s.still] }),
     z: g.zone ? [who(g, g.zone.owner), +g.zone.busy] : 0
   }).slice(0, -1) + (same ? '' : `,"r":${r}`)
-  for (const l of links) l.send(`${common},"a":${l.ack},"m":${JSON.stringify(l.worm.slots.map(s => [s.ammo, s.load]))}}`)
+  for (const l of links) {
+    const { slots } = l.worm, kit = JSON.stringify([slots.map(s => s.key), +!!slots.at(-1).loan]), other = kit === l.kit ? '' : `,"g":${kit}`
+    l.kit = kit
+    l.send(`${common},"a":${l.ack},"m":${JSON.stringify(slots.map(s => [s.ammo, s.load]))}${other}}`)
+  }
 }
 
 // Input from a guest: one entry for each of its steps.
@@ -73,7 +77,7 @@ export const rest = w => Object.assign(w.in, { x: 0, y: 0, fire: false })
 const truly = Game.prototype
 export class Mirror extends Game {
   constructor(m) {
-    super({ players: [], mode: m.mode, goal: m.goal, crates: 0, seed: m.seed, level: { cells: unpackCells(m.cells), theme: m.theme % 5 } })
+    super({ players: [], mode: m.mode, goal: m.goal, crates: 0, seed: m.seed, level: { cells: unpackCells(m.cells), first: m.first ? unpackCells(m.first) : null, theme: m.theme % 5 } })
     this.out = []
     this.press = 0
     this.seq = 0
@@ -119,8 +123,21 @@ export class Mirror extends Game {
       const s = this.shots.find(s => s.id === id)
       if (s) Object.assign(s, { x: x / 10, y: y / 10, vx: vx / 100, vy: vy / 100, still: !!still })
     }
+    if (m.g) this.outfit(...m.g)
     m.m?.forEach(([ammo, load], k) => { const s = this.me.slots[k]; if (s) { if (s.load && !load && k === this.me.cur) this.say('loaded', this.me); s.ammo = ammo; s.load = load } })
     if (this.zone && m.z) { this.zone.owner = this.worms[m.z[0]] ?? null; this.zone.busy = !!m.z[1] }
+  }
+
+  // Other weapons than before, the last one maybe from a crate.
+  outfit(keys, loan) {
+    const { me } = this, had = me.slots.at(-1).loan && me.slots.at(-1).key, own = keys.filter(k => Object.hasOwn(WEAPONS, k)).slice(0, 6)
+    if (!own.length) return
+    me.slots = this.arm(own)
+    if (loan) {
+      me.slots.at(-1).loan = true
+      if (had !== own.at(-1)) { if (!had) me.prev = me.cur; me.cur = own.length - 1 }
+    } else if (had && me.cur >= own.length) me.cur = me.prev ?? 0
+    me.cur = Math.min(me.cur, own.length - 1)
   }
 
   count_(rows) { rows.forEach(([frags, deaths, lives, held, dealt, out, gone], k) => { if (this.worms[k]) Object.assign(this.worms[k], { frags, deaths, lives, held, dealt, out: !!out, gone: !!gone }) }) }
@@ -170,11 +187,12 @@ export class Mirror extends Game {
     const [kind, a, b, c, d, e, f, g, h] = o
     if (kind === 'c') truly.carve.call(this, a, b, c, d)
     else if (kind === 'f') truly.fill.call(this, a, b, c, d)
+    else if (kind === 'r') { if (this.first) this.regrow(a, b, Math.min(20, c)) }
     else if (kind === 'l') { if (Object.hasOwn(DEFS, b) && this.shots.length < 600) this.shots.push({ id: a, def: DEFS[b], owner: this.worms[c], x: d, y: e, vx: f, vy: g, t: 0, hops: 0, still: false, gone: false }) }
     else if (kind === 'g') { const s = this.shots.find(s => s.id === a); if (s) s.done = true }
     else if (kind === 'b') this.beams.push({ x0: a, y0: b, x1: c, y1: d, t: 0, life: e ? 16 : 2, rail: !!e })
     else if (kind === 'z') this.zone = { x: a, y: b, t: 0, owner: null, busy: false }
-    else if (kind === 'k') this.crates.push({ id: a, x: b, y: c, vy: 0, kind: ['health', 'ammo', 'power', 'shield'].includes(d) ? d : 'ammo', gone: false })
+    else if (kind === 'k') this.crates.push({ id: a, x: b, y: c, vy: 0, kind: ['health', 'ammo', 'power', 'shield', 'gun'].includes(d) ? d : 'ammo', gone: false })
     else if (kind === 't') this.crates = this.crates.filter(c => c.id !== a)
     else if (kind === 'j') this.join([a, b, c, d])
     else if (kind === 'e') this.heard(a, b, c, this.worms[d] ?? null, this.worms[e] ?? null, f)

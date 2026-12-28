@@ -6,7 +6,7 @@ const SPRITE = {
   walk: ['..ooo..', '.oowko.', '.oooooo', '..ooo..', '.oolo..', 'ooolo..', '.o.oo..']
 }
 const TAU = Math.PI * 2
-const CRATE = { health: ['#f4efe9', '#d8372c'], ammo: ['#e5b64a', '#6b4710'], power: ['#ff7a2b', '#fff3c4'], shield: ['#4fc3ff', '#ffffff'] }
+const CRATE = { health: ['#f4efe9', '#d8372c'], ammo: ['#e5b64a', '#6b4710'], power: ['#ff7a2b', '#fff3c4'], shield: ['#4fc3ff', '#ffffff'], gun: ['#b06bff', '#ffffff'] }
 const css = c => `rgb(${c & 255},${c >> 8 & 255},${c >> 16 & 255})`
 
 export class View {
@@ -21,6 +21,7 @@ export class View {
     this.cam = { x: W / 2, y: H / 2 }
     this.shake = 0
     this.label = null
+    this.sums = []
     this.sprites = new Map()
     this.resize()
   }
@@ -30,6 +31,7 @@ export class View {
     this.image = new ImageData(new Uint8ClampedArray(game.px.buffer), W, H)
     this.ground ??= Object.assign(document.createElement('canvas'), { width: W, height: H })
     this.gctx ??= this.ground.getContext('2d')
+    this.sums = []
     game.dirty = [0, 0, W, H]
   }
 
@@ -106,6 +108,7 @@ export class View {
       if (k.kind === 'health') { c.fillRect(x + 4, y + 2, 1, 5); c.fillRect(x + 2, y + 4, 5, 1) }
       else if (k.kind === 'ammo') for (const u of [2, 4, 6]) c.fillRect(x + u, y + 3, 1, 4)
       else if (k.kind === 'power') { c.fillRect(x + 4, y + 2, 2, 2); c.fillRect(x + 3, y + 4, 3, 1); c.fillRect(x + 3, y + 5, 2, 2) }
+      else if (k.kind === 'gun') { c.fillRect(x + 2, y + 3, 5, 2); c.fillRect(x + 2, y + 5, 2, 1) }
       else { c.fillRect(x + 2, y + 2, 5, 3); c.fillRect(x + 3, y + 5, 3, 1); c.fillRect(x + 4, y + 6, 1, 1) }
     }
     if (me && !g.over) for (const s of g.shots) if (s.def.look === 'trap' && s.owner === me) dot(s.x, s.y - 7, 1, '#ff8268')
@@ -151,6 +154,8 @@ export class View {
     big.imageSmoothingEnabled = false
     big.drawImage(this.small, Math.round((ox - left) * s), Math.round((oy - top) * s), this.small.width * s, this.small.height * s)
     this.names(me)
+    this.tally(Math.max(0, Math.min(6, g.tick - (this.seen ?? g.tick))))
+    this.seen = g.tick
     if (g.tick % 6 === 0) this.chart(me)
   }
 
@@ -213,6 +218,13 @@ export class View {
     }
   }
 
+  // The damage one does. What hits the same worm quickly adds up.
+  sum(w, amount) {
+    const old = this.sums.find(s => s.who === w && s.t < 30 && !s.last)
+    if (old) { old.v += amount; old.t = Math.min(old.t, 12) }
+    else this.sums.push({ who: w, v: amount, x: w.x, y: w.y - 16, t: 0 })
+  }
+
   // Letters stay sharp, on top of the big pixels.
   names(me) {
     const big = this.ctx, d = this.dpr
@@ -242,6 +254,25 @@ export class View {
       big.fillStyle = '#fff'
       big.fillText(w.name, x, y - 8 * d)
     }
+  }
+
+  tally(steps) {
+    for (const s of this.sums) s.t += steps
+    this.sums = this.sums.filter(s => s.t < 55)
+    const big = this.ctx, d = this.dpr
+    big.font = `800 ${13 * d}px system-ui,sans-serif`
+    big.textAlign = 'center'
+    big.lineWidth = 3 * d
+    big.lineJoin = 'round'
+    for (const s of this.sums) {
+      const p = this.where(s.x + 7, s.y - s.t * .16)
+      big.globalAlpha = Math.min(1, (55 - s.t) / 15)
+      big.strokeStyle = '#000b'
+      big.strokeText(Math.round(s.v), p.x * d, p.y * d)
+      big.fillStyle = '#ffcf61'
+      big.fillText(Math.round(s.v), p.x * d, p.y * d)
+    }
+    big.globalAlpha = 1
   }
 
   chart(me) {

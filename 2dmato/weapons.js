@@ -37,6 +37,10 @@ export const PARTS = {
   spike: { speed: 3.6, all: true, hit: 11, dig: 1.5, grav: .02, life: 60, look: 'long' },
   fire: { speed: 1.5, hit: 1.6, grav: .03, life: 170, look: 'flame' }
 }
+PARTS.bomblet.from = 'cluster'
+PARTS.spark.from = 'dripper'
+PARTS.spike.from = 'spikes'
+PARTS.fire.from = 'napalm'
 
 for (const all of [WEAPONS, PARTS]) for (const [key, d] of Object.entries(all)) {
   d.key = key
@@ -44,6 +48,9 @@ for (const all of [WEAPONS, PARTS]) for (const [key, d] of Object.entries(all)) 
   d.big = !!(d.blast || d.saw || d.hops || d.hole)
 }
 export const DEFS = { ...WEAPONS, ...PARTS }
+
+// What a crate can hold.
+export const LOANS = Object.keys(WEAPONS).filter(k => WEAPONS[k].reach !== 0)
 
 export const SLOTS = 5
 export const STARTERS = ['shotgun', 'bazooka', 'grenade', 'chaingun', 'laser']

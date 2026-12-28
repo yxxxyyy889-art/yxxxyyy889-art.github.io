@@ -64,6 +64,7 @@ const kinds = {
   plasma: v => tone('sine', 900, 240, .12, v * .35),
   rail: v => { tone('sawtooth', 1800, 90, .35, v * .3); noise('highpass', 2500, 800, .25, v * .4) },
   saw: v => tone('sawtooth', 240, 420, .16, v * .25),
+  streak: v => { tone('triangle', 660, 660, .09, v * .35); setTimeout(() => ctx && tone('triangle', 990, 990, .2, v * .35), 90) },
   hit: v => tone('square', 1100, 900, .03, v * .12),
   point: v => tone('sine', 660, 880, .08, v * .25),
   zone: v => { tone('sine', 440, 660, .15, v * .3) },
