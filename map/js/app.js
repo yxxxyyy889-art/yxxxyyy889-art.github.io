@@ -346,10 +346,12 @@ function setLayer(key, on) {
 /** Says so when no height picture arrives at all. One missing piece is normal. */
 function watchTerrain(layer) {
   let drawn = false;
-  const off = () => { layer.off('tileload', load); layer.off('tileerror', fail); };
+  let timer;
+  const off = () => { layer.off('tileload', load); layer.off('tileerror', fail); clearTimeout(timer); };
   const load = () => { drawn = true; };
   let failed = 0;
-  const fail = () => { if (++failed >= 4 && !drawn) { off(); flash('The ground heights are not loading right now.'); } };
+  // Around a saved area some squares always fail without a connection, so give the others time to appear.
+  const fail = () => { if (++failed === 4) timer = setTimeout(() => { off(); if (!drawn) flash('The ground heights are not loading right now.'); }, 3000); };
   layer.on('tileload', load);
   layer.on('tileerror', fail);
   layer.once('remove', off);

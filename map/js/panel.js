@@ -4,7 +4,7 @@ import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summar
 import { canWorkOffline, storedMaps } from './offline.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
-import { PACK_REACH, packAt, packs } from './packs.js';
+import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
@@ -242,10 +242,10 @@ export function createPanel(app) {
     const covered = packAt(app.center);
     const reach = Math.min(app.radius, PACK_REACH) / 1000;
     return bodies.offline(list.length ? plural(list.length, 'area') : '',
-      hint(`Saves a map with paths, water and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation, height curves and searching for places there then work without a connection too.`),
+      hint(`Saves a map with paths, water, forests, buildings and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation, height curves and searching for places there then work without a connection too.`),
       savingBox, list.length > 0 && el('ul', { class: 'rows' }, list.map((pack) => el('li', { class: 'split' },
         linkButton(pack.name, () => app.openPack(pack)),
-        el('span', { class: 'dim' }, `${pack.reach / 1000} km, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}`),
+        el('span', { class: 'dim' }, `${pack.reach / 1000} km, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}${pack.look === LOOK ? '' : '. Save it again to add forests and buildings to its map'}`),
         button('Delete', () => app.removePack(pack), { 'aria-label': `Delete the saved area ${pack.name}` })))),
       hint(`Other maps you have looked at (${plural(tiles, 'picture')}) and the latest weather and traffic also stay here for a while. Add this page to your home screen to open it like an app; browsers are then less likely to delete what it has saved. `,
         tiles > 0 && button('Delete what I have viewed', () => app.clearStored())),

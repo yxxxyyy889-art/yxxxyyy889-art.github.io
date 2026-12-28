@@ -13,6 +13,8 @@ const CACHE = 'map-packs-1';
 export const PACK_REACH = 10000;
 const FRESH = 30 * 24 * 3600 * 1000;
 const KEYS = [...new Set([...WAY_KEYS, ...GROUND_KEYS])];
+/** Raised when saved areas hold more for the map than before. Older ones still work, only plainer. */
+export const LOOK = 2;
 const CELL = { lat: 0.01, lon: 0.02 };
 
 const fileOf = (id) => new URL(`../packs/${id}.json`, import.meta.url).href;
@@ -21,11 +23,18 @@ export const packBox = (pack) => boxAround(pack, pack.reach);
 export const packAt = (point) => packs().find((pack) => distance(pack, point) < pack.reach);
 
 const env = ({ west, south, east, north }) => `ST_MakeEnvelope(${west}, ${south}, ${east}, ${north}, 4326)`;
+// What covers the ground, from OpenStreetMap's many tags down to the few kinds that the map draws.
+const COVER = `CASE WHEN tags->>'landuse' = 'forest' OR tags->>'natural' = 'wood' THEN 'forest' WHEN tags->>'natural' = 'wetland' THEN 'wetland'
+  WHEN tags->>'natural' IN ('bare_rock', 'scree', 'shingle') THEN 'rock' WHEN tags->>'natural' IN ('beach', 'sand') THEN 'sand' WHEN tags->>'landuse' = 'farmland' THEN 'field'
+  WHEN tags->>'landuse' IN ('meadow', 'grass', 'recreation_ground', 'cemetery', 'orchard') OR tags->>'natural' IN ('grassland', 'heath', 'scrub', 'fell') OR tags->>'leisure' IN ('park', 'golf_course', 'pitch', 'garden') THEN 'open'
+  WHEN tags->>'landuse' IN ('residential', 'commercial', 'retail', 'industrial', 'railway', 'quarry', 'construction', 'farmyard') THEN 'built' END`;
 /** What to ask the map database for, one question per kind of thing. */
 export const packQueries = (box) => ({
   ways: `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND coalesce(tags->>'service', '') NOT IN ('driveway', 'parking_aisle') AND geom && ${env(box)} LIMIT 250000`,
   lines: `SELECT ST_AsEncodedPolyline(ST_GeometryN(ST_Simplify(geom, 0.00004), 1), 5) AS p, coalesce(tags->>'waterway', tags->>'natural', tags->>'railway', tags->>'power') AS k FROM postpass_line WHERE (tags->>'waterway' IN ('river', 'stream', 'canal') OR tags->>'natural' = 'coastline' OR tags->>'railway' IN ('rail', 'light_rail') OR tags->>'power' = 'line') AND geom && ${env(box)} LIMIT 30000`,
   water: `SELECT ST_AsGeoJSON(ST_Simplify(ST_Intersection(geom, ${env(box)}), 0.00004), 5) AS g, tags->>'name' AS n FROM postpass_polygon WHERE tags->>'natural' = 'water' AND geom && ${env(box)} AND ST_Area(geom) > 0.00000008 LIMIT 5000`,
+  cover: `SELECT ST_AsGeoJSON(ST_Simplify(ST_Intersection(geom, ${env(box)}), 0.00005), 5) AS g, k FROM (SELECT geom, ${COVER} AS k FROM postpass_polygon WHERE (tags ? 'landuse' OR tags ? 'natural' OR tags ? 'leisure') AND geom && ${env(box)} AND ST_Area(geom) > 0.0000002) AS found WHERE k IS NOT NULL LIMIT 30000`,
+  buildings: `SELECT ST_AsEncodedPolyline(ST_ExteriorRing(ST_GeometryN(ST_Simplify(geom, 0.00001), 1)), 5) AS p FROM postpass_polygon WHERE tags ? 'building' AND geom && ${env(box)} AND ST_Area(geom) > 0.000000005 LIMIT 150000`,
   // The database has no sea, only coastlines with the water on their right. So: cut the box along them, and keep the pieces to their right.
   sea: `WITH c AS (SELECT (ST_Dump(ST_Intersection(geom, ${env(box)}))).geom AS g FROM postpass_line WHERE tags->>'natural' = 'coastline' AND geom && ${env(box)}),
     lines AS (SELECT g FROM c WHERE ST_GeometryType(g) = 'ST_LineString'),
@@ -41,7 +50,7 @@ export const packQueries = (box) => ({
  * progress(done, total) runs after each part.
  */
 export async function savePack(area, { ask, places, lipas, progress, signal }) {
-  const pack = { ...area, id: Date.now().toString(36), reach: Math.min(area.radius, PACK_REACH), time: Date.now() };
+  const pack = { ...area, id: Date.now().toString(36), reach: Math.min(area.radius, PACK_REACH), time: Date.now(), look: LOOK };
   const box = packBox(pack);
   const cache = await caches.open(CACHE);
   const heights = terrainUrls(box);
@@ -135,14 +144,17 @@ export function createLineIndex(rows, scale, tagsOf) {
 const tagsOfWay = ({ t }) => { const values = t.split('|'); return Object.fromEntries(KEYS.map((key, i) => [key, values[i] || undefined])); };
 
 function unpack(content) {
-  const water = [...content.sea, ...content.water].flatMap(({ g, n }) => {
+  const shapes = (rows) => rows.flatMap(({ g, n, k }) => {
     const shape = g && JSON.parse(g);
     const polygons = { Polygon: [shape?.coordinates], MultiPolygon: shape?.coordinates }[shape?.type];
     if (!polygons?.length || !polygons[0]?.length) return [];
-    return [{ name: n, rings: polygons.flat(), box: boxOf(polygons.map(([outer]) => outer).flat().map(([lon, lat]) => ({ lat, lon }))) }];
+    return [{ name: n, kind: k, rings: polygons.flat(), box: boxOf(polygons.map(([outer]) => outer).flat().map(([lon, lat]) => ({ lat, lon }))) }];
   });
+  const size = ({ box }) => (box.east - box.west) * (box.north - box.south);
   return {
-    ways: createLineIndex(content.ways, 1e6, tagsOfWay), lines: createLineIndex(content.lines, 1e5, ({ k }) => ({ kind: k })), water,
+    // The small ones last, so that a clearing is not under its forest.
+    cover: shapes(content.cover || []).sort((a, b) => size(b) - size(a)), buildings: createLineIndex(content.buildings || [], 1e5, () => null),
+    ways: createLineIndex(content.ways, 1e6, tagsOfWay), lines: createLineIndex(content.lines, 1e5, ({ k }) => ({ kind: k })), water: shapes([...content.sea, ...content.water]),
     names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas,
   };
 }

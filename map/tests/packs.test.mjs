@@ -19,7 +19,7 @@ test('what an area needs: heights at every level, one question per kind of thing
   const urls = terrainUrls(box);
   assert.ok(urls.length > 25 && urls.length < 70, String(urls.length));
   assert.equal(new Set(urls).size, urls.length);
-  assert.deepEqual(Object.keys(packQueries(box)), ['ways', 'lines', 'water', 'sea', 'names']);
+  assert.deepEqual(Object.keys(packQueries(box)), ['ways', 'lines', 'water', 'cover', 'buildings', 'sea', 'names']);
 });
 
 test('the drawn map', () => {

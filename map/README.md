@@ -56,7 +56,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 
 Offline, the map shows the parts looked at before and the last answer of each source. Map pictures are never downloaded ahead, because OpenStreetMap's tile rules forbid that. Instead, "Save this area" (Area tab) stores map data within 10 km: paths, water and names from Postpass, places, and ground heights from Mapterhorn, which allows it. The page then draws its own map from them and finds routes in them.
 
-Saved areas, notes, the route, imported zones, the last team and the map key are kept in the browser's local storage. The Area tab exports and imports areas, notes and the route.
+Saved areas, notes, the route, recorded tracks, imported zones, the last team and the map key are kept in the browser's local storage. The Area tab exports and imports areas, notes, the route and tracks.
 
 ## Team
 
