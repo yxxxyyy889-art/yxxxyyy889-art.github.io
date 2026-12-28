@@ -4,6 +4,7 @@ import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summar
 import { canWorkOffline, storedMaps } from './offline.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
+import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { noteOwner } from './share.js';
@@ -33,7 +34,7 @@ export const LAYOUT = {
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  plan: [['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -532,6 +533,28 @@ export function createPanel(app) {
     return onRoute.found;
   }
 
+  /** Suggestions for a walk or ride that ends where it starts. */
+  function loops() {
+    const { state, list = [], error, picked } = app.loops;
+    const bike = app.activity === 'cycling';
+    const { speed = DEFAULT_SPEED } = ACTIVITIES[app.activity];
+    const lengths = lengthsFor(app.activity);
+    const wanted = lengths.includes(app.loopLength) ? app.loopLength : bike ? 20 : 8;
+    const length = el('select', { id: 'loop-length', onchange: () => { app.loopLength = Number(length.value); } }, lengths.map((km) => el('option', { value: km, selected: km === wanted }, `about ${km} km`)));
+    const busy = state === 'loading';
+    bodies.loops(list.length ? String(list.length) : '',
+      el('div', { class: 'actions' }, el('label', { class: 'loop-length' }, 'Length ', length),
+        button(busy ? 'Looking…' : list.length ? 'Suggest others' : 'Suggest round trips', () => app.suggestLoops(Number(length.value)), { disabled: busy, id: 'loop-go' }),
+        list.length > 0 && button('Clear', () => app.clearLoops())),
+      state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not suggest any: ${error}.`),
+      state === 'ready' && !list.length && el('p', {}, 'No good round trip of this length starts here. Try another length, or move the centre of the area.'),
+      list.length > 0 && el('ul', { class: 'rows' }, list.map((loop, i) => el('li', { class: `split loop${picked === i ? ' picked' : ''}`, onmouseenter: () => app.pointAtLoop(i), onmouseleave: () => app.pointAtLoop(null) },
+        el('span', {}, el('b', { class: 'loop-badge', style: `background:${loop.color}` }, String(i + 1)), ` ${formatDistance(loop.metres)}, about ${formatHours(travelHours(loop.metres, loop.up || 0, speed))}`),
+        el('span', { class: 'dim' }, [loop.up != null && `up ${loop.up.toFixed(0)} m`, `${Math.round(loop.easy * 100)} % on ${bike ? 'cycleways and quiet roads' : 'paths and tracks'}`, loop.repeated > 0.05 && `${Math.round(loop.repeated * 100)} % walked twice`].filter(Boolean).join(', ')),
+        button('Use this', () => app.takeLoop(i), { 'aria-label': `Use round trip ${i + 1} as the route`, onfocus: () => app.pointAtLoop(i) })))),
+      hint('They start and end at the centre of the area. Paths are from OpenStreetMap, so check that they suit you and are open.'));
+  }
+
   function along() {
     const { points } = app.route;
     if (points.length < 2) return bodies.along('', hint('Draw or import a route to see the places and cameras on the way.'));
@@ -581,7 +604,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
+  const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   Object.assign(renderers, more.renderers, journey.renderers);

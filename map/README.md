@@ -40,6 +40,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Printable report: `js/report.js`, with the `.reporting` styles
 - Search box: `js/find.js` finds the page's own sections, layers and map modes; extra search words are in `FEATURE_WORDS` in `js/config.js`
 - Saved areas: `js/packs.js`, drawn by `js/saved-map.js`
+- Round trips: `js/loops.js`, on the same paths as drawn routes (`js/paths.js`)
 - Recording tracks: `js/tracks.js`; they are kept in this browser and are part of the backup file
 - Following a route on the move: `js/follow.js`, with the position from `js/position.js`, which team sharing uses too
 - Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`

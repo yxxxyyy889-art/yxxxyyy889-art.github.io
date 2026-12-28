@@ -3,7 +3,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrackLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrackLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
 import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -20,6 +20,7 @@ import { deletePack, packAt, packs, savePack } from './packs.js';
 import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
+import { LOOP_COLORS, createLoopFinder } from './loops.js';
 import { createFollower } from './follow.js';
 import { createRecorder, trackGpx } from './tracks.js';
 import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
@@ -454,6 +455,7 @@ async function load(key, { quiet = false } = {}) {
 
 function setArea(center, radius = app.radius, name = null) {
   if (!validPoint(center.lat, center.lon)) return;
+  if (app.loops.state !== 'idle') app.clearLoops();
   app.center = { lat: center.lat, lon: center.lon };
   app.radius = radius;
   app.placeName = name;
@@ -858,6 +860,65 @@ const follower = createFollower({
 map.on('dragstart', follower.letGo);
 app.follower = follower;
 
+// --- Round trips ----------------------------------------------------------------------------------
+
+const findRoundTrips = createLoopFinder(fetchWays);
+const loopLayer = createLoopLayer(map, (index) => app.pickLoop(index));
+let loopRequest;
+Object.assign(app, {
+  loops: { state: 'idle' },
+  loopLength: null,
+  async suggestLoops(km) {
+    loopRequest?.abort();
+    const { signal } = loopRequest = new AbortController();
+    const again = app.loops.km === km && app.loops.list?.length > 0;
+    // The next time, look in the directions in between.
+    const turn = again ? (app.loops.turn + 13) % 360 : 0;
+    app.loopLength = km;
+    app.loops = { state: 'loading', km, turn };
+    loopLayer.set([]);
+    panel.render('loops');
+    try {
+      const list = (await findRoundTrips(app.center, km * 1000, app.activity === 'cycling' ? 'bike' : 'foot', turn, signal)).map((loop, i) => ({ ...loop, color: LOOP_COLORS[i] }));
+      if (signal.aborted) return;
+      app.loops = { state: 'ready', km, turn, list };
+      loopLayer.set(list);
+      loopLayer.fit();
+      panel.render('loops');
+      // The climbing comes a moment later; the suggestions are useful without it.
+      await Promise.all(list.map(async (loop) => {
+        const heights = await fetchElevations(sampleRoute(loop.points, 100), signal).catch(() => null);
+        if (heights) loop.up = climb(heights).up;
+      }));
+    } catch (error) {
+      if (signal.aborted) return;
+      app.loops = { state: 'error', km, turn, error: error.message };
+    }
+    if (!signal.aborted) panel.render('loops');
+  },
+  clearLoops() {
+    loopRequest?.abort();
+    app.loops = { state: 'idle' };
+    loopLayer.set([]);
+    panel.render('loops');
+  },
+  pointAtLoop: (index) => loopLayer.highlight(index ?? app.loops.picked),
+  /** A click on the map: shows which one it is in the list. */
+  pickLoop(index) {
+    app.loops.picked = index;
+    panel.render('loops');
+    app.jump('plan', 'loops');
+    loopLayer.highlight(index);
+  },
+  takeLoop(index) {
+    if (app.route.points.length > 1 && !confirm('Replace your route with this round trip?')) return;
+    const { points, stops } = app.loops.list[index];
+    app.clearLoops();
+    setRoute(points, `Round trip${app.placeName ? `, ${app.placeName}` : ''}`, true, stops);
+    app.jump('plan', 'route');
+  },
+});
+
 // --- Recorded tracks ------------------------------------------------------------------------------
 
 const TRACK_COLOR = '#7b3ff2';
@@ -1163,7 +1224,7 @@ function setActivity(key) {
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
   drawPlaces();
-  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'onway', 'along', 'summary');
+  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'loops', 'onway', 'along', 'summary');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);
@@ -1389,7 +1450,7 @@ if (shared.route.length) {
 } else setStops(app.route.stops);
 follower.resume();
 recorder.resume();
-panel.render('tracks');
+panel.render('tracks', 'loops');
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));

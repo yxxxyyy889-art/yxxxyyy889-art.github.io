@@ -5,7 +5,7 @@ import { boxAround, distance, nearestOnSegment } from './util.js';
 /** Longer steps would need too many paths at once. */
 export const MAX_LEG = 8000;
 const REACH = 300; // how far from a path a point may be
-const MAX_WAYS = 80000;
+export const MAX_WAYS = 80000;
 export const WAY_KEYS = ['highway', 'foot', 'bicycle', 'access', 'surface', 'oneway', 'oneway:bicycle', 'junction'];
 const CLOSED = ['no', 'private', 'customers', 'delivery', 'agricultural', 'forestry'];
 const ALLOWED = ['yes', 'designated', 'permissive', 'official'];
@@ -76,7 +76,7 @@ function nearby({ nodes, segments, root }, point) {
 }
 
 /** A small heap of [cost, node], cheapest first. */
-function createQueue() {
+export function createQueue() {
   const heap = [];
   const swap = (i, k) => { [heap[i], heap[k]] = [heap[k], heap[i]]; };
   return {
@@ -162,7 +162,10 @@ function boxAroundLeg(a, b, spare = 0) {
 }
 const holds = (outer, inner) => outer.west <= inner.west && outer.east >= inner.east && outer.south <= inner.south && outer.north >= inner.north;
 
-export const pathsSql = ({ west, south, east, north }) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${WAY_KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND geom && ST_MakeEnvelope(${[west, south, east, north].map((n) => n.toFixed(5)).join(', ')}, 4326) LIMIT ${MAX_WAYS}`;
+// For round trips, which need a much wider box: without the small ways that no round trip needs.
+const FEWER = { foot: " AND coalesce(tags->>'service', '') NOT IN ('driveway', 'parking_aisle')" };
+FEWER.bike = `${FEWER.foot} AND tags->>'highway' NOT IN ('footway', 'steps', 'pedestrian', 'corridor')`;
+export const pathsSql = ({ west, south, east, north }, fewer) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${WAY_KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway'${FEWER[fewer] || ''} AND geom && ST_MakeEnvelope(${[west, south, east, north].map((n) => n.toFixed(5)).join(', ')}, 4326) LIMIT ${MAX_WAYS}`;
 export const pathsQuery = ({ west, south, east, north }) => `[out:json][timeout:25];way[highway](${[south, west, north, east].map((n) => n.toFixed(5)).join(',')});out tags geom;`;
 
 export const fromPostpassLines = (data) => data.result.map(({ p, t }) => {

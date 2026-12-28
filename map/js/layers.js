@@ -7,7 +7,7 @@ import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
-import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+import { distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
 const MAX_ZOOM = 20;
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
@@ -494,6 +494,32 @@ export function createRouteLayer(map, onMove) {
       else cursor.remove();
     },
     fit: () => line.getLatLngs().length > 1 && map.fitBounds(line.getBounds(), { padding: [30, 30] }),
+  };
+}
+
+/** Suggested round trips, each in its colour and with its number. pick(index) runs on a click. */
+export function createLoopLayer(map, pick) {
+  const group = L.layerGroup().addTo(map);
+  let lines = [];
+  return {
+    set(loops) {
+      group.clearLayers();
+      lines = loops.map(({ points, color }, i) => {
+        group.addLayer(L.polyline(points, { color: '#fff', weight: 8, opacity: 0.8, interactive: false }));
+        const line = L.polyline(points, { color, weight: 5, className: 'loop-line' }).on('click', (event) => { L.DomEvent.stop(event); pick(i); });
+        // Farthest from the start, where the loops are farthest from each other.
+        const far = points.reduce((a, b) => (distance(points[0], b) > distance(points[0], a) ? b : a));
+        const badge = L.marker(far, { icon: L.divIcon({ className: 'loop-number', html: el('span', { style: `background:${color}` }, String(i + 1)), iconSize: [24, 24] }), title: `Round trip ${i + 1}`, alt: `Round trip ${i + 1}`, zIndexOffset: 700 }).on('click', () => pick(i));
+        group.addLayer(line).addLayer(badge);
+        return line;
+      });
+    },
+    /** Brings one forward and fades the others; null shows all alike. */
+    highlight(index) {
+      lines.forEach((line, i) => line.setStyle({ opacity: index == null || i === index ? 1 : 0.25, weight: i === index ? 7 : 5 }));
+      lines[index]?.bringToFront();
+    },
+    fit: () => lines.length && map.fitBounds(lines.reduce((bounds, line) => bounds.extend(line.getBounds()), L.latLngBounds([])), { padding: [30, 30] }),
   };
 }
 

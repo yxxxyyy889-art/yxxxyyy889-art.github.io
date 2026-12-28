@@ -382,3 +382,10 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .track-main { font-variant-numeric: tabular-nums; }
 .track-light { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4d; }
 .track-details { margin: 6px 0 4px; }
+
+/* Suggested round trips. */
+.loop-badge, .loop-number span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; }
+.loop-number span { width: 24px; height: 24px; border: 2px solid #fff; box-sizing: border-box; }
+.loop-line { cursor: pointer; }
+.loop.picked { box-shadow: -3px 0 0 var(--link); }
+.loop-length { display: flex; align-items: center; gap: 6px; }

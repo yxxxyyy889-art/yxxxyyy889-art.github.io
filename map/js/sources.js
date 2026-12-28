@@ -413,8 +413,8 @@ async function savedOr(box, signal, live) {
   }
 }
 /** Paths and roads in a box, for routes that follow them. */
-export const fetchWays = (box, signal) => savedOr(box, signal, () => firstOf([
-  async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box) }, signal)),
+export const fetchWays = (box, signal, fewer) => savedOr(box, signal, () => firstOf([
+  async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box, fewer) }, signal)),
   async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, signal)),
 ], signal));
 /** The paths and roads that a route follows or touches, with what they are made of. */
