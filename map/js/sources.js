@@ -352,6 +352,8 @@ export const fetchKp = async () => normalizeKp(await fetchJson('https://services
 
 // --- OpenStreetMap places and airfields ---------------------------------------------------------
 
+/** Without the everyday services, which services.js fetches. */
+const OUTDOORS = Object.fromEntries(Object.entries(PLACE_CATEGORIES).filter(([, category]) => !category.service));
 const PLACE_CAP = 800;
 const PARKING_CAP = 200;
 /** Airfields matter for drones well outside a small area. */
@@ -363,7 +365,7 @@ const matches = (tags, wanted) => Object.entries(wanted).every(([k, v]) => tags[
 
 export function placesQuery({ lat, lon }, radius) {
   const around = (r) => `(around:${Math.round(r)},${lat.toFixed(5)},${lon.toFixed(5)})`;
-  const { parking, ...others } = PLACE_CATEGORIES;
+  const { parking, ...others } = OUTDOORS;
   const lines = Object.values(others).flatMap((c) => c.match).map((tags) => `nwr${selector(tags)}${around(radius)};`);
   return `[out:json][timeout:25];
 nwr["aeroway"~"^(aerodrome|heliport|helipad)$"]${around(Math.max(radius, AIRFIELD_RADIUS))};out center 200;
@@ -389,7 +391,7 @@ export function normalizePlaces(data) {
       airfields.push({ ...base, code: text(tags.icao), kind: tags.aeroway === 'aerodrome' ? 'Airfield' : 'Helipad' });
       continue;
     }
-    const category = Object.keys(PLACE_CATEGORIES).find((key) => PLACE_CATEGORIES[key].match.some((wanted) => matches(tags, wanted)));
+    const category = Object.keys(OUTDOORS).find((key) => PLACE_CATEGORIES[key].match.some((wanted) => matches(tags, wanted)));
     if (category) places.push({ ...base, category, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), ...readFacts(tags, category) });
   }
   const parking = places.filter((p) => p.category === 'parking').length;
@@ -404,7 +406,7 @@ export function placesSql(center, radius) {
     return `geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)`;
   };
   const has = (tags) => `(${Object.entries(tags).map(([k, v]) => `tags->>${quote(k)}=${quote(v)}`).join(' AND ')})`;
-  const { parking, ...others } = PLACE_CATEGORIES;
+  const { parking, ...others } = OUTDOORS;
   const part = (r, where, limit) => `(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE ${inBox(r)} AND ${where} LIMIT ${limit})`;
   return [
     part(Math.max(radius, AIRFIELD_RADIUS), "tags->>'aeroway' IN ('aerodrome','heliport','helipad')", 200),

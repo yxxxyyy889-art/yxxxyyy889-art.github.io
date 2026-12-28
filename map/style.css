@@ -191,6 +191,7 @@ button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
 .chips { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .chip { padding: 3px 8px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; text-align: left; }
 .filters { gap: 5px 8px; }
+.chips-label { flex: 100%; margin: 2px 0 0; }
 .chip:hover { border-color: var(--border); color: var(--text); }
 .chip[aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--text); }
 

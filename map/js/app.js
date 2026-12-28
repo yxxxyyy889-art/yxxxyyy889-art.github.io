@@ -3,7 +3,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -11,6 +11,7 @@ import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { FILTERS, passes } from './facts.js';
+import { SERVICES, fetchServices, isService } from './services.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -107,6 +108,7 @@ const ON_DEMAND = {
   quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
   security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: fetchSecurity },
   military: { tab: 'safety', fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
+  services: { wanted: () => [...app.categories].some(isService), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   events: { tab: 'news', fetch: (signal) => fetchEvents(app.center, app.radius, signal) },
@@ -127,6 +129,7 @@ function storedRoute() {
   const { points = [], name = null, stops, guide = null } = store.get('route', null) || {};
   return { points, name, guide, stops: toStops(points, stops) };
 }
+let placeList = { all: [] };
 const app = {
   ...readState(),
   sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL, ...ON_DEMAND }).map((key) => [key, { state: 'idle', data: null, error: null }])),
@@ -196,7 +199,7 @@ const app = {
     app.saving = { done: 0, total: 1, stop: () => control.abort(new Error('stopped')) };
     try {
       const pack = await savePack({ ...area, activity: app.activity }, {
-        signal, ask: askMap, extras: { places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal), rescue: () => fetchRescue(center, radius, signal) },
+        signal, ask: askMap, extras: { places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal), rescue: () => fetchRescue(center, radius, signal), services: () => fetchServices(center, radius, signal) },
         progress(done, total) { Object.assign(app.saving, { done, total }); panel.saving(); },
       });
       app.saving = null;
@@ -268,12 +271,23 @@ const app = {
   async copyText(text, done = 'Copied.') {
     try { await navigator.clipboard.writeText(text); flash(done); } catch { prompt('Copy this', text); }
   },
+  /** A place outside the area, which has no pin. */
+  showBeyond(place) {
+    focus(place);
+    L.popup().setLatLng(place).setContent(placePopup(place, { center: app.center, offset: app.localOffset() })).openOn(map);
+  },
   toggleImage(image) {
     imagery.toggle(image);
     panel.render('imagery');
   },
   /** How far the clocks in the area are ahead of UTC: from the forecast, or else Finland's or this device's. */
   localOffset: () => app.sources.forecast.data?.offset ?? (inFinland(app.center) ? finnishOffset() : -new Date().getTimezoneOffset() * 60000),
+  /** Outdoor places and, once somebody asked for them, everyday services. The same list until either changes. */
+  allPlaces() {
+    const [outdoor, services] = [app.sources.places.data?.places, app.sources.services.data?.places];
+    if (placeList.outdoor !== outdoor || placeList.services !== services) placeList = { outdoor, services, all: [...(outdoor || []), ...(services || [])] };
+    return placeList.all;
+  },
   /** Is a place of the chosen kinds, and not taken away by a filter? */
   isWanted: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
   toggleFilter(key) {
@@ -513,7 +527,7 @@ function focus(point) {
 const spotName = ({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 /** The address, the height and what is mapped close by. Only when asked, for the address service is not for every tap. */
 async function describeSpot(point, box) {
-  const near = within((app.sources.places.data?.places || []), point, 400).slice(0, 4);
+  const near = within(app.allPlaces(), point, 400).slice(0, 4);
   const address = el('div', {}, 'Looking for the address…');
   const height = el('div', {});
   box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${place.name || PLACE_CATEGORIES[place.category].one} ${formatDistance(place.distance)}`))));
@@ -561,6 +575,7 @@ const draw = {
   stations: () => drawStations(),
   observations: () => drawStations(),
   places: () => drawPlaces(),
+  services: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
   flow: (data) => flow.set(flowLabels(data)),
   ice: (data) => ice.set(iceLabels(data)),
@@ -583,7 +598,7 @@ const draw = {
 const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));
 const drawPlaces = () => {
   const data = app.sources.places.data;
-  places.set((data?.places || []).filter(app.isWanted));
+  places.set(app.allPlaces().filter(app.isWanted));
   airfields.set(data?.airfields || []);
 };
 
@@ -609,8 +624,8 @@ const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.
 /** Loads what somebody is looking at and is not there yet, or has become old. */
 function wake() {
   if (!settled || document.hidden) return;
-  for (const [key, { tab, every, alerts }] of Object.entries(ON_DEMAND)) {
-    if (!alerts && !app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
+  for (const [key, { tab, every, alerts, wanted }] of Object.entries(ON_DEMAND)) {
+    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -1386,10 +1401,10 @@ Object.assign(app, {
 
 /** What "Look around" can point out. */
 function thingsAround() {
-  const { places: found, rescue: help, cameras: roads } = app.sources;
+  const { rescue: help, cameras: roads } = app.sources;
   const of = (kind, items, more) => (items || []).map((item) => ({ kind, lat: item.lat, lon: item.lon, id: `${kind}|${item.id}`, ...more(item) }));
   return [
-    ...of('place', found.data?.places.filter(app.isWanted), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
+    ...of('place', app.allPlaces().filter(app.isWanted), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
     ...of('rescue', help.data?.points, (r) => ({ name: r.name || r.what, note: r.name !== r.what && r.what })),
     ...of('camera', roads.data, (camera) => ({ name: camera.name, note: 'Road camera' })),
     ...of('note', app.allNotes(), (note) => ({ name: note.text?.slice(0, 40) || NOTE_KINDS[note.kind].label, note: NOTE_KINDS[note.kind].label })),
@@ -1845,6 +1860,7 @@ function toggleCategory(key) {
   placesChanged();
 }
 function placesChanged() {
+  wake();
   drawPlaces();
   panel.render('places', 'glance', 'along');
 }
@@ -1857,6 +1873,7 @@ function setActivity(key) {
   before.forEach((overlay) => setLayer(overlay, false));
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
+  wake();
   drawPlaces();
   panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'loops', 'onway', 'along', 'summary');
 }
@@ -1877,6 +1894,7 @@ function features() {
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, `${tab.firstChild.textContent} tab`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
+    ...SERVICES.map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: 'Services', run: () => { if (!app.categories.has(key)) toggleCategory(key); setLayer('places', true); app.jump('places', 'places'); } })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
@@ -1905,10 +1923,10 @@ function features() {
 
 /** What of the area can be found by name or kind, with what has been loaded so far. */
 function thingsHere() {
-  const { places: found, rescue: help, cameras: roads, articles, events: coming } = app.sources;
+  const { rescue: help, cameras: roads, articles, events: coming } = app.sources;
   const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
   return [
-    ...of(found.data?.places, (p) => ({ name: p.name, kind: PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
+    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: p.service ? p.kind : PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
     ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', run: () => app.openCamera(c) })),
     ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
@@ -2238,7 +2256,7 @@ function refresh() {
   ['warnings', 'stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
   if (app.layers.has('rainWorld')) overlayLayers.rainWorld.reload();
-  if (app.sources.places.data) placesChanged(); // what is open changes with the clock
+  if (app.allPlaces().length) placesChanged(); // what is open changes with the clock
 }
 setInterval(refresh, 30000);
 setInterval(() => panel.tripPlan.tick(), 20000);

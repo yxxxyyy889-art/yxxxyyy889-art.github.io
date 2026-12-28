@@ -29,6 +29,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Phone numbers | `EMERGENCY_NUMBERS` in `js/config.js`, checked on the official pages in December 2026 | Finland |
 | Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
 | Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
+| Food shops, cafés, fuel, EV charging, beds, cash, libraries | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
 | Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |
 | Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
@@ -78,6 +79,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Route maths and GPX: `js/route.js`
 - What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
+- `js/services.js` fetches everyday services (food shops, cafés, fuel, charging, beds, cash) from the same two OpenStreetMap servers, but only once a kind of them is chosen, because a town has thousands. It takes the nearest 400 of each kind, and looks 30 km around so that it can name the nearest one when the area has none. On Finnish public holidays "open" is only said when the hours mention holidays
 - `js/facts.js` turns OpenStreetMap's tags into the facts in a place's popup (access, price, season, water, wheelchair) and reads the common part of the opening hours notation. What it does not understand is shown as written, and a spring is only called drinking water when the map says so. Its `FILTERS` narrow the places down everywhere: map, lists, report and "Look around". "Hide closed" only hides what is known to be closed, because few places tell their hours
 - The place servers lock out heavy users, so `fetchPlaces` remembers answers and waits when told to
 - Tests: `node --test map/tests/*.mjs`

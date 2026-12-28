@@ -386,7 +386,7 @@ export function placePopup(place, { center, offset }) {
   const kind = place.kind || (place.name && one);
   const box = popup(place.name || one, `${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`.replace(/^./, (c) => c.toUpperCase()),
     place.warn && el('b', { class: 'warn' }, place.warn),
-    state && el('b', { class: state.open ? 'open' : 'warn' }, state.text),
+    state && el('b', { class: state.open ? 'open' : state.open === false ? 'warn' : 'dim' }, state.text),
     place.hours && place.hours !== '24/7' && `Hours: ${place.hours}`,
     facts.length > 0 && facts.join(' · '), place.about,
     el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, place.phone), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),

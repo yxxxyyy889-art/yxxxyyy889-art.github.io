@@ -1,4 +1,5 @@
 // What OpenStreetMap's tags say about a place, in words, and whether it is open now.
+import { inFinland } from './util.js';
 
 const text = (value, longest = 80) => String(value ?? '').trim().slice(0, longest);
 const YES = ['yes', 'designated', 'permissive'];
@@ -38,13 +39,24 @@ export function readFacts(tags, category) {
   add(category === 'swim' && is('surface', 'sand'), 'Sand');
   add(category === 'swim' && is('surface', 'rocky', 'rock', 'stone', 'pebblestone'), 'Rocky');
   const capacity = Number(tags.capacity);
-  if (capacity > 0) add(true, ({ parking: `${capacity} spaces`, bike: `Room for ${capacity} bikes`, shelter: `Room for ${capacity}`, camp: `Room for ${capacity}` })[category] || `Room for ${capacity}`);
+  if (capacity > 0) add(true, ({ parking: `${capacity} spaces`, charging: `${capacity} charging points`, food: `${capacity} seats`, bike: `Room for ${capacity} bikes`, shelter: `Room for ${capacity}`, camp: `Room for ${capacity}` })[category] || `Room for ${capacity}`);
   const height = tags.ele == null ? NaN : Number.parseFloat(tags.ele);
   add(['peak', 'view'].includes(category) && Number.isFinite(height), `${Math.round(height)} m above sea level`);
   add(is('wheelchair', ...YES), 'Wheelchair access');
   add(is('wheelchair', 'limited'), 'Limited wheelchair access');
   add(is('wheelchair', 'no'), 'No wheelchair access');
   add(is('lit', 'yes', '24/7'), 'Lit');
+  if (category === 'charging') {
+    const power = Math.max(0, ...Object.entries(tags).filter(([key]) => key.endsWith(':output')).flatMap(([, value]) => String(value).split(';').map((part) => Number.parseFloat(part))).filter((kw) => kw > 0 && kw < 2000));
+    add(power, `Up to ${power} kW`);
+    const plugs = [tags['socket:type2'] || tags['socket:type2_cable'] ? 'Type 2' : '', tags['socket:type2_combo'] && 'CCS', tags['socket:chademo'] && 'CHAdeMO'].filter(Boolean);
+    add(plugs.length, plugs.join(', '));
+    if (is('motorcar', 'no')) warn.push('Not for cars');
+  }
+  add(tags.cuisine, text(tags.cuisine, 60).split(';').slice(0, 3).map((word) => word.trim().replaceAll('_', ' ')).join(', ').replace(/^./, (c) => c.toUpperCase()));
+  add(/^[1-5]S?$/.test(tags.stars || ''), `${Number.parseInt(tags.stars, 10)} stars`);
+  add(is('internet_access', 'yes', 'wlan', 'wifi'), 'Wi-Fi');
+  add(is('automated', 'yes'), 'Unmanned');
   add(tags.operator, `Run by ${text(tags.operator, 60)}`);
 
   const all = {
@@ -68,7 +80,7 @@ export function readSeasons(value, month) {
 export function stateNow(place, local) {
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
   if (seasons?.off) return { open: false, text: seasons.text };
-  return openState(place.hours, local);
+  return openState(place.hours, local, inFinland(place) ? isHoliday : undefined);
 }
 
 /** Ways to narrow the places down. Few places tell their hours, so the first one takes away what is known to be closed. */
@@ -123,17 +135,39 @@ function readTimes(value) {
   return spans.map(([h1, m1, h2, m2]) => { const [from, to] = [h1 * 60 + m1, h2 * 60 + m2]; return [from, to <= from ? to + 1440 : to]; });
 }
 
-/** `local`: milliseconds as if the clock at the place were UTC. -> {open, text} or null. */
-export function openState(hours, local) {
+/** Finland's public holidays. date: a Date whose UTC parts are the local ones. */
+export function isHoliday(date) {
+  const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
+  if ([101, 106, 501, 1206, 1225, 1226].includes(month * 100 + day)) return true;
+  // Midsummer Day and All Saints' Day are Saturdays.
+  if (date.getUTCDay() === 6 && ((month === 6 && day >= 20 && day <= 26) || (month === 10 && day === 31) || (month === 11 && day <= 6))) return true;
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = (b - Math.floor(b / 4) - Math.floor((8 * b + 13) / 25) + 19 * a + 15) % 30;
+  const d = c - Math.floor(c / 28) * (1 - Math.floor(29 / (c + 1)) * Math.floor((21 - a) / 11));
+  const back = d - ((year + Math.floor(year / 4) + d + 2 - b + Math.floor(b / 4)) % 7);
+  const easterMonth = 3 + Math.floor((back + 40) / 44);
+  const easter = Date.UTC(year, easterMonth - 1, back + 28 - 31 * Math.floor(easterMonth / 4));
+  return [-2, 0, 1, 39, 49].includes((Date.UTC(year, month - 1, day) - easter) / DAY_MS);
+}
+
+/**
+ * `local`: milliseconds as if the clock at the place were UTC. -> {open, text} or null.
+ * holidays: is a day a public holiday there? Without it, rules for those ("PH off") are left out.
+ */
+export function openState(hours, local, holidays = () => false) {
   const value = String(hours || '').trim().replace(/;\s*$/, '');
   if (!value) return null;
   const rules = [];
+  const special = []; // for public holidays
   for (const part of value.split(/\s*;\s*/)) {
     const [, months, days, times] = RULE.exec(part) || [];
     const spans = times == null ? null : readTimes(times.trim());
     if (!spans || (!months && !days && !times)) return null;
     const { days: which, only } = readDays(days);
-    if (!only) rules.push({ inSeason: readMonths(months), days: which, spans });
+    const rule = { inSeason: readMonths(months), days: which, spans };
+    if (/PH/.test(days || '')) special.push(rule);
+    if (!only) rules.push(rule);
   }
   if (!rules.length) return null;
   const midnight = Math.floor(local / DAY_MS) * DAY_MS;
@@ -142,7 +176,7 @@ export function openState(hours, local) {
     const date = new Date(midnight + i * DAY_MS);
     const day = (date.getUTCDay() + 6) % 7;
     // The last rule for a day is the one that holds.
-    const rule = rules.findLast((r) => r.inSeason(date) && r.days.includes(day));
+    const rule = (holidays(date) && special.findLast((r) => r.inSeason(date))) || rules.findLast((r) => r.inSeason(date) && r.days.includes(day));
     for (const [from, to] of rule?.spans || []) spans.push([date.getTime() + from * 60000, date.getTime() + to * 60000]);
   }
   spans.sort((a, b) => a[0] - b[0]);
@@ -159,7 +193,10 @@ export function openState(hours, local) {
     return days === 0 ? clock : days === 1 ? `tomorrow ${clock}` : `${DAY_NAMES[(new Date(ms).getUTCDay() + 6) % 7]} ${clock}`;
   };
   const now = joined.find(([from, to]) => local >= from && local < to);
-  if (now) return { open: true, text: now[1] - local > 6 * DAY_MS ? 'Open all the time' : `Open now, closes ${at(now[1])}` };
+  if (now && now[1] - local > 6 * DAY_MS) return { open: true, text: 'Open all the time' };
+  // Many hours do not say what holds on a public holiday, and then nobody can tell.
+  if (holidays(new Date(local)) && !special.length) return { open: null, text: 'Public holiday today: check the hours' };
+  if (now) return { open: true, text: `Open now, closes ${at(now[1])}` };
   const next = joined.find(([from]) => from > local);
   return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };
 }

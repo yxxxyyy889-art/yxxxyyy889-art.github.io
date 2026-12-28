@@ -53,8 +53,8 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
         ice.length > 0 && el('p', {}, `Lake ice, one spot per lake: ${ice.map((s) => `${s.name} ${describeIce(s.ice)} (${formatDay(s.time)}, ${away(s)})`).join('; ')}. Measure it yourself before you step on it.`));
     },
     places() {
-      const { places = [], osmError, lipasError, saved, waiting, truncated, airfields } = app.sources.places.data || {};
-      const found = within(places, app.center, app.radius).filter(app.isWanted);
+      const { osmError, lipasError, saved, waiting, truncated, airfields } = app.sources.places.data || {};
+      const found = within(app.allPlaces(), app.center, app.radius).filter(app.isWanted);
       const kinds = Object.entries(PLACE_CATEGORIES).filter(([key]) => app.categories.has(key)).map(([key, { label }]) => ({ label, items: found.filter((place) => place.category === key) })).filter(({ items }) => items.length);
       const fields = app.activity === 'drone' ? airfields || [] : [];
       return part('Nearest places', missing('places', 'Places'),

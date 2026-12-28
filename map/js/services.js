@@ -1,0 +1,99 @@
+// Everyday services from OpenStreetMap: food, fuel, charging, beds, cash. A town has thousands, so they are only
+// asked for once somebody wants a kind of them, and only the nearest of each kind.
+import { PLACE_CATEGORIES } from './config.js';
+import { readFacts } from './facts.js';
+import { savedPlaces } from './packs.js';
+import { PRIVATE_COFFEE, askMap } from './sources.js';
+import { boxAround, distance, fetchJson, safeUrl, store, validPoint, within } from './util.js';
+
+export const SERVICES = Object.keys(PLACE_CATEGORIES).filter((key) => PLACE_CATEGORIES[key].service);
+export const isService = (key) => Boolean(PLACE_CATEGORIES[key]?.service);
+/** The most of each kind. */
+export const SERVICE_CAP = 400;
+/** How far to look for the nearest of a kind that the area has none of, in metres. */
+export const FAR = 30000;
+const REUSE_MS = 12 * 3600000;
+const KEPT_LENGTH = 400000; // characters: the browser keeps about 5 million for the whole page
+const TYPES = { N: 'node', W: 'way', R: 'relation' };
+const KEYS = ['shop', 'amenity', 'tourism', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status',
+  'socket:type2', 'socket:type2_cable', 'socket:type2_combo', 'socket:chademo', 'socket:type2:output', 'socket:type2_cable:output', 'socket:type2_combo:output', 'socket:chademo:output', 'charging_station:output'];
+
+const quoted = (words) => words.map((word) => `'${word}'`).join(',');
+const each = (then) => SERVICES.flatMap((kind) => Object.entries(PLACE_CATEGORIES[kind].service).map(([key, values]) => then(kind, key, Object.keys(values))));
+
+export function servicesSql(center, radius) {
+  const { west, south, east, north } = boxAround(center, radius);
+  return `SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
+    SELECT osm_type AS type, osm_id AS id, CASE ${each((kind, key, values) => `WHEN tags->>'${key}' IN (${quoted(values)}) THEN '${kind}'`).join(' ')} END AS kind,
+      jsonb_strip_nulls(jsonb_build_object(${KEYS.map((key) => `'${key}', tags->>'${key}'`).join(', ')})) AS tags,
+      round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat,
+      ST_Distance(ST_PointOnSurface(geom)::geography, ST_SetSRID(ST_MakePoint(${center.lon},${center.lat}),4326)::geography) AS away
+    FROM postpass_pointpolygon WHERE geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)
+      AND (${each((kind, key, values) => `tags->>'${key}' IN (${quoted(values)})`).join(' OR ')})) AS found) AS ranked WHERE place <= ${SERVICE_CAP}`;
+}
+export function servicesQuery({ lat, lon }, radius) {
+  const around = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
+  return `[out:json][timeout:30];${each((kind, key, values) => `nwr["${key}"~"^(${values.join('|')})$"]${around};out center tags ${SERVICE_CAP};`).join('')}`;
+}
+
+const text = (value) => String(value ?? '').trim().slice(0, 120);
+/** Rows of either server -> places like those of sources.js, with `service: true`. */
+export function normalizeServices(rows) {
+  const seen = new Set();
+  return rows.flatMap((row) => {
+    const tags = row.tags || {};
+    const lat = Number(row.lat ?? row.center?.lat);
+    const lon = Number(row.lon ?? row.center?.lon);
+    const osm = `${TYPES[row.type] || row.type}/${row.id}`;
+    const [category, , kind] = each((name, key) => [name, key, PLACE_CATEGORIES[name].service[key][tags[key]]]).find(([, , word]) => word) || [];
+    if (!category || !validPoint(lat, lon) || seen.has(osm)) return [];
+    seen.add(osm);
+    const own = text(tags['name:en'] || tags['name:fi'] || tags.name);
+    const name = own || text(tags.brand || tags.operator);
+    // The same thing can also be one of the outdoor places, so the id is not the same.
+    return [{
+      id: `service/${osm}`, lat, lon, category, service: true, kind, name, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), url: `https://www.openstreetmap.org/${osm}`,
+      ...readFacts({ ...tags, operator: tags.operator === name ? undefined : tags.operator }, category),
+    }];
+  });
+}
+
+/** How far the list reaches for each kind that had more than fits: {food: metres}. */
+export function reachOf(places, center) {
+  const kinds = Object.groupBy(places, (place) => place.category);
+  return Object.fromEntries(Object.entries(kinds).filter(([, list]) => list.length >= SERVICE_CAP).map(([kind, list]) => [kind, Math.max(...list.map((place) => distance(center, place)))]));
+}
+
+/** Those in the area, and for the kinds it has none of, the nearest one further away. */
+export function splitByArea(all, center, radius) {
+  const near = within(all, center, Infinity);
+  const places = near.filter((place) => place.distance <= radius);
+  const beyond = SERVICES.filter((kind) => !places.some((place) => place.category === kind)).flatMap((kind) => near.find((place) => place.category === kind && !place.shut) || []);
+  return { places: places.map(({ distance: _, ...place }) => place), beyond };
+}
+
+/** {places, beyond, saved?: ms} From two servers in turn, then from what this browser has kept. */
+export async function fetchServices(center, radius, signal) {
+  const kept = store.get('services', []);
+  const earlier = kept.find((one) => one.radius === radius && distance(one.center, center) < 1);
+  if (Date.now() - earlier?.time < REUSE_MS) return { places: earlier.places, beyond: earlier.beyond };
+  let problem;
+  for (const ask of [
+    () => askMap(servicesSql(center, Math.max(radius, FAR)), signal),
+    async () => (await fetchJson(PRIVATE_COFFEE, { method: 'POST', body: new URLSearchParams({ data: servicesQuery(center, radius) }), signal, timeout: 40000 })).elements,
+  ]) {
+    try {
+      const { places, beyond } = splitByArea(normalizeServices(await ask()), center, radius);
+      const next = { center, radius, places, beyond, time: Date.now() };
+      if (JSON.stringify(next).length < KEPT_LENGTH) store.set('services', [next, ...kept.filter((one) => one !== earlier)].slice(0, 2));
+      return { places, beyond };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      problem = error;
+    }
+  }
+  if (earlier) return { places: earlier.places, beyond: earlier.beyond, saved: earlier.time };
+  const pack = await savedPlaces(center, radius);
+  if (pack?.services) return { places: pack.services.places, beyond: pack.services.beyond, saved: pack.time };
+  throw problem;
+}

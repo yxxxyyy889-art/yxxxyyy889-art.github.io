@@ -163,6 +163,15 @@ export const PLACE_CATEGORIES = {
   fishing: { label: 'Fishing spots', one: 'Fishing spot', badge: 'Fs', match: [{ leisure: 'fishing' }], lipas: [201] },
   info: { label: 'Information points', one: 'Information point', badge: 'In', match: [], lipas: [207] },
   parking: { label: 'Parking', one: 'Parking', badge: 'P', match: [{ amenity: 'parking' }] },
+  // Everyday services, fetched by services.js. service: OpenStreetMap's key -> its values and what each is called.
+  grocery: { label: 'Food shops', one: 'Food shop', badge: 'Gr', match: [], service: { shop: { supermarket: 'Supermarket', convenience: 'Small food shop', kiosk: 'Kiosk', bakery: 'Bakery' } } },
+  food: { label: 'Cafés and restaurants', one: 'Café or restaurant', badge: 'Ea', match: [], service: { amenity: { cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Fast food', pub: 'Pub' } } },
+  fuel: { label: 'Fuel', one: 'Fuel station', badge: 'Fu', match: [], service: { amenity: { fuel: 'Fuel station' } } },
+  charging: { label: 'EV charging', one: 'EV charging', badge: 'Ev', match: [], service: { amenity: { charging_station: 'Charging station' } } },
+  sleep: { label: 'Places to stay', one: 'Place to stay', badge: 'Be', match: [], service: { tourism: { hotel: 'Hotel', hostel: 'Hostel', guest_house: 'Guest house', chalet: 'Cottage', apartment: 'Holiday flat' } } },
+  gear: { label: 'Sports and bike shops', one: 'Sports or bike shop', badge: 'Ge', match: [], service: { shop: { sports: 'Sports shop', outdoor: 'Outdoor shop', bicycle: 'Bike shop' } } },
+  cash: { label: 'Cash and post', one: 'Cash or post', badge: '€', match: [], service: { amenity: { atm: 'Cash machine', bank: 'Bank', post_office: 'Post office', parcel_locker: 'Parcel locker' } } },
+  library: { label: 'Libraries', one: 'Library', badge: 'Li', match: [], service: { amenity: { library: 'Library' } } },
 };
 
 /**
@@ -223,6 +232,8 @@ export const PLACE_WORDS = {
   shelter: 'laavu kota autiotupa tupa lean-to cabin', fire: 'nuotiopaikka tulentekopaikka tulipaikka grilli grillikatos campfire bbq', view: 'näköala näkötorni lintutorni tower', peak: 'huippu mäki vuori hill summit',
   nature: 'luonnonsuojelualue puisto kansallispuisto reserve', camp: 'leirintä telttailu tent', swim: 'uimaranta uimapaikka uinti', boat: 'veneluiska vene boat ramp', ski: 'hiihto latu laskettelu', bike: 'pyörä bicycle',
   model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'kuntosali frisbee urheilu playground', fishing: 'kalastus kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
+  grocery: 'ruokakauppa kauppa supermarket market kioski leipomo grocery groceries shop store', food: 'kahvila ravintola ruoka lounas pikaruoka baari pub cafe coffee eat lunch', fuel: 'bensa bensiini diesel huoltoasema tankkaus petrol gas station', charging: 'sähköauto lataus latauspiste latausasema charger electric car',
+  sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
 };
 
 /** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */

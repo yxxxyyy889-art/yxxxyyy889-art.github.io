@@ -168,7 +168,7 @@ function unpack(content) {
     // The small ones last, so that a clearing is not under its forest.
     cover: shapes(content.cover || []).sort((a, b) => size(b) - size(a)), buildings: createLineIndex(content.buildings || [], 1e5, () => null),
     ways: createLineIndex(content.ways, 1e6, tagsOfWay), lines: createLineIndex(content.lines, 1e5, ({ k }) => ({ kind: k })), water: shapes([...content.sea, ...content.water]),
-    names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas, route: content.route,
+    names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas, rescue: content.rescue, services: content.services, route: content.route,
   };
 }
 const opened = new Map(); // id -> Promise
@@ -186,11 +186,11 @@ export function openPack(id) {
 
 const plain = (words) => String(words).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 /** Places, waters and villages in the saved areas whose name fits: [{lat, lon, name}], the best first. */
-export function searchContent({ names, water, places, lipas }, query) {
+export function searchContent({ names, water, places, lipas, services }, query) {
   const wanted = plain(query).trim();
   const all = [
     ...names, ...water.filter(({ name }) => name).map(({ name, box }) => ({ name, kind: 'water', lat: (box.north + box.south) / 2, lon: (box.west + box.east) / 2 })),
-    ...[...(places?.places || []), ...(lipas || [])].filter(({ name }) => name).map((place) => ({ ...place, kind: PLACE_CATEGORIES[place.category]?.one.toLowerCase() })),
+    ...[...(places?.places || []), ...(lipas || []), ...(services?.places || [])].filter(({ name }) => name).map((place) => ({ ...place, kind: PLACE_CATEGORIES[place.category]?.one.toLowerCase() })),
   ];
   const rank = (name) => { const text = plain(name); return text === wanted ? 0 : text.startsWith(wanted) ? 1 : text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(wanted)) ? 2 : text.includes(wanted) ? 3 : 9; };
   return wanted.length < 2 ? [] : all.map((one) => ({ lat: one.lat, lon: one.lon, title: one.name, name: [one.name, one.kind].filter(Boolean).join(', '), rank: rank(one.name) })).filter((one) => one.rank < 9).sort((a, b) => a.rank - b.rank);
@@ -234,9 +234,9 @@ export async function savedWays(box) {
   const content = pack && await openPack(pack.id).catch(() => null);
   return content ? { ways: content.ways(box), fresh: Date.now() - pack.time < FRESH } : null;
 }
-/** {places, lipas, rescue, time} saved for exactly this area, or null. */
+/** {places, lipas, rescue, services, time} saved for exactly this area, or null. */
 export async function savedPlaces(center, radius) {
   const pack = packs().find((one) => one.radius === radius && distance(one, center) < 20);
   const content = pack && await openPack(pack.id).catch(() => null);
-  return content && { places: content.places, lipas: content.lipas, rescue: content.rescue, time: pack.time };
+  return content && { places: content.places, lipas: content.lipas, rescue: content.rescue, services: content.services, time: pack.time };
 }

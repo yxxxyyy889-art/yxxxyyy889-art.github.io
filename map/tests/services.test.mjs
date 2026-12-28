@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { PLACE_CATEGORIES } from '../js/config.js';
+import { SERVICES, SERVICE_CAP, normalizeServices, reachOf, splitByArea, servicesQuery, servicesSql } from '../js/services.js';
+import { placesQuery, placesSql } from '../js/sources.js';
+
+const center = { lat: 60.17, lon: 24.94 };
+
+test('both servers are asked for every kind, and the outdoor query for none of them', () => {
+  const [sql, query] = [servicesSql(center, 5000), servicesQuery(center, 5000)];
+  for (const kind of SERVICES) for (const values of Object.values(PLACE_CATEGORIES[kind].service)) for (const value of Object.keys(values)) {
+    assert.ok(sql.includes(`'${value}'`), value);
+    assert.ok(query.includes(value), value);
+    assert.ok(!placesSql(center, 5000).includes(`'${value}'`) && !placesQuery(center, 5000).includes(`"${value}"`), value);
+  }
+  // PostgreSQL takes at most 100 arguments.
+  assert.ok(/jsonb_build_object\(([^)]*)\)/.exec(sql)[1].split(', ').length <= 100);
+});
+
+test('rows of either server become places with what they are called', () => {
+  const [shop, charger, unnamed] = normalizeServices([
+    { type: 'N', id: 1, lat: '60.17', lon: '24.94', tags: { shop: 'supermarket', name: 'K-Market', operator: 'Kesko', opening_hours: 'Mo-Su 07:00-22:00' } },
+    { type: 'way', id: 2, center: { lat: 60.18, lon: 24.95 }, tags: { amenity: 'charging_station', operator: 'Virta', 'socket:type2_combo': '2', 'socket:type2_combo:output': '150 kW;50 kW', 'socket:type2': '1', capacity: '3' } },
+    { type: 'node', id: 3, lat: 60.1, lon: 24.9, tags: { amenity: 'restaurant', cuisine: 'pizza;ice_cream' } },
+    { type: 'node', id: 3, lat: 60.1, lon: 24.9, tags: { amenity: 'restaurant' } },
+    { type: 'node', id: 4, lat: 60.1, lon: 24.9, tags: { shop: 'hairdresser' } },
+  ]);
+  assert.deepEqual([shop.id, shop.category, shop.kind, shop.name, shop.url, shop.facts], ['service/node/1', 'grocery', 'Supermarket', 'K-Market', 'https://www.openstreetmap.org/node/1', ['Run by Kesko']]);
+  assert.deepEqual([charger.name, charger.facts], ['Virta', ['3 charging points', 'Up to 150 kW', 'Type 2, CCS']]);
+  assert.deepEqual([unnamed.name, unnamed.facts], ['', ['Pizza, ice cream']]);
+});
+
+test('says how far the list reaches when there were more than fit', () => {
+  const at = (lat, category) => ({ lat, lon: 24.94, category });
+  const reach = reachOf([...Array.from({ length: SERVICE_CAP }, (_, i) => at(60.17 + i / 1e5, 'food')), at(60.2, 'fuel')], center);
+  assert.deepEqual(Object.keys(reach), ['food']);
+  assert.ok(Math.abs(reach.food - 444) < 2);
+});
+
+test('names the nearest one further away only for kinds that the area has none of', () => {
+  const at = (lat, category, more) => ({ lat, lon: 24.94, category, ...more });
+  const { places, beyond } = splitByArea([at(60.3, 'grocery'), at(60.25, 'grocery'), at(60.21, 'grocery', { shut: true }), at(60.171, 'food'), at(60.3, 'food')], center, 1000);
+  assert.deepEqual(places, [at(60.171, 'food')]);
+  assert.deepEqual(beyond.map((p) => [p.category, p.lat, Math.round(p.distance / 1000)]), [['grocery', 60.25, 9]]);
+});
