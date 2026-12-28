@@ -124,32 +124,73 @@ export function windOnRoute(a, b, from) {
   return angle > 0.7 ? 'headwind' : angle < -0.7 ? 'tailwind' : 'side wind';
 }
 
-/**
- * The forecast at each hour of a trip that starts at `start` (ms) and takes `hours`.
- * places: [{at, forecast: {hours}}]. Null when the forecast does not reach that far.
- */
-export function weatherOnWay(points, places, start, hours, limits) {
+/** The spots of a trip that takes `hours`: where you are at even steps of time, each with its closest forecast. */
+function stops(points, places, hours) {
   const count = Math.max(2, Math.min(9, Math.ceil(hours) + 1));
   const spots = sampleRoute(points, count);
-  const rows = spots.map((spot, i) => {
-    const time = start + (hours * HOUR * i) / (count - 1);
-    const place = places.reduce((best, p) => (Math.abs(p.at - spot.at) < Math.abs(best.at - spot.at) ? p : best));
+  return spots.map((spot, i) => ({
+    ...spot, after: (hours * HOUR * i) / (count - 1),
+    ends: i < count - 1 ? [spot, spots[i + 1]] : [spots[i - 1], spot],
+    place: places.reduce((best, p) => (Math.abs(p.at - spot.at) < Math.abs(best.at - spot.at) ? p : best)),
+  }));
+}
+function weatherAt(list, start, limits) {
+  const rows = list.map(({ after, ends, place, ...spot }) => {
+    const time = start + after;
     const hour = place.forecast.hours.find((h) => time >= h.t && time < h.t + HOUR);
-    const [a, b] = i < count - 1 ? [spot, spots[i + 1]] : [spots[i - 1], spot];
-    return hour && { ...spot, time, hour, wind: windOnRoute(a, b, hour.from), ...assessHour(hour, limits) };
+    return hour && { ...spot, time, hour, wind: windOnRoute(...ends, hour.from), ...assessHour(hour, limits) };
   });
   return rows.every(Boolean) ? rows : null;
 }
 
-/** The first start within two days with the fewest poor and marginal hours: {start, bad}, or null. */
-export function bestStart(points, places, hours, limits, now = Date.now()) {
-  let best = null;
+/**
+ * The forecast at each hour of a trip that starts at `start` (ms) and takes `hours`.
+ * places: [{at, forecast: {hours}}]. Null when the forecast does not reach that far.
+ */
+export const weatherOnWay = (points, places, start, hours, limits) => weatherAt(stops(points, places, hours), start, limits);
+
+/** Starts are compared this far ahead. */
+export const COMPARED_HOURS = 72;
+const NOTICEABLE_WIND = 3; // m/s
+
+/**
+ * A trip in short: the worst level on it, the share of it that is as bad as that with the reasons there, how bad it is
+ * altogether, rain in mm, the strongest wind, and how that blows on the last third when you feel it.
+ */
+export function tripFit(rows, hours) {
+  const known = (key) => rows.map(({ hour }) => hour[key]).filter(Number.isFinite);
+  const level = Math.max(...rows.map((row) => row.level));
+  const worst = rows.filter((row) => row.level === level);
+  const last = rows.slice(-Math.ceil(rows.length / 3));
+  const [rain, wind] = [known('rain'), known('wind')];
+  return {
+    level, share: worst.length / rows.length, reasons: worst.reduce((a, b) => (b.reasons.length > a.reasons.length ? b : a)).reasons,
+    bad: rows.reduce((sum, row) => sum + row.level ** 2, 0), flaws: rows.reduce((sum, row) => sum + row.reasons.length, 0),
+    rain: rain.length ? (rain.reduce((a, b) => a + b, 0) / rain.length) * hours : null,
+    wind: wind.length ? Math.max(...wind) : null,
+    end: ['headwind', 'tailwind'].find((name) => last.every((row) => row.wind === name && row.hour.wind >= NOTICEABLE_WIND)) || null,
+  };
+}
+
+/** Every whole hour at which the trip can start, as far as the forecast reaches: [{start, ...tripFit}]. */
+export function compareStarts(points, places, hours, limits, now = Date.now()) {
+  const way = stops(points, places, hours);
+  const list = [];
   for (const { t } of places[0].forecast.hours) {
-    if (t < now || t > now + 48 * HOUR) continue;
-    const rows = weatherOnWay(points, places, t, hours, limits);
+    if (t < now || t > now + COMPARED_HOURS * HOUR) continue;
+    const rows = weatherAt(way, t, limits);
     if (!rows) break;
-    const bad = rows.reduce((sum, { level }) => sum + level ** 2, 0);
-    if (!best || bad < best.bad) best = { start: t, bad };
+    list.push({ start: t, ...tripFit(rows, hours) });
   }
-  return best;
+  return list;
+}
+
+/** The first of the least bad starts, or null. Of two that are as bad, the one with fewer things wrong. */
+export const bestStart = (starts) => starts.reduce((best, one) => (!best || one.bad < best.bad || (one.bad === best.bad && one.flaws < best.flaws) ? one : best), null);
+
+/** The best start of each day, for days as `dayOf(ms)` names them. */
+export function bestPerDay(starts, dayOf) {
+  const days = new Map();
+  for (const one of starts) days.set(dayOf(one.start), [...(days.get(dayOf(one.start)) || []), one]);
+  return [...days.values()].map(bestStart);
 }

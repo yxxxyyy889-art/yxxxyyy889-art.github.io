@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bestStart, forecastSpots, groundSql, readGround, surfaceOf, weatherOnWay, windOnRoute } from '../js/journey.js';
+import { bestPerDay, bestStart, compareStarts, forecastSpots, groundSql, readGround, surfaceOf, tripFit, weatherOnWay, windOnRoute } from '../js/journey.js';
 
 const at = (lat, lon) => ({ lat, lon });
 const near = (value, wanted, spare) => assert.ok(Math.abs(value - wanted) <= spare, `${value} is not near ${wanted}`);
@@ -42,6 +42,7 @@ test('weather when you get there, from the closest forecast, and the best start'
   const forecast = (temp) => ({ hours: Array.from({ length: 30 }, (_, i) => ({ t: i * HOUR, temp, wind: i < 5 ? 20 : 2, from: 0 })) });
   const far = [at(60, 24), at(60.27, 24)];
   assert.equal(forecastSpots(route).length, 1);
+  assert.ok(forecastSpots(route).every((spot) => Number.isFinite(spot.lat) && Number.isFinite(spot.lon)), 'the Kp needed depends on where');
   assert.equal(forecastSpots(far).length, 5);
   const places = [{ at: 0, forecast: forecast(1) }, { at: 30000, forecast: forecast(9) }];
   const rows = weatherOnWay(far, places, 4 * HOUR, 3, { wind: 8 });
@@ -49,5 +50,21 @@ test('weather when you get there, from the closest forecast, and the best start'
   assert.deepEqual(rows.map((r) => r.level), [2, 0, 0, 0]);
   assert.deepEqual(rows.map((r) => r.time / HOUR), [4, 5, 6, 7]);
   assert.equal(weatherOnWay(far, places, 28 * HOUR, 3, { wind: 8 }), null);
-  assert.deepEqual(bestStart(far, places, 3, { wind: 8 }, 0), { start: 5 * HOUR, bad: 0 });
+  const starts = compareStarts(far, places, 3, { wind: 8 }, 0);
+  assert.equal(starts.length, 27, 'the last three hours are too late to finish');
+  assert.deepEqual([bestStart(starts).start / HOUR, bestStart(starts).bad, bestStart([])], [5, 0, null]);
+  assert.deepEqual(bestPerDay(starts, (ms) => Math.floor(ms / (12 * HOUR))).map((one) => one.start / HOUR), [5, 12, 24]);
+});
+
+test('of two starts that are as bad, the one with fewer things wrong', () => {
+  const one = (start, bad, flaws) => ({ start, bad, flaws });
+  assert.equal(bestStart([one(1, 3, 6), one(2, 3, 3), one(3, 3, 3), one(4, 5, 1)]).start, 2);
+});
+
+test('a trip in short', () => {
+  const row = (level, reasons, wind, more) => ({ level, reasons, wind, hour: { rain: 1, wind: 5, ...more } });
+  const fit = tripFit([row(0, [], 'headwind'), row(2, ['dark'], 'tailwind', { wind: 9 }), row(2, ['dark', 'gusts 12 m/s'], 'tailwind'), row(1, ['dark'], 'tailwind', { rain: null })], 3);
+  assert.deepEqual(fit, { level: 2, share: 0.5, reasons: ['dark', 'gusts 12 m/s'], bad: 9, flaws: 4, rain: 3, wind: 9, end: 'tailwind' });
+  assert.equal(tripFit([row(0, [], 'headwind', { wind: 2 }), row(0, [], 'headwind', { wind: 2 })], 1).end, null, 'too weak to feel');
+  assert.deepEqual([tripFit([row(0, [], null, { wind: null, rain: null })], 1)].map(({ rain, wind }) => [rain, wind]), [[null, null]]);
 });

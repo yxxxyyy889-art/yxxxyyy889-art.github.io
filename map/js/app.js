@@ -1054,7 +1054,7 @@ const JOURNEY = {
     if (routeLength(points) > MAX_GROUND) throw new Error(`the route is longer than ${MAX_GROUND / 1000} km`);
     return { data: readGround(points, await fetchGround(points, signal)) };
   },
-  ahead: async (points, signal) => ({ places: await Promise.all(forecastSpots(points).map(async (spot) => ({ at: spot.at, forecast: await fetchForecast(spot, signal) }))) }),
+  ahead: async (points, signal) => ({ places: await Promise.all(forecastSpots(points).map(async (spot) => ({ ...spot, forecast: await fetchForecast(spot, signal) }))) }),
 };
 async function loadJourney(key) {
   journeyRequests[key]?.abort();

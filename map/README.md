@@ -33,7 +33,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
 | Underfoot and lighting on a route | OpenStreetMap from the same servers, only the ways next to the route; read in the browser by `js/journey.js` | World |
-| Weather on the way | The same three forecast sources, read at up to five places on the route | World |
+| Weather on the way | The same three forecast sources, read at up to five places on the route, and every start in the next three days compared | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
 | Place search and names | Nominatim, then Photon | World |
 | News | GDELT, with links to news searches | World |

@@ -1,13 +1,14 @@
 // The Plan tab's two sections about the way itself: what is underfoot, and the weather when you get there.
 import { ACTIVITIES, DEFAULT_SPEED } from './config.js';
-import { LEVELS } from './conditions.js';
-import { SURFACES, bestStart, weatherOnWay } from './journey.js';
+import { LEVELS, addKp } from './conditions.js';
+import { COMPARED_HOURS, SURFACES, bestPerDay, bestStart, compareStarts, weatherOnWay } from './journey.js';
 import { climb, formatHours, routeLength, travelHours } from './route.js';
 import { localText } from './sources.js';
 import { isSunUp, sunTimes } from './sun.js';
 import { el, formatDistance, formatTemp } from './util.js';
 
 const HOUR = 3600000;
+const WAKING = [6, 21]; // starts worth suggesting for anything that does not need the dark
 const MIN_SHARE = 0.005; // smaller parts are drawing errors more often than real
 
 export function createJourneySections(app, bodies, { hint, button, outside, limits }) {
@@ -43,7 +44,11 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
 
   const input = el('input', { type: 'datetime-local', id: 'route-start', step: '900' });
   const results = el('div');
-  const frame = el('div', {}, el('div', { class: 'start-row' }, el('label', { for: 'route-start' }, 'Start'), input), results);
+  const slider = el('input', { type: 'range', min: '0', step: '1', 'aria-label': 'Start, compared by the hour', oninput: () => app.setRouteStart(compared.list[slider.value].start) });
+  const strip = el('div', { class: 'start-strip', 'aria-hidden': 'true' });
+  const days = el('div', { class: 'start-days', 'aria-hidden': 'true' });
+  const chooser = el('div', { class: 'start-chooser' }, strip, slider, days, el('p', { class: 'chart-keys', 'aria-hidden': 'true' }, ['Good all the way', 'Marginal at worst', 'Poor at worst'].map((name, i) => el('span', {}, el('i', { class: `suit suit-${i}` }), name))));
+  const frame = el('div', {}, el('div', { class: 'start-row' }, el('label', { for: 'route-start' }, 'Start'), input), chooser, results);
   input.addEventListener('change', () => {
     const { offset } = app.route.ahead.places[0].forecast;
     const start = Date.parse(`${input.value}Z`) - offset;
@@ -55,6 +60,14 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     const up = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)).up : 0;
     return travelHours(routeLength(points), up, ACTIVITIES[app.activity].speed || DEFAULT_SPEED);
   };
+  /** The forecasts on the way, with the Kp index, which comes from elsewhere and maybe later. */
+  let known = {};
+  function placesAhead() {
+    const { places } = app.route.ahead;
+    const { data } = app.sources.kp;
+    if (known.places !== places || known.kp !== data) known = { places, kp: data, list: places.map((place) => ({ ...place, forecast: { ...place.forecast, hours: addKp(place.forecast.hours, data, place) } })) };
+    return known.list;
+  }
   const nextHour = () => Math.ceil(Date.now() / HOUR) * HOUR;
   /** The chosen start, or the next hour. Never before the forecast begins. */
   const startTime = () => Math.max(app.route.start || nextHour(), app.route.ahead.places[0].forecast.hours[0].t);
@@ -71,10 +84,51 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     return dark;
   }
 
+  // Comparing all starts takes a moment, so it is done again only when something in it has changed.
+  let compared = { list: [] };
+  function starts(hours) {
+    const { points } = app.route;
+    const places = placesAhead();
+    const from = nextHour();
+    const same = compared.points === points && compared.places === places && compared.hours === hours && compared.limits === limits() && compared.from === from;
+    if (!same) compared = { points, places, hours, limits: limits(), from, list: compareStarts(points, places, hours, limits(), from) };
+    return compared.list;
+  }
+
+  /** "Good all the way", or how much of the way is as bad as it gets, and why. */
+  const fitText = ({ level, share, reasons }) => (level === 0 ? 'Good all the way' : `${LEVELS[level]} ${share > 0.99 ? 'all the way' : `for ${Math.round(share * 10) * 10 || 10} % of the way`}: ${reasons.join(', ')}`);
+  const factsText = ({ rain, wind, end }, dark) => [
+    rain != null && (rain < 0.05 ? 'dry' : `${rain.toFixed(1)} mm of rain or snow`),
+    wind != null && `wind up to ${wind.toFixed(0)} m/s${end === 'headwind' ? ', against you at the end' : end === 'tailwind' ? ', behind you at the end' : ''}`,
+    dark < 0.05 ? 'light all the way' : `${formatHours(dark)} in the dark`,
+  ].filter(Boolean).join(', ');
+
+  /** The strip of all starts with its slider. Hidden when there is nothing to compare or the start is later than that. */
+  function drawStrip(list, start, offset) {
+    chooser.hidden = list.length < 2 || start > list.at(-1).start + HOUR / 2;
+    if (chooser.hidden) return;
+    const at = list.reduce((best, one, i) => (Math.abs(one.start - start) < Math.abs(list[best].start - start) ? i : best), 0);
+    if (strip.shown !== list) {
+      strip.shown = list;
+      chooser.style.setProperty('--gaps', list.length - 1);
+      strip.replaceChildren(...list.map(({ level }) => el('i', { class: `suit-${level}` })));
+      days.replaceChildren(...list.flatMap((one, i) => {
+        const [day, time] = localText(one.start, offset).split('T');
+        const label = time === '00:00' ? new Date(`${day}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' }) : time === '12:00' && '12';
+        return label ? [el('span', { style: `--at:${i}` }, label)] : [];
+      }));
+      slider.max = String(list.length - 1);
+    }
+    strip.querySelector('.chosen')?.classList.remove('chosen');
+    strip.children[at].classList.add('chosen');
+    slider.value = String(at);
+    slider.setAttribute('aria-valuetext', `${clock(list[at].start, offset)}, ${fitText(list[at])}`);
+  }
+
   function onway() {
     const wait = waiting(app.route.ahead, () => app.loadJourney('ahead'));
     if (wait) return bodies.onway('', wait);
-    const { places } = app.route.ahead;
+    const places = placesAhead();
     const { offset, source, timezone } = places[0].forecast;
     const { points } = app.route;
     const { label } = ACTIVITIES[app.activity];
@@ -82,19 +136,24 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     const start = startTime();
     const end = start + hours * HOUR;
     const rows = weatherOnWay(points, places, start, hours, limits());
-    const best = bestStart(points, places, hours, limits());
+    const list = starts(hours);
+    // Nobody plans a walk for three at night because it rains a little less then.
+    const usual = limits().dark ? list : list.filter((one) => { const hour = Number(localText(one.start, offset).slice(11, 13)); return hour >= WAKING[0] && hour <= WAKING[1]; });
+    const best = bestStart(usual);
+    const options = bestPerDay(usual, (ms) => localText(ms, offset).slice(0, 10)).filter((one) => one.start !== start);
+    const span = `the next ${Math.min(COMPARED_HOURS, list.length)} hours${usual === list ? '' : `, from ${WAKING.join(' to ')} o’clock`}`;
     const dark = darkHours(start, hours, points[0]);
     const day = sunTimes(start, points[0]);
     const { ground } = app.route;
     if (document.activeElement !== input) input.value = localText(start, offset);
     input.min = localText(Date.now(), offset);
     input.max = localText(places[0].forecast.hours.at(-1).t, offset);
+    drawStrip(list, start, offset);
     results.replaceChildren(...[
       app.route.start && app.route.start < start && hint(`That time has passed. This is for ${clock(start, offset)}.`),
       el('p', { class: 'verdict' }, `Finish about ${clock(end, offset, start)}, after ${formatHours(hours)} without breaks`),
       el('p', {}, dark < 0.05 ? 'Light enough to see all the way.' : `${dark > hours - 0.05 ? 'Dark all the way' : `About ${formatHours(dark)} of it in the dark`}, so bring a lamp.${ground.state === 'ready' && ground.data.lit > 100 ? ` Lighting is recorded on ${formatDistance(ground.data.lit)}.` : ''}`,
         !day.always && ` Sunset ${clock(day.set, offset, start)}.`),
-      best && el('p', {}, best.start === start ? `This is the best start in the next two days for ${label.toLowerCase()}. ` : [best.bad ? 'Least bad start in the next two days: ' : 'First good start in the next two days: ', button(clock(best.start, offset), () => app.setRouteStart(best.start))]),
       rows ? el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Weather along the route' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Time', 'At', 'Temp', 'Wind', 'Rain', label].map((h) => el('th', { scope: 'col' }, h)))),
         el('tbody', {}, rows.map(({ time, at, hour, wind, level, reasons, lat, lon }) => el('tr', { onpointerenter: () => app.showRoutePoint({ lat, lon }), onpointerleave: () => app.showRoutePoint(null) },
@@ -102,6 +161,11 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
           el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} m/s${wind && hour.wind >= 3 ? `, ${wind}` : ''}` : '–'),
           el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'), el('td', { class: `fit-${level}` }, [LEVELS[level], ...reasons].join(', ')))))))
         : hint('The hourly forecast does not reach that far. Choose an earlier start.'),
+      best?.start === start && el('p', {}, `This is the ${best.bad ? 'least bad' : 'first good'} start in ${span} for ${label.toLowerCase()}.`),
+      options.length > 0 && el('h3', {}, `${best.start === start ? 'Best on other days' : 'Best start each day'}${usual === list ? '' : `, from ${WAKING.join(' to ')} o’clock`}`),
+      options.length > 0 && el('ul', { class: 'rows' }, options.map((one) => el('li', { class: 'split' },
+        el('span', { class: `fit-${one.level}` }, fitText(one)), button(clock(one.start, offset), () => app.setRouteStart(one.start)),
+        el('span', { class: 'dim' }, factsText(one, darkHours(one.start, hours, points[0])))))),
       hint(`Read at ${places.length === 1 ? 'the middle of the route' : `${places.length} places along the route`}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), '.'),
     ].filter(Boolean));
     // The field stays in the page, so that typing in it is not cut short.
@@ -118,7 +182,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
       const hours = tripHours();
       const start = startTime();
       const { offset } = ahead.places[0].forecast;
-      const rows = weatherOnWay(points, ahead.places, start, hours, limits());
+      const rows = weatherOnWay(points, placesAhead(), start, hours, limits());
       const range = (key) => rows.map(({ hour }) => hour[key]).filter(Number.isFinite);
       const temps = rows && [...new Set([Math.min(...range('temp')), Math.max(...range('temp'))].map((t) => (Math.round(t) + 0).toFixed(0)))].join(' to ');
       if (rows) list.push(`On the way: start ${clock(start, offset)}, finish about ${clock(start + hours * HOUR, offset)}, ${temps} °C, wind up to ${Math.max(...range('wind')).toFixed(0)} m/s`);
