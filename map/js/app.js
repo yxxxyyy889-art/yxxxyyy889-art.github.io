@@ -17,6 +17,7 @@ import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
 import { createPinKeys } from './pins.js';
+import { createCompare, unlikeDate } from './compare.js';
 import { deletePack, packAt, packs, savePack } from './packs.js';
 import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
@@ -123,6 +124,7 @@ const app = {
     panel.welcome(false);
   },
   locate: () => $('locate').click(),
+  startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
@@ -301,6 +303,38 @@ const overlayLayers = {
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
+const scenePictures = new Map(); // id -> {url, bounds}
+const usable = (key) => !(BASEMAPS[key].needsKey && !app.mmlKey) && !(BASEMAPS[key].saved && !packs().length);
+const compare = createCompare({
+  map, bar: $('compare-bar'), line: $('compare'), knob: $('compare-knob'),
+  hooks: {
+    choices: () => [
+      ...Object.keys(BASEMAPS).filter(usable).map((key) => ({ key, group: 'Map mode', label: BASEMAPS[key].label })),
+      ...(app.sources.scenes.data || []).map((scene) => ({ key: scene.id, group: 'Satellite picture', label: sceneDate(scene) })),
+    ],
+    settled: () => ['ready', 'error'].includes(app.sources.scenes.state),
+    known: (key) => sceneLike(app.sources.scenes.data || [], key)?.id || key,
+    isPicture: (key) => !Object.hasOwn(BASEMAPS, key),
+    left: () => app.scene.id || app.scene.loading || app.base,
+    setLeft(key) {
+      if (Object.hasOwn(BASEMAPS, key)) {
+        clearScene();
+        chooseBasemap(key);
+        panel.render('images');
+      } else toggleScene(app.sources.scenes.data.find((scene) => scene.id === key));
+    },
+    async picture(key) {
+      const { state, data, error } = app.sources.scenes;
+      if (state === 'error') throw new Error(error);
+      if (state !== 'ready') return null; // drawn once they arrive
+      const scene = data.find(({ id }) => id === key);
+      if (!scene) throw new Error('it is not among the pictures of this area. Choose another');
+      return scenePicture(scene);
+    },
+    basemap: (key, pane) => createBasemap(key || app.base, app.mmlKey, pane),
+    changed: () => { wake(); panel.render('images'); },
+  },
+});
 let basemap = null;
 function setBasemap(key) {
   if (BASEMAPS[key].saved && !packs().length) return setNotice('basemap', 'No area is saved yet. Save one on the Area tab, under “Offline use”.');
@@ -321,6 +355,7 @@ function setBasemap(key) {
     if (!navigator.onLine && packAt({ lat: map.getCenter().lat, lon: map.getCenter().lng })) { chooseBasemap('saved'); return; }
     setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. ${BASEMAPS[key].needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`);
   });
+  compare.refresh();
   return setNotice('basemap', null);
 }
 
@@ -404,6 +439,7 @@ const draw = {
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
   articles: (data) => articles.set(data),
+  scenes: () => compare.refresh(),
   events: (data) => events.set(data),
   street: (data) => street.set(data),
 };
@@ -428,7 +464,7 @@ const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.
 function wake() {
   if (!settled || document.hidden) return;
   for (const [key, { tab, every }] of Object.entries(ON_DEMAND)) {
-    if (!app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key)) continue;
+    if (!app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -457,6 +493,7 @@ async function load(key, { quiet = false } = {}) {
     // A failed background refresh keeps what is on screen; every reading carries its own time.
     if (quiet && source.state === 'ready') return void (source.time = Date.now());
     Object.assign(source, { state: 'error', error: error.message });
+    if (key === 'scenes') compare.refresh();
   }
   panel.renderSource(key);
   report.draw();
@@ -486,6 +523,8 @@ function setArea(center, radius = app.radius, name = null) {
   settled = false;
   app.posts = noPosts();
   clearScene();
+  scenePictures.forEach(({ url }) => URL.revokeObjectURL(url));
+  scenePictures.clear();
   for (const [key, { wide }] of Object.entries(ON_DEMAND)) {
     if (wide) continue;
     requests[key]?.abort();
@@ -1076,6 +1115,24 @@ function exportGpx() {
 // --- Satellite picture of the area ------------------------------------------------------------------
 
 let sceneRequest;
+/** The picture with this id, or the one of the same day: two of them can cover the same place. */
+const sceneLike = (scenes, id) => {
+  const [day] = id.match(/_\d{8}_/) || [];
+  return scenes.find((scene) => scene.id === id) || scenes.find((scene) => day && scene.id.includes(day));
+};
+const sceneDate = (scene) => new Date(scene.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** The picture of the area, kept until the area changes. */
+async function scenePicture(scene, signal) {
+  if (scenePictures.has(scene.id)) return scenePictures.get(scene.id);
+  const { center, radius } = app;
+  const picture = await drawScene(scene, center, radius, signal);
+  if (signal?.aborted || app.center !== center || app.radius !== radius) {
+    URL.revokeObjectURL(picture.url);
+    throw signal?.reason || new Error('the area has changed');
+  }
+  scenePictures.set(scene.id, picture);
+  return picture;
+}
 function clearScene() {
   sceneRequest?.abort();
   sceneLayer.set(null);
@@ -1089,8 +1146,8 @@ async function toggleScene(scene) {
     app.scene.loading = scene.id;
     panel.render('images');
     try {
-      const picture = await drawScene(scene, app.center, app.radius, signal);
-      if (signal.aborted) return URL.revokeObjectURL(picture.url);
+      const picture = await scenePicture(scene, signal);
+      if (signal.aborted) return;
       sceneLayer.set(scene.id, picture);
       app.scene = { id: scene.id, loading: null, error: null };
     } catch (error) {
@@ -1100,6 +1157,20 @@ async function toggleScene(scene) {
     }
   }
   panel.render('images');
+  compare.refresh();
+}
+
+/** Starts with what differs from the map now: satellite or the plain map, or a picture from another season. */
+function startCompare(dates = false) {
+  const scenes = app.sources.scenes.data || [];
+  if (dates && scenes.length < 2) return flash('There is only one clear picture of this area, so nothing to compare it with.');
+  if (dates) {
+    const first = scenes.find(({ id }) => id === app.scene.id) || scenes[0];
+    if (app.scene.id !== first.id) toggleScene(first);
+    compare.set(unlikeDate(scenes, first).id);
+  } else compare.set(app.base === 'satellite' ? 'osm' : 'satellite');
+  setLayerMenu(false);
+  return showMapOnPhone();
 }
 
 // --- Public posts: only when asked for ----------------------------------------------------------------
@@ -1129,7 +1200,7 @@ function shareLink({ route = true, notes = false, brief = false } = {}) {
   const extras = writeShare({
     view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
     day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories],
-    camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
+    camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, compare: compare.link, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
   });
   // A saved area is only in this browser.
   return location.href.replace(/([#&]b=)saved(?=&|$)/, '$1osm') + extras;
@@ -1173,7 +1244,7 @@ function showShared(key) {
     if (shared.view) map.fitBounds(shared.view, { animate: false });
   }
   if (key === 'scenes') {
-    const scene = data.find((other) => other.id === wanted);
+    const scene = sceneLike(data, wanted);
     if (scene) toggleScene(scene);
     else flash('The satellite picture in this link has been replaced by newer ones. See the News tab.');
   }
@@ -1271,6 +1342,7 @@ function features() {
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
     { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
+    { label: compare.active ? 'Stop comparing' : 'Compare two maps', where: 'Map', words: 'compare swipe before after split vertaa vertailu ennen jalkeen', run: () => (compare.active ? compare.set(null) : startCompare()) },
     { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
   ];
 }
@@ -1356,6 +1428,7 @@ function buildControls() {
   $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
+  $('compare-start').addEventListener('click', () => startCompare());
   $('layers-close').addEventListener('click', () => setLayerMenu(false));
   $('draw').addEventListener('click', () => {
     if (!app.route.drawing) openTab('plan', false);
@@ -1472,6 +1545,7 @@ teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
 Object.keys(NATIONAL).forEach((key) => load(key));
 setArea(app.center, app.radius, shared.name);
+if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
 panel.welcome(store.get('welcome', null) === 'open');
 createPinKeys(map);
 map.on('moveend', offerSpot);

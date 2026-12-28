@@ -12,8 +12,9 @@ import { distance, el, formatAgo, formatClock, formatDay, formatDistance, format
 const MAX_ZOOM = 20;
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
 
-export function createBasemap(name, key) {
-  const { label, url, needsKey, ...options } = BASEMAPS[name];
+export function createBasemap(name, key, pane = 'tilePane') {
+  const { label, url, needsKey, ...rest } = BASEMAPS[name];
+  const options = { ...rest, pane };
   if (options.saved) return createDrawnLayer(paintSavedTile, options);
   return L.tileLayer(url, { maxZoom: MAX_ZOOM, key, ...options });
 }
@@ -428,11 +429,8 @@ export function createSceneLayer(map) {
   return {
     get id() { return shown?.id ?? null; },
     set(id, picture) {
-      if (shown) {
-        shown.layer.remove();
-        URL.revokeObjectURL(shown.url);
-      }
-      shown = id ? { id, url: picture.url, layer: L.imageOverlay(picture.url, picture.bounds, { pane: 'tilePane', zIndex: 3, attribution: 'Contains modified Copernicus Sentinel data' }).addTo(map) } : null;
+      shown?.layer.remove();
+      shown = id ? { id, layer: L.imageOverlay(picture.url, picture.bounds, { pane: 'tilePane', zIndex: 3, attribution: 'Contains modified Copernicus Sentinel data' }).addTo(map) } : null;
     },
   };
 }

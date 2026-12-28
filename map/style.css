@@ -203,7 +203,7 @@ legend { padding: 0 4px; font-weight: 700; }
 .basemaps span:hover { border-color: var(--border); }
 .basemaps input:checked + span { background: var(--btn-grad-active); border-color: var(--link); color: var(--text); }
 .basemaps input:focus-visible + span { outline: 2px solid var(--link); }
-.map-bars { position: absolute; z-index: 1000; bottom: 34px; left: 10px; right: 56px; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
+.map-bars { position: absolute; z-index: 1000; bottom: 34px; left: 10px; right: 56px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: center; pointer-events: none; }
 .map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 100%; padding: 7px 10px; background: var(--box-bg); border: 1px solid var(--border); pointer-events: auto; }
 #draw-bar { border-color: var(--link); }
 #measure-bar { border-color: #ffb000; }
@@ -402,3 +402,19 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .welcome { margin-bottom: 12px; padding: 12px; border: 1px solid var(--link); background: var(--box-bg); }
 .welcome h2 { margin: 0 0 6px; font-size: 15px; }
 .welcome p { margin: 0 0 10px; }
+
+/* Two maps side by side: what is right of the line lies over the map. */
+.compare-fill { position: absolute; background: #20242c; }
+#compare-bar { flex-wrap: nowrap; }
+#compare-bar:has(.hint:not(:empty)) { flex-wrap: wrap; }
+#compare-bar .hint:empty { display: none; }
+.compare { position: absolute; z-index: 900; top: 0; bottom: 0; width: 0; border-left: 3px solid #fff; margin-left: -1.5px; box-shadow: 0 0 5px #000; pointer-events: none; }
+#compare-knob { position: absolute; top: 45%; left: -23px; width: 44px; height: 44px; border-radius: 50%; background: #1f5fc4; border: 3px solid #fff; box-sizing: border-box; box-shadow: 0 1px 5px #000; cursor: ew-resize; pointer-events: auto; touch-action: none; }
+#compare-knob::before, #compare-knob::after { content: ''; position: absolute; top: 12px; border: 7px solid transparent; }
+#compare-knob::before { left: -1px; border-right-color: #fff; }
+#compare-knob::after { right: -1px; border-left-color: #fff; }
+#compare-knob:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.compare-sides { display: flex; flex: 1 1 auto; min-width: 0; gap: 8px; }
+.compare-sides select { flex: 1 1 0; min-width: 0; width: 170px; }
+#compare-start { margin: 0 0 10px; }
+.reporting #compare-knob { display: none; }

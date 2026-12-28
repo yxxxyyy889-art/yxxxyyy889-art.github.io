@@ -44,6 +44,7 @@
       <div id="layer-menu" class="layer-menu" role="region" aria-label="Map mode and layers" hidden>
         <div class="menu-head"><b>Map mode</b><button type="button" class="btn" id="layers-close">Close</button></div>
         <div id="basemaps" class="basemaps" role="group" aria-label="Map mode"></div>
+        <button type="button" class="btn" id="compare-start">Compare two maps</button>
         <form id="mml-form" class="mml" hidden>
           <label>Key for the Finnish maps <input id="mml-key" type="text" autocomplete="off" spellcheck="false" required></label>
           <button type="submit" class="btn">Use</button>
@@ -52,6 +53,7 @@
         <div id="overlays"></div>
         <label class="metric">Weather stations show <select id="metric"></select></label>
       </div>
+      <div id="compare" class="compare" hidden><div id="compare-knob" role="slider" tabindex="0" aria-label="Divider between the two maps" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div></div>
       <div class="map-bars">
         <button type="button" class="btn main" id="look-here" hidden>Research here</button>
         <div id="steep-legend" class="map-bar" hidden></div>
@@ -64,6 +66,7 @@
           <span id="radar-legend" class="legend"></span>
         </div>
         <div id="player" class="map-bar" hidden></div>
+        <div id="compare-bar" class="map-bar" hidden></div>
         <div id="measure-bar" class="map-bar" hidden></div>
         <div id="track-bar" class="map-bar" hidden></div>
         <div id="follow-bar" class="map-bar" hidden></div>

@@ -40,6 +40,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Printable report: `js/report.js`, with the `.reporting` styles
 - Search box: `js/find.js` finds the page's own sections, layers and map modes; extra search words are in `FEATURE_WORDS` in `js/config.js`
 - Saved areas: `js/packs.js`, drawn by `js/saved-map.js`
+- Comparing two maps or satellite dates: `js/compare.js`; the right side is a map pane that is cut off at the divider
 - Pins from the keyboard: `js/pins.js`: one Tab stop, arrow keys between pins, Enter opens and Escape comes back
 - Round trips: `js/loops.js`, on the same paths as drawn routes (`js/paths.js`)
 - Recording tracks: `js/tracks.js`; they are kept in this browser and are part of the backup file

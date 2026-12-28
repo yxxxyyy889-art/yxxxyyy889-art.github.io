@@ -188,9 +188,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         const on = app.scene.id === s.id;
         const state = app.scene.loading === s.id ? 'Loading…' : on ? 'On the map' : `${s.cloud} % cloud`;
         return el('button', { type: 'button', class: 'thumb', 'aria-pressed': String(on), onclick: () => app.toggleScene(s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }),
-          el('span', {}, new Date(s.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' })), el('span', { class: 'dim' }, state));
+          el('span', {}, new Date(s.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC', year: s.time.slice(0, 4) === new Date().toISOString().slice(0, 4) ? undefined : 'numeric' })), el('span', { class: 'dim' }, state));
       }, { limit: 4, kind: 'thumbs', id: 'scenes' }) : hint('No clear satellite pictures lately.')),
       app.scene.error && el('p', { class: 'error', role: 'alert' }, `Could not show it: ${app.scene.error}.`),
+      scenes.length > 1 && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => (app.comparing ? app.stopCompare() : app.startCompare(true)) }, app.comparing ? 'Stop comparing' : 'Compare two dates')),
       el('p', { class: 'links' }, outside(browser, 'Zoom in on the Copernicus Browser')),
       hint('Choose a picture to see your area in it, 10 m per pixel at best (a few MB). Clouds may still cover it. Copernicus Sentinel-2, brightened.'),
       el('h3', {}, 'Street photos'), street.length > 0 && el('div', { class: 'actions' }, onMap('street')),

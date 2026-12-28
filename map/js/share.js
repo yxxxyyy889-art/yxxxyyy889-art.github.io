@@ -12,10 +12,10 @@ const toBase64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(
 const fromBase64 = (text) => new TextDecoder().decode(Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0)));
 
 /** The extras that go after the address's own state. Leaves out whatever is not set. */
-export function writeShare({ view, tab, section, hidden, day, name, categories, camera, image, scene, route, notes, brief = false }) {
+export function writeShare({ view, tab, section, hidden, day, name, categories, camera, image, scene, compare, route, notes, brief = false }) {
   const params = {
     v: view?.map((value) => value.toFixed(4)).join(','), o: tab, s: section, h: hidden && '1', d: day, w: name, k: categories?.join(','),
-    cam: camera?.preset, ct: camera?.time && Math.round(camera.time / 60000), i: image, sat: scene,
+    cam: camera?.preset, ct: camera?.time && Math.round(camera.time / 60000), i: image, sat: scene, x: compare,
     p: route?.length > 1 && encodeRoute(simplifyRoute(route, brief ? BRIEF_ROUTE_POINTS : MAX_ROUTE_POINTS)),
     n: notes?.length > 0 && toBase64(JSON.stringify(notes.slice(0, MAX_NOTES).map(({ lat, lon, kind, text }) => [Number(lat.toFixed(5)), Number(lon.toFixed(5)), kind, text]))),
   };
@@ -36,12 +36,13 @@ export function readShare(hash) {
   const like = (key, pattern) => (pattern.test(params.get(key) || '') ? params.get(key) : null);
   const [south, west, north, east] = (params.get('v') || '').split(',').map(Number);
   const word = /^[\w-]{1,80}$/;
+  const [, at, other] = (params.get('x') || '').match(/^(\d{1,2})\.([\w-]{1,80})$/) || [];
   return {
     view: validPoint(south, west) && validPoint(north, east) && south < north && west < east ? [[south, west], [north, east]] : null,
     tab: like('o', word), section: like('s', word), hidden: params.get('h') === '1', day: like('d', /^\d{4}-\d\d-\d\d$/), name: (params.get('w') || '').trim().slice(0, 60) || null,
     categories: params.has('k') ? params.get('k').split(',') : null,
     camera: like('cam', /^C\d{4,12}$/) && { preset: params.get('cam'), time: Number(like('ct', /^\d{7,9}$/) || 0) * 60000 },
-    image: like('i', word), scene: like('sat', word),
+    image: like('i', word), scene: like('sat', word), compare: other ? { right: other, at: Number(at) / 100 } : null,
     route: decodeRoute(params.get('p') || ''), notes: params.has('n') ? readNotes(params.get('n')) : [],
   };
 }

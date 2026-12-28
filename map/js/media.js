@@ -131,7 +131,7 @@ export async function fetchRadio(center, signal) {
 // --- Pictures -------------------------------------------------------------------------------------
 
 /** Newest Sentinel-2 passes over the centre, one per day: the picture whose own centre is nearest. */
-export function normalizeScenes(data, center) {
+export function normalizeScenes(data, center, limit = 4) {
   const days = new Map();
   for (const { id, properties, assets } of data.features) {
     const day = text(properties.datetime).slice(0, 10);
@@ -141,12 +141,30 @@ export function normalizeScenes(data, center) {
     // Passes at the edge of the satellite's view fill only part of their picture.
     if (picture && !(properties['s2:nodata_pixel_percentage'] > 30) && !(days.get(day)?.away <= away)) days.set(day, { id, time: properties.datetime, cloud, picture, away, visual: safeUrl(assets.visual?.href), epsg: properties['proj:epsg'] ?? Number(text(properties['proj:code']).replace('EPSG:', '')) });
   }
-  return [...days.values()].sort((a, b) => b.time.localeCompare(a.time)).slice(0, 4);
+  return [...days.values()].sort((a, b) => b.time.localeCompare(a.time)).slice(0, limit);
+}
+/** The clearest picture of each month before the newest ones, for comparing seasons. */
+export function clearestPerMonth(scenes, newest) {
+  const monthOf = (scene) => scene.time.slice(0, 7);
+  const months = new Map();
+  for (const scene of scenes) {
+    if (newest.some((other) => monthOf(other) === monthOf(scene)) || months.get(monthOf(scene))?.cloud <= scene.cloud) continue;
+    months.set(monthOf(scene), scene);
+  }
+  return [...months.values()].sort((a, b) => b.time.localeCompare(a.time)).slice(0, 12);
 }
 export async function fetchScenes(center, signal) {
   const { west, south, east, north } = boxAround(center, 200);
-  const query = new URLSearchParams({ collections: 'sentinel-2-l2a', bbox: [west, south, east, north].join(), limit: 40, sortby: '-properties.datetime', query: '{"eo:cloud_cover":{"lt":60}}' });
-  return normalizeScenes(await fetchJson(`https://earth-search.aws.element84.com/v1/search?${query}`, { signal }), center);
+  const search = (extra) => fetchJson(`https://earth-search.aws.element84.com/v1/search?${new URLSearchParams({ collections: 'sentinel-2-l2a', bbox: [west, south, east, north].join(), sortby: '-properties.datetime', ...extra })}`, { signal });
+  const day = (ago) => `${new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10)}T00:00:00Z`;
+  const [recent, year] = await Promise.allSettled([
+    search({ limit: 40, query: '{"eo:cloud_cover":{"lt":60}}' }),
+    search({ limit: 100, datetime: `${day(380)}/${day(0)}`, query: '{"eo:cloud_cover":{"lt":10},"s2:nodata_pixel_percentage":{"lt":30}}' }),
+  ]);
+  if (recent.status === 'rejected') throw recent.reason;
+  const newest = normalizeScenes(recent.value, center);
+  // The older ones are an extra.
+  return [...newest, ...(year.status === 'fulfilled' ? clearestPerMonth(normalizeScenes(year.value, center, Infinity), newest) : [])];
 }
 
 /** Openly licensed photos of plants, animals and fungi somebody has just seen here. */

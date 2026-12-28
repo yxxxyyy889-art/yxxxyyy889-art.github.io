@@ -45,9 +45,9 @@ export const TILE_OVERLAYS = {
     label: 'Trails and tracks (Finland)', group: 'Routes', url: 'https://lipas.fi/geoserver/lipas/wms',
     wms: { layers: 'lipas_kaikki_reitit', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: '<a href="https://www.lipas.fi/">LIPAS</a>, University of Jyv&auml;skyl&auml; (CC BY 4.0)',
   },
-  shade: { label: 'Hill shading', group: 'Terrain', terrain: 'shade', zIndex: 3 },
-  curves: { label: 'Height curves', group: 'Terrain', terrain: 'curves', zIndex: 5 },
-  steep: { label: 'Steep slopes', group: 'Terrain', terrain: 'steep', zIndex: 4, opacity: 0.6 },
+  shade: { label: 'Hill shading', group: 'Terrain', terrain: 'shade', zIndex: 4 },
+  curves: { label: 'Height curves', group: 'Terrain', terrain: 'curves', zIndex: 6 },
+  steep: { label: 'Steep slopes', group: 'Terrain', terrain: 'steep', zIndex: 5, opacity: 0.6 },
   daily: {
     label: 'Satellite picture of yesterday', group: 'Weather', maxNativeZoom: 9, zIndex: 2,
     url: 'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/{day}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg', attribution: 'NASA EOSDIS GIBS',
