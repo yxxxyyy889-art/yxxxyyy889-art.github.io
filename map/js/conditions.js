@@ -32,7 +32,7 @@ export function assessHour(hour, limits) {
     else if (hour[key] > limits[key] * 0.8) flag(1, `${name} ${hour[key].toFixed(0)} ${unit}`);
   }
   if (limits.rain != null && has('rain', 'rain')) {
-    if (hour.rain > limits.rain) flag(2, `${hour.rain.toFixed(1)} mm/h rain or snow`);
+    if (hour.rain > limits.rain) flag(2, hour.rain < 0.05 ? 'a little rain or snow' : `${hour.rain.toFixed(1)} mm/h rain or snow`);
     else if (hour.rainChance > 50) flag(1, `rain ${hour.rainChance} %`);
   }
   if (limits.visibility != null && has('visibility', 'visibility') && hour.visibility < limits.visibility) {

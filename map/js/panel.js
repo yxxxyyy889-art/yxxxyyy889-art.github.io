@@ -12,12 +12,13 @@ import { createSafetySections } from './safety-panel.js';
 import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
+import { renderHours } from './hour-chart.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store, wholeDegrees } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -348,7 +349,7 @@ export function createPanel(app) {
       summary();
     };
     const facts = (day) => [
-      el('span', {}, `${day.min?.toFixed(0) ?? '–'}…${day.max?.toFixed(0) ?? '–'} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
+      el('span', {}, `${wholeDegrees(day.min)}…${wholeDegrees(day.max)} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
       el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : 'fit-2' }, `${day.good} good h`)];
     return bodies.outlook('', el('div', { class: 'days' },
       el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
@@ -356,6 +357,7 @@ export function createPanel(app) {
         el('b', {}, dayName(day.date, hours)), facts(day)))));
   }
 
+  let tableOpen = false;
   function conditions() {
     const wait = pending('forecast');
     if (wait) return bodies.conditions('', wait);
@@ -367,7 +369,9 @@ export function createPanel(app) {
     return bodies.conditions(selectedDay ? dayName(selectedDay, all) : 'Next 24 hours',
       el('p', {}, `Now ${formatTemp(now.temp)}${Number.isFinite(now.feels) ? `, feels like ${formatTemp(now.feels)}` : ''}, wind ${formatWind(now.wind)}`),
       el('p', { class: 'verdict' }, best ? `Best time for ${label.toLowerCase()}: ${best}` : `No good hours for ${label.toLowerCase()} in this period`),
-      el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Hourly forecast' }, el('table', {},
+      // Late in the evening today has too few hours left for lines.
+      hours.length > 2 && renderHours(hours, limits(), label),
+      el('details', { class: 'fold-out', open: tableOpen || hours.length < 3, ontoggle: (event) => { if (hours.length > 2) tableOpen = event.target.open; } }, el('summary', {}, 'All hours as a table'), el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Hourly forecast' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Time', 'Temp', 'Wind (gusts)', 'Rain', label].map((h) => el('th', { scope: 'col' }, h)))),
         el('tbody', {}, hours.map((hour) => {
           const { level, reasons } = assessHour(hour, limits());
@@ -377,7 +381,7 @@ export function createPanel(app) {
             el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} (${hour.gust?.toFixed(0) ?? '–'}) m/s` : '–'),
             el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'),
             el('td', { class: `fit-${level}` }, [LEVELS[level], ...reasons].join(', ')));
-        })))),
+        }))))),
       hint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
   }
 

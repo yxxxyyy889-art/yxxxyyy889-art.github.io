@@ -6,7 +6,7 @@ import { describeIce } from './layers.js';
 import { climb, routeLength } from './route.js';
 import { drawQr } from './qr.js';
 import { toUtm } from './scene.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, inFinland, store, within } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, inFinland, store, within, wholeDegrees } from './util.js';
 
 const PAGE_WIDTH = 703; // A4 with 12 mm margins, in CSS pixels
 const PARTS = { weather: 'Weather', places: 'Places', articles: 'Wikipedia', traffic: 'Traffic', route: 'Route', notes: 'Notes' };
@@ -47,7 +47,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
       return part('Weather', list(lines.slice(1).filter((line) => !line.startsWith('Route'))), missing('forecast', 'The forecast'),
         days.length > 0 && el('table', {}, el('thead', {}, el('tr', {}, ['Day', 'Temperature', 'Rain or snow', 'Wind up to', `Good hours for ${ACTIVITIES[app.activity].label.toLowerCase()}`].map((h) => el('th', { scope: 'col' }, h)))),
           el('tbody', {}, days.map((day) => el('tr', {}, el('th', { scope: 'row' }, new Date(`${day.date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })),
-            el('td', {}, `${day.min?.toFixed(0) ?? '–'} to ${day.max?.toFixed(0) ?? '–'} °C`), el('td', {}, `${day.rain?.toFixed(1) ?? '–'} mm`), el('td', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('td', {}, String(day.good)))))),
+            el('td', {}, `${wholeDegrees(day.min)} to ${wholeDegrees(day.max)} °C`), el('td', {}, `${day.rain?.toFixed(1) ?? '–'} mm`), el('td', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('td', {}, String(day.good)))))),
         (model || station) && el('p', {}, `Air quality: ${(model ? airStep(model.index).label : STATION_AIR[station.index - 1]).toLowerCase()}.`),
         ice.length > 0 && el('p', {}, `Lake ice, one spot per lake: ${ice.map((s) => `${s.name} ${describeIce(s.ice)} (${formatDay(s.time)}, ${away(s)})`).join('; ')}. Measure it yourself before you step on it.`));
     },

@@ -5,7 +5,7 @@ const WIDTH = 360;
 const HEIGHT = 130;
 const PAD = { left: 38, right: 8, top: 10, bottom: 20 };
 
-function svg(tag, attributes, ...children) {
+export function svg(tag, attributes, ...children) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
   node.append(...children);
@@ -13,7 +13,7 @@ function svg(tag, attributes, ...children) {
 }
 
 /** Round axis steps: 1, 2, 2.5 or 5 times a power of ten. */
-function ticks(min, max, count) {
+export function ticks(min, max, count) {
   const raw = (max - min) / count;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= raw);
