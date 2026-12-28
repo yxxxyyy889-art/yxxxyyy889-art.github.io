@@ -90,6 +90,7 @@ test('the bar never says that all is well when the warnings did not load', () =>
   assert.match(bar([], fine).text, /^No official warnings here or elsewhere/);
   assert.match(bar(here(read([], [flood()])), fine).text, /Elsewhere in Finland: 1 moderate/);
   assert.match(bar([], fine, { center: { lat: 59.437, lon: 24.753 } }).text, /no official warnings for this country/);
+  assert.match(bar(here(read([], [flood()])), fine, { center: { lat: 52.52, lon: 13.4 } }).text, /^This page has no official warnings for this country\. Elsewhere: moderate, /);
   const worst = bar(here(read([warning(), warning({ warning_context: 'rain', severity: 'level-3' })])), { ...fine, weather: { error: 'x' } });
   assert.deepEqual([worst.level, worst.more, worst.failed], [2, 1, true]);
 });

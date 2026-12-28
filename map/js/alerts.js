@@ -380,7 +380,7 @@ function hereAndNow({ alerts, warnings, state, center }, now) {
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
   // Something read long ago says nothing about now.
   if (!warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };
-  if (!covered) return { level: null, text: worst ? `Elsewhere: ${LEVELS[worst.level].name.toLowerCase()}, ${worst.title}` : 'This page has no official warnings for this country', failed: false };
+  if (!covered) return { level: null, text: `This page has no official warnings for this country${worst ? `. Elsewhere: ${LEVELS[worst.level].name.toLowerCase()}, ${worst.title.toLowerCase()}` : ''}`, failed: false };
   // On the Swedish border what is nearby says more than the rest of Finland.
   const finland = inFinland(center) && !partsFor(center).includes('sweden');
   const elsewhere = alerts.filter((a) => !a.here && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));

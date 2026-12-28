@@ -5,6 +5,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } 
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
+import { firstGood, lightText, rainText } from './brief.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
 import { createTripPlan } from './trip-plan-panel.js';
@@ -18,13 +19,17 @@ import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store, wholeDegrees } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
 const LONGEST = 100;
+const SNOW_REACH = 40000; // metres to the station whose snow still says something
+const NEAREST_KINDS = 4;
 const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
+const finnishOffset = () => { const now = Math.floor(Date.now() / 1000) * 1000; return Date.parse(`${new Date(now).toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).replace(' ', 'T')}Z`) - now; };
+const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const outside = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
 const button = (text, onclick, props = {}) => el('button', { type: 'button', class: 'btn', onclick, ...props }, text);
@@ -165,47 +170,83 @@ export function createPanel(app) {
 
   // --- Area ---
 
+  /** The day in a few lines. What has nothing to say is left out, or is one of the links below. */
   function glance() {
-    /** One number per topic; opens the tab it comes from. */
-    const card = (key, tab, label, read, section) => {
-      const { state } = app.sources[key];
-      const [value, note] = state === 'ready' ? read() : state === 'error' ? ['–', 'did not load'] : ['…', 'loading'];
-      return plain(tab, label, value, note, section);
+    const { forecast, places: found, cameras: roads, traffic: notices, observations, kp } = app.sources;
+    const line = (label, value, tab, section) => el('button', { type: 'button', class: 'brief-row', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, el('span', { class: 'dim' }, label), el('span', {}, value));
+    /** A line for a source: what it says, or that it is on its way or missing. An empty answer leaves the line out. */
+    const from = (source, label, read, tab, section) => {
+      const value = source.state === 'ready' ? read(source.data) : source.state === 'error' ? 'did not load' : 'loading…';
+      return value && line(label, value, tab, section);
     };
-    const plain = (tab, label, value, note, section) => el('button', { type: 'button', class: 'card', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, el('span', { class: 'dim' }, label), el('b', {}, String(value)), el('span', { class: 'dim' }, note));
-    const alertCount = () => {
-      const { alerts, head } = app.watching;
-      const here = alerts.filter((a) => a.here && a.level > 0);
-      if (here.length) return [here.length, `worst: ${head.level == null ? '' : ALERT_LEVELS[head.level].name.toLowerCase()}`];
-      return head.failed ? ['?', 'did not load'] : app.sources.warnings.data ? ['None', 'in the sources read'] : ['…', 'loading'];
+    const { label } = ACTIVITIES[app.activity];
+    const isFlying = app.activity === 'drone';
+
+    // The alert bar's own words: they also tell when nothing is known, which must not look like "no warnings".
+    const alertText = () => {
+      const { level, text, more } = app.watching.head;
+      return level == null ? [text] : [badge(level), ` ${text}`, more > 0 && ` and ${more} more`].filter(Boolean);
     };
+    const weatherText = ({ now, hours, offset }) => {
+      const rain = rainText(hours, (ms) => clock(localText(ms, offset)));
+      return `${formatTemp(now.temp)}${Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 ? `, feels like ${wholeDegrees(now.feels)}` : ''}, wind ${wholeDegrees(now.wind)} m/s${rain ? `, ${rain}` : ''}`;
+    };
+    const goodText = () => {
+      const hours = allHours();
+      const soon = bestText(hours.slice(0, 24), hours);
+      if (soon) return soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}`;
+      const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
+      return later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10), hours))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast';
+    };
+    const snowText = (stations) => {
+      const [station] = within(stations.filter((s) => Number.isFinite(s.snow)), app.center, SNOW_REACH);
+      return station?.snow > 0 && `${station.snow.toFixed(0)} cm at ${station.name}, ${formatDistance(station.distance)} away`;
+    };
+    const kpText = (steps) => {
+      const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
+      const needed = kpNeeded(app.center);
+      return now && `${now.kp.toFixed(1)}, ${isFlying ? now.kp > limits().kp ? 'can disturb GPS' : 'GPS should work normally' : now.kp >= needed ? 'enough for northern lights here' : `northern lights need about ${Math.ceil(needed)} here`}`;
+    };
+    const roadText = () => {
+      const [cams, news] = [near(roads.data || []), near(notices.data || [])];
+      return (news.length > 0 || cams.length > 0) && [news.length > 0 && plural(news.length, 'traffic notice'), cams.length > 0 && `${plural(cams.length, 'camera')}, nearest ${formatDistance(cams[0].distance)}`].filter(Boolean).join(', ');
+    };
+    /** The nearest place of each chosen kind, as buttons of their own. */
+    const nearest = () => {
+      if (found.state !== 'ready') return from(found, 'Nearest', () => null, 'places');
+      const chosen = near(found.data.places).filter((p) => app.categories.has(p.category));
+      if (!chosen.length) return null;
+      const first = [...new Map(chosen.toReversed().map((p) => [p.category, p])).values()].sort((a, b) => a.distance - b.distance).slice(0, NEAREST_KINDS);
+      return el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Nearest'), el('span', { class: 'brief-links' },
+        first.map((p) => el('button', { type: 'button', class: 'link', title: p.name || null, onclick: () => app.showPlace(p) }, `${PLACE_CATEGORIES[p.category].one} ${formatDistance(p.distance)}`)),
+        el('button', { type: 'button', class: 'link', onclick: () => app.openTab('places') }, `All ${chosen.length}`)));
+    };
+    const airfieldText = ({ airfields, waiting: loading }) => (airfields ? `${plural(near(airfields, airfieldRadius()).length, 'airfield')} within ${airfieldRadius() / 1000} km` : loading ? 'loading…' : 'did not load');
+
     const { points } = app.route;
-    const placeData = () => app.sources.places.data;
+    const { team } = app.teamwork;
+    const localOffset = forecast.data?.offset ?? (inFinland(app.center) ? finnishOffset() : -new Date().getTimezoneOffset() * 60000);
     const leaving = tripPlan.card();
-    bodies.glance('', el('div', { class: 'cards' },
-      leaving && plain('plan', 'Trip plan', ...leaving, 'tripplan'),
-      plain('safety', 'Alerts here', ...alertCount(), 'hazards'),
-      card('forecast', 'weather', 'Weather now', () => {
-        const { now } = app.sources.forecast.data;
-        return [formatTemp(now.temp), `wind ${formatWind(now.wind)}`];
-      }),
-      card('forecast', 'weather', `Best for ${ACTIVITIES[app.activity].label.toLowerCase()}`, () => {
-        const hours = allHours();
-        const best = bestText(hours.slice(0, 24), hours);
-        return best ? [best, 'next 24 hours'] : ['No good time', 'in the next 24 hours'];
-      }),
-      card('cameras', 'roads', 'Road cameras', () => {
-        const list = near(app.sources.cameras.data);
-        return [list.length, list[0] ? `nearest ${formatDistance(list[0].distance)}` : 'in this area'];
-      }, 'cameras'),
-      card('traffic', 'roads', 'Traffic notices', () => [near(app.sources.traffic.data).length, 'in this area'], 'traffic'),
-      card('places', 'places', 'Places', () => [near(placeData().places).filter((p) => app.categories.has(p.category)).length, 'of the chosen types']),
-      card('places', 'drone', 'Airfields', () => (placeData().airfields ? [near(placeData().airfields, airfieldRadius()).length, `within ${airfieldRadius() / 1000} km`] : placeData().waiting ? ['…', 'loading'] : ['–', 'did not load'])),
-      plain('safety', 'Help nearby', '112', 'hospitals, defibrillators', 'rescue'),
-      plain('news', 'News and media', 'Open', 'news, pictures, radio'),
-      plain('plan', 'Route', points.length > 1 ? formatDistance(routeLength(points)) : 'None', points.length > 1 ? app.route.name || 'drawn on the map' : 'draw one or open a GPX', 'route'),
-      plain('plan', 'Notes', app.allNotes().length, 'on the map', 'notes'),
-      plain('team', 'Team', app.teamwork.team ? 1 + [...app.teamwork.team.people.values()].filter((p) => p.online).length : 'Solo', app.teamwork.team ? 'people here' : 'start or join a team')));
+    const notesHere = app.allNotes().length;
+    const link = (text, tab, section) => el('button', { type: 'button', class: 'chip', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, text);
+    bodies.glance('',
+      el('div', { class: 'brief' },
+        leaving && line('Trip plan', leaving.join(', '), 'plan', 'tripplan'),
+        line('Alerts', el('span', {}, ...alertText()), 'safety', 'hazards'),
+        from(forecast, 'Now', weatherText, 'weather', 'conditions'),
+        from(forecast, label, goodText, 'weather', 'outlook'),
+        // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
+        line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
+        observations.state === 'ready' && from(observations, 'Snow', snowText, 'weather', 'measured'),
+        (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),
+        isFlying && from(found, 'Airfields', airfieldText, 'drone', 'drone'),
+        nearest(),
+        [roads, notices].some((source) => source.state === 'error') ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(roads, 'Roads', roadText, 'roads')),
+      el('div', { class: 'chips' },
+        link(points.length > 1 ? `Route, ${formatDistance(routeLength(points))}` : 'Draw a route', 'plan', 'route'),
+        link(notesHere ? plural(notesHere, 'note') : 'Notes', 'plan', 'notes'),
+        link(team ? `Team, ${1 + [...team.people.values()].filter((p) => p.online).length} here` : 'Team', 'team'),
+        link('Help nearby', 'safety', 'rescue'), link('News, pictures and radio', 'news')));
   }
 
   function notes() {
@@ -249,7 +290,7 @@ export function createPanel(app) {
 
   function data() {
     const file = el('input', { type: 'file', accept: '.json', hidden: true, onchange: () => file.files[0] && app.importData(file.files[0]) });
-    bodies.data('', hint('Saved areas, notes, your route and recorded tracks are kept in this browser only. Export them to have a backup or to move them to another device.'),
+    bodies.data('', hint('Saved areas, notes, your route and tracks are only in this browser. Export them as a backup, or for another device.'),
       el('div', { class: 'actions' }, file, button('Export', () => app.exportData()), button('Import', () => file.click())));
   }
 
@@ -260,12 +301,12 @@ export function createPanel(app) {
     const covered = packAt(app.center);
     const reach = Math.min(app.radius, PACK_REACH) / 1000;
     return bodies.offline(list.length ? `${list.length} saved` : '',
-      hint(`Saves a map with paths, water, forests, buildings and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation, height curves and searching for places there then work without a connection too. To save only what lies along a route, choose “Save for offline use” under Route on the Plan tab.`),
+      hint(`Saves the map, paths, places and heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most at once)' : ''}, so that routes and place search work there without a connection. For a route only, see Route on the Plan tab.`),
       savingBox, list.length > 0 && el('ul', { class: 'rows' }, list.map((pack) => el('li', { class: 'split' },
         linkButton(pack.name, () => app.openPack(pack)),
         el('span', { class: 'dim' }, `${pack.reach / 1000} km${pack.line ? ' around the route' : ''}, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}${pack.look === LOOK ? '' : '. Save it again to add forests and buildings to its map'}`),
         button('Delete', () => app.removePack(pack), { 'aria-label': `Delete the saved area ${pack.name}` })))),
-      hint(`Other maps you have looked at (${plural(tiles, 'picture')}) and the latest weather and traffic also stay here for a while. Add this page to your home screen to open it like an app; browsers are then less likely to delete what it has saved. `,
+      hint(`Maps you have looked at (${plural(tiles, 'picture')}) and the latest data also stay for a while. On your home screen, this page opens like an app and is less likely to lose what it saved. `,
         tiles > 0 && button('Delete what I have viewed', () => app.clearStored())),
       saving(covered));
   }
@@ -650,7 +691,7 @@ export function createPanel(app) {
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
   /** Which sections show which source. */
   const uses = {
-    forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
+    forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
     places: ['glance', 'places', 'drone', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'], ...more.uses,
   };
   for (const [source, names] of Object.entries(safety.uses)) uses[source] = [...(uses[source] || []), ...names];

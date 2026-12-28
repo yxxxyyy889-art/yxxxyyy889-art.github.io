@@ -138,10 +138,10 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 .link { padding: 0; background: none; border: 0; color: var(--link); text-align: left; text-decoration: underline; }
 .link:hover { color: var(--link-hover); }
 
-.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.card { display: grid; align-content: start; gap: 2px; padding: 8px 10px; background: rgba(255, 255, 255, 0.018); border: 1px solid var(--border-inner); text-align: left; }
-.card:hover { border-color: var(--link); }
-.card b { font-size: 15px; }
+.brief { margin-bottom: 10px; border-top: 1px solid var(--border-inner); }
+.brief-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: baseline; width: 100%; padding: 8px 2px; background: none; border: 0; border-bottom: 1px solid var(--border-inner); color: var(--text); font: inherit; text-align: left; }
+button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
+.brief-links { display: flex; flex-wrap: wrap; gap: 3px 14px; }
 
 .inline { display: flex; gap: 6px; margin-bottom: 6px; }
 .inline input { flex: 1; min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; }
