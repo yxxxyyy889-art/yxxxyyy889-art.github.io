@@ -16,6 +16,7 @@ import { LAYOUT, NEED_ROUTE, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
+import { createPinKeys } from './pins.js';
 import { deletePack, packAt, packs, savePack } from './packs.js';
 import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
@@ -92,6 +93,8 @@ const ON_DEMAND = {
 // Read before the first saveState(), which rewrites the address.
 const shared = readShare(location.hash);
 const invitedTo = secretFrom(location.hash);
+// Stays open over reloads. Somebody who follows a link came to see what is in it.
+if (!location.hash && !store.get('state', null) && !store.get('welcome', null)) store.set('welcome', 'open');
 const savedZones = store.get('zones', null);
 function storedRoute() {
   const { points = [], name = null, stops } = store.get('route', null) || {};
@@ -115,6 +118,11 @@ const app = {
   placeName: null,
   follow: store.get('follow', true),
   route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
+  endWelcome() {
+    store.set('welcome', 'done');
+    panel.welcome(false);
+  },
+  locate: () => $('locate').click(),
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
@@ -247,6 +255,8 @@ function saveState() {
 
 // --- Map ----------------------------------------------------------------------------------------
 
+// Going to a pin by keyboard must not move the map under it.
+L.Marker.mergeOptions({ autoPanOnFocus: false });
 const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
 // The scale stacks above the credits, which can be several lines high on a phone.
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
@@ -463,6 +473,7 @@ function setArea(center, radius = app.radius, name = null) {
   $('area-point').textContent = `${center.lat.toFixed(4)}, ${center.lon.toFixed(4)}`;
   area.set(app.center, radius);
   area.fit();
+  offerSpot();
   saveState();
   // Drop the old area's places so they are never shown for the new one.
   app.sources.places.data = null;
@@ -846,6 +857,7 @@ const follower = createFollower({
     route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: ACTIVITIES[app.activity].speed || DEFAULT_SPEED }),
     next: (at) => panel.placesOnRoute().find((item) => item.at > at + 30) || null,
     changed(on) {
+      offerSpot();
       document.body.classList.toggle('following', on);
       if (on) {
         measure.set(false);
@@ -1004,6 +1016,7 @@ const measure = createMeasure({
   fetchHeights: fetchElevations,
   changed(on) {
     map.closePopup();
+    offerSpot();
     $('measure').setAttribute('aria-pressed', String(on));
     if (on) {
       app.route.drawing = false;
@@ -1014,10 +1027,17 @@ const measure = createMeasure({
   },
 });
 
+/** After moving the map well away from the area: a button for researching what is in view instead. */
+function offerSpot() {
+  const middle = map.getCenter().wrap();
+  $('look-here').hidden = map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active;
+}
+
 function setDrawing(on) {
   if (on) measure.set(false);
   app.route.drawing = on;
   map.closePopup();
+  offerSpot();
   if (on) showMapOnPhone();
   drawRoute();
 }
@@ -1358,6 +1378,15 @@ function buildControls() {
       { timeout: 15000 },
     );
   });
+  $('look-here').addEventListener('click', () => {
+    const { lat, lng } = map.getCenter().wrap();
+    setArea({ lat, lon: lng });
+  });
+  $('skip').addEventListener('click', (event) => {
+    event.preventDefault();
+    setPanel(true);
+    $('panel').querySelector('[role="tab"][aria-selected="true"]').focus();
+  });
   $('share').addEventListener('click', openShare);
 
   const results = $('results');
@@ -1371,7 +1400,8 @@ function buildControls() {
   /** While somebody types: the page's own features, and the places they went to before when the box is empty. */
   const suggest = () => {
     const query = $('query').value.trim();
-    if (!query) return results.replaceChildren(...store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place))));
+    const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
+    if (!query) return results.replaceChildren(...(been.length ? been : [el('p', {}, 'A place, coordinates, or something this page does: “radar”, “departures”, “round trip”.')]));
     const found = parseCoordinates(query) ? [] : findFeatures(query, features());
     const run = (item) => { results.replaceChildren(); $('query').value = ''; item.run(); };
     return results.replaceChildren(...found.map((item) => line(item.label, item.where, () => run(item))), ...(found.length ? [line(`Search places for “${query}”`, null, () => $('search').requestSubmit())] : []));
@@ -1442,6 +1472,9 @@ teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
 Object.keys(NATIONAL).forEach((key) => load(key));
 setArea(app.center, app.radius, shared.name);
+panel.welcome(store.get('welcome', null) === 'open');
+createPinKeys(map);
+map.on('moveend', offerSpot);
 if (shared.view) map.fitBounds(shared.view, { animate: false });
 if (shared.route.length) {
   const own = app.route.points.length > 1;

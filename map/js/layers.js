@@ -64,9 +64,10 @@ const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el
 const link = (href, text) => safeUrl(href) && el('a', { href: safeUrl(href), target: '_blank', rel: 'noopener' }, text);
 const popup = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
 
+const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', event: 'events', street: 'street photos' };
 const cluster = (kind) => L.markerClusterGroup({
   maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
-  iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount()), iconSize: [30, 30] }),
+  iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
 });
 
 export function createCameraLayer(onOpen) {
@@ -100,9 +101,11 @@ export function createTrafficLayer() {
 export function createLabelLayer(map, kind = '', spacing = 46) {
   const group = L.layerGroup();
   let items = [];
+  let shown = new Map(); // item -> marker. Those that stay are left alone, or their open popup would close.
   const draw = () => {
     if (!map.hasLayer(group)) return;
-    group.clearLayers();
+    const before = shown;
+    shown = new Map();
     const bounds = map.getBounds().pad(0.1);
     const placed = [];
     for (const item of items) {
@@ -110,9 +113,12 @@ export function createLabelLayer(map, kind = '', spacing = 46) {
       const point = map.latLngToLayerPoint(item);
       if (placed.some((other) => Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing / 2)) continue;
       placed.push(point);
+      if (before.has(item)) { shown.set(item, before.get(item)); continue; }
       const icon = L.divIcon({ className: `value-label ${kind}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
-      group.addLayer(L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup));
+      shown.set(item, L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup));
     }
+    before.forEach((marker, item) => { if (!shown.has(item)) group.removeLayer(marker); });
+    shown.forEach((marker) => group.addLayer(marker));
   };
   map.on('moveend', draw);
   group.on('add', draw);

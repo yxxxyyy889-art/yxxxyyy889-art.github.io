@@ -16,6 +16,7 @@
 </head>
 
 <body>
+  <a class="skip" href="#panel" id="skip">Skip to the area's details</a>
   <header class="toolbar">
     <a class="bar-btn" href="../">Home</a>
     <h1>Area Research Map</h1>
@@ -32,7 +33,8 @@
   <header id="report-head" class="report-head"></header>
   <main>
     <div class="map-wrap">
-      <div id="map" aria-label="Map"></div>
+      <div id="map" role="region" aria-label="Map" aria-describedby="map-keys"></div>
+      <p id="map-keys" class="unseen">Arrow keys move the map, plus and minus zoom. Tab goes to the pins on it. There, arrow keys go from pin to pin and Enter opens one.</p>
       <div class="map-tools">
         <button type="button" id="layers" aria-expanded="false" aria-controls="layer-menu">Layers</button>
         <button type="button" id="draw" aria-pressed="false">Draw route</button>
@@ -51,6 +53,7 @@
         <label class="metric">Weather stations show <select id="metric"></select></label>
       </div>
       <div class="map-bars">
+        <button type="button" class="btn main" id="look-here" hidden>Research here</button>
         <div id="steep-legend" class="map-bar" hidden></div>
         <div id="curves-legend" class="map-bar" hidden></div>
         <div id="rain-legend" class="map-bar" hidden></div>
@@ -75,7 +78,7 @@
       <div id="notice" class="notice" role="status"></div>
     </div>
 
-    <aside id="panel" aria-label="Area details">
+    <aside id="panel" aria-label="Area details" tabindex="-1">
       <div class="area-form">
         <label>Activity <select id="activity"></select></label>
         <label>Radius <select id="radius"></select></label>
@@ -91,6 +94,7 @@
         <button type="button" role="tab" id="tab-team" data-tab="team" aria-controls="view-team" aria-selected="false" tabindex="-1">Team<span id="unread" class="unread" hidden></span></button>
       </div>
       <div id="view-area" class="view" role="tabpanel" aria-labelledby="tab-area">
+        <div id="welcome" class="welcome" hidden></div>
         <p class="hint">Centre: <span id="area-point"></span>. Click the map or drag the centre to move it.</p>
         <div id="sections-area"></div>
       </div>

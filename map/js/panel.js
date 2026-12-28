@@ -295,6 +295,16 @@ export function createPanel(app) {
     ];
   }
 
+  /** For somebody who opens the page for the first time, until they choose an area or close it. */
+  function welcome(open) {
+    const box = document.getElementById('welcome');
+    box.hidden = !open;
+    if (!open) return box.replaceChildren();
+    const done = (text, run, props) => button(text, () => { app.endWelcome(); run?.(); }, props);
+    return box.replaceChildren(el('h2', {}, 'Everything about one area, on one map'),
+      el('p', {}, 'Choose a place and what you want to do there. You get the weather and the best time to go, road cameras, places, routes, news and more. Shown now: Nuuksio near Helsinki.'),
+      el('div', { class: 'actions' }, done('Use my location', () => app.locate(), { class: 'btn main' }), done('Find a place', () => document.getElementById('query').focus()), done('Look around here')));
+  }
   function about() {
     bodies.about('', el('p', {}, 'A free hobby project with open source code (MIT licence). Data comes from many open services, so check anything important at its source.'),
       el('p', { class: 'links' }, outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io/issues', 'Contact, questions and problems'), outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io', 'Source code')));
@@ -621,7 +631,7 @@ export function createPanel(app) {
     unfold: (key) => fold(key, false),
     /** For the printed report. */
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
-    placesOnRoute,
+    placesOnRoute, welcome,
     /** How much of a tab's top the links cover. */
     covered: (tab) => jumps[tab]?.offsetHeight || 0,
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),

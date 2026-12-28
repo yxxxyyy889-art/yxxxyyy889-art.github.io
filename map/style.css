@@ -389,3 +389,16 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .loop-line { cursor: pointer; }
 .loop.picked { box-shadow: -3px 0 0 var(--link); }
 .loop-length { display: flex; align-items: center; gap: 6px; }
+
+/* For screen readers, and what appears only for the keyboard. */
+.unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; z-index: 2000; top: 4px; left: 4px; padding: 8px 12px; background: var(--box-bg); border: 1px solid var(--link); }
+.skip:not(:focus) { transform: translateY(-60px); }
+.leaflet-marker-icon:focus-visible { z-index: 9999 !important; outline: 3px solid #fff; outline-offset: 1px; box-shadow: 0 0 0 7px #1f5fc4; }
+.leaflet-popup-content:focus { outline: none; }
+#look-here { pointer-events: auto; padding: 9px 16px; }
+
+/* The first visit. */
+.welcome { margin-bottom: 12px; padding: 12px; border: 1px solid var(--link); background: var(--box-bg); }
+.welcome h2 { margin: 0 0 6px; font-size: 15px; }
+.welcome p { margin: 0 0 10px; }
