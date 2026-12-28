@@ -1334,7 +1334,7 @@ function thingsAround() {
   const { places: found, rescue: help, cameras: roads } = app.sources;
   const of = (kind, items, more) => (items || []).map((item) => ({ kind, lat: item.lat, lon: item.lon, id: `${kind}|${item.id}`, ...more(item) }));
   return [
-    ...of('place', found.data?.places.filter((place) => app.categories.has(place.category)), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].label, note: place.name && PLACE_CATEGORIES[place.category].label })),
+    ...of('place', found.data?.places.filter((place) => app.categories.has(place.category)), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
     ...of('rescue', help.data?.points, (r) => ({ name: r.name || r.what, note: r.name !== r.what && r.what })),
     ...of('camera', roads.data, (camera) => ({ name: camera.name, note: 'Road camera' })),
     ...of('note', app.allNotes(), (note) => ({ name: note.text?.slice(0, 40) || NOTE_KINDS[note.kind].label, note: NOTE_KINDS[note.kind].label })),
@@ -2107,6 +2107,10 @@ if (app.linkNotes.length) {
 app.teamwork.resume();
 startOffline((text) => setNotice('offline', text));
 
+// A picture that its server does not give leaves words instead of an empty frame.
+document.addEventListener('error', ({ target }) => {
+  if (target instanceof HTMLImageElement && target.closest('.thumb, .popup')) target.replaceWith(el('span', { class: 'no-picture' }, 'No picture'));
+}, true);
 window.addEventListener('hashchange', () => location.reload());
 // Leaving frees the team's meeting point at once, so that somebody else can host.
 window.addEventListener('pagehide', () => app.teamwork.closing());

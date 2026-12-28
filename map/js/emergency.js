@@ -2,7 +2,7 @@
 import { EMERGENCY_NUMBERS } from './config.js';
 import { watchPosition } from './position.js';
 import { coordinates } from './report.js';
-import { RESCUE_KINDS, addressAt, degreesMinutes, helpMessage } from './safety.js';
+import { RESCUE_KINDS, addressAt, degreesMinutes, helpMessage, nearestHelp } from './safety.js';
 import { direction, distance, el, formatClock, formatDistance, inFinland } from './util.js';
 
 const outside = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
@@ -45,8 +45,8 @@ export function createEmergency(hooks) {
     const { center, radius } = hooks.area();
     const inside = distance(center, point) <= radius;
     const list = !inside ? [] : ['aed', 'urgent', 'point'].flatMap((kind) => {
-      const [first] = hooks.rescue().filter((r) => r.kind === kind).map((r) => ({ ...r, away: distance(point, r) })).sort((a, b) => a.away - b.away);
-      return first ? [first] : [];
+      const { list: sorted, first } = nearestHelp(hooks.rescue().filter((r) => r.kind === kind).map((r) => ({ ...r, away: distance(point, r) })).sort((a, b) => a.away - b.away));
+      return sorted.slice(0, first);
     });
     nearest.replaceChildren(...(list.length ? [
       el('h3', {}, 'Nearest on the map'),

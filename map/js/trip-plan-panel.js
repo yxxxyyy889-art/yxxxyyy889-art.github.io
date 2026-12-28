@@ -56,8 +56,8 @@ export function createTripPlan(app, bodies, { hint, button, companions }, { link
     hint('The message ends with a link that opens the route and these instructions. The link holds everything written here, so send it only to people you trust.'),
     el('div', { class: 'actions' }, send, copy, cancel));
 
-  const aside = el('details', { class: 'more-plan' }, el('summary', {}, 'To somebody at home: a trip plan'), form);
-  const along = el('details', { class: 'more-plan' }, el('summary', {}, 'To those coming along: a summary, or a report to print'), companions);
+  const aside = el('details', { class: 'fold-out' }, el('summary', {}, 'To somebody at home: a trip plan'), form);
+  const along = el('details', { class: 'fold-out' }, el('summary', {}, 'To those coming along: a summary, or a report to print'), companions);
   let cards = false;
 
   /** Times that the user has not chosen follow the route. */

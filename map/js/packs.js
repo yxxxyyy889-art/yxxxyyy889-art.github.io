@@ -190,7 +190,7 @@ export function searchContent({ names, water, places, lipas }, query) {
   const wanted = plain(query).trim();
   const all = [
     ...names, ...water.filter(({ name }) => name).map(({ name, box }) => ({ name, kind: 'water', lat: (box.north + box.south) / 2, lon: (box.west + box.east) / 2 })),
-    ...[...(places?.places || []), ...(lipas || [])].filter(({ name }) => name).map((place) => ({ ...place, kind: PLACE_CATEGORIES[place.category]?.label.toLowerCase() })),
+    ...[...(places?.places || []), ...(lipas || [])].filter(({ name }) => name).map((place) => ({ ...place, kind: PLACE_CATEGORIES[place.category]?.one.toLowerCase() })),
   ];
   const rank = (name) => { const text = plain(name); return text === wanted ? 0 : text.startsWith(wanted) ? 1 : text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(wanted)) ? 2 : text.includes(wanted) ? 3 : 9; };
   return wanted.length < 2 ? [] : all.map((one) => ({ lat: one.lat, lon: one.lon, title: one.name, name: [one.name, one.kind].filter(Boolean).join(', '), rank: rank(one.name) })).filter((one) => one.rank < 9).sort((a, b) => a.rank - b.rank);

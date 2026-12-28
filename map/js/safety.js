@@ -49,12 +49,22 @@ export function normalizeRescue(rows) {
     if (!kind || !validPoint(lat, lon) || seen.has(id)) return [];
     seen.add(id);
     const what = kind === 'aed' ? 'Defibrillator' : sentence(tags.emergency === 'yes' || tags.emergency === 'no' || !tags.emergency ? tags.amenity || RESCUE_KINDS[kind].one : tags.emergency);
+    const closed = ['private', 'no', 'customers'].includes(tags.access);
     const about = [
       tags['defibrillator:location'] || tags.description, tags.ref && kind === 'point' && `number ${tags.ref}`,
-      tags.indoor === 'yes' && 'indoors', ['private', 'no', 'customers'].includes(tags.access) && 'not open to everybody',
+      tags.indoor === 'yes' && 'indoors', closed && 'not open to everybody',
     ].filter(Boolean).map(text).join(', ');
-    return [{ id, lat, lon, kind, what, name: text(tags['name:en'] || tags['name:fi'] || tags.name), about, hours: text(tags.opening_hours), phone: text(tags.phone || tags['contact:phone']), website: safeUrl(tags.website), url: `https://www.openstreetmap.org/${id}` }];
+    return [{ id, lat, lon, kind, what, name: text(tags['name:en'] || tags['name:fi'] || tags.name), about, ...(closed && { closed }), hours: text(tags.opening_hours), phone: text(tags.phone || tags['contact:phone']), website: safeUrl(tags.website), url: `https://www.openstreetmap.org/${id}` }];
   });
+}
+
+/**
+ * Points sorted by distance, with what to show first: the nearest, and when that is not open to everybody, also the
+ * nearest one that is. Returns {list, first: how many}.
+ */
+export function nearestHelp(points) {
+  const open = points.findIndex((point) => !point.closed);
+  return open > 0 ? { list: [points[0], points[open], ...points.filter((_, i) => i > 0 && i !== open)], first: 2 } : { list: points, first: 1 };
 }
 
 /** {points, saved?: ms} From two servers in turn, then from what this browser has kept. */

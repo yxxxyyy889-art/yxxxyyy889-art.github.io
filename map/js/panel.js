@@ -2,7 +2,7 @@
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
-import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { createJourneySections } from './journey-panel.js';
@@ -17,10 +17,10 @@ import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
-import { distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
-const SHORT = 6; // rows until somebody asks for all
+const SHORT = 4; // rows until somebody asks for all
 const LONGEST = 100;
 const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
@@ -121,7 +121,7 @@ export function createPanel(app) {
       if (all) button?.scrollIntoView({ block: 'nearest' });
     };
     return [
-      el(kind === 'rows' ? 'ul' : 'div', { class: kind }, shown),
+      shown.length > 0 && el(kind === 'rows' ? 'ul' : 'div', { class: kind }, shown),
       items.length > limit + 1 && el('button', { type: 'button', class: 'link show-all', 'data-list': id, 'aria-expanded': String(all), onclick: turn }, all ? 'Show fewer' : `Show ${items.length > LONGEST ? `the first ${LONGEST} of ${items.length}` : `all ${items.length}`}`),
     ];
   }
@@ -347,14 +347,13 @@ export function createPanel(app) {
       sun();
       summary();
     };
+    const facts = (day) => [
+      el('span', {}, `${day.min?.toFixed(0) ?? '–'}…${day.max?.toFixed(0) ?? '–'} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
+      el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : 'fit-2' }, `${day.good} good h`)];
     return bodies.outlook('', el('div', { class: 'days' },
-      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours')),
+      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
       days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pick(day.date) },
-        el('b', {}, dayName(day.date, hours)),
-        el('span', {}, `${day.min?.toFixed(0) ?? '–'}…${day.max?.toFixed(0) ?? '–'} °C`),
-        el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
-        el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`),
-        el('span', { class: day.good ? 'fit-0' : 'fit-2' }, `${day.good} good h`)))));
+        el('b', {}, dayName(day.date, hours)), facts(day)))));
   }
 
   function conditions() {
@@ -408,9 +407,9 @@ export function createPanel(app) {
     return bodies.measured(String(inside.length), waiting,
       !shown.length && hint('No weather station within 100 km. These cover Finland only.'),
       shown.length > 0 && !inside.length && hint('None inside the area. The nearest one is:'),
-      el('ul', { class: 'rows' }, shown.slice(0, 12).map((s) => row(linkButton(s.name, () => app.focus(s)),
+      shortList('measured', shown, (s) => row(linkButton(s.name, () => app.focus(s)),
         el('span', {}, [`air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `road ${formatTemp(s.road)}`, Number.isFinite(s.wind) && `wind ${formatWind(s.wind)}`, Number.isFinite(s.snow) && `snow ${s.snow.toFixed(0)} cm`].filter(Boolean).join(', ')),
-        `${s.fmi ? 'Weather station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`))));
+        `${s.fmi ? 'Weather station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`)));
   }
 
   // --- Roads ---
@@ -455,8 +454,8 @@ export function createPanel(app) {
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       chosen.length
-        ? shortList('places', chosen, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].label, () => app.showPlace(p)),
-          `${p.name ? `${PLACE_CATEGORIES[p.category].label}, ` : ''}${formatDistance(p.distance)}`), { limit: 15 })
+        ? shortList('places', chosen, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
+          `${p.name ? `${PLACE_CATEGORIES[p.category].one}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`), { limit: 8 })
         : hint('Nothing mapped here for the chosen types.'));
   }
 
@@ -558,7 +557,7 @@ export function createPanel(app) {
     const all = app.sources.places.data?.places;
     const kinds = [...app.categories].join();
     if (onRoute.points !== points || onRoute.all !== all || onRoute.kinds !== kinds) {
-      const items = (all || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, name: p.name || PLACE_CATEGORIES[p.category].label }));
+      const items = (all || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, name: p.name || PLACE_CATEGORIES[p.category].one }));
       onRoute = { points, all, kinds, found: points.length > 1 ? alongRoute(points, items, ROUTE_REACH) : [] };
     }
     return onRoute.found;
@@ -590,7 +589,7 @@ export function createPanel(app) {
     const { points } = app.route;
     if (points.length < 2) return bodies.along('', hint('Draw or import a route to see the places and cameras on the way.'));
     const items = [
-      ...(app.sources.places.data?.places || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, label: PLACE_CATEGORIES[p.category].label, open: () => app.showPlace(p) })),
+      ...(app.sources.places.data?.places || []).filter((p) => app.categories.has(p.category)).map((p) => ({ ...p, label: PLACE_CATEGORIES[p.category].one, open: () => app.showPlace(p) })),
       ...(app.sources.cameras.data || []).map((c) => ({ ...c, label: 'Road camera', open: () => app.openCamera(c) })),
     ];
     const found = alongRoute(points, items, ROUTE_REACH);

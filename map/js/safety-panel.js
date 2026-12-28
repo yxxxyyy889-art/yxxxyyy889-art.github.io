@@ -4,9 +4,9 @@ import { LEVELS, SORTS, dayLevels, sortAlerts } from './alerts.js';
 import { alertCard, cannotRead } from './alert-list.js';
 import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
-import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, seesLightning } from './safety.js';
+import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } from './safety.js';
 import { TOPICS, securityLinks } from './security.js';
-import { direction, distance, el, formatAgo, formatDay, formatDistance, formatTime, inFinland, store } from './util.js';
+import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store } from './util.js';
 
 const NEAR_RADIATION = 100000;
 
@@ -14,7 +14,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   const onMap = (layer) => button(app.layers.has(layer) ? 'Hide from the map' : 'Show on the map', () => app.toggleLayer(layer), { 'aria-pressed': String(app.layers.has(layer)) });
 
   function emergency() {
-    bodies.emergency('', el('button', { type: 'button', class: 'call', onclick: () => app.openEmergency() }, 'Emergency: call 112, find where you are'), numberList(app.center));
+    bodies.emergency('', el('button', { type: 'button', class: 'call', onclick: () => app.openEmergency() }, 'Emergency: call 112, find where you are'),
+      inFinland(app.center) ? el('details', { class: 'fold-out' }, el('summary', {}, 'Other numbers: medical help 116 117, poisons, sea, roads'), numberList(app.center).slice(1)) : numberList(app.center));
   }
 
   /** Everything that matters now, the most serious first, however it was found out. */
@@ -84,8 +85,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     bodies.rescue(String(inside.length),
       saved && hint(`The servers did not answer. This is what was saved ${formatDay(saved)}.`),
       inside.length > 0 && el('div', { class: 'actions' }, onMap('rescue')),
-      groups.flatMap(([kind, label, list]) => [el('h3', {}, `${label} (${list.length})`), ...shortList('rescue', list, (r) => row(linkButton(r.name || r.what, () => app.showMoving('rescue', r)),
-        [`${formatDistance(r.distance)} ${direction(app.center, r)}`, r.name && r.name !== r.what && r.what.toLowerCase(), r.about, r.hours].filter(Boolean).join(', ')), { limit: 2, id: `rescue-${kind}` })]),
+      groups.flatMap(([kind, label, sorted]) => { const { list, first } = nearestHelp(sorted); const [rows, more] = shortList('rescue', list, (r) => row(linkButton(r.name || r.what, () => app.showMoving('rescue', r)),
+        [`${formatDistance(r.distance)} ${direction(app.center, r)}`, r.name && r.name !== r.what && r.what.toLowerCase(), r.about, r.hours].filter(Boolean).join(', ')), { limit: first, id: `rescue-${kind}` }); return [el('div', { class: 'heading-row' }, el('h3', {}, label), more), rows]; }),
       !inside.length && hint('OpenStreetMap has no rescue or health points in this area. Try a larger radius.'),
       hint('Distances are from the centre of the area. The data is from OpenStreetMap: many defibrillators are missing, and some are behind locked doors.'));
   }
@@ -115,8 +116,10 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     if (!first) return bodies.radiation('', hint('No radiation station within 100 km.'));
     const all = [first, ...rest];
     const level = all.some((s) => s.dose >= DOSE.shelter) ? 'dangerous' : all.some((s) => s.dose >= DOSE.avoid) ? 'high' : all.every((s) => s.dose <= DOSE.usual[1]) ? 'usual' : 'higher than usual';
+    const usual = level === 'usual';
     return bodies.radiation(level,
-      el('ul', { class: 'rows' }, all.map((s) => row(linkButton(s.name, () => app.focus(s)), el('span', {}, `${s.dose.toFixed(2)} µSv/h`), `${formatDistance(s.distance)}, ${formatTime(s.time)}`))),
+      usual && el('p', {}, `${first.dose.toFixed(2)} µSv/h in ${first.name}, ${formatDistance(first.distance)} away, at ${formatClock(first.time)}. That is usual.`),
+      shortList('radiation', all, (s) => row(linkButton(s.name, () => app.focus(s)), el('span', {}, `${s.dose.toFixed(2)} µSv/h`), `${formatDistance(s.distance)}, ${formatTime(s.time)}`), { limit: usual ? 0 : 3 }),
       el('div', { class: 'actions' }, onMap('radiation')),
       hint(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual. Rain and snow can lift it for a while. A station reports itself at ${DOSE.alarm}, which is not dangerous. Staying indoors is advised from ${DOSE.avoid} and needed from ${DOSE.shelter}. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
   }

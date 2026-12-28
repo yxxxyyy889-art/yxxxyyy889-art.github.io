@@ -121,6 +121,8 @@ h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; border-bot
 .btn.main { border-color: var(--link); }
 .count { color: var(--text-muted); font-weight: 400; }
 h3 { margin: 10px 0 4px; font-size: 12px; }
+.heading-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.heading-row .show-all { flex: none; margin: 0; }
 
 .btn { padding: 4px 10px; background: var(--btn-grad); border: 1px solid var(--border); color: var(--text); font-size: 12px; }
 .btn:hover { background: var(--btn-grad-hover); }
@@ -175,6 +177,7 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 .thumbs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
 .thumb { color: var(--text); text-decoration: none; display: grid; align-content: start; gap: 2px; padding: 4px; background: var(--field-bg); border: 1px solid var(--border-inner); font-size: 11px; text-align: left; }
 .thumb:hover { border-color: var(--link); }
+.no-picture { display: grid; place-items: center; aspect-ratio: 16 / 9; background: #20242d; color: var(--text-muted); font-size: 11px; }
 .thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #20242d; }
 
 fieldset { margin: 0 0 8px; padding: 6px 10px 8px; border: 1px solid var(--border-inner); }
@@ -613,10 +616,10 @@ body:not(.has-trip, .following) .go-stop { display: none; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
 .field select { min-width: 0; width: 100%; }
 .field input[type="datetime-local"] { color-scheme: dark; }
-.more-plan { border-top: 1px solid var(--border-inner); }
-.more-plan > summary { padding: 9px 0; cursor: pointer; }
-.more-plan > summary:hover { color: var(--link); }
-.more-plan[open] { padding-bottom: 6px; }
+.fold-out { border-top: 1px solid var(--border-inner); }
+.fold-out > summary { padding: 9px 0; cursor: pointer; }
+.fold-out > summary:hover { color: var(--link); }
+.fold-out[open] { padding-bottom: 6px; }
 .plan-card { margin-bottom: 10px; padding: 10px 12px; background: rgba(255, 255, 255, 0.018); border: 1px solid var(--border); border-left: 4px solid var(--link); }
 .plan-card.plan-late { border-left-color: #facc15; }
 .plan-card.plan-call { border-left-color: #e05a50; }

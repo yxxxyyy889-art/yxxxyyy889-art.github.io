@@ -33,7 +33,7 @@ export function assessHour(hour, limits) {
   }
   if (limits.rain != null && has('rain', 'rain')) {
     if (hour.rain > limits.rain) flag(2, `${hour.rain.toFixed(1)} mm/h rain or snow`);
-    else if (hour.rainChance > 50) flag(1, `${hour.rainChance} % chance of rain or snow`);
+    else if (hour.rainChance > 50) flag(1, `rain ${hour.rainChance} %`);
   }
   if (limits.visibility != null && has('visibility', 'visibility') && hour.visibility < limits.visibility) {
     flag(2, `visibility ${(hour.visibility / 1000).toFixed(1)} km`);
@@ -86,21 +86,21 @@ export function bestWindow(levels) {
 }
 
 /** One entry per calendar day: extremes, rain total and how many hours suit the activity. */
-export function summarizeDays(hours, limits) {
+/** The extremes of some hours, and how many of them suit the activity. */
+export function summarizeHours(list, limits) {
   const range = (list, key, pick) => {
     const values = list.map((hour) => hour[key]).filter(Number.isFinite);
     return values.length ? pick(...values) : null;
   };
-  return Object.entries(Object.groupBy(hours, (hour) => hour.time.slice(0, 10))).map(([date, list]) => ({
-    date,
-    hours: list,
+  return {
     min: range(list, 'temp', Math.min),
     max: range(list, 'temp', Math.max),
     wind: range(list, 'wind', Math.max),
     rain: list.some((hour) => Number.isFinite(hour.rain)) ? list.reduce((sum, hour) => sum + (hour.rain || 0), 0) : null,
     good: list.filter((hour) => assessHour(hour, limits).level === 0).length,
-  }));
+  };
 }
+export const summarizeDays = (hours, limits) => Object.entries(Object.groupBy(hours, (hour) => hour.time.slice(0, 10))).map(([date, list]) => ({ date, hours: list, ...summarizeHours(list, limits) }));
 
 export function describeLimits(limits) {
   const parts = [];

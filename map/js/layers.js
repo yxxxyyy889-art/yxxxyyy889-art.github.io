@@ -366,7 +366,7 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 });
 
 export function placePopup(place) {
-  return popup(place.name || PLACE_CATEGORIES[place.category].label, place.kind || (place.name && PLACE_CATEGORIES[place.category].label),
+  return popup(place.name || PLACE_CATEGORIES[place.category].one, place.kind || (place.name && PLACE_CATEGORIES[place.category].one),
     place.about, place.hours && `Open: ${place.hours}`, link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register'));
 }
 

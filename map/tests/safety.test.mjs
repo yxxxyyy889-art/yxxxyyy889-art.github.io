@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { summarizeDays, summarizeHours } from '../js/conditions.js';
 import { EMERGENCY_NUMBERS } from '../js/config.js';
-import { degreesMinutes, findHazards, helpMessage, normalizeLightning, normalizeQuakes, normalizeRadiation, normalizeRescue, rescueQuery, rescueSql } from '../js/safety.js';
+import { degreesMinutes, findHazards, helpMessage, normalizeLightning, normalizeQuakes, normalizeRadiation, nearestHelp, normalizeRescue, rescueQuery, rescueSql } from '../js/safety.js';
 
 const center = { lat: 60.29, lon: 24.56 };
 
@@ -28,6 +29,7 @@ test('rescue points from either server', () => {
   ]);
   assert.deepEqual(points.map((p) => [p.id, p.kind, p.what]), [['node/1', 'aed', 'Defibrillator'], ['way/2', 'urgent', 'Hospital'], ['node/3', 'health', 'Hospital']]);
   assert.equal(points[0].about, 'Lobby, not open to everybody');
+  assert.deepEqual(points.map((p) => Boolean(p.closed)), [true, false, false]);
   assert.ok(!points[1].website);
   assert.match(rescueSql(center, 1000), /ST_MakeEnvelope\(24\./);
   assert.match(rescueQuery(center, 1000), /around:1000,60\.29000,24\.56000/);
@@ -55,4 +57,20 @@ test('hazards: only what crosses a limit, within the next day', () => {
   assert.equal(found[0].until - found[0].from, 3600000);
   assert.match(found[2].text, /^1 stroke /);
   assert.deepEqual(findHazards({ radiation: [{ ...center, dose: 0.9, name: 'Espoo', time: now - 5 * 86400000 }], center }, now), [], 'an old reading says nothing about now');
+});
+
+test('the nearest help comes first, and one that everybody can reach right after it', () => {
+  const [a, b, c, d] = [{ id: 'a', closed: true }, { id: 'b', closed: true }, { id: 'c' }, { id: 'd' }];
+  const order = (points) => { const { list, first } = nearestHelp(points); return [list.map((p) => p.id).join(''), first]; };
+  assert.deepEqual(order([a, b, c, d]), ['acbd', 2]);
+  assert.deepEqual(order([c, a, d]), ['cad', 1]);
+  assert.deepEqual(order([a, b]), ['ab', 1]);
+  assert.deepEqual(order([]), ['', 1]);
+});
+
+test('a day and the next 24 hours are summed up the same way', () => {
+  const hours = Array.from({ length: 30 }, (_, i) => ({ time: `2026-12-${28 + Math.floor((i + 20) / 24)}T${String((i + 20) % 24).padStart(2, '0')}:00`, temp: i, wind: 2, rain: 0.1 }));
+  const day = summarizeHours(hours.slice(0, 24), {});
+  assert.deepEqual([day.min, day.max, Number(day.rain.toFixed(1)), day.wind], [0, 23, 2.4, 2]);
+  assert.deepEqual(summarizeDays(hours, {}).map(({ date, hours: list, min }) => [date, list.length, min]), [['2026-12-28', 4, 0], ['2026-12-29', 24, 4], ['2026-12-30', 2, 28]]);
 });

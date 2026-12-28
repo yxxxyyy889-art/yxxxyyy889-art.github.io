@@ -25,7 +25,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const inside = near(app.sources.flow.data).sort((a, b) => a.free - b.free);
     const slow = inside.filter((s) => s.free < 80).length;
     return bodies.flow(inside.length ? `${slow} of ${inside.length} slow` : '0',
-      inside.length ? list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.focus(s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), 6)
+      inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.focus(s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
         : hint('No traffic counters in this area. These cover main roads in Finland only.'));
   }
 
@@ -37,9 +37,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const sorted = [...roads].sort((a, b) => worst(b) - worst(a));
     const bad = roads.filter((road) => worst(road) > 0).length;
     return bodies.roadcond(roads.length ? (bad ? `${bad} of ${roads.length} poor` : 'all normal') : '0',
-      roads.length ? list('roadcond', sorted, (road) => row(linkButton(road.name, () => app.showRoad(road)),
+      roads.length ? [!bad && el('p', {}, `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${formatClock(Math.min(...roads.map((road) => new Date(road.steps.at(-1).time).getTime())))}.`), list('roadcond', sorted, (road) => row(linkButton(road.name, () => app.showRoad(road)),
         worst(road) === 0 ? el('span', { class: 'dim' }, dot(CONDITIONS.NORMAL_CONDITION.color), `Normal until ${formatClock(new Date(road.steps.at(-1).time).getTime())}, road ${formatTemp(road.steps[0].road)}, then ${formatTemp(road.steps.at(-1).road)}`)
-        : el('span', { class: 'steps' }, road.steps.map((step) => el('span', { class: 'dim' }, dot(CONDITIONS[step.condition].color), `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())} ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? ` (${step.surface})` : ''}, ${formatTemp(step.road)}`)))), 5)
+        : el('span', { class: 'steps' }, road.steps.map((step) => el('span', { class: 'dim' }, dot(CONDITIONS[step.condition].color), `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())} ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? ` (${step.surface})` : ''}, ${formatTemp(step.road)}`)))), Math.min(5, bad))]
         : hint('No road forecasts in this area. These cover main roads in Finland only.'));
   }
 
@@ -59,7 +59,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const source = el('p', { class: 'hint' }, 'Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     return bodies.departures(coming.length ? `within ${formatDistance(reach)}` : '',
       coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}`, () => app.focus(d)), d.to && `to ${d.to}`,
-        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`)), 6)
+        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`)), 4)
         : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source);
   }
 
@@ -70,9 +70,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const moving = ships.filter((ship) => ship.knots > 0.5);
     return bodies.transit(`${trains.length} trains, ${ships.length} ships`,
       el('h3', {}, 'Trains'), waiting[0] || (trains.length
-        ? list('transit', trains, (t) => row(linkButton(`Train ${t.number}`, () => app.showMoving('trains', t)), `${t.speed} km/h, ${formatDistance(t.distance)}`), 5, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
+        ? list('transit', trains, (t) => row(linkButton(`Train ${t.number}`, () => app.showMoving('trains', t)), `${t.speed} km/h, ${formatDistance(t.distance)}`), 3, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
       el('h3', {}, 'Ships'), waiting[1] || (ships.length
-        ? list('transit', moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 5, 'ships') : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
+        ? list('transit', moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 3, 'ships') : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
   }
 
   function air() {
@@ -105,7 +105,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         spots.some((s) => s.ice) && el('p', { class: 'warning' }, 'One spot per lake, about every ten days. Ice is weaker near currents, shores and bridges, so measure it yourself before you step on it.'),
         show('water', (s) => `surface water ${formatTemp(s.water)}`),
       ],
-      el('h3', {}, 'Water level'), waitLevels || (levels.length ? el('ul', { class: 'rows' }, levels.slice(0, 6).map((l) => row(linkButton(l.name, () => app.focus(l)), el('span', {}, moved(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`))) : hint('No level gauges in this area. These cover Finland only.')),
+      el('h3', {}, 'Water level'), waitLevels || (levels.length ? list('lakes', levels, (l) => row(linkButton(l.name, () => app.focus(l)), el('span', {}, moved(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`), 2, 'levels') : hint('No level gauges in this area. These cover Finland only.')),
       hint('Source: ', outside('https://www.syke.fi/en-US/Open_information', 'Finnish Environment Institute (Syke)'), ', CC BY 4.0.'));
   }
 
@@ -124,7 +124,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.events('', wait);
     const found = app.sources.events.data.filter((e) => (e.end || e.start) > Date.now());
     return bodies.events(String(found.length), found.length > 0 && el('div', { class: 'actions' }, onMap('events')),
-      found.length ? list('events', found, (e) => row(linkButton(e.name, () => app.showMoving('events', e)), [e.start < Date.now() ? `on now, until ${formatClock(e.end)}` : formatTime(e.start), e.place, e.free && 'free'].filter(Boolean).join(', ')), 8) : hint('Nothing listed here in the next days.'),
+      found.length ? list('events', found, (e) => row(linkButton(e.name, () => app.showMoving('events', e)), [e.start < Date.now() ? `on now, until ${formatClock(e.end)}` : formatTime(e.start), e.place, e.free && 'free'].filter(Boolean).join(', ')), 4) : hint('Nothing listed here in the next days.'),
       hint('One-day events from the cities’ shared ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' list (CC BY 4.0).'));
   }
 
@@ -173,7 +173,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       const on = app.player.station?.id === s.id;
       return el('li', { class: 'split' }, s.home ? outside(s.home, s.name) : s.name, el('span', { class: 'dim' }, [s.tags, Number.isFinite(s.distance) && formatDistance(s.distance)].filter(Boolean).join(', ')),
         button(on ? 'Stop' : 'Play', () => app.player.play(on ? null : s), { 'aria-label': `${on ? 'Stop' : 'Play'} ${s.name}` }));
-    }, 6) : hint('No radio stations are listed near here.'), hint('From the open Radio Browser directory. Streaming uses data.'));
+    }, 4) : hint('No radio stations are listed near here.'), hint('From the open Radio Browser directory. Streaming uses data.'));
   }
 
   function images() {
@@ -189,15 +189,15 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         const state = app.scene.loading === s.id ? 'Loading…' : on ? 'On the map' : `${s.cloud} % cloud`;
         return el('button', { type: 'button', class: 'thumb', 'aria-pressed': String(on), onclick: () => app.toggleScene(s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }),
           el('span', {}, new Date(s.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC', year: s.time.slice(0, 4) === new Date().toISOString().slice(0, 4) ? undefined : 'numeric' })), el('span', { class: 'dim' }, state));
-      }, { limit: 4, kind: 'thumbs', id: 'scenes' }) : hint('No clear satellite pictures lately.')),
+      }, { limit: 2, kind: 'thumbs', id: 'scenes' }) : hint('No clear satellite pictures lately.')),
       app.scene.error && el('p', { class: 'error', role: 'alert' }, `Could not show it: ${app.scene.error}.`),
       scenes.length > 1 && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => (app.comparing ? app.stopCompare() : app.startCompare(true)) }, app.comparing ? 'Stop comparing' : 'Compare two dates')),
       el('p', { class: 'links' }, outside(browser, 'Zoom in on the Copernicus Browser')),
       hint('Choose a picture to see your area in it, 10 m per pixel at best (a few MB). Clouds may still cover it. Copernicus Sentinel-2, brightened.'),
       el('h3', {}, 'Street photos'), street.length > 0 && el('div', { class: 'actions' }, onMap('street')),
-      pending('street') || (street.length ? shortList('images', street, (s) => el('button', { type: 'button', class: 'thumb', title: s.credit, onclick: () => app.showMoving('street', s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }), el('span', {}, s.date), el('span', { class: 'dim' }, s.credit)), { limit: 4, kind: 'thumbs', id: 'street' }) : hint('No open street photos here.')),
+      pending('street') || (street.length ? shortList('images', street, (s) => el('button', { type: 'button', class: 'thumb', title: s.credit, onclick: () => app.showMoving('street', s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }), el('span', {}, s.date), el('span', { class: 'dim' }, s.credit)), { limit: 2, kind: 'thumbs', id: 'street' }) : hint('No open street photos here.')),
       street.length > 0 && hint('From Panoramax, where anybody can add photos.'),
-      el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? shortList('images', nature, (n) => picture(n.picture, n.name, `${n.date}${n.vague ? ', rough place' : ''}`, n.url, n.credit), { limit: 4, kind: 'thumbs', id: 'nature' }) : hint('No openly licensed sightings here.')),
+      el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? shortList('images', nature, (n) => picture(n.picture, n.name, `${n.date}${n.vague ? ', rough place' : ''}`, n.url, n.credit), { limit: 2, kind: 'thumbs', id: 'nature' }) : hint('No openly licensed sightings here.')),
       nature.length > 0 && hint('From iNaturalist. Open a picture to see who took it and its licence.'));
   }
 
