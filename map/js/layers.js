@@ -2,6 +2,7 @@
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
+import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
@@ -11,7 +12,20 @@ const MAX_ZOOM = 20;
 
 export function createBasemap(name, key) {
   const { label, url, needsKey, ...options } = BASEMAPS[name];
+  if (options.saved) return createSavedLayer(options);
   return L.tileLayer(url, { maxZoom: MAX_ZOOM, key, ...options });
+}
+
+/** The map that is drawn here from saved areas. */
+function createSavedLayer(options) {
+  const Layer = L.GridLayer.extend({
+    createTile(at, done) {
+      const canvas = el('canvas');
+      paintSavedTile(canvas, at).then(() => done(null, canvas), (error) => done(error, canvas));
+      return canvas;
+    },
+  });
+  return new Layer({ maxZoom: MAX_ZOOM, ...options });
 }
 
 export function createTileOverlay(key) {

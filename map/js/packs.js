@@ -1,0 +1,172 @@
+// Areas saved for use without a connection: paths, water, names, places and ground heights.
+// The page draws its own map from them (saved-map.js), because the map servers do not allow bulk downloads.
+import { GROUND_KEYS } from './journey.js';
+import { WAY_KEYS } from './paths.js';
+import { decodeRoute } from './route.js';
+import { terrainUrls } from './terrain.js';
+import { boxAround, distance, store } from './util.js';
+
+// sw.js knows this name too.
+const CACHE = 'map-packs-1';
+/** Farther out than this, a town would be too much for a phone. */
+export const PACK_REACH = 10000;
+const FRESH = 30 * 24 * 3600 * 1000;
+const KEYS = [...new Set([...WAY_KEYS, ...GROUND_KEYS])];
+const CELL = { lat: 0.01, lon: 0.02 };
+
+const fileOf = (id) => new URL(`../packs/${id}.json`, import.meta.url).href;
+export const packs = () => store.get('packs', []);
+export const packBox = (pack) => boxAround(pack, pack.reach);
+export const packAt = (point) => packs().find((pack) => distance(pack, point) < pack.reach);
+
+const env = ({ west, south, east, north }) => `ST_MakeEnvelope(${west}, ${south}, ${east}, ${north}, 4326)`;
+/** What to ask the map database for, one question per kind of thing. */
+export const packQueries = (box) => ({
+  ways: `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND coalesce(tags->>'service', '') NOT IN ('driveway', 'parking_aisle') AND geom && ${env(box)} LIMIT 250000`,
+  lines: `SELECT ST_AsEncodedPolyline(ST_GeometryN(ST_Simplify(geom, 0.00004), 1), 5) AS p, coalesce(tags->>'waterway', tags->>'natural', tags->>'railway', tags->>'power') AS k FROM postpass_line WHERE (tags->>'waterway' IN ('river', 'stream', 'canal') OR tags->>'natural' = 'coastline' OR tags->>'railway' IN ('rail', 'light_rail') OR tags->>'power' = 'line') AND geom && ${env(box)} LIMIT 30000`,
+  water: `SELECT ST_AsGeoJSON(ST_Simplify(ST_Intersection(geom, ${env(box)}), 0.00004), 5) AS g, tags->>'name' AS n FROM postpass_polygon WHERE tags->>'natural' = 'water' AND geom && ${env(box)} AND ST_Area(geom) > 0.00000008 LIMIT 5000`,
+  // The database has no sea, only coastlines with the water on their right. So: cut the box along them, and keep the pieces to their right.
+  sea: `WITH c AS (SELECT (ST_Dump(ST_Intersection(geom, ${env(box)}))).geom AS g FROM postpass_line WHERE tags->>'natural' = 'coastline' AND geom && ${env(box)}),
+    lines AS (SELECT g FROM c WHERE ST_GeometryType(g) = 'ST_LineString'),
+    faces AS (SELECT (ST_Dump(ST_Polygonize(u))).geom AS g FROM (SELECT ST_Union(ST_Collect(g), ST_Boundary(${env(box)})) AS u FROM lines) AS cut),
+    ends AS (SELECT ST_PointN(g, 1) AS a, ST_PointN(g, 2) AS b FROM lines),
+    right_of AS (SELECT ST_SetSRID(ST_MakePoint((ST_X(a) + ST_X(b)) / 2 + (ST_Y(b) - ST_Y(a)) / 1000, (ST_Y(a) + ST_Y(b)) / 2 - (ST_X(b) - ST_X(a)) / 1000), 4326) AS p FROM ends)
+    SELECT ST_AsGeoJSON(ST_Simplify(g, 0.00004), 5) AS g, NULL AS n FROM faces WHERE EXISTS (SELECT 1 FROM right_of WHERE ST_Contains(g, p))`,
+  names: `SELECT tags->>'name' AS n, tags->>'place' AS k, round(ST_Y(geom)::numeric, 5) AS lat, round(ST_X(geom)::numeric, 5) AS lon FROM postpass_point WHERE tags->>'place' IN ('city', 'town', 'suburb', 'village', 'hamlet', 'neighbourhood', 'locality', 'island') AND tags ? 'name' AND geom && ${env(box)} LIMIT 3000`,
+});
+
+/**
+ * Saves an area. area: {lat, lon, name, radius}; ask(sql) -> rows; places() -> what fetchPlaces gives.
+ * progress(done, total) runs after each part.
+ */
+export async function savePack(area, { ask, places, lipas, progress, signal }) {
+  const pack = { ...area, id: Date.now().toString(36), reach: Math.min(area.radius, PACK_REACH), time: Date.now() };
+  const box = packBox(pack);
+  const cache = await caches.open(CACHE);
+  const heights = terrainUrls(box);
+  const queries = Object.entries(packQueries(box));
+  const total = heights.length + queries.length + 2;
+  let done = 0;
+  let bytes = 0;
+  const step = () => progress(++done, total);
+  progress(0, total);
+  const content = {};
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+    // One question at a time: the server is free and shared.
+    for (const [key, sql] of queries) { content[key] = await ask(sql, signal); step(); }
+    // Places are nice to have; the rest of the pack works without them.
+    for (const [key, get] of [['places', places], ['lipas', lipas]]) { content[key] = await get().catch(() => null); step(); }
+    signal.throwIfAborted();
+    pack.name ||= nearestName(content.names, pack) || `${pack.lat.toFixed(3)}, ${pack.lon.toFixed(3)}`;
+    const queue = [...heights];
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let url = queue.pop(); url; url = queue.pop()) {
+        // no-store tells sw.js to stay out of it, or every picture would be stored twice.
+        const found = await caches.match(url) || await fetch(url, { signal, cache: 'no-store' });
+        if (!found.ok) throw new Error(`the terrain server answered ${found.status}`);
+        const picture = await found.blob();
+        bytes += picture.size;
+        await cache.put(url, new Response(picture, { headers: { 'content-type': picture.type, 'x-saved': String(Date.now()) } }));
+        step();
+      }
+    }));
+    const file = new Blob([JSON.stringify(content)], { type: 'application/json' });
+    bytes += file.size;
+    await cache.put(fileOf(pack.id), new Response(file));
+  } catch (error) {
+    await tidy();
+    if (signal.aborted) throw signal.reason;
+    if (error.name === 'QuotaExceededError') throw new Error('this browser has no room for it');
+    throw error instanceof TypeError ? new Error('could not reach the server') : error;
+  }
+  const others = packs().filter((other) => distance(other, pack) > 500 || other.radius > pack.radius);
+  if (!store.set('packs', [{ ...pack, bytes }, ...others])) throw new Error('this browser does not allow storage');
+  await tidy();
+  return pack;
+}
+
+/** A bigger place may be farther away and still be the better name. */
+const NAME_PULL = { city: 4, town: 4, village: 2, suburb: 1, hamlet: 1 };
+export const nearestName = (names, point) => names.filter(({ k }) => NAME_PULL[k])
+  .map(({ n, k, lat, lon }) => ({ n, away: distance(point, { lat: Number(lat), lon: Number(lon) }) / NAME_PULL[k] })).sort((a, b) => a.away - b.away)[0]?.n;
+
+export async function deletePack(id) {
+  store.set('packs', packs().filter((pack) => pack.id !== id));
+  await tidy();
+}
+/** Removes files that no saved area needs. */
+async function tidy() {
+  const wanted = new Set(packs().flatMap((pack) => [fileOf(pack.id), ...terrainUrls(packBox(pack))]));
+  const cache = await caches.open(CACHE);
+  await Promise.all((await cache.keys()).filter(({ url }) => !wanted.has(url)).map((request) => cache.delete(request)));
+  for (const id of opened.keys()) if (!wanted.has(fileOf(id))) opened.delete(id);
+}
+
+// --- Reading ------------------------------------------------------------------------------------------
+
+export const boxOf = (points) => points.reduce((box, { lat, lon }) => ({ west: Math.min(box.west, lon), east: Math.max(box.east, lon), south: Math.min(box.south, lat), north: Math.max(box.north, lat) }), { west: 180, east: -180, south: 90, north: -90 });
+export const meets = (a, b) => a.west <= b.east && a.east >= b.west && a.south <= b.north && a.north >= b.south;
+const holds = (outer, inner) => outer.west <= inner.west && outer.east >= inner.east && outer.south <= inner.south && outer.north >= inner.north;
+
+/** Lines stay packed until they are needed; a town has far too many to keep unpacked. */
+export function createLineIndex(rows, scale, tagsOf) {
+  const cells = new Map();
+  const boxes = rows.map(({ p }, i) => {
+    const box = boxOf(decodeRoute(p || '', scale));
+    for (let y = Math.floor(box.south / CELL.lat); y <= Math.floor(box.north / CELL.lat); y++) for (let x = Math.floor(box.west / CELL.lon); x <= Math.floor(box.east / CELL.lon); x++) {
+      const key = `${y},${x}`;
+      if (!cells.has(key)) cells.set(key, []);
+      cells.get(key).push(i);
+    }
+    return box;
+  });
+  /** Unpacks the lines that meet the box and pass `wanted(tags)`. */
+  return (box, wanted = () => true) => {
+    const found = new Set();
+    for (let y = Math.floor(box.south / CELL.lat); y <= Math.floor(box.north / CELL.lat); y++) for (let x = Math.floor(box.west / CELL.lon); x <= Math.floor(box.east / CELL.lon); x++) for (const i of cells.get(`${y},${x}`) || []) if (meets(boxes[i], box)) found.add(i);
+    return [...found].flatMap((i) => {
+      const tags = tagsOf(rows[i]);
+      return wanted(tags) ? [{ tags, line: decodeRoute(rows[i].p, scale) }] : [];
+    });
+  };
+}
+const tagsOfWay = ({ t }) => { const values = t.split('|'); return Object.fromEntries(KEYS.map((key, i) => [key, values[i] || undefined])); };
+
+function unpack(content) {
+  const water = [...content.sea, ...content.water].flatMap(({ g, n }) => {
+    const shape = g && JSON.parse(g);
+    const polygons = { Polygon: [shape?.coordinates], MultiPolygon: shape?.coordinates }[shape?.type];
+    if (!polygons?.length || !polygons[0]?.length) return [];
+    return [{ name: n, rings: polygons.flat(), box: boxOf(polygons.map(([outer]) => outer).flat().map(([lon, lat]) => ({ lat, lon }))) }];
+  });
+  return {
+    ways: createLineIndex(content.ways, 1e6, tagsOfWay), lines: createLineIndex(content.lines, 1e5, ({ k }) => ({ kind: k })), water,
+    names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas,
+  };
+}
+const opened = new Map(); // id -> Promise
+export function openPack(id) {
+  if (!opened.has(id)) {
+    const content = caches.open(CACHE).then((cache) => cache.match(fileOf(id))).then((file) => {
+      if (!file) throw new Error('the browser has deleted this saved area');
+      return file.json();
+    }).then(unpack);
+    content.catch(() => opened.delete(id));
+    opened.set(id, content);
+  }
+  return opened.get(id);
+}
+
+/** {ways, fresh} when a saved area covers the whole box, or null. */
+export async function savedWays(box) {
+  const pack = packs().find((one) => holds(packBox(one), box));
+  const content = pack && await openPack(pack.id).catch(() => null);
+  return content ? { ways: content.ways(box), fresh: Date.now() - pack.time < FRESH } : null;
+}
+/** {places, lipas, time} saved for exactly this area, or null. */
+export async function savedPlaces(center, radius) {
+  const pack = packs().find((one) => one.radius === radius && distance(one, center) < 20);
+  const content = pack && await openPack(pack.id).catch(() => null);
+  return content && { places: content.places, lipas: content.lipas, time: pack.time };
+}

@@ -6,7 +6,7 @@ import { boxAround, distance, nearestOnSegment } from './util.js';
 export const MAX_LEG = 8000;
 const REACH = 300; // how far from a path a point may be
 const MAX_WAYS = 80000;
-const KEYS = ['highway', 'foot', 'bicycle', 'access', 'surface', 'oneway', 'oneway:bicycle', 'junction'];
+export const WAY_KEYS = ['highway', 'foot', 'bicycle', 'access', 'surface', 'oneway', 'oneway:bicycle', 'junction'];
 const CLOSED = ['no', 'private', 'customers', 'delivery', 'agricultural', 'forestry'];
 const ALLOWED = ['yes', 'designated', 'permissive', 'official'];
 const ROUGH = /sand|mud|grass|ground|dirt|earth|rock|pebble|cobble|roots|unpaved/;
@@ -162,12 +162,12 @@ function boxAroundLeg(a, b, spare = 0) {
 }
 const holds = (outer, inner) => outer.west <= inner.west && outer.east >= inner.east && outer.south <= inner.south && outer.north >= inner.north;
 
-export const pathsSql = ({ west, south, east, north }) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND geom && ST_MakeEnvelope(${[west, south, east, north].map((n) => n.toFixed(5)).join(', ')}, 4326) LIMIT ${MAX_WAYS}`;
+export const pathsSql = ({ west, south, east, north }) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${WAY_KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND geom && ST_MakeEnvelope(${[west, south, east, north].map((n) => n.toFixed(5)).join(', ')}, 4326) LIMIT ${MAX_WAYS}`;
 export const pathsQuery = ({ west, south, east, north }) => `[out:json][timeout:25];way[highway](${[south, west, north, east].map((n) => n.toFixed(5)).join(',')});out tags geom;`;
 
 export const fromPostpassLines = (data) => data.result.map(({ p, t }) => {
   const values = t.split('|');
-  return { tags: Object.fromEntries(KEYS.map((key, i) => [key, values[i] || undefined])), line: decodeRoute(p || '', 1e6) };
+  return { tags: Object.fromEntries(WAY_KEYS.map((key, i) => [key, values[i] || undefined])), line: decodeRoute(p || '', 1e6) };
 });
 export const fromOverpassWays = (data) => data.elements.map(({ tags, geometry = [] }) => ({ tags, line: geometry.filter(Boolean).map(({ lat, lon }) => ({ lat, lon })) }));
 

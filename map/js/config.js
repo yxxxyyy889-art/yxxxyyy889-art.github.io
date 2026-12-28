@@ -23,6 +23,7 @@ export const BASEMAPS = {
     label: 'Satellite', url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', maxNativeZoom: 18,
     attribution: 'Tiles &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
   },
+  saved: { label: 'Saved areas (offline)', saved: true, attribution: OSM },
   mmlTopo: { label: 'Terrain map (Finland)', ...mml('maastokartta', 'png') },
   mmlPhoto: { label: 'Aerial photo (Finland)', ...mml('ortokuva', 'jpg') },
 };
@@ -181,5 +182,5 @@ export const FEATURE_WORDS = {
   places: 'paikat laavu kota shelter fire beach swim uimaranta parking', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
   street: 'katukuva panoramax', radio: 'music musiikki listen', drone: 'airfields lentokentta uas zones', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
   along: 'reitti', summary: 'yhteenveto text', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
-  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
+  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', saved: 'offline download lataa', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
 };

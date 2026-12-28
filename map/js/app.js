@@ -15,6 +15,7 @@ import { LAYOUT, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
+import { deletePack, packAt, packs, savePack } from './packs.js';
 import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
@@ -22,7 +23,7 @@ import { flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, s
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
 import { createShareDialog } from './share-dialog.js';
-import { fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace, fetchGround } from './sources.js';
+import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace, fetchGround } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
@@ -138,10 +139,42 @@ const app = {
     showMapOnPhone();
     map.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
   },
+  saving: null,
+  /** Saves the area for use without a connection. app.saving: {done, total, stop} or {error}. */
+  async saveOffline() {
+    const control = new AbortController();
+    const { signal } = control;
+    const { center, radius } = app;
+    app.saving = { done: 0, total: 1, stop: () => control.abort(new Error('stopped')) };
+    try {
+      const pack = await savePack({ ...center, radius, activity: app.activity, name: app.placeName }, {
+        signal, ask: askMap, places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal),
+        progress(done, total) { Object.assign(app.saving, { done, total }); panel.saving(); },
+      });
+      app.saving = null;
+      if (app.base === 'saved') chooseBasemap('saved');
+      flash(`Saved. “${pack.name}” now works without a connection.`);
+    } catch (error) {
+      app.saving = signal.aborted ? null : { error: error.message };
+    }
+    panel.render('offline');
+  },
+  openPack(pack) {
+    openSaved(pack);
+    chooseBasemap('saved');
+    showMapOnPhone();
+    flash('This is the saved map. Other map modes are under Layers.');
+  },
+  async removePack(pack) {
+    if (!confirm(`Delete the saved area “${pack.name}”?`)) return;
+    await deletePack(pack.id);
+    if (app.base === 'saved') chooseBasemap(packs().length ? 'saved' : 'osm');
+    panel.render('offline');
+  },
   async clearStored() {
     await clearStoredMaps();
     panel.render('offline');
-    flash('Saved maps and answers deleted. Your areas, notes and route are still here.');
+    flash('Deleted what you had viewed. Your saved areas, notes and route are still here.');
   },
   fitRoute() {
     showMapOnPhone();
@@ -250,6 +283,7 @@ const overlayLayers = {
 
 let basemap = null;
 function setBasemap(key) {
+  if (BASEMAPS[key].saved && !packs().length) return setNotice('basemap', 'No area is saved yet. Save one on the Area tab, under “Offline use”.');
   const missing = Boolean(BASEMAPS[key].needsKey && !app.mmlKey);
   $('mml-form').hidden = !BASEMAPS[key].needsKey;
   if (missing) return setNotice('basemap', `The “${BASEMAPS[key].label}” needs a free key. Enter it under Layers.`);
@@ -261,8 +295,18 @@ function setBasemap(key) {
   let drawn = false;
   let failed = 0;
   basemap.on('tileload', () => { drawn = true; setNotice('basemap', null); });
-  basemap.on('tileerror', () => { if (++failed >= 4 && !drawn) setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. ${BASEMAPS[key].needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`); });
+  basemap.on('tileerror', () => {
+    if (++failed < 4 || drawn || app.base !== key) return;
+    if (!navigator.onLine && packAt({ lat: map.getCenter().lat, lon: map.getCenter().lng })) { chooseBasemap('saved'); return; }
+    setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. ${BASEMAPS[key].needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`);
+  });
   return setNotice('basemap', null);
+}
+
+function chooseBasemap(key) {
+  setBasemap(key);
+  document.querySelector(`[name="base"][value="${app.base}"]`).checked = true;
+  saveState();
 }
 
 function setLayer(key, on) {
@@ -891,7 +935,8 @@ function shareLink({ route = true, notes = false, brief = false } = {}) {
     day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories],
     camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
   });
-  return location.href + extras;
+  // A saved area is only in this browser.
+  return location.href.replace(/([#&]b=)saved(?=&|$)/, '$1osm') + extras;
 }
 
 let viewBefore = null;
@@ -1206,7 +1251,7 @@ const panel = createPanel(app);
 panel.day = shared.day;
 const teamPanel = createTeamPanel(app, panel.bodies);
 buildControls();
-if (BASEMAPS[app.base].needsKey && !app.mmlKey) setBasemap('osm');
+if ((BASEMAPS[app.base].needsKey && !app.mmlKey) || (BASEMAPS[app.base].saved && !packs().length)) setBasemap('osm');
 setBasemap(app.base);
 zones.set(app.zones);
 notesLayer.set(app.allNotes());

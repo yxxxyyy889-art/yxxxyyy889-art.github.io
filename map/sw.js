@@ -1,11 +1,13 @@
-// Keeps the page usable without a connection. Three stores:
+// Keeps the page usable without a connection. Stores:
 //   app    the page's own files: from the network, or the saved copy when that fails
 //   tiles  map pictures the user has looked at: reused for a week, and longer when offline
 //   data   the last answer to each question: only when the source cannot be reached
-// Nothing is fetched ahead except the page itself: the map servers do not allow bulk downloads.
+// Nothing is fetched ahead except the page itself and the areas that the user saves (js/packs.js).
 const APP = 'map-app-1';
 const TILES = 'map-tiles-1';
 const DATA = 'map-data-1';
+// Areas the user has saved. js/packs.js fills this one, and it is never cleaned up here.
+const PACKS = 'map-packs-1';
 const WEEK = 7 * 24 * 3600 * 1000;
 const MAX = { [TILES]: 4000, [DATA]: 150 };
 const PATIENCE = 8000;
@@ -13,7 +15,7 @@ const PATIENCE = 8000;
 // tests/offline.test.mjs checks that this list is complete.
 const FILES = [
   './', './style.css', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png', './data/imagery.json',
-  ...['air', 'app', 'backup', 'camera', 'conditions', 'config', 'find', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'measure', 'media', 'more-panel', 'net', 'offline', 'panel', 'paths', 'player', 'profile', 'qr', 'radar', 'report', 'route', 'scene', 'secret', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'transit', 'util', 'zones'].map((name) => `./js/${name}.js`),
+  ...['air', 'app', 'backup', 'camera', 'conditions', 'config', 'find', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'measure', 'media', 'more-panel', 'net', 'offline', 'packs', 'panel', 'paths', 'player', 'profile', 'qr', 'radar', 'report', 'route', 'saved-map', 'scene', 'secret', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'transit', 'util', 'zones'].map((name) => `./js/${name}.js`),
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/markercluster/leaflet.markercluster.js', './vendor/markercluster/MarkerCluster.css',
   './vendor/peerjs/peerjs.min.js', './vendor/qrcode-generator/qrcode.js',
 ];
@@ -30,7 +32,7 @@ self.addEventListener('install', (event) => {
 });
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys()
-    .then((names) => Promise.all(names.filter((name) => name.startsWith('map-') && ![APP, TILES, DATA].includes(name)).map((name) => caches.delete(name))))
+    .then((names) => Promise.all(names.filter((name) => name.startsWith('map-') && ![APP, TILES, DATA, PACKS].includes(name)).map((name) => caches.delete(name))))
     .then(() => self.clients.claim()));
 });
 
@@ -38,7 +40,7 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   // A piece of a file must not be kept as if it were the whole file.
-  if (request.method !== 'GET' || request.headers.has('range') || !url.protocol.startsWith('http')) return;
+  if (request.method !== 'GET' || request.cache === 'no-store' || request.headers.has('range') || !url.protocol.startsWith('http')) return;
   if (url.origin === location.origin) {
     if (request.url.startsWith(self.registration.scope)) event.respondWith(appFile(event));
   } else if (TILE_HOSTS.test(url.hostname) && (request.destination === 'image' || HEIGHTS.includes(url.hostname))) event.respondWith(tile(event));
@@ -70,6 +72,10 @@ async function appFile(event) {
 async function tile(event) {
   const { request } = event;
   const cache = await caches.open(TILES);
+  if (HEIGHTS.includes(new URL(request.url).hostname)) {
+    const packed = await caches.open(PACKS).then((packs) => packs.match(request.url));
+    if (packed) return packed;
+  }
   const saved = await cache.match(request.url);
   if (saved && Date.now() - saved.headers.get('x-saved') < WEEK) return saved;
   try {

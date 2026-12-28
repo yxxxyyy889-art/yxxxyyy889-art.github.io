@@ -28,6 +28,16 @@ export function planTiles(points, source = AWS) {
   }
 }
 
+/** Every picture that a box needs, from an overview to the finest level. */
+export function terrainUrls({ west, south, east, north }) {
+  const urls = [];
+  for (let z = 7; z <= TERRAIN_ZOOM; z++) {
+    const [a, b] = [pixelOf({ lat: north, lon: west }, z), pixelOf({ lat: south, lon: east }, z)];
+    for (let x = a.x; x <= b.x; x++) for (let y = a.y; y <= b.y; y++) urls.push(MAPTERHORN.url(z, x, y));
+  }
+  return urls;
+}
+
 async function readTile({ url, size }, z, x, y, signal) {
   const response = await fetch(url(z, x, y), { signal });
   if (!response.ok) throw new Error(`the terrain server answered ${response.status}`);

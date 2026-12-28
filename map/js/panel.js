@@ -4,12 +4,13 @@ import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summar
 import { canWorkOffline, storedMaps } from './offline.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
+import { PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { noteOwner } from './share.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
-import { distance, el, formatDistance, formatTemp, formatTime, formatWind, within } from './util.js';
+import { distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const LIST_LIMIT = 12;
@@ -159,11 +160,28 @@ export function createPanel(app) {
 
   async function offline() {
     if (!canWorkOffline()) return bodies.offline('', hint('This browser, or this address, does not allow offline use.'));
-    const { tiles, bytes } = await storedMaps().catch(() => ({ tiles: 0, bytes: 0 }));
-    return bodies.offline(tiles ? `${(bytes / 1048576).toFixed(0)} MB` : '',
-      hint('Maps you look at and the latest data are kept in this browser, so they work without a connection. Before a trip, open the area here and zoom in on the parts you need. The map servers do not allow downloading whole areas at once.'),
-      hint(`${plural(tiles, 'map picture')} saved. Add this page to your home screen to open it like an app.`),
-      el('div', { class: 'actions' }, button('Count again', offline), tiles > 0 && button('Delete saved maps', () => app.clearStored())));
+    const { tiles } = await storedMaps().catch(() => ({ tiles: 0 }));
+    const list = packs();
+    const covered = packAt(app.center);
+    const reach = Math.min(app.radius, PACK_REACH) / 1000;
+    return bodies.offline(list.length ? plural(list.length, 'area') : '',
+      hint(`Saves a map with paths, water and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation and hill shading then work without a connection too.`),
+      savingBox, list.length > 0 && el('ul', { class: 'rows' }, list.map((pack) => el('li', { class: 'split' },
+        linkButton(pack.name, () => app.openPack(pack)),
+        el('span', { class: 'dim' }, `${pack.reach / 1000} km, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}`),
+        button('Delete', () => app.removePack(pack), { 'aria-label': `Delete the saved area ${pack.name}` })))),
+      hint(`Other maps you have looked at (${plural(tiles, 'picture')}) and the latest weather and traffic also stay here for a while. Add this page to your home screen to open it like an app; browsers are then less likely to delete what it has saved. `,
+        tiles > 0 && button('Delete what I have viewed', () => app.clearStored())),
+      saving(covered));
+  }
+  const savingBox = el('div', { class: 'actions', 'aria-live': 'polite' });
+  /** The button, or how far the saving is. */
+  function saving(covered = packAt(app.center)) {
+    const { error, done, total, stop } = app.saving || {};
+    savingBox.replaceChildren(...(stop
+      ? [el('progress', { max: String(total), value: String(done), 'aria-label': 'Saving the area' }), el('span', { class: 'dim' }, `${done} of ${total}`), button('Stop', stop)]
+      : [button(covered ? 'Save this area again' : 'Save this area', () => app.saveOffline()), error && el('p', { class: 'error' }, `Could not save it: ${error}.`)].filter(Boolean)));
+    return null;
   }
 
   function saved() {
@@ -490,7 +508,7 @@ export function createPanel(app) {
     bodies,
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
-    sectionAt,
+    sectionAt, saving,
     /** For the printed report. */
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
     /** How much of a tab's top the links cover. */

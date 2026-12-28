@@ -39,6 +39,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Measuring: `js/measure.js`. The line of sight uses ground heights from the elevation sources
 - Printable report: `js/report.js`, with the `.reporting` styles
 - Search box: `js/find.js` finds the page's own sections, layers and map modes; extra search words are in `FEATURE_WORDS` in `js/config.js`
+- Saved areas: `js/packs.js`, drawn by `js/saved-map.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`
 - Rain radar timeline: `js/radar.js`
@@ -50,7 +51,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Tests: `node --test map/tests/*.mjs`
 - Try it locally: `python3 -m http.server` in the repository root, then open `/map/`
 
-Offline, the map shows the parts looked at before and the last answer of each source. It never downloads whole areas ahead: OpenStreetMap's tile rules forbid that.
+Offline, the map shows the parts looked at before and the last answer of each source. Map pictures are never downloaded ahead, because OpenStreetMap's tile rules forbid that. Instead, "Save this area" (Area tab) stores map data within 10 km: paths, water and names from Postpass, places, and ground heights from Mapterhorn, which allows it. The page then draws its own map from them and finds routes in them.
 
 Saved areas, notes, the route, imported zones, the last team and the map key are kept in the browser's local storage. The Area tab exports and imports areas, notes and the route.
 

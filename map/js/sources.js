@@ -3,6 +3,7 @@
 import { groundFromPostpass, groundQuery, groundSql } from './journey.js';
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
+import { boxOf, savedPlaces, savedWays } from './packs.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
@@ -397,16 +398,30 @@ const PLACE_SERVERS = [
 ];
 
 const ask = async (url, body, signal) => fetchJson(url, { method: 'POST', body: new URLSearchParams(body), signal, timeout: 25000 });
+/** Rows from the map database. */
+export const askMap = async (sql, signal) => (await fetchJson(POSTPASS, { method: 'POST', body: new URLSearchParams({ 'options[geojson]': 'false', data: sql }), signal, timeout: 60000 })).result;
+
+/** A saved area answers at once and without a connection; when it is old, it is only the last resort. */
+async function savedOr(box, signal, live) {
+  const saved = await savedWays(box);
+  if (saved?.fresh) return saved.ways;
+  try {
+    return await live();
+  } catch (error) {
+    if (saved && !signal?.aborted) return saved.ways;
+    throw error;
+  }
+}
 /** Paths and roads in a box, for routes that follow them. */
-export const fetchWays = (box, signal) => firstOf([
+export const fetchWays = (box, signal) => savedOr(box, signal, () => firstOf([
   async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box) }, signal)),
   async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, signal)),
-], signal);
+], signal));
 /** The paths and roads that a route follows or touches, with what they are made of. */
-export const fetchGround = (points, signal) => firstOf([
+export const fetchGround = (points, signal) => savedOr(boxOf(points), signal, () => firstOf([
   async () => groundFromPostpass(await ask(POSTPASS, { 'options[geojson]': 'false', data: groundSql(points) }, signal)),
   async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: groundQuery(points) }, signal)),
-], signal);
+], signal));
 
 /**
  * The place servers are free and shared, and lock out anyone who keeps asking. So: remember recent
@@ -444,6 +459,8 @@ export async function fetchPlaces(center, radius, signal) {
   // Places do not change much, so an older answer for the same area beats none.
   const older = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
   if (older) return { ...older.data, saved: older.time };
+  const pack = await savedPlaces(center, radius);
+  if (pack?.places) return { ...pack.places, saved: pack.time };
   const minutes = Math.ceil((Math.min(...PLACE_SERVERS.map(({ url }) => store.get('pauses', {})[url] || 0)) - Date.now()) / 60000);
   if (minutes > 0) throw new Error(`the place servers are busy and ask for a pause of ${minutes} min`);
   throw lastError || new Error('the place servers are busy');
@@ -496,7 +513,7 @@ export async function fetchAllPlaces(center, radius, signal, show) {
   const problems = {};
   await Promise.all([
     fetchPlaces(center, radius, signal).then((data) => { osm = data; if (!lipas && !problems.lipas) show(combine({ waiting: true })); }, (error) => { problems.osm = error; }),
-    fetchLipas(center, radius, signal).then((data) => { lipas = data; if (data.length && !osm && !problems.osm) show(combine({ waiting: true })); }, (error) => { problems.lipas = error; }),
+    fetchLipas(center, radius, signal).catch(async (error) => (await savedPlaces(center, radius))?.lipas || Promise.reject(error)).then((data) => { lipas = data; if (data.length && !osm && !problems.osm) show(combine({ waiting: true })); }, (error) => { problems.lipas = error; }),
   ]);
   if (!osm && !lipas?.length) throw problems.osm;
   return combine({ osmError: problems.osm?.message, lipasError: problems.lipas?.message });

@@ -15,7 +15,7 @@ const REACH = 25; // how far off a path the route may be drawn
 const MAX_LINE = 1200;
 const MAX_WAYS = 40000;
 const CELL = 0.002; // degrees
-const KEYS = ['highway', 'surface', 'tracktype', 'lit', 'sac_scale', 'bridge'];
+export const GROUND_KEYS = ['highway', 'surface', 'tracktype', 'lit', 'sac_scale', 'bridge'];
 
 export const SURFACES = {
   paved: { label: 'Paved', color: '#338ced' },
@@ -44,11 +44,11 @@ const WAY_KINDS = [
 const kindOf = ({ highway }) => WAY_KINDS.find(([pattern]) => pattern.test(highway || ''))?.[1];
 
 const lineOf = (points) => simplifyRoute(points, MAX_LINE);
-export const groundSql = (points) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND ST_DWithin(geom, ST_GeomFromText('LINESTRING(${lineOf(points).map((p) => `${p.lon.toFixed(5)} ${p.lat.toFixed(5)}`).join(',')})', 4326), 0.0005) LIMIT ${MAX_WAYS}`;
+export const groundSql = (points) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${GROUND_KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND ST_DWithin(geom, ST_GeomFromText('LINESTRING(${lineOf(points).map((p) => `${p.lon.toFixed(5)} ${p.lat.toFixed(5)}`).join(',')})', 4326), 0.0005) LIMIT ${MAX_WAYS}`;
 export const groundQuery = (points) => `[out:json][timeout:25];way[highway](around:40,${lineOf(points).map((p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(',')});out tags geom;`;
 export const groundFromPostpass = (data) => data.result.map(({ p, t }) => {
   const values = t.split('|');
-  return { tags: Object.fromEntries(KEYS.map((key, i) => [key, values[i] || undefined])), line: decodeRoute(p || '', 1e6) };
+  return { tags: Object.fromEntries(GROUND_KEYS.map((key, i) => [key, values[i] || undefined])), line: decodeRoute(p || '', 1e6) };
 });
 
 const heading = (a, b) => Math.atan2((b.lon - a.lon) * Math.cos(a.lat * Math.PI / 180), b.lat - a.lat);

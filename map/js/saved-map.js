@@ -1,0 +1,115 @@
+// Draws a plain outdoor map from saved areas, one square at a time.
+import { meets, openPack, packBox, packs } from './packs.js';
+
+const SIZE = 256;
+const LAND = '#f3f0e6';
+const ELSEWHERE = '#d9d6cc';
+const WATER = '#a8cfe8';
+const LABEL_MARGIN = 160;
+
+/** From wide roads to narrow paths: colour, width close in, dashes, and the zoom from which it is drawn. */
+const WAYS = [
+  { of: /^(path|bridleway|steps)$/, color: '#a8322d', width: 1.6, dash: [5, 3], from: 12 },
+  { of: /^(footway|pedestrian)$/, color: '#a8322d', width: 1.3, dash: [2, 2.5], from: 14 },
+  { of: /^cycleway$/, color: '#2f62ad', width: 1.6, dash: [6, 2], from: 13 },
+  { of: /^track$/, color: '#7d5f2c', width: 1.8, dash: [8, 3], from: 12 },
+  { of: /^(residential|unclassified|living_street|road|service)$/, color: '#ffffff', edge: '#a9a393', width: 3.5, from: 12 },
+  { of: /^(secondary|tertiary)(_link)?$/, color: '#f8dc7c', edge: '#a38b3a', width: 5, from: 9 },
+  { of: /^(motorway|trunk|primary)(_link)?$/, color: '#f0a35c', edge: '#9c6129', width: 6, from: 5 },
+];
+const LINES = { stream: { color: '#6aa9d2', width: 1, from: 13 }, canal: { color: '#6aa9d2', width: 2, from: 11 }, river: { color: '#6aa9d2', width: 2.4, from: 10 }, coastline: { color: '#3c7fae', width: 1.6, from: 5 }, power: { color: '#9a96a6', width: 0.8, from: 13 }, line: { color: '#9a96a6', width: 0.8, from: 13 }, rail: { color: '#4b4b52', width: 1.2, from: 9 }, light_rail: { color: '#4b4b52', width: 1, from: 12 } };
+const NAMES = { city: [15, 5], town: [14, 8], suburb: [12, 11], village: [12, 11], island: [11, 13], hamlet: [11, 13], neighbourhood: [11, 14], locality: [10, 14] };
+
+/** World pixels at a zoom level. */
+const spot = ({ lat, lon }, z) => {
+  const n = SIZE * 2 ** z;
+  return { x: ((lon + 180) / 360) * n, y: ((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2) * n };
+};
+/** The names that fit at a zoom level without touching each other: the most important ones win. The same for every square. */
+export function placeNames({ names, water }, z) {
+  const wanted = [
+    ...names.filter(({ kind }) => NAMES[kind]?.[1] <= z).map((name) => ({ ...name, size: NAMES[name.kind][0], rank: NAMES[name.kind][1] })),
+    ...water.filter(({ name }) => name).map(({ name, box }) => ({ name, lat: (box.north + box.south) / 2, lon: (box.west + box.east) / 2, size: 11, rank: 13, lake: true, room: spot({ lat: 0, lon: box.east }, z).x - spot({ lat: 0, lon: box.west }, z).x }))
+      .filter(({ name, room }) => room > name.length * 5).sort((a, b) => b.room - a.room),
+  ].sort((a, b) => a.rank - b.rank);
+  const taken = [];
+  return wanted.filter(({ name, size, ...point }) => {
+    const { x, y } = spot(point, z);
+    const [w, h] = [name.length * size * 0.33 + 3, size * 0.7 + 2];
+    if (taken.some((t) => Math.abs(t.x - x) < t.w + w && Math.abs(t.y - y) < t.h + h)) return false;
+    taken.push({ x, y, w, h });
+    return true;
+  });
+}
+const placed = new WeakMap(); // saved area -> {zoom: names}
+function namesAt(content, z) {
+  if (!placed.has(content.names)) placed.set(content.names, {});
+  return placed.get(content.names)[z] ??= placeNames(content, z);
+}
+
+export const styleOf = (highway) => WAYS.find(({ of }) => of.test(highway || ''));
+
+const lonOf = (x, n) => (x / n) * 360 - 180;
+const latOf = (y, n) => Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180 / Math.PI;
+/** The ground that a square covers, with `margin` pixels around it. */
+export function tileBox({ x, y, z }, margin = 0) {
+  const n = 2 ** z;
+  const m = margin / SIZE;
+  return { west: lonOf(x - m, n), east: lonOf(x + 1 + m, n), north: latOf(y - m, n), south: latOf(y + 1 + m, n) };
+}
+
+export async function paintSavedTile(canvas, { x, y, z }) {
+  const ratio = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+  canvas.width = canvas.height = SIZE * ratio;
+  const pen = canvas.getContext('2d');
+  pen.scale(ratio, ratio);
+  pen.fillStyle = ELSEWHERE;
+  pen.fillRect(0, 0, SIZE, SIZE);
+  const box = tileBox({ x, y, z }, 8);
+  const wide = tileBox({ x, y, z }, LABEL_MARGIN);
+  const n = 2 ** z;
+  const px = (lon) => (((lon + 180) / 360) * n - x) * SIZE;
+  const py = (lat) => (((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2) * n - y) * SIZE;
+  const trace = (line) => line.forEach(({ lat, lon }, i) => pen[i ? 'lineTo' : 'moveTo'](px(lon), py(lat)));
+  const stroke = (lines, color, width, dash = []) => {
+    if (!lines.length) return;
+    pen.beginPath();
+    lines.forEach(trace);
+    Object.assign(pen, { strokeStyle: color, lineWidth: width });
+    pen.setLineDash(dash);
+    pen.stroke();
+  };
+  Object.assign(pen, { lineJoin: 'round', lineCap: 'butt' });
+
+  const areas = packs().filter((pack) => meets(packBox(pack), wide));
+  const contents = (await Promise.all(areas.map((pack) => openPack(pack.id).catch(() => null)))).map((content, i) => content && { ...content, land: packBox(areas[i]) }).filter(Boolean);
+  pen.fillStyle = LAND;
+  for (const { land } of contents) pen.fillRect(px(land.west), py(land.north), px(land.east) - px(land.west), py(land.south) - py(land.north));
+  pen.fillStyle = WATER;
+  for (const { water } of contents) for (const lake of water) {
+    if (!meets(lake.box, box)) continue;
+    pen.beginPath();
+    for (const ring of lake.rings) { ring.forEach(([lon, lat], i) => pen[i ? 'lineTo' : 'moveTo'](px(lon), py(lat))); pen.closePath(); }
+    pen.fill('evenodd');
+  }
+  const scale = Math.max(0.45, Math.min(1.6, 2 ** ((z - 15) / 2.5)));
+  const lines = contents.flatMap((content) => content.lines(box, ({ kind }) => LINES[kind]?.from <= z));
+  for (const [kind, { color, width }] of Object.entries(LINES)) stroke(lines.filter(({ tags }) => tags.kind === kind).map(({ line }) => line), color, width);
+  const ways = contents.flatMap((content) => content.ways(box, ({ highway }) => styleOf(highway)?.from <= z));
+  const groups = WAYS.map((style) => ({ ...style, lines: ways.filter(({ tags }) => styleOf(tags.highway) === style).map(({ line }) => line) }));
+  for (const { lines: list, edge, width } of groups) if (edge) stroke(list, edge, width * scale + 1.4);
+  for (const { lines: list, color, width, dash } of groups) stroke(list, color, dash ? width : width * scale, dash);
+  pen.setLineDash([]);
+
+  // Names reach into the squares next door, so each square writes every name that may touch it.
+  Object.assign(pen, { textAlign: 'center', textBaseline: 'middle', lineWidth: 3, strokeStyle: 'rgba(255,255,255,.85)' });
+  const write = (text, lat, lon, size, color, style = '') => {
+    pen.font = `${style} ${size}px Verdana, Tahoma, sans-serif`;
+    pen.fillStyle = color;
+    pen.strokeText(text, px(lon), py(lat));
+    pen.fillText(text, px(lon), py(lat));
+  };
+  for (const content of contents) for (const { name, lat, lon, size, lake } of namesAt(content, z)) {
+    if (lat < wide.north && lat > wide.south && lon > wide.west && lon < wide.east) write(name, lat, lon, size, lake ? '#2c6690' : '#3b3630', lake ? 'italic' : size > 11 ? 'bold' : '');
+  }
+}
