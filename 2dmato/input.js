@@ -5,13 +5,17 @@ export class Input {
   constructor(hud) {
     this.move = { x: 0, y: 0 }
     this.aim = null
-    this.padFire = this.mouseFire = this.still = false
+    this.lean = null
+    this.does = { walks: true, aims: true }
+    this.padFire = this.mouseFire = false
+    this.was = []
     this.keys = new Set()
     this.mouse = null
     this.on = {}
     this.pads = [
       this.stick(hud.querySelector('#stick')),
-      this.button(this.swap = hud.querySelector('#still'), () => this.stay(!this.still)),
+      this.button(hud.querySelector('#walks'), () => this.swap('walks')),
+      this.button(hud.querySelector('#aims'), () => this.swap('aims')),
       this.button(hud.querySelector('#shoot'), () => { this.padFire = true }, () => { this.padFire = false }),
       this.button(hud.querySelector('#weapon'), () => this.on.next?.(1)),
       this.button(hud.querySelector('#rope'), () => this.on.rope?.()),
@@ -43,12 +47,20 @@ export class Input {
     return free
   }
 
-  // Whether the stick only aims. Also works while a finger is on the stick.
-  stay(yes) {
-    this.still = yes
-    this.swap.setAttribute('aria-pressed', yes)
-    this.swap.lastElementChild.textContent = yes ? 'Aim only' : 'Move + aim'
+  // The stick walks, aims or both. Turning off the last one means the other.
+  swap(what) {
+    const other = what === 'walks' ? 'aims' : 'walks'
+    this.does[what] = !this.does[what]
+    if (!this.does[what]) this.does[other] = true
+    this.show()
   }
+
+  both() {
+    this.does = { walks: true, aims: true }
+    this.show()
+  }
+
+  show() { for (const k of ['walks', 'aims']) document.getElementById(k).setAttribute('aria-pressed', this.does[k]) }
 
   button(el, down, up) { return this.hold(el, { down, up }) }
 
@@ -59,7 +71,7 @@ export class Input {
       const x = e.clientX - box.left - box.width / 2, y = e.clientY - box.top - box.height / 2, far = Math.hypot(x, y)
       const m = Math.min(1, far / travel), ux = far ? x / far : 0, uy = far ? y / far : 0
       knob.style.transform = `translate(${ux * m * travel}px,${uy * m * travel}px)`
-      if (m > DEAD) this.aim = Math.atan2(uy, ux)
+      this.lean = m > DEAD ? Math.atan2(uy, ux) : null
       // Straight up or down has no way to walk, and it takes a steep push to
       // dig down instead of ahead.
       const go = Math.min(1, Math.max(0, (m - DEAD) / .2))
@@ -68,7 +80,7 @@ export class Input {
         y: (uy > 0 && uy < .6 ? Math.min(.4, uy) : uy) * go
       }
     }
-    return this.hold(el, { down: follow, moved: follow, up: () => { knob.style.transform = ''; this.move = { x: 0, y: 0 } } })
+    return this.hold(el, { down: follow, moved: follow, up: () => { knob.style.transform = ''; this.move = { x: 0, y: 0 }; this.lean = null } })
   }
 
   listen() {
@@ -111,12 +123,33 @@ export class Input {
     const k = c => this.keys.has(c) ? 1 : 0
     const x = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'))
     const y = Math.min(1, k('KeyS') + k('ArrowDown')) - Math.min(1, k('KeyW') + k('ArrowUp'))
-    into.x = x || (this.still ? 0 : this.move.x)
-    into.y = y || (this.still ? 0 : this.move.y)
+    const pad = this.gamepad(), walks = this.does.walks
+    into.x = x || pad?.x || (walks ? this.move.x : 0)
+    into.y = y || pad?.y || (walks ? this.move.y : 0)
+    if (this.lean !== null && this.does.aims) this.aim = this.lean
     // With the stick, up is a way to aim. Jumping has its button.
     into.hop = !!y
-    into.fire = this.padFire || this.mouseFire
+    into.fire = this.padFire || this.mouseFire || !!pad?.fire
     if (this.mouse && !document.body.classList.contains('touch')) this.aim = Math.atan2(this.mouse.y - from.y, this.mouse.x - from.x)
     into.aim = this.aim
+  }
+
+  // The right stick aims, or the left one while the right one rests.
+  gamepad() {
+    let p = null
+    try { p = [...navigator.getGamepads()].find(g => g?.connected && g.mapping === 'standard') } catch { }
+    if (!p) return null
+    const [lx, ly, rx, ry] = p.axes, down = p.buttons.map(b => b.pressed || b.value > .4), was = this.was
+    const now = k => down[k] && !was[k]
+    this.was = down
+    if (now(9)) this.on.pause?.()
+    if (!this.on.active?.()) return null
+    if (now(0)) this.on.jump?.()
+    if (now(6) || now(4)) this.on.rope?.()
+    if (now(3) || now(15)) this.on.next?.(1)
+    if (now(2) || now(14)) this.on.next?.(-1)
+    const [ax, ay] = Math.hypot(rx, ry) > .3 ? [rx, ry] : [lx, ly]
+    if (Math.hypot(ax, ay) > .3) { this.aim = Math.atan2(ay, ax); this.mouse = null }
+    return { x: Math.abs(lx) > .25 ? lx : 0, y: Math.abs(ly) > .35 ? ly > 0 && ly < .6 ? .4 : ly : 0, fire: down[7] || down[5] }
   }
 }

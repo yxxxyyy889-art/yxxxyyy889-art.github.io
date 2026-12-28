@@ -61,6 +61,13 @@ const kinds = {
   take: v => { tone('sine', 520, 780, .12, v * .35); tone('sine', 780, 1200, .22, v * .2) },
   loaded: v => tone('square', 500, 620, .05, v * .12),
   pick: v => tone('square', 420, 400, .03, v * .12),
+  plasma: v => tone('sine', 900, 240, .12, v * .35),
+  rail: v => { tone('sawtooth', 1800, 90, .35, v * .3); noise('highpass', 2500, 800, .25, v * .4) },
+  saw: v => tone('sawtooth', 240, 420, .16, v * .25),
+  hit: v => tone('square', 1100, 900, .03, v * .12),
+  point: v => tone('sine', 660, 880, .08, v * .25),
+  zone: v => { tone('sine', 440, 660, .15, v * .3) },
+  over: v => { tone('triangle', 440, 440, .18, v * .4); setTimeout(() => ctx && tone('triangle', 660, 660, .4, v * .4), 170) },
   bounce: v => tone('triangle', 420, 240, .04, v * .25)
 }
 const last = {}

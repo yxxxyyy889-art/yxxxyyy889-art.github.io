@@ -15,27 +15,29 @@
 
 <body>
   <canvas id="screen" aria-label="Game"></canvas>
+  <div id="vignette" aria-hidden="true"></div>
 
   <div id="hud" hidden>
     <div class="top">
       <div class="me">
-        <div id="health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"><i></i><b></b></div>
+        <div id="health" role="meter" aria-label="Health" aria-valuemin="0" aria-valuemax="100"><i></i></div>
         <canvas id="map" aria-hidden="true"></canvas>
       </div>
       <ol id="scores" aria-label="Scores"></ol>
-      <button id="pause" class="square" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+      <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
     </div>
     <p id="news" role="status"></p>
     <div id="slots" role="group" aria-label="Weapons"></div>
     <div class="pads">
       <div class="left">
-        <button id="still" aria-pressed="false" aria-label="Aim only"><svg viewBox="0 0 24 24"><path class="go" d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/><path class="stay" d="M12 5a7 7 0 1 0 .1 0M12 2v5m0 10v5M2 12h5m10 0h5M12 12h.1"/></svg><span>Move + aim</span></button>
-        <div class="stick" id="stick" role="application" aria-label="Walk and aim">
-          <b class="knob"></b>
+        <div id="does" role="group" aria-label="What the stick does">
+          <button id="walks" aria-pressed="true" aria-label="Walk"><svg viewBox="0 0 24 24"><path d="M13.500 3.500a1.500 1.500 0 1 0 .1 0M8 11l4-3 2 4 4 1M12 8l-1 6 3 3 1 5M11 14l-1 4-3 4"/></svg></button>
+          <button id="aims" aria-pressed="true" aria-label="Aim"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 .1 0M12 2v5m0 10v5M2 12h5m10 0h5"/></svg></button>
         </div>
+        <div class="stick" id="stick" role="application" aria-label="Stick"><b class="knob"></b></div>
       </div>
       <div class="pedals">
-        <button id="weapon" aria-label="Next weapon"><svg viewBox="0 0 24 24"><path d="M4 9h15m-4-4 4 4-4 4M20 16H5"/></svg><span></span></button>
+        <button id="weapon" aria-label="Next weapon"><img alt=""></button>
         <button id="shoot" aria-label="Shoot, hold to go on"><i></i><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 0 .1 0M12 2v5m0 10v5M2 12h5m10 0h5M12 12h.1"/></svg></button>
         <button id="rope" aria-label="Rope"><svg viewBox="0 0 24 24"><path d="M12 21V3M4 12v1a8 8 0 0 0 16 0v-1M4 12l-2 3m2-3 2 3m14-3-2 3m2-3 2 3"/></svg></button>
         <button id="jump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M12 17V4m-6 6 6-6 6 6M4 20h16"/></svg></button>
@@ -46,61 +48,48 @@
   <main id="menu" class="panel">
     <div class="card">
       <header>
-        <div>
-          <h1>2D Mato</h1>
-          <p class="sub">Dig, swing and blow up the other worms.</p>
-        </div>
+        <h1>2D Mato</h1>
+        <button class="tool" data-tool="help" aria-label="How to play" aria-expanded="false" aria-controls="help"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.1"/></svg></button>
+        <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
+        <button class="tool" data-tool="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
         <button id="start" class="main">Play</button>
       </header>
+      <dl id="help" hidden>
+        <div class="touch"><dt>Stick</dt><dd>Walks and aims. The two signs above it turn either one off: without aiming you can back away while you shoot, without walking you stand still.</dd></div>
+        <div class="touch"><dt>Buttons</dt><dd>Next weapon and shoot, below them rope and jump.</dd></div>
+        <div class="keys"><dt>A D W S</dt><dd>Walk, hop, dig down</dd></div>
+        <div class="keys"><dt>Mouse</dt><dd>Aim, left shoots, right throws the rope, wheel changes weapon</dd></div>
+        <div class="keys"><dt>Space, Shift</dt><dd>Jump, rope</dd></div>
+        <div class="keys"><dt>1–5, Q E</dt><dd>Weapons</dd></div>
+        <div><dt>Gamepad</dt><dd>Sticks walk and aim, right trigger shoots, left throws the rope, A jumps, X and Y change weapon</dd></div>
+        <div><dt>Dirt</dt><dd>Push into it to dig. Rock stays.</dd></div>
+        <div><dt>Rope</dt><dd>Flies where you aim. Up and down climbs, jumping lets go.</dd></div>
+        <div><dt>Crates</dt><dd><i class="crate" style="--c:#d8372c"></i>health <i class="crate" style="--c:#e5b64a"></i>reload <i class="crate" style="--c:#ff7a2b"></i>double damage <i class="crate" style="--c:#4fc3ff"></i>shield</dd></div>
+      </dl>
       <div class="columns">
+        <div id="settings"></div>
         <div>
-          <fieldset data-setting="bots"><legend>Opponents</legend>
-            <label><input type="radio" name="bots" value="1"><span>1</span></label>
-            <label><input type="radio" name="bots" value="2"><span>2</span></label>
-            <label><input type="radio" name="bots" value="3"><span>3</span></label>
-          </fieldset>
-          <fieldset data-setting="level"><legend>Skill</legend>
-            <label><input type="radio" name="level" value="0"><span>Easy</span></label>
-            <label><input type="radio" name="level" value="1"><span>Normal</span></label>
-            <label><input type="radio" name="level" value="2"><span>Hard</span></label>
-          </fieldset>
-          <fieldset data-setting="goal"><legend>Kills to win</legend>
-            <label><input type="radio" name="goal" value="5"><span>5</span></label>
-            <label><input type="radio" name="goal" value="10"><span>10</span></label>
-            <label><input type="radio" name="goal" value="20"><span>20</span></label>
-          </fieldset>
-          <div class="row">
-            <button id="sound" aria-pressed="true">Sound on</button>
-            <button id="full" hidden>Full screen</button>
-          </div>
-        </div>
-        <div>
-          <h2>Weapons <span id="count"></span></h2>
-          <div id="arsenal"></div>
+          <div id="arsenal" role="group" aria-label="Weapons, up to five"></div>
+          <div class="about"><p id="about" role="status"></p><button id="random">Random</button></div>
         </div>
       </div>
-      <h2>Controls</h2>
-      <dl id="help">
-        <div class="touch"><dt>Stick</dt><dd>Walks and aims where you push it. Push into dirt to dig, steeply down to dig down.</dd></div>
-        <div class="touch"><dt>Above the stick</dt><dd>Swaps between move + aim and aim only, where you stand still.</dd></div>
-        <div class="touch"><dt>Buttons</dt><dd>Next weapon, shoot (hold it to go on), rope and jump.</dd></div>
-        <div class="touch"><dt>Rope</dt><dd>It flies where you aim. Then the stick climbs up and down. Press again or jump to let go.</dd></div>
-        <div class="keys"><dt>A D, W S</dt><dd>Walk, hop, dig down. Up and down climb the rope.</dd></div>
-        <div class="keys"><dt>Space</dt><dd>Jump</dd></div>
-        <div class="keys"><dt>Mouse</dt><dd>Aim, left button fires, right button or Shift for the rope</dd></div>
-        <div class="keys"><dt>1–5, Q E, wheel</dt><dd>Weapons</dd></div>
-      </dl>
-      <a class="home" href="../">Back to the front page</a>
+      <a class="home" href="../">Front page</a>
     </div>
   </main>
 
   <div id="paused" class="panel" hidden>
     <div class="card small" role="dialog" aria-modal="true" aria-labelledby="pausedTitle">
-      <h2 id="pausedTitle">Paused</h2>
+      <header>
+        <h2 id="pausedTitle">Paused</h2>
+        <button class="tool" data-tool="map" aria-label="Map"><svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button>
+        <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
+      </header>
       <ol id="table"></ol>
       <button id="resume" class="main">Continue</button>
-      <button id="again">New round</button>
-      <button id="quit">Menu</button>
+      <div class="row">
+        <button id="again">New round</button>
+        <button id="quit">Menu</button>
+      </div>
     </div>
   </div>
 

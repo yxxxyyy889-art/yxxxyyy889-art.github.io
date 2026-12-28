@@ -1,5 +1,5 @@
 // The computer's worms. They use the same inputs as a player.
-import { W, H, ROCK, AIR, turn } from './shared.js'
+import { W, H, ROCK, AIR, ZONE, turn } from './shared.js'
 
 const CELL = 8, CW = W / CELL, CH = H / CELL
 const rand = (a, b) => a + Math.random() * (b - a)
@@ -62,6 +62,16 @@ function ahead(w, dist) {
   return { x: (c % CW + .5) * CELL, y: ((c / CW | 0) + .5) * CELL }
 }
 
+const pick = list => { const a = [...list]; return a[Math.random() * a.length | 0] }
+
+// A crate worth a detour. A trap looks just the same to a bot.
+function wish(w, g) {
+  const crates = [...g.crates.filter(c => c.kind !== 'ammo' && (c.kind !== 'health' || w.hp < 60)), ...g.shots.filter(s => s.def.look === 'trap' && s.owner !== w && w.hp < 60)]
+  let best = null, near = w.hp < 60 ? 230 : 130
+  for (const c of crates) { const d = Math.hypot(c.x - w.x, c.y - w.y); if (d < near) { near = d; best = c } }
+  return best
+}
+
 export function think(w, g) {
   const i = w.in, ai = w.ai, level = LEVELS[w.level]
   i.x = i.y = 0
@@ -85,12 +95,13 @@ export function think(w, g) {
   const wall = g.between(w.x, w.y, t.x, t.y)
   let s = w.slots[w.cur]
   const risky = d => d.blast && near < d.blast * 1.7 + 6
-  if (s.load || risky(s.def) || !(g.tick % 400)) {
-    const good = w.slots.findIndex(o => !o.load && !risky(o.def) && (o.def.look !== 'flame' || near < 70) && (o.def.look !== 'mine' || near < 60))
-    if (good >= 0 && good !== w.cur && !(g.tick % 12)) { w.cur = good; s = w.slots[good] }
+  if (s.load || risky(s.def) || near > (s.def.reach ?? 190) || !(g.tick % 400)) {
+    const good = pick([...w.slots.keys()].filter(k => !w.slots[k].load && !risky(w.slots[k].def) && near < (w.slots[k].def.reach ?? 190)))
+    if (good !== undefined && good !== w.cur && !(g.tick % 12)) { w.cur = good; s = w.slots[good] }
   }
 
-  const d = s.def, fight = near < 190 && (wall === 0 || d.blast && wall < 12)
+  const zone = g.zone, away = zone && Math.hypot(zone.x - w.x, zone.y - w.y)
+  const d = s.def, fight = near < 190 && (wall === 0 || (d.blast || d.saw) && wall < 12 || d.through && wall < 60) && !(zone && away > 90 && near > 80)
   if (fight) {
     // Ahead of a moving target, and above it for what falls.
     const time = d.beam ? 0 : near / (d.top ? d.top * .8 : d.speed)
@@ -100,12 +111,18 @@ export function think(w, g) {
     i.fire = ai.eager && !risky(d) && Math.abs(turn(i.aim, want)) < .12
     if (w.rope?.on && near < 60) i.rope = 1
     i.x = near < 45 ? Math.sign(w.x - t.x) : near > 120 ? Math.sign(t.x - w.x) : ai.side
+    // Whoever holds the zone fights from inside.
+    if (zone && away < ZONE + 10) i.x = Math.abs(zone.x - w.x) > 12 ? Math.sign(zone.x - w.x) : 0
     if (Math.random() < .015) i.jump = 4
     if (near > 110 && !w.rope && Math.random() < .01) hook(w, g, t.x, Math.min(t.y, w.y) - 60)
     return
   }
 
-  if (!ai.dist || g.tick % 30 === w.id * 7) ai.dist = field(g, t.x, t.y)
+  if (zone && away < 12) return
+  if (!ai.dist || g.tick % 30 === w.id * 5) {
+    const to = wish(w, g) ?? (zone && !(near < 90) ? zone : t)
+    ai.dist = field(g, to.x, to.y)
+  }
   const to = ahead(w, ai.dist), dx = to.x - w.x, dy = to.y - w.y
   if (ai.stuck > 1) {
     // Something is in the way: try anything for a while.

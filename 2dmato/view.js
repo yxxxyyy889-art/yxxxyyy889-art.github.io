@@ -1,11 +1,12 @@
 // Draws the game in its own big pixels, then scales that up.
-import { W, H } from './shared.js'
+import { W, H, ZONE } from './shared.js'
 
 const SPRITE = {
   stand: ['..ooo..', '.oowko.', '.oooooo', '..ooo..', '.oolo..', '.oolo..', 'ooooo..'],
   walk: ['..ooo..', '.oowko.', '.oooooo', '..ooo..', '.oolo..', 'ooolo..', '.o.oo..']
 }
 const TAU = Math.PI * 2
+const CRATE = { health: ['#f4efe9', '#d8372c'], ammo: ['#e5b64a', '#6b4710'], power: ['#ff7a2b', '#fff3c4'], shield: ['#4fc3ff', '#ffffff'] }
 const css = c => `rgb(${c & 255},${c >> 8 & 255},${c >> 16 & 255})`
 
 export class View {
@@ -19,6 +20,7 @@ export class View {
     this.mapCtx = map.getContext('2d', { alpha: false })
     this.cam = { x: W / 2, y: H / 2 }
     this.shake = 0
+    this.label = null
     this.sprites = new Map()
     this.resize()
   }
@@ -93,14 +95,20 @@ export class View {
     c.drawImage(this.ground, 0, 0)
     const dot = (x, y, s, ink) => { c.fillStyle = ink; c.fillRect(Math.round(x - s / 2), Math.round(y - s / 2), s, s) }
 
-    for (const k of g.crates) {
+    if (g.zone) this.ring(g.zone, g.tick)
+    // A trap is drawn like the real thing. Whoever left it sees a red dot.
+    for (const k of [...g.crates, ...g.shots.filter(s => s.def.look === 'trap').map(s => ({ x: s.x, y: s.y - 3, kind: 'health' }))]) {
       const x = Math.round(k.x) - 4, y = Math.round(k.y) - 4
       c.fillStyle = '#120c09'; c.fillRect(x, y, 9, 9)
-      c.fillStyle = k.kind === 'health' ? '#f4efe9' : '#e5b64a'; c.fillRect(x + 1, y + 1, 7, 7)
-      c.fillStyle = k.kind === 'health' ? '#d8372c' : '#6b4710'
+      const [box, sign] = CRATE[k.kind]
+      c.fillStyle = box; c.fillRect(x + 1, y + 1, 7, 7)
+      c.fillStyle = sign
       if (k.kind === 'health') { c.fillRect(x + 4, y + 2, 1, 5); c.fillRect(x + 2, y + 4, 5, 1) }
-      else for (const u of [2, 4, 6]) c.fillRect(x + u, y + 3, 1, 4)
+      else if (k.kind === 'ammo') for (const u of [2, 4, 6]) c.fillRect(x + u, y + 3, 1, 4)
+      else if (k.kind === 'power') { c.fillRect(x + 4, y + 2, 2, 2); c.fillRect(x + 3, y + 4, 3, 1); c.fillRect(x + 3, y + 5, 2, 2) }
+      else { c.fillRect(x + 2, y + 2, 5, 3); c.fillRect(x + 3, y + 5, 3, 1); c.fillRect(x + 4, y + 6, 1, 1) }
     }
+    if (me && !g.over) for (const s of g.shots) if (s.def.look === 'trap' && s.owner === me) dot(s.x, s.y - 7, 1, '#ff8268')
 
     for (const w of g.worms) if (w.rope) this.line(w.x, w.y, w.rope.x, w.rope.y, '#d9c08c', 1)
     for (const w of g.worms) if (w.rope) dot(w.rope.x, w.rope.y, 3, '#f3e3bd')
@@ -109,16 +117,26 @@ export class View {
       if (w.dead || w.safe && g.tick % 10 < 4) continue
       const x = Math.round(w.x), y = Math.round(w.y)
       c.drawImage(this.sprite(w, w.ground && w.step % 8 > 4 ? 'walk' : 'stand'), x - 4, y - 5)
+      if (w.flash) { dot(w.x + Math.cos(w.aim) * 8, w.y + Math.sin(w.aim) * 8, 4, '#ffd98a'); dot(w.x + Math.cos(w.aim) * 9, w.y + Math.sin(w.aim) * 9, 2, '#fff') }
+      if (w.shield && (w.shield > 120 || g.tick % 12 < 7)) { c.strokeStyle = '#4fc3ff'; c.lineWidth = 1; c.beginPath(); c.arc(x + .5, y + .5, 7.5, 0, TAU); c.stroke() }
+      if (w.power && (w.power > 120 || g.tick % 12 < 7)) for (let k = 0; k < 3; k++) dot(w.x + Math.cos(g.tick * .16 + k * 2.1) * 7, w.y + Math.sin(g.tick * .16 + k * 2.1) * 7, 2, '#ff7a2b')
       if (w.hurt > 4) { c.globalAlpha = .55; c.fillStyle = '#fff'; c.fillRect(x - 2, y - 3, 5, 7); c.globalAlpha = 1 }
       for (let k = 1; k < 7; k++) dot(w.x + Math.cos(w.aim) * k, w.y + .5 + Math.sin(w.aim) * k, k < 4 ? 2 : 1, k < 4 ? '#37322f' : '#a8a29c')
     }
 
     for (const s of g.shots) this.shot(s, dot)
-    for (const b of g.beams) { this.line(b.x0, b.y0, b.x1, b.y1, '#ff3d5a', 1); dot(b.x1, b.y1, 3, '#ffd6dc') }
+    for (const b of g.beams) {
+      const k = 1 - b.t / b.life
+      c.globalAlpha = k
+      this.line(b.x0, b.y0, b.x1, b.y1, b.rail ? '#7fe9ff' : '#ff3d5a', b.rail && k > .5 ? 2 : 1)
+      dot(b.x1, b.y1, 3, b.rail ? '#fff' : '#ffd6dc')
+      c.globalAlpha = 1
+    }
     for (const b of g.bits) {
       const k = b.life / b.full
       if (b.kind === 'smoke') dot(b.x, b.y, 2, k > .5 ? '#b9b2ab' : '#6b645e')
       else if (b.kind === 'fire') dot(b.x, b.y, k > .4 ? 3 : 2, k > .7 ? '#fff2b0' : k > .4 ? '#ffb13b' : '#c8441b')
+      else if (b.kind === 'mote') dot(b.x, b.y, 1, k > .4 ? '#b06bff' : '#e6d2ff')
       else dot(b.x, b.y, b.kind === 'gib' ? 2 : 1, css(b.ink))
     }
     for (const b of g.booms) {
@@ -142,8 +160,22 @@ export class View {
     for (let k = 0; k <= n; k++) this.low.fillRect(Math.round(x0 + (x1 - x0) * k / n), Math.round(y0 + (y1 - y0) * k / n), size, size)
   }
 
+  // The place to hold, and by its color who does.
+  ring(z, tick) {
+    const c = this.low, ink = z.owner ? z.owner.color : z.busy ? '#ff8268' : '#ffffff'
+    c.globalAlpha = .1
+    c.fillStyle = ink
+    c.beginPath(); c.arc(z.x, z.y, ZONE, 0, TAU); c.fill()
+    c.globalAlpha = 1
+    for (let k = 0; k < 36; k++) {
+      if ((k + (tick / 12 | 0)) % 4 > 1) continue
+      const a = k / 36 * TAU
+      c.fillRect(Math.round(z.x + Math.cos(a) * ZONE), Math.round(z.y + Math.sin(a) * ZONE), 1, 1)
+    }
+  }
+
   cross(w, dot) {
-    const s = w.slots[w.cur], ink = s.load ? '#ff8268' : '#fff'
+    const s = w.slots[w.cur], ink = w.struck ? '#ff4a35' : s.load ? '#a39a92' : '#fff'
     for (const d of [16, 23]) dot(w.x + Math.cos(w.aim) * d, w.y + Math.sin(w.aim) * d, 1, ink)
     const x = Math.round(w.x + Math.cos(w.aim) * 32), y = Math.round(w.y + Math.sin(w.aim) * 32), c = this.low
     c.fillStyle = ink
@@ -157,6 +189,21 @@ export class View {
     else if (look === 'rocket') { for (let k = 0; k < 5; k++) dot(x - ux * k, y - uy * k, 2, k ? '#dcd6cf' : '#e0442f'); dot(x - ux * 6, y - uy * 6, 2, t % 4 < 2 ? '#ffd75e' : '#ff8a2b') }
     else if (look === 'flame') dot(x, y, t < 18 ? 2 : 3, t < 10 ? '#fff2b0' : t < 28 ? '#ffa32e' : '#d1481c')
     else if (look === 'mine') { dot(x, y - .5, 5, '#120c09'); dot(x, y - .5, 3, '#59636b'); if (t > s.def.arm && t % 40 < 20) dot(x, y - 1, 1, '#ff3b30') }
+    else if (look === 'trap') return
+    else if (look === 'plasma') { dot(x, y, 4, '#4f9dff'); dot(x, y, 2, '#e4fbff') }
+    else if (look === 'ricochet') { this.line(x - ux * 6, y - uy * 6, x, y, '#8fcfff', 1); dot(x, y, 2, '#fff') }
+    else if (look === 'sticky') { dot(x, y, 5, '#120c09'); dot(x, y, 3, s.def.fuse - t < 45 && t % 8 < 4 ? '#fff' : '#b06bff') }
+    else if (look === 'saw') { dot(x, y, 7, '#5d6670'); dot(x, y, 5, '#c8d0d6'); const a = t * .7; for (let k = 0; k < 4; k++) dot(x + Math.cos(a + k * TAU / 4) * 4, y + Math.sin(a + k * TAU / 4) * 4, 2, '#e6ebef'); dot(x, y, 1, '#333') }
+    else if (look === 'hole') {
+      const c = this.low, r = s.still ? 7 + Math.sin(t * .3) : 3
+      c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = '#08040f'; c.fill(); c.strokeStyle = '#b06bff'; c.lineWidth = 1; c.stroke()
+      if (s.still) for (let k = 0; k < 6; k++) { const a = t * .12 + k * TAU / 6; dot(x + Math.cos(a) * 11, y + Math.sin(a) * 11, 1, '#d7b3ff') }
+    }
+    else if (look === 'nuke') { for (let k = 0; k < 9; k++) dot(x - ux * k, y - uy * k, 4, k < 2 ? '#ffd65c' : k % 4 === 0 ? '#ffd65c' : '#4b7d34'); dot(x - ux * 11, y - uy * 11, 3, t % 4 < 2 ? '#ffd75e' : '#ff8a2b') }
+    else if (look === 'puff') { this.low.globalAlpha = .5; dot(x, y, 3 + t / 8 | 0, '#dff4ff'); this.low.globalAlpha = 1 }
+    else if (look === 'drill') { dot(x - ux * 3, y - uy * 3, 5, '#5d6670'); dot(x, y, 3, '#e6ebef') }
+    else if (look === 'spikes') { dot(x, y, 5, '#5d6670'); for (const [u, v] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) dot(x + u, y + v, 1, '#e6ebef') }
+    else if (look === 'napalm') { dot(x, y, 5, '#120c09'); dot(x, y, 3, t % 6 < 3 ? '#ff9a3c' : '#ffd65c') }
     else if (look === 'dirt') dot(x, y, 4, '#8d5d32')
     else if (look === 'spark') dot(x, y, t % 4 < 2 ? 2 : 1, '#ffc24a')
     else {
@@ -171,6 +218,15 @@ export class View {
     const big = this.ctx, d = this.dpr
     big.font = `600 ${11 * d}px system-ui,sans-serif`
     big.textAlign = 'center'
+    if (me && !me.dead && this.label && this.game.tick < this.label.until) {
+      const p = this.where(me.x, me.y - 11)
+      big.lineWidth = 3 * d
+      big.lineJoin = 'round'
+      big.strokeStyle = '#000b'
+      big.strokeText(this.label.text, p.x * d, p.y * d)
+      big.fillStyle = '#fff'
+      big.fillText(this.label.text, p.x * d, p.y * d)
+    }
     for (const w of this.game.worms) {
       if (w === me || w.dead) continue
       const p = this.where(w.x, w.y - 9), x = p.x * d, y = p.y * d, wide = 26 * d
@@ -192,7 +248,9 @@ export class View {
     const c = this.mapCtx
     c.imageSmoothingEnabled = true
     c.drawImage(this.ground, 0, 0, W / 4, H / 4)
-    for (const k of this.game.crates) { c.fillStyle = k.kind === 'health' ? '#fff' : '#ffcf61'; c.fillRect(k.x / 4 - 1, k.y / 4 - 1, 3, 3) }
+    const z = this.game.zone
+    if (z) { c.strokeStyle = z.owner ? z.owner.color : '#fff'; c.lineWidth = 2; c.beginPath(); c.arc(z.x / 4, z.y / 4, ZONE / 4, 0, TAU); c.stroke() }
+    for (const k of this.game.crates) { c.fillStyle = CRATE[k.kind][0]; c.fillRect(k.x / 4 - 1, k.y / 4 - 1, 3, 3) }
     for (const w of this.game.worms) {
       if (w.dead) continue
       const s = w === me ? 7 : 5
