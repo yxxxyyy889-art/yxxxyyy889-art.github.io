@@ -3,6 +3,7 @@ import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
 import { noteOwner } from './share.js';
+import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
 
@@ -170,7 +171,7 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
         let marker = markers.get(item.id);
         if (marker) marker.setLatLng(item);
         else {
-          marker = L.marker(item, { icon: badge(letter, kind), title: titleOf(item), alt: titleOf(item), zIndexOffset: 500 });
+          marker = L.marker(item, { icon: badge(typeof letter === 'function' ? letter(item) : letter, kind), title: titleOf(item), alt: titleOf(item), zIndexOffset: 500 });
           marker.bindPopup(() => contentOf(marker.item));
           markers.set(item.id, marker);
           group.addLayer(marker);
@@ -197,6 +198,13 @@ export function trainPopup(train, fetchTrain) {
     `${t.type}, ${t.from} to ${t.to}`, Number.isFinite(t.late) && (t.late > 1 ? `${t.late} min late` : 'On time'), t.next && `Next: ${t.next.name} ${formatTime(t.next.time)}`,
   ].filter(Boolean).map((line) => el('div', {}, line))), (error) => details.replaceChildren(`No details: ${error.message}`));
   return popup(`Train ${train.number}`, `${train.speed} km/h`, details);
+}
+
+export function stopPopup(stop, fetchStopDepartures) {
+  const details = el('div', { class: 'departures' }, 'Loading departures…');
+  fetchStopDepartures(stop.id).then((list) => details.replaceChildren(...(list.length ? list.map((d) => el('div', {}, el('b', {}, `${departureTime(d)} ${d.line}`), ` ${d.to} `, el('span', { class: 'dim' }, lateness(d)))) : ['No departures coming up'])),
+    (error) => details.replaceChildren(`No departures: ${error.message}`));
+  return popup(stop.name, [`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' '), details);
 }
 
 export function createArticleLayer() {

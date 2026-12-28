@@ -14,6 +14,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
 | Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
 | Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
+| Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |
 | Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
@@ -75,12 +76,13 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 
 | Aggregator | Verdict |
 | --- | --- |
-| Postpass, Wikidata, Linked Events, Panoramax, Open-Meteo Air Quality, FMI open data, Syke hydrology | In use |
-| Transitous (bus, tram and train departures, worldwide) | Works well. Its rules ask for an open-source licence on this repository, contact details on the page, a link to its sources, and no commercial use. Waiting for a licence |
+| Transitous, Postpass, Wikidata, Linked Events, Panoramax, Open-Meteo Air Quality, FMI open data, Syke hydrology | In use |
 | CityBikes | Works. Worth adding in spring: the Helsinki stations were all empty in December |
 | GBIF | Works, but its recent photos are mostly the iNaturalist ones that are already here |
 | NASA EONET | Works, but slow (9 s) and mostly storms far away |
 | QLever | Works. A possible third source of OpenStreetMap places, up to two weeks old |
 | OpenAQ, WAQI, IQAir | Need a key, and add little to the above |
+
+The code is under the MIT licence in the repository's `LICENSE`. Libraries in `vendor/` keep their own licences, and the data keeps the terms of its sources.
 
 Leaflet 1.9.4 and Leaflet.markercluster 1.5.3, PeerJS 1.5.5, qrcode-generator 2.0.4 and geotiff.js 3.0.5 are bundled in `vendor/`.

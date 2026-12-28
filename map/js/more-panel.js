@@ -3,6 +3,7 @@ import { STATION_AIR, airStep } from './air.js';
 import { describeIce, flowColor } from './layers.js';
 import { CONDITIONS } from './live.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
+import { departureTime, lateness } from './transit.js';
 import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime } from './util.js';
 
 const LIST_LIMIT = 10;
@@ -15,7 +16,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** One row of switches for everything the Traffic tab can put on the map. */
   function onmap() {
-    const kinds = { cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', maintenance: 'Ploughs' };
+    const kinds = { stops: 'Stops', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', maintenance: 'Ploughs' };
     bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).map(([key, label]) => (
       el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
   }
@@ -51,6 +52,17 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return bodies.maintenance(String(inside.length),
       inside.length ? list(inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.focus(m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
         : hint('No ploughs, gritters or other machines reported here in the last hour. This covers state roads and some towns in Finland.'));
+  }
+
+  function departures() {
+    const wait = pending('departures');
+    if (wait) return bodies.departures('', wait);
+    const { list: coming, reach } = app.sources.departures.data;
+    const source = el('p', { class: 'hint' }, 'Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
+    return bodies.departures(coming.length ? `within ${formatDistance(reach)}` : '',
+      coming.length ? el('ul', { class: 'rows' }, coming.map((d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}`, () => app.focus(d)), d.to && `to ${d.to}`,
+        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`))))
+        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source);
   }
 
   function transit() {
@@ -191,7 +203,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, departures, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { departures: ['departures'], flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

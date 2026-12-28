@@ -23,9 +23,9 @@ const clock = (time) => time.slice(11, 16);
 
 /** tab -> its sections, in order. */
 export const LAYOUT = {
-  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data']],
+  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
-  roads: [['onmap'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
+  roads: [['onmap'], ['departures', 'Departures'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
@@ -198,6 +198,10 @@ export function createPanel(app) {
     ];
   }
 
+  function about() {
+    bodies.about('', el('p', {}, 'A free hobby project with open source code (MIT licence). Data comes from many open services, so check anything important at its source.'),
+      el('p', { class: 'links' }, outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io/issues', 'Contact, questions and problems'), outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io', 'Source code')));
+  }
   function elsewhere() {
     const point = { lat: app.center.lat.toFixed(4), lon: app.center.lon.toFixed(4) };
     bodies.elsewhere('', el('p', { class: 'links' }, OTHER_TOOLS.map(([name, url]) => outside(url(point), name))));
@@ -472,7 +476,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { glance, offline, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
+  const renderers = { glance, offline, about, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside });
   Object.assign(renderers, more.renderers);
   /** Which sections show which source. */

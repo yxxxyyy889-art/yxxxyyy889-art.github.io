@@ -3,9 +3,10 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEAT
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
 import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
+import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
@@ -62,6 +63,8 @@ const SECOND = 1000;
  * `wide` sources cover all of Finland, so a new area does not need a new request.
  */
 const ON_DEMAND = {
+  departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
+  stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 60 * SECOND, wide: true, fetch: fetchFlow },
   roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
   maintenance: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchMaintenance(app.center, app.radius, signal) },
@@ -115,7 +118,7 @@ const app = {
   showMoving(key, item) {
     setLayer(key, true);
     focus(item);
-    ({ trains, ships, events, street })[key].show(item.id);
+    ({ stops, trains, ships, events, street })[key].show(item.id);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
@@ -226,6 +229,8 @@ const flow = createLabelLayer(map, 'speed');
 const ice = createLabelLayer(map, 'ice', 56);
 const roads = createRoadLayer(map);
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
+const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures), true);
+stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Transitous</a>';
 const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
 const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
 const articles = createArticleLayer();
@@ -236,7 +241,7 @@ const area = createAreaLayer(map, (center) => setArea(center));
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer,
+  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, stops: stops.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -272,7 +277,7 @@ function setLayer(key, on) {
   if (key === 'steep') $('steep-legend').hidden = !on;
   if ((key === 'steep' || key === 'shade') && on) watchTerrain(overlayLayers[key]);
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
-  if (['cameras', 'traffic'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
+  if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (ON_DEMAND[key]) {
     const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes' }[key];
     if (section) panel.render(section);
@@ -325,6 +330,7 @@ const draw = {
   ice: (data) => ice.set(iceLabels(data)),
   roadcond: (data) => roads.set(data),
   maintenance: (data) => maintenance.set(data),
+  stops: (data) => stops.set(data),
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
   articles: (data) => articles.set(data),
@@ -352,7 +358,7 @@ const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.
 function wake() {
   if (!settled || document.hidden) return;
   for (const [key, { tab, every }] of Object.entries(ON_DEMAND)) {
-    if (!app.layers.has(key) && !tabOpen(tab) && !waiting[key] && !report.wants(key)) continue;
+    if (!app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });

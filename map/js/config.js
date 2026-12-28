@@ -75,6 +75,7 @@ export const DATA_OVERLAYS = {
   flow: { label: 'Traffic speed (Finland)', group: 'Live' },
   roadcond: { label: 'Road conditions (Finland)', group: 'Live' },
   maintenance: { label: 'Ploughs and maintenance (Finland)', group: 'Live' },
+  stops: { label: 'Public transport stops', group: 'Live' },
   trains: { label: 'Trains (Finland)', group: 'Live' },
   ships: { label: 'Ships (Finland)', group: 'Live' },
   stations: { label: 'Weather stations (Finland)', group: 'Weather' },
@@ -174,7 +175,7 @@ export const OTHER_TOOLS = [
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
   cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion', roadcond: 'ajokeli keli slippery liukas ice',
-  maintenance: 'aura aurauskalusto snowplough gritting', transit: 'junat laivat', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
+  maintenance: 'aura aurauskalusto snowplough gritting', transit: 'junat laivat', departures: 'bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
   sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',
   lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',
   places: 'paikat laavu kota shelter fire beach swim uimaranta parking', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
