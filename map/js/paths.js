@@ -174,12 +174,12 @@ export const fromPostpassLines = (data) => data.result.map(({ p, t }) => {
 });
 export const fromOverpassWays = (data) => data.elements.map(({ tags, geometry = [] }) => ({ tags, line: geometry.filter(Boolean).map(({ lat, lon }) => ({ lat, lon })) }));
 
-/** fetchWays(box, signal) -> ways. Remembers the last boxes, so that moving a point a little needs no new ones. */
-export function createPathfinder(fetchWays) {
+/** fetchWays(box, signal) -> ways; isSaved(box): whether a long step costs no server anything. Remembers the last boxes, so that moving a point a little needs no new ones. */
+export function createPathfinder(fetchWays, isSaved = async () => false) {
   const recent = []; // {box, ways: Promise, networks: {mode: network}}
   return async function between(from, to, mode, signal) {
-    if (distance(from, to) > MAX_LEG) throw new Error(`the points are more than ${MAX_LEG / 1000} km apart. Add one in between`);
     const box = boxAroundLeg(from, to);
+    if (distance(from, to) > MAX_LEG && !await isSaved(box)) throw new Error(`the points are more than ${MAX_LEG / 1000} km apart. Add one in between`);
     let area = recent.find((known) => holds(known.box, box));
     if (!area) {
       const wide = boxAroundLeg(from, to, 400);
@@ -189,9 +189,11 @@ export function createPathfinder(fetchWays) {
       area.ways.catch(() => recent.splice(recent.indexOf(area), 1));
     }
     const ways = await area.ways;
+    // Saved paths with gaps are only for now.
+    if (ways.partial && recent.includes(area)) recent.splice(recent.indexOf(area), 1);
     if (ways.length >= MAX_WAYS) throw new Error('there are too many paths here. Add a point closer by');
     const way = findWay(area.networks[mode] ??= buildNetwork(ways, mode), from, to);
-    if (!way) throw new Error('no path was found between the points');
+    if (!way) throw new Error(ways.partial ? 'there is no connection, and no saved path leads there' : 'no path was found between the points');
     return way;
   };
 }

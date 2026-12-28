@@ -58,12 +58,18 @@ export function within(items, center, radius) {
     .sort((a, b) => a.distance - b.distance);
 }
 
+export const METRES_PER_DEGREE = 111320; // of latitude
 /** A box around the circle: {west, south, east, north}. */
 export function boxAround({ lat, lon }, radius) {
-  const dLat = radius / 111320;
+  const dLat = radius / METRES_PER_DEGREE;
   const dLon = dLat / Math.max(0.05, Math.cos(lat * Math.PI / 180));
   const round = (value) => Number(value.toFixed(4));
   return { west: round(lon - dLon), south: round(lat - dLat), east: round(lon + dLon), north: round(lat + dLat) };
+}
+/** The box with `metres` more on every side. */
+export function widen(box, metres) {
+  const [low, high] = [boxAround({ lat: box.south, lon: box.west }, metres), boxAround({ lat: box.north, lon: box.east }, metres)];
+  return { west: low.west, south: low.south, east: high.east, north: high.north };
 }
 export const inFinland = ({ lat, lon }) => lat > 59.3 && lat < 70.2 && lon > 19 && lon < 31.7;
 

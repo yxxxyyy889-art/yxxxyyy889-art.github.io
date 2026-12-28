@@ -255,11 +255,11 @@ export function createPanel(app) {
     const list = packs();
     const covered = packAt(app.center);
     const reach = Math.min(app.radius, PACK_REACH) / 1000;
-    return bodies.offline(list.length ? plural(list.length, 'area') : '',
-      hint(`Saves a map with paths, water, forests, buildings and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation, height curves and searching for places there then work without a connection too.`),
+    return bodies.offline(list.length ? `${list.length} saved` : '',
+      hint(`Saves a map with paths, water, forests, buildings and names, the places and the ground heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most that can be saved at once)' : ''}. Routes along paths, elevation, height curves and searching for places there then work without a connection too. To save only what lies along a route, choose “Save for offline use” under Route on the Plan tab.`),
       savingBox, list.length > 0 && el('ul', { class: 'rows' }, list.map((pack) => el('li', { class: 'split' },
         linkButton(pack.name, () => app.openPack(pack)),
-        el('span', { class: 'dim' }, `${pack.reach / 1000} km, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}${pack.look === LOOK ? '' : '. Save it again to add forests and buildings to its map'}`),
+        el('span', { class: 'dim' }, `${pack.reach / 1000} km${pack.line ? ' around the route' : ''}, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}${pack.look === LOOK ? '' : '. Save it again to add forests and buildings to its map'}`),
         button('Delete', () => app.removePack(pack), { 'aria-label': `Delete the saved area ${pack.name}` })))),
       hint(`Other maps you have looked at (${plural(tiles, 'picture')}) and the latest weather and traffic also stay here for a while. Add this page to your home screen to open it like an app; browsers are then less likely to delete what it has saved. `,
         tiles > 0 && button('Delete what I have viewed', () => app.clearStored())),
@@ -528,6 +528,7 @@ export function createPanel(app) {
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       button('Import GPX', () => file.click()),
       points.length > 1 && button('Export GPX', () => app.exportGpx()),
+      points.length > 1 && canWorkOffline() && button('Save for offline use', () => app.saveRouteOffline()),
       points.length > 1 && button('Show whole route', () => app.fitRoute()),
       app.routeBefore && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute()));

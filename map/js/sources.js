@@ -3,7 +3,7 @@
 import { groundFromPostpass, groundQuery, groundSql } from './journey.js';
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
-import { boxOf, savedPlaces, savedWays, searchSaved } from './packs.js';
+import { boxOf, savedPlaces, savedWays, savedWaysNear, searchSaved } from './packs.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
@@ -443,7 +443,9 @@ async function savedOr(box, signal, live) {
   try {
     return await live();
   } catch (error) {
-    if (saved && !signal?.aborted) return saved.ways;
+    if (signal?.aborted) throw error;
+    const ways = saved?.ways || await savedWaysNear(box).catch(() => null);
+    if (ways) return ways;
     throw error;
   }
 }

@@ -3,14 +3,19 @@
 import { PLACE_CATEGORIES } from './config.js';
 import { GROUND_KEYS } from './journey.js';
 import { WAY_KEYS } from './paths.js';
-import { decodeRoute } from './route.js';
+import { decodeRoute, routeLength, sampleRoute, simplifyRoute } from './route.js';
 import { terrainUrls } from './terrain.js';
-import { boxAround, direction, distance, formatDistance, store } from './util.js';
+import { boxAround, direction, distance, formatDistance, store, widen } from './util.js';
 
 // sw.js knows this name too.
 const CACHE = 'map-packs-1';
 /** Farther out than this, a town would be too much for a phone. */
 export const PACK_REACH = 10000;
+/** What is saved along a route: this far on both sides, for routes up to this long. */
+export const ROUTE_REACH = 1000;
+export const MAX_ROUTE = 80000;
+const LINE_POINTS = 150;
+const TRAIL = 'trail';
 const FRESH = 30 * 24 * 3600 * 1000;
 const KEYS = [...new Set([...WAY_KEYS, ...GROUND_KEYS])];
 /** Raised when saved areas hold more for the map than before. Older ones still work, only plainer. */
@@ -19,8 +24,13 @@ const CELL = { lat: 0.01, lon: 0.02 };
 
 const fileOf = (id) => new URL(`../packs/${id}.json`, import.meta.url).href;
 export const packs = () => store.get('packs', []);
-export const packBox = (pack) => boxAround(pack, pack.reach);
-export const packAt = (point) => packs().find((pack) => distance(pack, point) < pack.reach);
+/** `line` is only there for what was saved along a route. */
+export const packBox = (pack) => (pack.line ? widen(boxOf(pack.line), pack.reach) : boxAround(pack, pack.reach));
+export const packAt = (point) => packs().find((pack) => !pack.line && distance(pack, point) < pack.reach);
+export const lineOf = (points) => simplifyRoute(points, LINE_POINTS).map(({ lat, lon }) => ({ lat, lon }));
+const heightsOf = (pack) => (pack.line
+  ? [...new Set(sampleRoute(pack.line, Math.ceil(routeLength(pack.line) / ROUTE_REACH) + 2).flatMap((point) => terrainUrls(boxAround(point, pack.reach))))]
+  : terrainUrls(packBox(pack)));
 
 const env = ({ west, south, east, north }) => `ST_MakeEnvelope(${west}, ${south}, ${east}, ${north}, 4326)`;
 // What covers the ground, from OpenStreetMap's many tags down to the few kinds that the map draws.
@@ -28,13 +38,16 @@ const COVER = `CASE WHEN tags->>'landuse' = 'forest' OR tags->>'natural' = 'wood
   WHEN tags->>'natural' IN ('bare_rock', 'scree', 'shingle') THEN 'rock' WHEN tags->>'natural' IN ('beach', 'sand') THEN 'sand' WHEN tags->>'landuse' = 'farmland' THEN 'field'
   WHEN tags->>'landuse' IN ('meadow', 'grass', 'recreation_ground', 'cemetery', 'orchard') OR tags->>'natural' IN ('grassland', 'heath', 'scrub', 'fell') OR tags->>'leisure' IN ('park', 'golf_course', 'pitch', 'garden') THEN 'open'
   WHEN tags->>'landuse' IN ('residential', 'commercial', 'retail', 'industrial', 'railway', 'quarry', 'construction', 'farmyard') THEN 'built' END`;
+/** Only what is near the line. The box comes first, as the database finds that quickly. */
+const near = (line) => (line ? ` AND ST_Intersects(geom, (SELECT ST_Buffer(ST_GeomFromText('LINESTRING(${line.map((p) => `${p.lon.toFixed(5)} ${p.lat.toFixed(5)}`).join(',')})', 4326)::geography, ${ROUTE_REACH})::geometry))` : '');
+const waysSql = (box, line) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND coalesce(tags->>'service', '') NOT IN ('driveway', 'parking_aisle') AND geom && ${env(box)}${near(line)} LIMIT 250000`;
 /** What to ask the map database for, one question per kind of thing. */
-export const packQueries = (box) => ({
-  ways: `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway' AND coalesce(tags->>'service', '') NOT IN ('driveway', 'parking_aisle') AND geom && ${env(box)} LIMIT 250000`,
-  lines: `SELECT ST_AsEncodedPolyline(ST_GeometryN(ST_Simplify(geom, 0.00004), 1), 5) AS p, coalesce(tags->>'waterway', tags->>'natural', tags->>'railway', tags->>'power') AS k FROM postpass_line WHERE (tags->>'waterway' IN ('river', 'stream', 'canal') OR tags->>'natural' = 'coastline' OR tags->>'railway' IN ('rail', 'light_rail') OR tags->>'power' = 'line') AND geom && ${env(box)} LIMIT 30000`,
-  water: `SELECT ST_AsGeoJSON(ST_Simplify(ST_Intersection(geom, ${env(box)}), 0.00004), 5) AS g, tags->>'name' AS n FROM postpass_polygon WHERE tags->>'natural' = 'water' AND geom && ${env(box)} AND ST_Area(geom) > 0.00000008 LIMIT 5000`,
-  cover: `SELECT ST_AsGeoJSON(ST_Simplify(ST_Intersection(geom, ${env(box)}), 0.00005), 5) AS g, k FROM (SELECT geom, ${COVER} AS k FROM postpass_polygon WHERE (tags ? 'landuse' OR tags ? 'natural' OR tags ? 'leisure') AND geom && ${env(box)} AND ST_Area(geom) > 0.0000002) AS found WHERE k IS NOT NULL LIMIT 30000`,
-  buildings: `SELECT ST_AsEncodedPolyline(ST_ExteriorRing(ST_GeometryN(ST_Simplify(geom, 0.00001), 1)), 5) AS p FROM postpass_polygon WHERE tags ? 'building' AND geom && ${env(box)} AND ST_Area(geom) > 0.000000005 LIMIT 150000`,
+export const packQueries = (box, line = null) => ({
+  ways: waysSql(box, line),
+  lines: `SELECT ST_AsEncodedPolyline(ST_GeometryN(ST_Simplify(geom, 0.00004), 1), 5) AS p, coalesce(tags->>'waterway', tags->>'natural', tags->>'railway', tags->>'power') AS k FROM postpass_line WHERE (tags->>'waterway' IN ('river', 'stream', 'canal') OR tags->>'natural' = 'coastline' OR tags->>'railway' IN ('rail', 'light_rail') OR tags->>'power' = 'line') AND geom && ${env(box)}${near(line)} LIMIT 30000`,
+  water: `SELECT ST_AsGeoJSON(ST_Simplify(ST_Intersection(geom, ${env(box)}), 0.00004), 5) AS g, tags->>'name' AS n FROM postpass_polygon WHERE tags->>'natural' = 'water' AND geom && ${env(box)} AND ST_Area(geom) > 0.00000008${near(line)} LIMIT 5000`,
+  cover: `SELECT ST_AsGeoJSON(ST_Simplify(ST_Intersection(geom, ${env(box)}), 0.00005), 5) AS g, k FROM (SELECT geom, ${COVER} AS k FROM postpass_polygon WHERE (tags ? 'landuse' OR tags ? 'natural' OR tags ? 'leisure') AND geom && ${env(box)} AND ST_Area(geom) > 0.0000002${near(line)}) AS found WHERE k IS NOT NULL LIMIT 30000`,
+  buildings: `SELECT ST_AsEncodedPolyline(ST_ExteriorRing(ST_GeometryN(ST_Simplify(geom, 0.00001), 1)), 5) AS p FROM postpass_polygon WHERE tags ? 'building' AND geom && ${env(box)} AND ST_Area(geom) > 0.000000005${near(line)} LIMIT 150000`,
   // The database has no sea, only coastlines with the water on their right. So: cut the box along them, and keep the pieces to their right.
   sea: `WITH c AS (SELECT (ST_Dump(ST_Intersection(geom, ${env(box)}))).geom AS g FROM postpass_line WHERE tags->>'natural' = 'coastline' AND geom && ${env(box)}),
     lines AS (SELECT g FROM c WHERE ST_GeometryType(g) = 'ST_LineString'),
@@ -42,25 +55,25 @@ export const packQueries = (box) => ({
     ends AS (SELECT ST_PointN(g, 1) AS a, ST_PointN(g, 2) AS b FROM lines),
     right_of AS (SELECT ST_SetSRID(ST_MakePoint((ST_X(a) + ST_X(b)) / 2 + (ST_Y(b) - ST_Y(a)) / 1000, (ST_Y(a) + ST_Y(b)) / 2 - (ST_X(b) - ST_X(a)) / 1000), 4326) AS p FROM ends)
     SELECT ST_AsGeoJSON(ST_Simplify(g, 0.00004), 5) AS g, NULL AS n FROM faces WHERE EXISTS (SELECT 1 FROM right_of WHERE ST_Contains(g, p))`,
-  names: `SELECT tags->>'name' AS n, tags->>'place' AS k, round(ST_Y(geom)::numeric, 5) AS lat, round(ST_X(geom)::numeric, 5) AS lon FROM postpass_point WHERE tags->>'place' IN ('city', 'town', 'suburb', 'village', 'hamlet', 'neighbourhood', 'locality', 'island') AND tags ? 'name' AND geom && ${env(box)} LIMIT 3000`,
+  names: `SELECT tags->>'name' AS n, tags->>'place' AS k, round(ST_Y(geom)::numeric, 5) AS lat, round(ST_X(geom)::numeric, 5) AS lon FROM postpass_point WHERE tags->>'place' IN ('city', 'town', 'suburb', 'village', 'hamlet', 'neighbourhood', 'locality', 'island') AND tags ? 'name' AND geom && ${env(box)}${near(line)} LIMIT 3000`,
 });
 
 /**
- * Saves an area. area: {lat, lon, name, radius}; ask(sql) -> rows; places() -> what fetchPlaces gives.
+ * Saves an area. area: {lat, lon, name, radius}, with {line, route: {points, stops, name}} for what lies along a route; ask(sql) -> rows; places() -> what fetchPlaces gives.
  * progress(done, total) runs after each part.
  */
-export async function savePack(area, { ask, extras, progress, signal }) {
-  const pack = { ...area, id: Date.now().toString(36), reach: Math.min(area.radius, PACK_REACH), time: Date.now(), look: LOOK };
+export async function savePack({ route = null, ...area }, { ask, extras, progress, signal }) {
+  const pack = { ...area, id: Date.now().toString(36), reach: area.line ? ROUTE_REACH : Math.min(area.radius, PACK_REACH), time: Date.now(), look: LOOK };
   const box = packBox(pack);
   const cache = await caches.open(CACHE);
-  const heights = terrainUrls(box);
-  const queries = Object.entries(packQueries(box));
+  const heights = heightsOf(pack);
+  const queries = Object.entries(packQueries(box, area.line));
   const total = heights.length + queries.length + Object.keys(extras).length;
   let done = 0;
   let bytes = 0;
   const step = () => progress(++done, total);
   progress(0, total);
-  const content = {};
+  const content = { route };
   try {
     navigator.storage?.persist?.().catch(() => {});
     // One question at a time: the server is free and shared.
@@ -90,7 +103,7 @@ export async function savePack(area, { ask, extras, progress, signal }) {
     if (error.name === 'QuotaExceededError') throw new Error('this browser has no room for it');
     throw error instanceof TypeError ? new Error('could not reach the server') : error;
   }
-  const others = packs().filter((other) => distance(other, pack) > 500 || other.radius > pack.radius);
+  const others = packs().filter((other) => (pack.line || other.line ? JSON.stringify(other.line) !== JSON.stringify(pack.line) : distance(other, pack) > 500 || other.radius > pack.radius));
   if (!store.set('packs', [{ ...pack, bytes }, ...others])) throw new Error('this browser does not allow storage');
   await tidy();
   return pack;
@@ -107,7 +120,7 @@ export async function deletePack(id) {
 }
 /** Removes files that no saved area needs. */
 async function tidy() {
-  const wanted = new Set(packs().flatMap((pack) => [fileOf(pack.id), ...terrainUrls(packBox(pack))]));
+  const wanted = new Set([...(store.get('trail', null) ? [fileOf(TRAIL)] : []), ...packs().flatMap((pack) => [fileOf(pack.id), ...heightsOf(pack)])]);
   const cache = await caches.open(CACHE);
   await Promise.all((await cache.keys()).filter(({ url }) => !wanted.has(url)).map((request) => cache.delete(request)));
   for (const id of opened.keys()) if (!wanted.has(fileOf(id))) opened.delete(id);
@@ -155,7 +168,7 @@ function unpack(content) {
     // The small ones last, so that a clearing is not under its forest.
     cover: shapes(content.cover || []).sort((a, b) => size(b) - size(a)), buildings: createLineIndex(content.buildings || [], 1e5, () => null),
     ways: createLineIndex(content.ways, 1e6, tagsOfWay), lines: createLineIndex(content.lines, 1e5, ({ k }) => ({ kind: k })), water: shapes([...content.sea, ...content.water]),
-    names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas,
+    names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas, route: content.route,
   };
 }
 const opened = new Map(); // id -> Promise
@@ -188,9 +201,36 @@ export async function searchSaved(query, limit = 6) {
   return found.filter((one, i) => !found.slice(0, i).some((other) => other.title === one.title && distance(other, one) < 300)).slice(0, limit);
 }
 
+/**
+ * The paths around a route that is being followed, so that new ways are found when the connection drops.
+ * Only the last route is kept. Returns whether they are there.
+ */
+export async function saveTrail(points, ask, signal) {
+  if (typeof caches === 'undefined' || routeLength(points) > MAX_ROUTE) return false;
+  const line = lineOf(points);
+  const key = JSON.stringify(line);
+  if (packs().some((pack) => (pack.line ? JSON.stringify(pack.line) === key : holds(packBox(pack), boxOf(line))))) return true;
+  const last = store.get('trail', null);
+  if (last?.key === key && Date.now() - last.time < FRESH) return true;
+  const box = widen(boxOf(line), ROUTE_REACH);
+  const ways = await ask(waysSql(box, line), signal);
+  if (signal?.aborted) return false;
+  const file = new Blob([JSON.stringify({ ways, lines: [], sea: [], water: [], names: [] })], { type: 'application/json' });
+  await (await caches.open(CACHE)).put(fileOf(TRAIL), new Response(file));
+  opened.delete(TRAIL);
+  return store.set('trail', { key, box, time: Date.now() });
+}
+/** Whatever saved paths there are in the box, which may have gaps. For when nothing else answers. Null when there are none. */
+export async function savedWaysNear(box) {
+  const trail = store.get('trail', null);
+  const ids = [...packs().filter((pack) => meets(packBox(pack), box)).map((pack) => pack.id), ...(trail && meets(trail.box, box) ? [TRAIL] : [])];
+  const ways = (await Promise.all(ids.map((id) => openPack(id).then((content) => content.ways(box), () => [])))).flat();
+  return ways.length ? Object.assign(ways, { partial: true }) : null;
+}
+
 /** {ways, fresh} when a saved area covers the whole box, or null. */
 export async function savedWays(box) {
-  const pack = packs().find((one) => holds(packBox(one), box));
+  const pack = packs().find((one) => !one.line && holds(packBox(one), box));
   const content = pack && await openPack(pack.id).catch(() => null);
   return content ? { ways: content.ways(box), fresh: Date.now() - pack.time < FRESH } : null;
 }

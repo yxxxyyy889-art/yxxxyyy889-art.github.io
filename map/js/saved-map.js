@@ -1,5 +1,6 @@
 // Draws a plain outdoor map from saved areas, one square at a time.
 import { meets, openPack, packBox, packs } from './packs.js';
+import { METRES_PER_DEGREE } from './util.js';
 
 const SIZE = 256;
 const LAND = '#f3f0e6';
@@ -74,6 +75,24 @@ function marshPattern(pen) {
   return pen.createPattern(picture, 'repeat');
 }
 
+/** Adds everything within `reach` of a line, in pixels: a circle at each point and a box along each step. */
+function band(path, points, reach) {
+  points.forEach(([x, y], i) => {
+    path.moveTo(x + reach, y);
+    path.arc(x, y, reach, 0, 2 * Math.PI);
+    if (!i) return;
+    const [a, b] = points[i - 1];
+    const length = Math.hypot(x - a, y - b);
+    if (!length) return;
+    const [u, v] = [(b - y) / length * reach, (x - a) / length * reach];
+    path.moveTo(a - u, b - v);
+    path.lineTo(x - u, y - v);
+    path.lineTo(x + u, y + v);
+    path.lineTo(a + u, b + v);
+    path.closePath();
+  });
+}
+
 export async function paintSavedTile(canvas, { x, y, z }) {
   const ratio = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
   canvas.width = canvas.height = SIZE * ratio;
@@ -98,9 +117,16 @@ export async function paintSavedTile(canvas, { x, y, z }) {
   Object.assign(pen, { lineJoin: 'round', lineCap: 'butt' });
 
   const areas = packs().filter((pack) => meets(packBox(pack), wide));
-  const contents = (await Promise.all(areas.map((pack) => openPack(pack.id).catch(() => null)))).map((content, i) => content && { ...content, land: packBox(areas[i]) }).filter(Boolean);
+  // Only what was saved is drawn; along a route that is a band. All shapes turn the same way, so that they add up.
+  const saved = new Path2D();
+  for (const pack of areas) {
+    if (pack.line) band(saved, pack.line.map((p) => [px(p.lon), py(p.lat)]), pack.reach / METRES_PER_DEGREE / Math.cos(pack.lat * Math.PI / 180) / 360 * n * SIZE);
+    else { const land = packBox(pack); saved.rect(px(land.west), py(land.north), px(land.east) - px(land.west), py(land.south) - py(land.north)); }
+  }
+  const contents = (await Promise.all(areas.map((pack) => openPack(pack.id).catch(() => null)))).filter(Boolean);
   pen.fillStyle = LAND;
-  for (const { land } of contents) pen.fillRect(px(land.west), py(land.north), px(land.east) - px(land.west), py(land.south) - py(land.north));
+  pen.clip(saved);
+  pen.fillRect(0, 0, SIZE, SIZE);
   const fill = (shape, color) => {
     if (!meets(shape.box, box) || px(shape.box.east) - px(shape.box.west) < 1.5) return;
     pen.beginPath();

@@ -143,7 +143,7 @@ function beep() {
 /**
  * layer: {set(place, done), show(place), clear()}. hooks: route() -> {points, samples, speed, turns, named}, next(at) -> {name, at} or null,
  * changed(active), say(message), newWay(kind, {place, at, behind, stop}) changes the route through carryOn(),
- * snapshot() and restore(it) for taking that back.
+ * snapshot() and restore(it) for taking that back, ready() -> words on what works without a connection.
  */
 export function createFollower({ bar, layer, hooks }) {
   let unwatch = null;
@@ -186,11 +186,12 @@ export function createFollower({ bar, layer, hooks }) {
   const clockTime = el('input', { type: 'time', 'aria-label': 'Time', hidden: true, onchange: setLimit });
   const sunset = button('Sunset', () => { clockTime.value = clockValue(sunTimes(Date.now(), hooks.route().points[0]).set); setLimit(); });
   const revert = button('Undo', undo);
+  const ready = el('span', { class: 'dim' });
   const early = button('Go back the way I came', () => newWay('home'));
   const more = el('div', { class: 'follow-more', hidden: true },
     el('div', { class: 'follow-row' }, goal, clockTime, sunset),
     el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', el('label', { class: 'check' }, itself, 'Find a new way by itself')),
-    early);
+    early, ready);
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => openMore(more.hidden) }, 'More');
   bar.append(turning, main, facts, timing, state, el('div', { class: 'follow-row follow-ways' }, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
 
@@ -321,6 +322,7 @@ export function createFollower({ bar, layer, hooks }) {
     revert.hidden = !fresh || busy;
     back.hidden = straight.hidden = !found?.off || lost;
     back.disabled = straight.disabled = home.disabled = busy;
+    ready.textContent = hooks.ready();
     early.disabled = busy || (!onAt && !behind.length);
     if (!found) {
       turning.textContent = '';

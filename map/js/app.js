@@ -24,8 +24,8 @@ import { STEPS, createRadar } from './radar.js';
 import { createMeasure } from './measure.js';
 import { createPinKeys } from './pins.js';
 import { createCompare, unlikeDate } from './compare.js';
-import { deletePack, packAt, packs, savePack } from './packs.js';
-import { MAX_LEG, createPathfinder } from './paths.js';
+import { MAX_ROUTE, ROUTE_REACH, deletePack, lineOf, openPack, packAt, packs, savePack, saveTrail, savedWays } from './packs.js';
+import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
@@ -185,13 +185,13 @@ const app = {
   },
   saving: null,
   /** Saves the area for use without a connection. app.saving: {done, total, stop} or {error}. */
-  async saveOffline() {
+  async saveOffline(area = { ...app.center, radius: app.radius, name: app.placeName }) {
     const control = new AbortController();
     const { signal } = control;
-    const { center, radius } = app;
+    const [center, radius] = [{ lat: area.lat, lon: area.lon }, area.radius];
     app.saving = { done: 0, total: 1, stop: () => control.abort(new Error('stopped')) };
     try {
-      const pack = await savePack({ ...center, radius, activity: app.activity, name: app.placeName }, {
+      const pack = await savePack({ ...area, activity: app.activity }, {
         signal, ask: askMap, extras: { places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal), rescue: () => fetchRescue(center, radius, signal) },
         progress(done, total) { Object.assign(app.saving, { done, total }); panel.saving(); },
       });
@@ -203,8 +203,24 @@ const app = {
     }
     panel.render('offline');
   },
-  openPack(pack) {
+  /** The same for what lies along the route. */
+  saveRouteOffline() {
+    const { points, stops, name } = app.route;
+    if (routeLength(points) > MAX_ROUTE) return flash(`Only routes up to ${MAX_ROUTE / 1000} km can be saved.`);
+    const { center, radius } = routeCircle(points);
+    app.jump('area', 'offline');
+    return app.saveOffline({
+      lat: center.lat, lon: center.lon, radius: RADII_KM.map((km) => km * 1000).find((metres) => metres >= radius) || RADII_KM.at(-1) * 1000,
+      name: name || `Route, ${formatDistance(routeLength(points))}${app.placeName ? `, ${app.placeName}` : ''}`, line: lineOf(points), route: { points, stops: stopIndexes(stops), name },
+    });
+  },
+  async openPack(pack) {
     openSaved(pack);
+    if (pack.line) {
+      const { route } = await openPack(pack.id).catch(() => ({}));
+      if (route && JSON.stringify(route.points) !== JSON.stringify(app.route.points)) { keepRoute(); setStops(toStops(route.points, route.stops), route.name); }
+      if (route) routeLayer.fit();
+    }
     chooseBasemap('saved');
     setLayer('curves', true);
     saveState();
@@ -968,7 +984,7 @@ function setStops(stops, name = app.route.name, keep = true, straight = null, gu
 
 // Steps whose path is being looked for. A step is drawn straight until its path is known.
 const seeking = new Set();
-const pathBetween = createPathfinder(fetchWays);
+const pathBetween = createPathfinder(fetchWays, async (box) => Boolean(await savedWays(box)));
 async function followPath(stop) {
   const start = app.route.stops[app.route.stops.indexOf(stop) - 1];
   if (!app.follow || !start) return;
@@ -1086,9 +1102,11 @@ const follower = createFollower({
         measure.set(false);
         if (app.route.drawing) setDrawing(false);
         showMapOnPhone();
-      }
+        readyOffline();
+      } else trailRequest?.abort();
       panel.render('route');
     },
+    ready: () => (app.trailSaved ? `Without a connection, new ways are found within ${ROUTE_REACH / 1000} km of the route.` : 'New ways need a connection here.'),
     say: flash,
   },
 });
@@ -1150,6 +1168,18 @@ async function newWay(kind, { place: here, at, behind, stop }) {
   const title = kind === 'home' ? 'Back to the start' : name;
   follower.carryOn(kind === 'home', () => setStops(toStops(next.points, next.indexes), title, true, null, { turns: next.turns, speed: guide?.speed, mode, named: next.named, changed: true }));
   panel.render('route');
+  if (kind === 'end' || kind === 'stop') readyOffline();
+}
+/** Keeps the paths around the followed route, for new ways without a connection. */
+let trailRequest;
+async function readyOffline() {
+  trailRequest?.abort();
+  const { signal } = trailRequest = new AbortController();
+  app.trailSaved = false;
+  const ready = await saveTrail(app.route.points, askMap, signal).catch(() => false);
+  if (signal.aborted) return;
+  app.trailSaved = ready;
+  follower.redraw();
 }
 
 /** Trips without stops in between. */
@@ -1158,7 +1188,7 @@ async function tripsBetween(from, to, trip, when, signal) {
     return await fetchTrips(from, to, trip.mode, when || {}, signal);
   } catch (error) {
     // Without the planner, a short way can still be found along the paths themselves.
-    if (signal.aborted || !['foot', 'bike'].includes(trip.mode) || distance(from, to) > MAX_LEG) throw error;
+    if (signal.aborted || !['foot', 'bike'].includes(trip.mode)) throw error;
     const points = await pathBetween(from, to, trip.mode).then((leg) => [from, ...leg, to]).catch(() => { throw error; });
     const metres = routeLength(points);
     const seconds = metres / (trip.mode === 'bike' ? 4.2 : 1.2);
