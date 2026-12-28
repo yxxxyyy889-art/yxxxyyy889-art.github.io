@@ -1,6 +1,6 @@
 // "Look around": what is in which direction, over the camera's picture or over a drawn skyline.
 // The picture and the movements of the device stay in the browser.
-import { blend, createCompass, pitchOf, bearingOf, project, slopeTo, spin, turnTo, vectorOf, viewTowards } from './heading.js';
+import { blend, bearingOf, project, slopeTo, spin, turnTo, vectorOf, viewTowards, watchMotion } from './heading.js';
 import { declination } from './magnetism.js';
 import { bearing } from './measure.js';
 import { watchPosition } from './position.js';
@@ -70,7 +70,7 @@ export function createLook(hooks) {
   let target = null;
   let picked = null;
   let round = 0;
-  let compass = null;
+  let endMotion = null;
   let listed = 0;
   const heights = new Map();
   const off = new Set(store.get('lookOff', []));
@@ -160,24 +160,14 @@ export function createLook(hooks) {
 
   // --- Which way it looks ---
 
-  function sensed(event) {
-    const seen = compass.read(event, screen.orientation?.angle ?? window.orientation ?? 0);
-    if (!seen) return;
-    if (!sensors) { sensors = true; nudge = 0; tell(); }
-    view = blend(view, seen, 0.25);
-    schedule();
-  }
-  async function startSensors() {
-    compass = createCompass();
+  function startSensors() {
     sensors = refused = false;
-    try {
-      // Browsers ask, some of them only right after a tap. `true`: with the compass.
-      if (globalThis.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission(true) !== 'granted') refused = true;
-    } catch { refused = true; }
-    if (refused) return tell();
-    if (!dialog.open) return;
-    window.addEventListener('deviceorientationabsolute', sensed);
-    window.addEventListener('deviceorientation', sensed);
+    endMotion = watchMotion((seen, north) => {
+      if (!north) return;
+      if (!sensors) { sensors = true; nudge = 0; tell(); }
+      view = blend(view, seen, 0.25);
+      schedule();
+    }, () => { refused = true; tell(); });
   }
   async function startCamera(asked) {
     if (!navigator.mediaDevices?.getUserMedia) return asked && tell('This browser gives no camera picture.');
@@ -418,8 +408,7 @@ export function createLook(hooks) {
     stop?.();
     stop = null;
     endCamera(true);
-    window.removeEventListener('deviceorientationabsolute', sensed);
-    window.removeEventListener('deviceorientation', sensed);
+    endMotion?.();
     cancelAnimationFrame(frame);
     frame = 0;
     round++;
@@ -431,8 +420,8 @@ export function createLook(hooks) {
 
   return {
     get open() { return dialog.open; },
-    /** Must be called right after a tap, or a phone from Apple will not ask for the sensors. `thing`: what to point at. */
-    start(thing = null) {
+    /** Must be called right after a tap, or a phone from Apple will not ask for the sensors. `thing`: what to point at, `from`: where the device is, if known. */
+    start(thing = null, from = null) {
       if (dialog.open) return;
       target = thing && { ...thing, target: true };
       heights.clear();
@@ -442,7 +431,7 @@ export function createLook(hooks) {
       const phone = matchMedia('(pointer: coarse)').matches;
       startSensors();
       if (phone && store.get('lookCamera', true)) startCamera(false);
-      place = hooks.position();
+      place = from || hooks.position();
       settle();
       stop = watchPosition({ place(now) { place = now; settle(); }, failed() { tell(); } });
       scene.focus();

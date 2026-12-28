@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeTrips, turnText, turnsAlong, turnsOnRoute } from '../js/directions.js';
-import { bearingOf, createCompass, pitchOf, project, slopeTo, turnTo, vectorOf, viewOf, viewTowards } from '../js/heading.js';
+import { bearingOf, createCompass, headingOf, heightFrom, pitchOf, tiltOf, project, slopeTo, turnTo, vectorOf, viewOf, viewTowards } from '../js/heading.js';
 import { declination } from '../js/magnetism.js';
 import { howToTurn, isHidden, pointTowards, skylineOf } from '../js/look.js';
 import { sunPlace, sunTimes } from '../js/sun.js';
@@ -82,4 +82,23 @@ test('hills hide what is behind them, and the earth bends', () => {
   assert.equal(isHidden(hill, 90, 500, slopeTo(500, 20)), false);
   assert.ok(slopeTo(20000, 0) < -0.05);
   assert.deepEqual([howToTurn(350, 5), howToTurn(0, 90), howToTurn(0, 270), howToTurn(0, 175)], ['Turn right 15°', 'Turn right 90°', 'Turn left 90°', 'Behind you']);
+});
+
+test('tools: a heading flat in the hand and upright, the tilt of a slope, and heights', () => {
+  // Alpha turns to the left, so 270 has the top of a flat phone to the east.
+  close(headingOf(viewOf({ alpha: 270, beta: 0, gamma: 0 })), 90);
+  close(headingOf(viewOf({ alpha: 270, beta: 90, gamma: 0 })), 90);
+  close(headingOf(viewOf({ alpha: 0, beta: 20, gamma: 0 }, 90)), 90, 1);
+  const flat = tiltOf(viewOf({ alpha: 40, beta: 0, gamma: 0 }));
+  close(flat.steep, 0, 0.01);
+  const slope = tiltOf(viewOf({ alpha: 40, beta: 32, gamma: 0 }));
+  close(slope.steep, 32, 0.01);
+  close(slope.along, 32, 0.01);
+  close(slope.across, 0, 0.01);
+  // Eyes at 1.6 m, 20 m away, a tree of 15 m.
+  const [bottom, top] = [-Math.atan2(1.6, 20), Math.atan2(13.4, 20)].map((angle) => angle * 180 / Math.PI);
+  close(heightFrom(bottom, top).height, 15, 0.01);
+  close(heightFrom(bottom, top).away, 20, 0.01);
+  close(heightFrom(5, 40, { metres: 10 }).height, 7.5, 0.1);
+  assert.ok(Number.isNaN(heightFrom(5, 40).height));
 });

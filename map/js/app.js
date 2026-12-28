@@ -30,6 +30,7 @@ import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
 import { TRAVEL, fetchTrips, turnsOnRoute } from './directions.js';
+import { createInstruments } from './instruments.js';
 import { createLook } from './look.js';
 import { readHeights } from './terrain.js';
 import { createFollower } from './follow.js';
@@ -1205,8 +1206,8 @@ Object.assign(app, {
     panel.render('directions');
     routeLayer.fit();
   },
-  look(thing = null) {
-    look.start(thing || (follower.active && app.route.points.length ? { ...app.route.points.at(-1), id: 'goal', kind: 'route', name: 'End of the route' } : null));
+  look(thing = null, from = null) {
+    look.start(thing || (follower.active && app.route.points.length ? { ...app.route.points.at(-1), id: 'goal', kind: 'route', name: 'End of the route' } : null), from);
     if (app.sources.rescue.state === 'idle') load('rescue');
   },
 });
@@ -1235,6 +1236,26 @@ const look = createLook({
   directions: (thing) => app.directionsTo(thing),
   show: (thing) => focus(thing),
 });
+
+const instruments = createInstruments({
+  area: () => ({ center: app.center, name: app.placeName }),
+  position: () => follower.place,
+  targets: () => [
+    app.trip?.to && { ...app.trip.to, id: 'trip', name: app.trip.to.name || 'Destination' },
+    app.route.points.length > 1 && { ...app.route.points.at(-1), id: 'goal', name: 'End of the route' }, app.route.points.length > 1 && { ...app.route.points[0], id: 'start', name: 'Start of the route' },
+    { ...app.center, id: 'centre', name: `Centre of the area${app.placeName ? ` (${app.placeName})` : ''}` },
+    ...app.saved.map((area) => ({ lat: area.lat, lon: area.lon, id: `saved|${area.name}`, name: area.name })),
+    ...thingsAround().filter((thing) => thing.kind === 'note' || thing.kind === 'person'),
+  ].filter(Boolean),
+  heights: (points) => fetchElevations(points),
+  async copy(text) {
+    try { await navigator.clipboard.writeText(text); flash('Copied.'); } catch { prompt('Copy this', text); }
+  },
+  note({ lat, lon }) { showMapOnPhone(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon }); },
+  look: (target, from) => app.look(target && { ...target, kind: 'place' }, from),
+  emergency: () => app.openEmergency(),
+});
+Object.assign(app, { openTools: (key) => instruments.start(key) });
 
 // --- Round trips ----------------------------------------------------------------------------------
 
@@ -1669,6 +1690,11 @@ function features() {
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
+    { label: 'Compass', where: 'Tools', words: 'kompassi suunta ilmansuunta pohjoinen north heading bearing', run: () => app.openTools('compass') },
+    { label: 'GPS position and height', where: 'Tools', words: 'gps sijainti koordinaatit coordinates altitude elevation korkeus nopeus speed accuracy tarkkuus', run: () => app.openTools('position') },
+    { label: 'Slope and level', where: 'Tools', words: 'kaltevuus jyrkkyys vatupassi level inclinometer avalanche lumivyory angle kulma', run: () => app.openTools('slope') },
+    { label: 'Height of a tree or a building', where: 'Tools', words: 'korkeus mittaa puu clinometer hypsometer measure tall', run: () => app.openTools('height') },
+    { label: 'Flashlight, SOS and whistle', where: 'Tools', words: 'taskulamppu valo torch light signal morse pilli hata sos', run: () => app.openTools('signal') },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
     { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
     { label: compare.active ? 'Stop comparing' : 'Compare two maps', where: 'Map', words: 'compare swipe before after split vertaa vertailu ennen jalkeen', run: () => (compare.active ? compare.set(null) : startCompare()) },
@@ -1793,7 +1819,7 @@ function buildControls() {
   $('share').addEventListener('click', openShare);
   $('sos').addEventListener('click', app.openEmergency);
   $('directions').addEventListener('click', () => app.directionsTo(null));
-  $('look').addEventListener('click', () => app.look());
+  $('tools').addEventListener('click', () => app.openTools());
   $('menu-draw').addEventListener('click', () => { setLayerMenu(false); setDrawing(true); });
   $('menu-measure').addEventListener('click', () => measure.set(true));
   // The buttons in the popup of whatever is open on the map.

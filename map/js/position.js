@@ -2,7 +2,7 @@
 // screen, so the screen is kept on meanwhile where the browser allows it.
 import { keepAwake } from './awake.js';
 
-/** on: place({lat, lon, accuracy, heading, time}), failed(message). Returns a function that stops it. */
+/** on: place({lat, lon, accuracy, heading, time, more: {altitude, altitudeAccuracy, speed}}), failed(message). Returns a function that stops it. */
 export function watchPosition(on, { rough = false } = {}) {
   if (!navigator.geolocation) {
     on.failed('This browser cannot tell where you are.');
@@ -22,6 +22,7 @@ export function watchPosition(on, { rough = false } = {}) {
     ({ coords, timestamp }) => !stopped && on.place({
       lat: coords.latitude, lon: coords.longitude, accuracy: Math.round(coords.accuracy),
       heading: Number.isFinite(coords.heading) && coords.speed > 0.5 ? coords.heading : null, time: Math.min(timestamp, Date.now()),
+      more: { altitude: coords.altitude, altitudeAccuracy: coords.altitudeAccuracy, speed: coords.speed },
     }),
     (error) => {
       if (stopped || error.code !== error.PERMISSION_DENIED) return; // no fix yet; it keeps trying

@@ -71,3 +71,48 @@ export function spin([e, n, u], degrees) {
 
 /** How far above the horizon something is seen, with the bend of the earth and of light. */
 export const slopeTo = (metres, rise) => Math.atan2(rise - metres * metres * 0.87 / 12742000, metres) / RAD;
+
+/**
+ * Follows how the device is held until the returned function is called. Must start right after a tap, or a phone from
+ * Apple will not ask. seen(view, north): `north` is false when the device cannot tell where north is, and then only
+ * how it is tilted is right. refused(): the browser keeps its sensors to itself.
+ */
+export function watchMotion(seen, refused = () => {}) {
+  const compass = createCompass();
+  let [stopped, north] = [false, false];
+  function sensed(event) {
+    if (![event.alpha, event.beta, event.gamma].every(Number.isFinite)) return;
+    const turned = screen.orientation?.angle ?? window.orientation ?? 0;
+    const view = compass.read(event, turned);
+    // Some browsers send both kinds of events: once one knows north, the others would only confuse.
+    if (view) north = true; else if (north) return;
+    seen(view || viewOf(event, turned), north);
+  }
+  (async () => {
+    try {
+      // `true`: with the compass.
+      if (globalThis.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission(true) !== 'granted') return void refused();
+    } catch { return void refused(); }
+    if (stopped) return;
+    window.addEventListener('deviceorientationabsolute', sensed);
+    window.addEventListener('deviceorientation', sensed);
+  })();
+  return () => {
+    stopped = true;
+    window.removeEventListener('deviceorientationabsolute', sensed);
+    window.removeEventListener('deviceorientation', sensed);
+  };
+}
+
+/** Where the top of a phone in the hand points, also when it is held upright. */
+export const headingOf = (view) => bearingOf(Math.hypot(view.up[0], view.up[1]) > 0.5 ? view.up : view.ahead);
+/** How steep the ground is under a device that lies on it, and how much its sides lean: {steep, along, across} in degrees. */
+export function tiltOf(view) {
+  const steep = Math.acos(Math.min(1, Math.abs(view.ahead[2]))) / RAD;
+  return { steep, along: pitchOf(view.up), across: pitchOf(view.right) };
+}
+/** Metres from the bottom to the top of something, seen at these angles. Without a distance it is worked out from the height of the eyes. */
+export function heightFrom(bottom, top, { metres, eyes = 1.6 } = {}) {
+  const away = metres > 0 ? metres : bottom < -1 ? eyes / Math.tan(-bottom * RAD) : NaN;
+  return { away, height: away * (Math.tan(top * RAD) - Math.tan(bottom * RAD)) };
+}

@@ -576,3 +576,39 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
   #panel a[href^="tel:"] { display: inline-block; padding: 8px 0; }
 }
 @media print { .alert-bar { display: none; } }
+
+/* Compass and other tools */
+.instruments { width: min(480px, calc(100vw - 16px)); }
+.instruments .choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.instruments .btn { min-height: 40px; }
+.instruments .btn[aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--link-hover); }
+.instrument { display: grid; gap: 8px; }
+.instrument p { margin: 0; }
+.dial { display: block; width: min(300px, 72vw); margin: 0 auto; }
+.dial .rim { fill: #12151b; stroke: #6b7a90; stroke-width: 1.5; }
+.dial .tick { stroke: #6b7a90; stroke-width: 1; fill: none; }
+.dial .big { stroke: #dfe5ee; stroke-width: 2; }
+.dial text { fill: #dfe5ee; font: 700 17px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.dial .small { font-size: 10px; fill: #a9b4c4; }
+.dial .north { fill: #ff8a80; }
+.dial .mark { fill: #fff; }
+.dial .sun { fill: #facc15; stroke: #14171d; }
+.dial .aim { fill: #8bb8ff; stroke: #14171d; }
+.dial .bubble { fill: #8bb8ff; stroke: #14171d; }
+.instrument .reading { font-size: 34px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.instrument .way { font-size: 15px; text-align: center; min-height: 1.4em; }
+.facts-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
+.facts-list dt { color: var(--text-muted); }
+.facts-list dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
+.sight { position: relative; height: 34dvh; background: #0e1014; overflow: hidden; }
+.sight video { width: 100%; height: 100%; object-fit: cover; }
+.sight i::before, .sight i::after { content: ''; position: absolute; top: 50%; left: 50%; width: 64px; height: 2px; margin: -1px 0 0 -32px; background: #fff; outline: 1px solid #000; }
+.sight i::after { transform: rotate(90deg); }
+.sizes { display: flex; flex-wrap: wrap; gap: 12px; }
+.sizes input { width: 80px; min-height: 36px; padding: 4px 8px; background: var(--field-bg); border: 1px solid var(--border); color: var(--text); border-radius: 0; }
+.signals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.signals .btn { min-height: 64px; font-size: 16px; font-weight: 700; }
+.white { position: fixed; inset: 0; z-index: 5; display: grid; place-items: end center; padding: 24px; background: #fff; }
+.white[hidden] { display: none; }
+.white.dark { background: #000; }
+.white .btn { min-height: 56px; min-width: 160px; font-size: 18px; }
