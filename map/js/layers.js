@@ -438,3 +438,34 @@ export function createRouteLayer(map, onChange) {
     fit: () => line.getLatLngs().length > 1 && map.fitBounds(line.getBounds(), { padding: [30, 30] }),
   };
 }
+
+/** What is being measured: a line, its closing side and inside from three points on, and what blocks the view. */
+export function createMeasureLayer(map) {
+  const shape = L.polygon([], { stroke: false, fillColor: '#ffb000', fillOpacity: 0.18, interactive: false }).addTo(map);
+  const outline = L.polyline([], { color: '#14171d', weight: 6, interactive: false }).addTo(map);
+  const line = L.polyline([], { color: '#ffb000', weight: 3, interactive: false }).addTo(map);
+  const closing = L.polyline([], { color: '#ffb000', weight: 2, dashArray: '4 6', interactive: false }).addTo(map);
+  const handles = L.layerGroup().addTo(map);
+  const drawLines = (points) => {
+    [outline, line].forEach((path) => path.setLatLngs(points));
+    shape.setLatLngs(points.length > 2 ? points : []);
+    closing.setLatLngs(points.length > 2 ? [points.at(-1), points[0]] : []);
+  };
+  return {
+    /** move(index, point) runs when a point has been dragged. */
+    set(points, blocked, move) {
+      drawLines(points);
+      handles.clearLayers();
+      points.forEach((point, i) => {
+        const handle = L.marker(point, { draggable: true, icon: L.divIcon({ className: 'route-handle measure-handle', iconSize: [16, 16] }), title: `Measuring point ${i + 1}`, alt: `Measuring point ${i + 1}`, zIndexOffset: 1100 });
+        handle.on('drag', () => drawLines(points.map((p, k) => (k === i ? handle.getLatLng() : p))));
+        handle.on('dragend', () => {
+          const { lat, lng } = handle.getLatLng();
+          move(i, { lat, lon: lng });
+        });
+        handles.addLayer(handle);
+      });
+      if (blocked) handles.addLayer(L.circleMarker(blocked, { radius: 8, color: '#fff', weight: 2, fillColor: '#d92626', fillOpacity: 1, interactive: false }));
+    },
+  };
+}

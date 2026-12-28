@@ -3,10 +3,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEAT
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import {
-  assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, eventPopup, flowLabels, iceLabels, maintenancePopup, shipPopup, streetPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
-  createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createSceneLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
-} from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
 import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
@@ -16,6 +13,7 @@ import { clearStoredMaps, startOffline } from './offline.js';
 import { LAYOUT, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
+import { createMeasure } from './measure.js';
 import { createReport } from './report.js';
 import { notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
 import { drawScene } from './scene.js';
@@ -282,12 +280,14 @@ function focus(point) {
 
 map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
+  if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return setRoute([...app.route.points, { lat, lon: lng }]);
   const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
   box.setContent(el('div', { class: 'popup' }, el('div', {}, `${lat.toFixed(5)}, ${lng.toFixed(5)}`),
     el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setArea({ lat, lon: lng }); } }, 'Research this area'),
     !app.route.points.length && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setDrawing(true); setRoute([{ lat, lon: lng }]); } }, 'Start a route here'),
     el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); editNote({ lat, lon: lng }); } }, 'Add a note here'),
+    el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); measure.set(true, [{ lat, lon: lng }]); } }, 'Measure from here'),
     app.teamwork.team && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); app.teamwork.point({ lat, lon: lng }); } }, 'Point here for the team')));
   return box.openOn(map);
 });
@@ -616,7 +616,7 @@ function drawRoute() {
   $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Click the map to add points';
   $('draw-undo').disabled = !points.length;
   $('draw').setAttribute('aria-pressed', String(drawing));
-  $('map').classList.toggle('drawing', drawing);
+  $('map').classList.toggle('drawing', drawing || measure.active());
   panel.render('route', 'along', 'summary');
   teamPanel.routes();
 }
@@ -649,7 +649,24 @@ async function loadElevation() {
 }
 const loadElevationSoon = debounce(() => loadElevation(), 900);
 
+const measure = createMeasure({
+  layer: createMeasureLayer(map),
+  bar: $('measure-bar'),
+  fetchHeights: fetchElevations,
+  changed(on) {
+    map.closePopup();
+    $('measure').setAttribute('aria-pressed', String(on));
+    if (on) {
+      app.route.drawing = false;
+      setLayerMenu(false);
+      showMapOnPhone();
+    }
+    drawRoute();
+  },
+});
+
 function setDrawing(on) {
+  if (on) measure.set(false);
   app.route.drawing = on;
   map.closePopup();
   if (on) showMapOnPhone();
@@ -879,7 +896,8 @@ function features() {
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
-    { label: 'Draw route', where: 'Map', words: 'reitti measure mittaa', run: () => $('draw').click() },
+    { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
+    { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
   ];
 }
 
@@ -961,6 +979,7 @@ function buildControls() {
     if (!app.route.drawing) openTab('plan', false);
     setDrawing(!app.route.drawing);
   });
+  $('measure').addEventListener('click', () => measure.set(!measure.active()));
   $('draw-undo').addEventListener('click', undoPoint);
   $('draw-done').addEventListener('click', () => {
     setDrawing(false);
@@ -1024,6 +1043,7 @@ function buildControls() {
       results.replaceChildren();
       setLayerMenu(false);
       if (app.route.drawing) setDrawing(false);
+      measure.set(false);
     }
     if (event.key === '/' && !event.target.closest('input, select, textarea')) {
       event.preventDefault();

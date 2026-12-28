@@ -199,6 +199,8 @@ legend { padding: 0 4px; font-weight: 700; }
 .map-bars { position: absolute; z-index: 1000; bottom: 34px; left: 10px; right: 56px; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
 .map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 100%; padding: 7px 10px; background: var(--box-bg); border: 1px solid var(--border); pointer-events: auto; }
 #draw-bar { border-color: var(--link); }
+#measure-bar { border-color: #ffb000; }
+#measure-bar .sight { display: block; max-width: 460px; }
 #radar-time { flex: 1 1 150px; min-width: 0; accent-color: var(--link); }
 #radar-play { min-width: 58px; }
 #radar-label { min-width: 92px; font-variant-numeric: tabular-nums; }
@@ -292,7 +294,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   #search { order: 1; flex: 1 0 100%; border-top: 1px solid var(--border-inner); }
   #query { border-left: 0; min-height: 38px; font-size: 16px; }
   .bar-btn { padding: 9px; }
-  .map-tools button { min-height: 40px; }
+  .map-tools button { min-height: 40px; padding: 8px 10px; }
+  .map-bars { bottom: 60px; }
   .legend i { width: 9px; }
   .basemaps span { padding: 10px 8px; }
   .days button { padding: 9px; }
@@ -338,3 +341,4 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
   .reporting .report-head { padding-top: 0; }
   .reporting * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+.measure-handle { border-color: #ffb000; box-shadow: 0 0 0 1px #14171d; }

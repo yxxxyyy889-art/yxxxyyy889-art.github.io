@@ -36,6 +36,7 @@
       <div class="map-tools">
         <button type="button" id="layers" aria-expanded="false" aria-controls="layer-menu">Layers</button>
         <button type="button" id="draw" aria-pressed="false">Draw route</button>
+        <button type="button" id="measure" aria-pressed="false">Measure</button>
         <button type="button" id="locate">My location</button>
       </div>
       <div id="layer-menu" class="layer-menu" role="region" aria-label="Map mode and layers" hidden>
@@ -58,6 +59,7 @@
           <span id="radar-legend" class="legend"></span>
         </div>
         <div id="player" class="map-bar" hidden></div>
+        <div id="measure-bar" class="map-bar" hidden></div>
         <div id="draw-bar" class="map-bar" hidden>
           <b id="draw-length" aria-live="polite"></b>
           <button type="button" class="btn" id="draw-undo">Undo</button>

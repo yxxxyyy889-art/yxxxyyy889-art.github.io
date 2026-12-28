@@ -173,7 +173,7 @@ export const FEATURE_WORDS = {
   sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',
   lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',
   places: 'paikat laavu kota shelter fire beach swim uimaranta parking', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
-  street: 'katukuva panoramax', radio: 'music musiikki listen', drone: 'airfields lentokentta uas zones', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance measure',
+  street: 'katukuva panoramax', radio: 'music musiikki listen', drone: 'airfields lentokentta uas zones', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance',
   along: 'reitti', summary: 'yhteenveto text', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
   team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
 };
