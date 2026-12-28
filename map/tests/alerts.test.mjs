@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { atPlaces, dayLevels, headline, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, sortAlerts, weight, when } from '../js/alerts.js';
+import { atPlaces, dayLevels, headline, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, sortAlerts, weight, when } from '../js/alerts.js';
+import { isCovered, normalizeNorway, normalizeSweden, outlineOf, partsFor } from '../js/nordic.js';
 import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
 import { newAlerts, quietSound, remember } from '../js/watch.js';
 
@@ -80,13 +81,13 @@ test('disasters: near ones, and far ones only when they are grave', () => {
 });
 
 test('the bar never says that all is well when the warnings did not load', () => {
-  const bar = (alerts, parts, more = {}) => headline({ alerts, warnings: parts && { alerts, parts }, state: 'ready', finland: true, known, ...more }, now);
+  const bar = (alerts, parts, more = {}) => headline({ alerts, warnings: parts && { alerts, parts }, state: 'ready', center: nuuksio, known, ...more }, now);
   const fine = { weather: {}, floods: {} };
   assert.deepEqual(bar([], { ...fine, floods: { error: 'x' } }), { level: null, text: 'Official warnings did not load', failed: true, saved: null });
   assert.equal(bar([], null, { state: 'error' }).failed, true);
   assert.match(bar([], fine).text, /^No official warnings here or elsewhere/);
   assert.match(bar(here(read([], [flood()])), fine).text, /Elsewhere in Finland: 1 orange/);
-  assert.match(bar([], fine, { finland: false }).text, /no official warnings for this country/);
+  assert.match(bar([], fine, { center: { lat: 59.437, lon: 24.753 } }).text, /no official warnings for this country/);
   const worst = bar(here(read([warning(), warning({ warning_context: 'wind', severity: 'level-3' })])), { ...fine, weather: { error: 'x' } });
   assert.deepEqual([worst.level, worst.more, worst.failed], [2, 1, true]);
 });
@@ -155,7 +156,7 @@ test('saved areas: warnings there are marked, ranked and shown by day', () => {
   assert.equal(placeText(there, known), 'Cottage');
   assert.ok(weight(there, now) > weight(far, now));
   assert.equal(marked.find((a) => a.here).places, undefined);
-  assert.equal(headline({ alerts: marked, warnings: { parts: {} }, state: 'ready', finland: true, known }, now).saved.name, 'Cottage');
+  assert.equal(headline({ alerts: marked, warnings: { parts: {} }, state: 'ready', center: nuuksio, known }, now).saved.name, 'Cottage');
   const days = dayLevels(marked, 'Cottage', 5, now);
   assert.equal(days.length, 5);
   assert.equal(Math.max(...days.map((d) => d.level)), far.level);
@@ -172,4 +173,74 @@ test('coming into a warned area gives an alarm, and stepping back over the borde
   seen = remember(seen, outside, now + HOUR / 4);
   assert.equal(newAlerts(inside, seen, {}, now + HOUR / 2).length, 0);
   assert.equal(newAlerts(inside, remember([], outside.map((a) => ({ ...a, unsure: true })), now), {}, now).length, 0, 'the outlines had only not loaded yet');
+});
+
+const square = (lon, lat, size = 0.5) => ({ type: 'Polygon', coordinates: [[[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]] });
+const norwegian = (more = {}, geometry = square(25, 69.8)) => ({ geometry, when: { interval: ['2026-12-28T12:00:00+00:00', '2026-12-29T12:00:00+00:00'] }, properties: {
+  id: 'n1', event: 'blowingSnow', riskMatrixColor: 'Orange', status: 'Actual', type: 'Alert', area: 'Finnmark', description: 'Snow.', consequences: 'Roads can close.', web: 'https://www.met.no/x', ...more } });
+const swedish = (level, geometry, code = 'WIND') => ({ event: { code, en: 'Wind' }, warningAreas: [{ id: 7, approximateStart: '2026-12-28T12:00:00.000Z', warningLevel: { code: level }, areaName: { sv: 'Norrbottens län' },
+  affectedAreas: [{ sv: 'Norrbottens län' }], descriptions: [{ text: { sv: 'Blåst', en: 'Gusts' } }], area: { type: 'Feature', geometry } }] });
+
+test('Norway and Sweden: levels, kinds and places', () => {
+  const [snow] = normalizeNorway({ features: [norwegian(), norwegian({ type: 'Cancel' }), norwegian({ status: 'Test' }), norwegian({ riskMatrixColor: 'Green' })] });
+  assert.deepEqual([snow.kind, snow.level, snow.area, snow.text], ['snow', 2, 'Finnmark, Norway', 'Snow. Roads can close.']);
+  assert.equal(normalizeNorway({ features: [norwegian({ type: 'Cancel' }), norwegian({ status: 'Test' })] }).length, 0);
+  const [wind] = normalizeSweden([swedish('RED', square(22, 65.5))]);
+  assert.deepEqual([wind.kind, wind.level, wind.until, wind.text, wind.area], ['wind', 3, null, 'Gusts', 'Norrbottens län, Sweden']);
+  assert.equal(normalizeSweden([swedish('MESSAGE', square(22, 65.5), 'WATER_SHORTAGE')])[0].level, 0);
+  assert.equal(normalizeSweden([swedish('RED', null)]).length, 0);
+});
+
+test('a warned stretch of coast is near when the coast is near', () => {
+  const [coast] = normalizeSweden([swedish('YELLOW', { type: 'LineString', coordinates: [[17, 60.6], [18, 60.6]] }, 'HIGH_SEALEVEL')]);
+  assert.equal(placeAlerts([coast], { lat: 60.62, lon: 17.5 }, 5000, known, now)[0].here, true);
+  assert.equal(placeAlerts([coast], { lat: 60.8, lon: 17.5 }, 5000, known, now)[0].here, false);
+  assert.equal(outlineOf({ type: 'Point', coordinates: [1, 2] }), null);
+});
+
+test('neighbours: near ones show, far ones only when serious or when an area is saved there', () => {
+  const [snow] = normalizeNorway({ features: [norwegian({ riskMatrixColor: 'Yellow' })] });
+  const utsjoki = { lat: 69.9, lon: 27.03 };
+  assert.equal(placeAlerts([snow], utsjoki, 10000, known, now)[0].where, 'abroad');
+  assert.equal(placeAlerts([snow], nuuksio, 10000, known, now).length, 0);
+  assert.equal(placeAlerts([{ ...snow, level: 3 }], nuuksio, 10000, known, now).length, 1);
+  assert.equal(placeAlerts(atPlaces([snow], [{ name: 'Cabin', lat: 70, lon: 25.2, radius: 5000 }], known), nuuksio, 10000, known, now)[0].places[0], 'Cabin');
+});
+
+test('"no warnings" is only said where warnings are read', () => {
+  const missing = [...known.entries()].filter(([id]) => id.startsWith('municipality')).filter(([, { geometry }]) => {
+    const points = geometry.coordinates.flat(2);
+    return points.some(([lon, lat]) => !isCovered({ lat, lon }));
+  }).map(([, { name }]) => name);
+  assert.deepEqual(missing, []);
+  for (const [lat, lon] of [[59.44, 24.75], [59.38, 28.19], [60.71, 28.75], [61.7, 30.69], [64.59, 30.6], [55.68, 12.57], [56.95, 24.1]]) assert.equal(isCovered({ lat, lon }), false, `${lat}, ${lon}`);
+  for (const [lat, lon] of [[59.33, 18.07], [65.58, 22.15], [55.6, 13], [59.91, 10.75], [69.73, 30.05], [71.17, 25.78]]) assert.equal(isCovered({ lat, lon }), true, `${lat}, ${lon}`);
+  const lulea = { lat: 65.58, lon: 22.15 };
+  assert.ok(partsFor(lulea).includes('sweden'));
+  assert.ok(!partsFor(nuuksio).includes('sweden'));
+  const parts = { weather: {}, floods: {}, sweden: { error: 'x' } };
+  assert.equal(headline({ alerts: [], warnings: { parts }, state: 'ready', center: lulea, known }, now).failed, true);
+  assert.equal(headline({ alerts: [], warnings: { parts }, state: 'ready', center: nuuksio, known }, now).failed, false);
+  assert.match(headline({ alerts: [], warnings: { parts: {} }, state: 'ready', center: lulea, known }, now).text, /^No official warnings here or nearby/);
+});
+
+test('alerts without a known end are shown', () => {
+  const own = ownAlerts({ strokes: [{ lat: 60.3, lon: 24.6, time: now - 60000 }], kp: [{ kp: 8, t: now }], traffic: [{ id: 1, accident: true, lat: 60.3, lon: 24.6, title: 'x', start: '2026-12-28T19:00:00Z' }] }, nuuksio, 10000, now);
+  assert.deepEqual(here(own).map((a) => a.kind).sort(), ['accident', 'lightning', 'solar']);
+  assert.ok(here(own).every((a) => isNow(a, now)));
+  assert.equal(headline({ alerts: here(own), warnings: { parts: {} }, state: 'ready', center: nuuksio, known }, now).level, 2);
+});
+
+test('a part that is still being read does not count as no warnings', () => {
+  const bar = (time) => headline({ alerts: [], warnings: { parts: { weather: { time, pending: true }, floods: { time: now } } }, state: 'ready', center: nuuksio, known }, now).text;
+  assert.match(bar(null), /^Checking/);
+  assert.match(bar(now - 5 * HOUR), /^Checking/);
+  assert.match(bar(now - HOUR / 10), /^No official/);
+});
+
+test('from abroad, what is near comes before a warning on the other side of Finland', () => {
+  const malmo = { lat: 55.6, lon: 13 };
+  const near = normalizeSweden([swedish('YELLOW', square(13.5, 55.4))])[0];
+  const list = sortAlerts(placeAlerts([...read([], [flood()]), near], malmo, 10000, known, now));
+  assert.equal(list[0].source, 'SMHI, Sweden');
 });

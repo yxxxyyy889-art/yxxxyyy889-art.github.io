@@ -3,6 +3,7 @@ import { numberList } from './emergency.js';
 import { LEVELS, SORTS, dayLevels, sortAlerts } from './alerts.js';
 import { alertCard, cannotRead } from './alert-list.js';
 import { newsLinks } from './media.js';
+import { isCovered } from './nordic.js';
 import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, seesLightning } from './safety.js';
 import { TOPICS, securityLinks } from './security.js';
 import { direction, distance, el, formatAgo, formatDay, formatDistance, formatTime, inFinland, store } from './util.js';
@@ -36,14 +37,14 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       minor.length > 0 && [el('h3', {}, `Less important (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
       checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
-      !inFinland(app.center) && el('p', { class: 'hint' }, 'Official weather and flood warnings are read for Finland only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
+      !isCovered(app.center) && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden and Norway only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead());
     if (focused) [...bodies.hazards.body.querySelectorAll('.alert')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
   }
   /** The next days at a glance, here and in the saved areas. */
   function days() {
     const { all, places } = app.watching;
-    const rows = [inFinland(app.center) && ['Here', null], ...places.filter(inFinland).slice(0, 6).map((area) => [linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
+    const rows = [isCovered(app.center) && ['Here', null], ...places.filter(isCovered).slice(0, 6).map((area) => [linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
       .map(([label, name]) => [label, dayLevels(all, name)]);
     if (!rows.length || (rows.length === 1 && !rows[0][1].some((d) => d.level))) return null;
     return el('table', { class: 'alert-days' },

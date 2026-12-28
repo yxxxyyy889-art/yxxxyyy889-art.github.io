@@ -24,7 +24,7 @@ const concerns = (a, scope, now) => a.here || a.unsure || now - a.hereAt < FORGE
 export function newAlerts(alerts, seen, { from = 1, scope = 'here' } = {}, now = Date.now()) {
   const near = (a, b) => (a.from ?? 0) <= (b.until ?? Infinity) + 3 * 3600000 && (b.from ?? 0) <= (a.until ?? Infinity) + 3 * 3600000;
   return alerts.filter((a) => a.level >= from && concerns({ ...a, unsure: false }, scope, now))
-    .filter((a) => !seen.some((b) => concerns(b, scope, now) && (b.id === a.id || (!a.point && !b.point && a.kind === b.kind && b.level >= a.level && near(a, b) && ((a.here && b.here) || a.regions.some((id) => b.regions.includes(id)))))));
+    .filter((a) => !seen.some((b) => concerns(b, scope, now) && (b.id === a.id || (!a.point && !b.point && a.kind === b.kind && b.level >= a.level && near(a, b) && ((a.here && b.here) || a.regions.some((id) => b.regions.includes(id)) || a.places?.some((name) => b.places?.includes(name)))))));
 }
 /** Remembers what is up now, and what went away less than an hour ago. */
 export function remember(seen, alerts, now) {
@@ -48,7 +48,7 @@ export function quietSound(seconds = 4, rate = 8000) {
 const TONES = [[], [[660, 0, 0.25], [660, 0.4, 0.25]], [[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]], Array.from({ length: 8 }, (_, i) => [i % 2 ? 700 : 1100, i * 0.3, 0.28])];
 
 /**
- * hooks: read() -> {all: every alert, alerts: the joined ones, known, head: {level, text, failed}, weather, checked, finland, unread: [text]},
+ * hooks: read() -> {all: every alert, alerts: the joined ones, known, head: {level, text, failed}, weather, checked, covered, unread: [text]},
  * area() -> {center, radius}, move(center), check() reads the sources again, changed(on), show(alert), jump(tab, section), emergency()
  */
 export function createWatch(hooks) {
@@ -193,12 +193,12 @@ export function createWatch(hooks) {
   function update() {
     if (!on) return;
     const now = Date.now();
-    const { all, checked, finland } = hooks.read();
+    const { all, checked, covered } = hooks.read();
     const fresh = settled ? newAlerts(all, seen, settings, now) : [];
     settled = true;
     seen = remember(seen, all, now);
     if (fresh.length) raise(fresh);
-    const silent = finland && now - Math.max(checked || 0, since) > SILENCE_MS;
+    const silent = covered && now - Math.max(checked || 0, since) > SILENCE_MS;
     if (silent && !toldSilence) { ring(1); notify([{ id: 'silence', level: 0, title: 'Warnings are not being read', text: 'The connection or the warning service is down.', from: null, until: null }]); }
     toldSilence = silent;
     draw();

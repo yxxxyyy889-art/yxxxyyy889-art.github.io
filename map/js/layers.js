@@ -73,7 +73,7 @@ export function createWarningLayer(map) {
   const lines = (alerts) => alerts.map((a) => el('div', {}, el('span', { class: `level level-${a.level}` }, LEVELS[a.level].name), ` ${a.title}, ${when(a)}`));
   return {
     layer: group,
-    set(levels, known, points) {
+    set(levels, known, points, outlines) {
       group.clearLayers();
       // Towns lie on top of their counties, and serious on top of mild.
       const order = [...levels].sort(([a, x], [b, y]) => x.level - y.level || b.startsWith('county') - a.startsWith('county'));
@@ -82,6 +82,10 @@ export function createWarningLayer(map) {
         if (!region?.geometry.coordinates.length) continue;
         group.addLayer(L.geoJSON(region.geometry, { pane: 'warnings', style: { color: LEVELS[level].color, weight: 1.5, fillColor: LEVELS[level].color, fillOpacity: 0.22 } })
           .bindPopup(() => popup(region.name, ...lines(alerts))));
+      }
+      for (const a of outlines.toSorted((x, y) => x.level - y.level)) {
+        group.addLayer(L.geoJSON(a.outline, { pane: 'warnings', style: { color: LEVELS[a.level].color, weight: 1.5, fillColor: LEVELS[a.level].color, fillOpacity: 0.22 } })
+          .bindPopup(() => popup(a.area, ...lines([a]), a.text, link(a.url, a.source))));
       }
       for (const a of points) {
         group.addLayer(L.circleMarker(a.point, { radius: 9, color: '#14171d', weight: 2, fillColor: LEVELS[a.level].color, fillOpacity: 0.95 }).bindPopup(() => popup(a.title, ...lines([a]), a.text, link(a.url, a.source))));

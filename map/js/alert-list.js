@@ -21,7 +21,7 @@ export function alertCard(alert, { known, open, show, jump }) {
     alert.sent && fact('Sent', formatTime(alert.sent)),
     fact('From', alert.url ? outside(alert.url, alert.source) : alert.source),
     el('div', { class: 'actions' },
-      show && (alert.regions.length > 0 || alert.point) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),
+      show && (alert.regions.length > 0 || alert.point || alert.outline) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),
       kind.section && !(kind.section[1] === 'hazards') && el('button', { type: 'button', class: 'btn', onclick: () => jump(...kind.section) }, 'More data')),
     el('p', { class: 'dim' }, 'News about it: ', newsLinks({ name: alert.where === 'abroad' ? alert.title : `${kind.fi || alert.title} ${names[0] || ''}`.trim(), country: alert.where === 'abroad' ? '' : 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)])),
   ];

@@ -4,7 +4,7 @@ import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
-import { LEVELS, OFFICIAL_PARTS, atPlaces, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { LEVELS, atPlaces, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
@@ -30,6 +30,7 @@ import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
 import { createFollower } from './follow.js';
 import { createRecorder, trackGpx } from './tracks.js';
+import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
@@ -144,7 +145,7 @@ const app = {
     if (app.sources.rescue.state === 'idle') load('rescue');
   },
   startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
-  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, finland: true, unread: [], weather: '' },
+  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], weather: '' },
   checkAlerts, showAlert, showFinland, startWatch: () => watch.start(),
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
@@ -544,7 +545,7 @@ async function load(key, { quiet = false } = {}) {
   try {
     const show = (data) => {
       if (request.signal.aborted) return;
-      Object.assign(source, { state: 'ready', data, error: null, time: Date.now() });
+      Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now() });
       draw[key]?.(data);
       if (ALERT_SOURCES.includes(key)) updateAlerts();
     };
@@ -554,7 +555,11 @@ async function load(key, { quiet = false } = {}) {
     if (request.signal.aborted) return;
     console.error(`Loading ${key} failed`, error);
     // A failed background refresh keeps what is on screen; every reading carries its own time.
-    if (quiet && source.state === 'ready') return void (source.time = Date.now());
+    if (quiet && source.state === 'ready') {
+      Object.assign(source, { time: Date.now(), failing: true });
+      if (ALERT_SOURCES.includes(key)) updateAlerts();
+      return;
+    }
     Object.assign(source, { state: 'error', error: error.message });
     if (ALERT_SOURCES.includes(key)) updateAlerts();
     if (key === 'scenes') compare.refresh();
@@ -582,18 +587,18 @@ function nameRegions() {
 const updateAlerts = debounce(() => {
   const data = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
   const official = data('warnings');
-  const finland = inFinland(app.center);
+  const covered = isCovered(app.center);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
   // The open area may be a saved one: that one is "here".
   const places = app.saved.filter((area) => distance(area, app.center) > 1000);
-  const all = sortAlerts(atPlaces(placeAlerts([...(official?.alerts || []), ...own], app.center, app.radius, known), places, known));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own], places, known), app.center, app.radius, known));
   const alerts = joinAlerts(all);
-  const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error').map((key) => ALERT_NAMES[key])];
-  const times = OFFICIAL_PARTS.map((key) => official?.parts[key]?.time);
+  const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing).map((key) => ALERT_NAMES[key])];
+  const times = partsFor(app.center).map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {
-    ready: Boolean(official), places, all, alerts, known, finland, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
-    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, finland, known }),
+    ready: Boolean(official), places, all, alerts, known, covered, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
+    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known }),
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
@@ -612,7 +617,7 @@ function drawAlertBar() {
     head.level != null && head.failed && el('b', { class: 'alert-count' }, app.watching.checked ? `Old: read ${formatTime(app.watching.checked)}` : 'Not all read'),
   ].filter(Boolean));
 }
-const drawWarnings = () => warnings.set(regionLevels(app.watching.all), known, app.watching.all.filter((a) => a.point && a.kind !== 'accident'));
+const drawWarnings = () => warnings.set(regionLevels(app.watching.all), known, app.watching.all.filter((a) => a.point && a.kind !== 'accident'), app.watching.all.filter((a) => a.outline && a.level > 0 && !(a.from > Date.now() + 24 * 3600000)));
 
 /** Reads everything urgent again now. */
 function checkAlerts() {
@@ -628,7 +633,7 @@ function showAlert(alert) {
   setLayer('warnings', true);
   showMapOnPhone();
   if (alert.point) return map.setView(alert.point, Math.max(6, Math.min(map.getZoom(), 9)));
-  const points = alert.regions.flatMap((id) => known?.get(id)?.geometry.coordinates.flat(2) || []).map(([lon, lat]) => [lat, lon]);
+  const points = [alert.outline, ...alert.regions.map((id) => known?.get(id)?.geometry)].flatMap((shape) => shape?.coordinates.flat(2) || []).map(([lon, lat]) => [lat, lon]);
   map.fitBounds(points.length ? points : FINLAND);
 }
 const watch = createWatch({

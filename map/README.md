@@ -12,6 +12,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
 | Weather, sea, wildfire and flood warnings | Finnish Meteorological Institute and the Flood Centre, from the map server behind FMI's warnings page | Finland |
+| Warnings in Norway and Sweden, with outlines | MET Norway (metalerts) and SMHI (ibww), both CC BY 4.0, read by `js/nordic.js` | Norway, Sweden |
 | Outlines of the warning areas | FMI, saved in `data/regions.json` by `tools/update-regions.mjs` (run it once a year) | Finland |
 | Disasters abroad | GDACS (UN and European Commission) | World |
 | Clouds, day and night | EUMETSAT, with the credit it asks for | Europe, Africa |
@@ -90,6 +91,8 @@ One browser hosts and the others connect to it; when it goes, another takes over
 `js/alerts.js` puts everything urgent into one list with the European colours (notice, yellow, orange, red): official warnings, disasters abroad, and what the page reads out of the forecast, lightning, radiation, earthquakes, solar storms and accidents. `weight()` decides what comes first: level, then whether it is here, then whether it is now. The bar at the top shows the worst alert for the area.
 
 - A source that does not answer keeps its last answer, with its time, and is named as not read. The page must never look as if all is well because something failed, so these sources are never answered from the offline cache.
+- `COVERED` in `js/nordic.js` is a rough outline of Finland, Sweden and Norway. Outside it the page never says "no official warnings", because it does not know. Inside, `partsFor()` tells which services must have answered first.
+- Each service is shown as soon as it answers, so a slow neighbour does not hold up the Finnish warnings.
 - Watch mode (`js/watch.js`) keeps the screen on, reads the sources every two minutes and gives an alarm for new alerts from the chosen level. A warning that is sent again with new words gives no second alarm. After ten minutes without fresh warnings it says so.
 - Saved areas count too: `atPlaces()` marks the official warnings and disasters that hold there, and the Alerts tab shows the next five days for each. Watch mode can cover them, or move the area along with the phone (at most once a minute). Coming into a warned area gives an alarm; choosing another area by hand does not.
 - "Try to go on with the screen off" plays a nearly silent sound, since phones stop pages that make none. Phones may still stop it.

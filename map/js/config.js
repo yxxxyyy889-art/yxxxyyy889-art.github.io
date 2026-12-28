@@ -103,7 +103,7 @@ export const DATA_OVERLAYS = {
   articles: { label: 'Wikipedia articles', group: 'Area' },
   events: { label: 'Events (Helsinki region)', group: 'Area' },
   street: { label: 'Street photos', group: 'Area' },
-  warnings: { label: 'Warning areas (Finland)', group: 'Safety' },
+  warnings: { label: 'Warning areas (Nordic)', group: 'Safety' },
   military: { label: 'Military areas', group: 'Safety' },
   rescue: { label: 'Rescue and health points', group: 'Safety' },
   lightning: { label: 'Lightning, last 6 h (northern Europe)', group: 'Safety' },

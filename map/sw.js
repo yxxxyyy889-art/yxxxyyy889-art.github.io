@@ -15,7 +15,7 @@ const PATIENCE = 8000;
 // tests/offline.test.mjs checks that this list is complete.
 const FILES = [
   './', './style.css', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png', './data/imagery.json', './data/regions.json',
-  ...['air', 'alert-list', 'alerts', 'app', 'awake', 'backup', 'camera', 'conditions', 'compare', 'config', 'contours', 'emergency', 'find', 'follow', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'loops', 'measure', 'media', 'more-panel', 'net', 'offline', 'packs', 'panel', 'paths', 'pins', 'player', 'position', 'profile', 'qr', 'radar', 'report', 'route', 'safety', 'safety-panel', 'saved-map', 'scene', 'secret', 'security', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'tracks', 'transit', 'util', 'watch', 'zones'].map((name) => `./js/${name}.js`),
+  ...['air', 'alert-list', 'alerts', 'app', 'awake', 'backup', 'camera', 'conditions', 'compare', 'config', 'contours', 'emergency', 'find', 'follow', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'loops', 'measure', 'media', 'more-panel', 'net', 'nordic', 'offline', 'packs', 'panel', 'paths', 'pins', 'player', 'position', 'profile', 'qr', 'radar', 'report', 'route', 'safety', 'safety-panel', 'saved-map', 'scene', 'secret', 'security', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'tracks', 'transit', 'util', 'watch', 'zones'].map((name) => `./js/${name}.js`),
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/markercluster/leaflet.markercluster.js', './vendor/markercluster/MarkerCluster.css',
   './vendor/peerjs/peerjs.min.js', './vendor/qrcode-generator/qrcode.js',
 ];
@@ -23,7 +23,7 @@ const TILE_HOSTS = /(^|\.)(tile\.openstreetmap\.org|opentopomap\.org|tile-cyclos
 // These are read as numbers rather than shown as pictures.
 const HEIGHTS = ['s3.amazonaws.com', 'tiles.mapterhorn.com'];
 // An old position of a train is worse than none, an old “no lightning” or “no warnings” is dangerous, and team connections are nobody's business here.
-const NEVER = /lightning|\/alert\/ows|gdacs|train-locations|transitous|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
+const NEVER = /lightning|\/alert\/ows|gdacs|metalerts|ibww|train-locations|transitous|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
 // Times in a question would make every question a new one.
 const TIMES = ['starttime', 'endtime', 'from', '_t'];
 

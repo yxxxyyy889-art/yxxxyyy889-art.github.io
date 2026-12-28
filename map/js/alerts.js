@@ -1,6 +1,7 @@
 // Warnings and other things that matter now, from several sources, in one list with one scale:
 // what they are, where they hold, how serious they are and what to look at first.
 import { plainText } from './media.js';
+import { isCovered, normalizeNorway, normalizeSweden, partsFor } from './nordic.js';
 import { decodeRoute } from './route.js';
 import { findHazards } from './safety.js';
 import { distance, fetchJson, formatClock, inFinland, safeUrl, store, validPoint } from './util.js';
@@ -32,6 +33,9 @@ export const KINDS = {
   sealevel: { name: 'High sea level', fi: 'merivesi', words: /sea-?water|height/, advice: 'Move boats, cars and other things away from the shore.', section: ['weather', 'sea'] },
   waves: { name: 'High waves', fi: 'aallokko', words: /wave/, advice: 'Do not go out in a small boat.', section: ['weather', 'sea'] },
   icing: { name: 'Ice on ships', words: /icing/, advice: 'Spray freezes on the vessel. Stay in port or in sheltered water.', section: ['weather', 'sea'] },
+  lowsea: { name: 'Low sea level', fi: 'merivesi', words: /low-sea/, advice: 'Boats can hit rocks that are usually deep enough. Check the depth before you go.', section: ['weather', 'sea'] },
+  snow: { name: 'Heavy or blowing snow', fi: 'lumimyrsky', words: /snow/, advice: 'Put off trips in the mountains and on the road. Take warm clothes, food and a full phone.', section: ['weather', 'conditions'] },
+  landslide: { name: 'Landslide warning', fi: 'maanvyöry', words: /landslide/, advice: 'Keep away from steep slopes and streams.', section: ['weather', 'conditions'] },
   flood: { name: 'Flood warning', fi: 'tulva', words: /flood/, advice: 'Do not walk or drive into flowing water. Move things up from cellars and shores.', section: ['weather', 'lakes'] },
   quake: { name: 'Earthquake', fi: 'maanjäristys', advice: 'Indoors, get under a table. Outdoors, move away from buildings. Aftershocks can follow.', section: ['safety', 'quakes'] },
   radiation: { name: 'Radiation above the alarm level', fi: 'säteily', advice: 'Go indoors, close the windows and ventilation, and follow what the authorities say. Take iodine tablets only when told to.', section: ['safety', 'radiation'] },
@@ -112,34 +116,39 @@ export const normalizeDisasters = (data) => data.features.flatMap(({ geometry, p
 
 // --- Fetching --------------------------------------------------------------------------------------------
 
+const named = (rows) => rows.map(({ name, ...row }) => ({ ...row, title: row.kind === 'other' && name ? name : KINDS[row.kind].name }));
 const PARTS = {
   weather: { label: 'weather warnings', url: `${ALERTS}weather_finland_active_all`, read: normalizeWeather },
   floods: { label: 'flood warnings', url: `${ALERTS}flood_finland_active_all`, read: normalizeFloods },
   disasters: { label: 'disasters abroad', url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', read: normalizeDisasters },
+  // Their servers say for how long an answer holds, and the browser follows that.
+  norway: { label: 'warnings in Norway', url: 'https://api.met.no/weatherapi/metalerts/2.0/current.json?lang=en', read: (data) => named(normalizeNorway(data)) },
+  sweden: { label: 'warnings in Sweden', url: 'https://opendata-download-warnings.smhi.se/ibww/api/version/1/warning.json', read: (data) => named(normalizeSweden(data)) },
 };
-export const OFFICIAL_PARTS = ['weather', 'floods'];
 
 /**
  * {alerts, parts: {weather: {time, error?}, …}}. `time` is when that part was last read for certain. A part that
  * cannot be read now keeps what was read before, and says so: silence must never look like "no warnings".
+ * `show` gets what there is each time another part has been read, so that no part waits for a slow one. Until then
+ * a part is `pending`, with what was read before.
  */
-export async function fetchWarnings(signal) {
+export async function fetchWarnings(signal, show = () => {}) {
   const kept = store.get('warnings', {});
-  const parts = {};
-  const read = await Promise.all(Object.entries(PARTS).map(async ([key, part]) => {
+  const parts = Object.fromEntries(Object.entries(PARTS).map(([key, { label }]) => [key, { label, time: kept[key]?.time ?? null, pending: true }]));
+  const all = () => ({ alerts: Object.keys(PARTS).flatMap((key) => kept[key]?.alerts || []), parts: { ...parts } });
+  await Promise.all(Object.entries(PARTS).map(async ([key, part]) => {
     try {
       const alerts = part.read(await fetchJson(part.url, { signal, fresh: true, timeout: 20000 }));
       parts[key] = { label: part.label, time: Date.now() };
       kept[key] = { alerts, time: Date.now() };
-      return alerts;
     } catch (error) {
       if (signal?.aborted) throw error;
       parts[key] = { label: part.label, time: kept[key]?.time ?? null, error: error.message };
-      return kept[key]?.alerts || [];
     }
+    show(all());
   }));
   store.set('warnings', kept);
-  return { alerts: read.flat(), parts };
+  return all();
 }
 
 let regions = null;
@@ -179,10 +188,15 @@ export function ownAlerts(data, center, radius, now = Date.now()) {
 
 /** From how far a disaster abroad is worth showing, by level. */
 const REACH = [500000, 1000000, 2000000, Infinity];
-export const isNow = (alert, now = Date.now()) => !(alert.from > now) && !(alert.until < now);
+/** The same for a warning in a neighbouring country. */
+const NEIGHBOUR_REACH = [30000, 150000, 500000, 1500000];
+/** Many alerts have no known end, and `null < now` is true. */
+const isOver = (alert, now) => alert.until != null && alert.until < now;
+export const isNow = (alert, now = Date.now()) => !(alert.from > now) && !isOver(alert, now);
 
 /** Adds `here`, `distance` and `where` to each alert, and leaves out what is over or too far away to matter. */
 export function placeAlerts(alerts, center, radius, known, now = Date.now()) {
+  const finland = inFinland(center);
   const reach = new Map();
   const away = (id) => {
     if (!reach.has(id)) {
@@ -192,16 +206,22 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now()) {
     return reach.get(id);
   };
   return alerts.flatMap((alert) => {
-    if (alert.until < now) return [];
+    if (isOver(alert, now)) return [];
+    // What concerns a saved area is shown however far it is.
+    const reaches = (far, limits) => far <= limits[alert.level] || alert.places;
     if (alert.here) return [{ ...alert, distance: alert.point ? distance(center, alert.point) : 0, where: 'here' }];
     if (alert.point) {
       const far = distance(center, alert.point);
-      return far > REACH[alert.level] ? [] : [{ ...alert, here: far <= Math.max(radius, 50000), distance: far, where: far <= radius ? 'here' : inFinland(alert.point) ? 'finland' : 'abroad' }];
+      return !reaches(far, REACH) ? [] : [{ ...alert, here: far <= Math.max(radius, 50000), distance: far, where: far <= radius ? 'here' : inFinland(alert.point) ? 'finland' : 'abroad' }];
+    }
+    if (alert.outline) {
+      const far = distanceToOutline(center, alert.outline);
+      return !reaches(far, NEIGHBOUR_REACH) && far > radius ? [] : [{ ...alert, here: far <= radius, distance: far, where: far <= radius ? 'here' : 'abroad' }];
     }
     const nearest = [...alert.regions].sort((a, b) => away(a) - away(b));
     const far = nearest.length ? away(nearest[0]) : Infinity;
     // `unsure`: without the outlines nobody can tell whether it holds here.
-    return [{ ...alert, regions: nearest, here: far <= radius, distance: far, where: far <= radius ? 'here' : 'finland', unsure: !known }];
+    return [{ ...alert, regions: nearest, here: far <= radius, distance: far, where: far <= radius ? 'here' : 'finland', remote: !finland && far > 300000, unsure: !known }];
   });
 }
 
@@ -217,8 +237,8 @@ export function atPlaces(alerts, places, known) {
     return reach.get(id);
   };
   return alerts.map((alert) => {
-    if (!alert.official && alert.where !== 'abroad') return alert; // the page's own readings are only about the open area
-    const found = new Set(alert.point ? places.filter((p) => distance(p, alert.point) <= Math.max(p.radius, 50000)).map((p) => p.name) : alert.regions.flatMap(names));
+    if (!alert.official) return alert; // the page's own readings are only about the open area
+    const found = new Set(alert.point ? places.filter((p) => distance(p, alert.point) <= Math.max(p.radius, 50000)).map((p) => p.name) : alert.outline ? places.filter((p) => distanceToOutline(p, alert.outline) <= p.radius).map((p) => p.name) : alert.regions.flatMap(names));
     return found.size ? { ...alert, places: [...found] } : alert;
   });
 }
@@ -239,7 +259,7 @@ export function dayLevels(alerts, name = null, days = 5, now = Date.now()) {
 
 /** How much an alert matters here and now: level first, then place, then time. */
 export function weight(alert, now = Date.now()) {
-  const place = alert.here ? 15 : alert.places ? 10 : alert.unsure ? 8 : alert.distance <= 100000 ? 4 : alert.where === 'abroad' ? -8 : 0;
+  const place = alert.here ? 15 : alert.places ? 10 : alert.unsure ? 8 : alert.distance <= 100000 ? 4 : alert.where === 'abroad' || alert.remote ? -8 : 0;
   const time = isNow(alert, now) ? 3 : alert.from - now < 24 * HOUR ? 1 : -3;
   return alert.level * 10 + place + time;
 }
@@ -291,7 +311,7 @@ export function placeText(alert, known) {
 export function regionLevels(alerts, now = Date.now()) {
   const levels = new Map();
   for (const alert of alerts) {
-    if (alert.level < 1 || alert.from > now + 24 * HOUR || alert.until < now) continue;
+    if (alert.level < 1 || alert.from > now + 24 * HOUR || isOver(alert, now)) continue;
     for (const id of alert.regions) {
       const one = levels.get(id) || { level: 0, alerts: [] };
       one.level = Math.max(one.level, alert.level);
@@ -310,17 +330,21 @@ export function headline(all, now = Date.now()) {
   const saved = sortAlerts(all.alerts.filter((a) => !a.here && a.places && a.level > 0))[0];
   return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.places[0], title: saved.title } : null };
 }
-function hereAndNow({ alerts, warnings, state, finland, known }, now) {
+function hereAndNow({ alerts, warnings, state, center, known }, now) {
+  const covered = isCovered(center);
   const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here))[0];
-  const failed = finland && (state === 'error' || OFFICIAL_PARTS.some((key) => warnings?.parts[key]?.error));
+  const failed = covered && (state === 'error' || partsFor(center).some((key) => warnings?.parts[key]?.error));
   const [first, ...rest] = here;
   if (first) return { level: first.level, text: `${first.title} ${isNow(first, now) ? 'now' : `from ${day(first.from)}`}`, more: rest.length, failed };
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
-  if (!warnings) return { level: null, text: 'Checking warnings…', failed: false };
-  if (!finland) return { level: null, text: worst ? `Elsewhere: ${LEVELS[worst.level].name.toLowerCase()} alert, ${worst.title}` : 'This page has no official warnings for this country', failed: false };
-  const elsewhere = alerts.filter((a) => !a.here && a.where === 'finland' && a.level > 0);
+  // Something read long ago says nothing about now.
+  if (!warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };
+  if (!covered) return { level: null, text: worst ? `Elsewhere: ${LEVELS[worst.level].name.toLowerCase()} alert, ${worst.title}` : 'This page has no official warnings for this country', failed: false };
+  // On the Swedish border what is nearby says more than the rest of Finland.
+  const finland = inFinland(center) && !partsFor(center).includes('sweden');
+  const elsewhere = alerts.filter((a) => !a.here && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));
   const top = Math.max(0, ...elsewhere.map((a) => a.level));
   const what = known ? 'No official warnings here' : 'Warnings loaded, but not where they hold';
-  return { level: null, text: top ? `${what}. Elsewhere in Finland: ${elsewhere.filter((a) => a.level === top).length} ${LEVELS[top].name.toLowerCase()}` : `${what} or elsewhere in Finland`, failed: false };
+  return { level: null, text: top ? `${what}. ${finland ? 'Elsewhere in Finland' : 'Nearby'}: ${elsewhere.filter((a) => a.level === top).length} ${LEVELS[top].name.toLowerCase()}` : `${what} or ${finland ? 'elsewhere in Finland' : 'nearby'}`, failed: false };
 }
