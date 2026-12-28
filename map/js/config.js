@@ -165,3 +165,15 @@ export const OTHER_TOOLS = [
   ['Google Maps', ({ lat, lon }) => `https://www.google.com/maps/@${lat},${lon},13z`],
   ['Mapillary street photos', ({ lat, lon }) => `https://www.mapillary.com/app/?lat=${lat}&lng=${lon}&z=13`],
 ];
+
+/** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
+export const FEATURE_WORDS = {
+  cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion', roadcond: 'ajokeli keli slippery liukas ice',
+  maintenance: 'aura aurauskalusto snowplough gritting', transit: 'junat laivat', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
+  sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',
+  lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',
+  places: 'paikat laavu kota shelter fire beach swim uimaranta parking', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
+  street: 'katukuva panoramax', radio: 'music musiikki listen', drone: 'airfields lentokentta uas zones', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance measure',
+  along: 'reitti', summary: 'report raportti', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
+  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
+};

@@ -1,5 +1,5 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGENDS, NOTE_KINDS, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, FEATURE_WORDS, LEGENDS, NOTE_KINDS, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
@@ -7,12 +7,13 @@ import {
   assignColors, createAirfieldLayer, createArticleLayer, createMovingLayer, createRoadLayer, eventPopup, flowLabels, iceLabels, maintenancePopup, shipPopup, streetPopup, trainPopup, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
   createNotesLayer, createPlacesLayer, createRouteLayer, createTeamLayer, createSceneLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
+import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
 import { clearStoredMaps, startOffline } from './offline.js';
-import { createPanel } from './panel.js';
+import { LAYOUT, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
@@ -146,6 +147,10 @@ const app = {
   showRoutePoint: (point) => routeLayer.showPoint(point),
   openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
   toggleScene, keepLinkNotes,
+  jump(tab, key) {
+    openTab(tab);
+    holdSection(tab, key);
+  },
   toggleImage(image) {
     imagery.toggle(image);
     panel.render('imagery');
@@ -768,7 +773,7 @@ function holdSection(tab, key) {
   const section = panel.bodies[key]?.section;
   const view = $(`view-${tab}`);
   if (!section || !view.contains(section)) return;
-  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
+  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - panel.covered(tab) - 10; });
   const stop = () => watcher.disconnect();
   watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, stop, { once: true, capture: true, passive: true }));
@@ -833,6 +838,27 @@ function setActivity(key) {
 const option = (value, label, selected) => el('option', { value, selected }, label);
 
 const tabs = [...document.querySelectorAll('[role="tab"]')];
+/** Everything the search box can find on the page itself. */
+function features() {
+  const flip = (key, label) => {
+    const on = !app.layers.has(key);
+    setLayer(key, on);
+    if (on) showMapOnPhone();
+    flash(`${label}: ${on ? 'on' : 'off'}.`);
+  };
+  const named = (key, label, where, run) => ({ label, where, run, words: FEATURE_WORDS[key] });
+  return [
+    ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
+    ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, `${tab.firstChild.textContent} tab`, () => app.jump(tab.dataset.tab, key)))),
+    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label))),
+    ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
+    ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
+    { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
+    { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
+    { label: 'Draw route', where: 'Map', words: 'reitti measure mittaa', run: () => $('draw').click() },
+  ];
+}
+
 function openTab(name, showPanel = true) {
   for (const tab of tabs) {
     const active = tab.dataset.tab === name;
@@ -928,10 +954,30 @@ function buildControls() {
   $('share').addEventListener('click', openShare);
 
   const results = $('results');
+  const line = (label, where, onclick) => el('button', { type: 'button', onclick }, el('span', {}, label), where && el('span', { class: 'dim' }, where));
   const choose = (place) => {
     results.replaceChildren();
+    $('query').value = '';
+    if (place.name) store.set('recent', [{ lat: place.lat, lon: place.lon, name: place.name }, ...store.get('recent', []).filter((other) => other.name !== place.name)].slice(0, 5));
     setArea(place, app.radius, place.name?.split(',')[0]);
   };
+  /** While somebody types: the page's own features, and the places they went to before when the box is empty. */
+  const suggest = () => {
+    const query = $('query').value.trim();
+    if (!query) return results.replaceChildren(...store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place))));
+    const found = parseCoordinates(query) ? [] : findFeatures(query, features());
+    const run = (item) => { results.replaceChildren(); $('query').value = ''; item.run(); };
+    return results.replaceChildren(...found.map((item) => line(item.label, item.where, () => run(item))), ...(found.length ? [line(`Search places for “${query}”`, null, () => $('search').requestSubmit())] : []));
+  };
+  $('query').addEventListener('input', suggest);
+  $('query').addEventListener('focus', suggest);
+  $('search').addEventListener('keydown', (event) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const choices = [$('query'), ...results.querySelectorAll('button')];
+    if (!step || choices.length < 2 || !choices.includes(document.activeElement)) return;
+    event.preventDefault();
+    choices[(choices.indexOf(document.activeElement) + step + choices.length) % choices.length].focus();
+  });
   $('search').addEventListener('submit', async (event) => {
     event.preventDefault();
     const query = $('query').value.trim();

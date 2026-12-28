@@ -22,7 +22,7 @@ const row = (title, ...details) => el('li', {}, title, details.filter(Boolean).m
 const clock = (time) => time.slice(11, 16);
 
 /** tab -> its sections, in order. */
-const LAYOUT = {
+export const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data']],
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['onmap'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
@@ -32,6 +32,9 @@ const LAYOUT = {
   plan: [['notes', 'Notes'], ['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
+
+/** Tabs with so many sections that they get a row of links to them. */
+const JUMP_TABS = ['weather', 'roads', 'news'];
 
 export function createPanel(app) {
   const bodies = {};
@@ -47,6 +50,33 @@ export function createPanel(app) {
       };
       bodies[key].section = section;
     }
+  }
+
+  const jumps = {};
+  for (const tab of JUMP_TABS) {
+    const nav = el('nav', { class: 'jumps', 'aria-label': 'Sections of this tab' }, LAYOUT[tab].filter(([, title]) => title).map(([key, title]) => el('button', { type: 'button', 'data-section': key, onclick: () => app.jump(tab, key) }, title)));
+    document.getElementById(`sections-${tab}`).prepend(nav);
+    jumps[tab] = nav;
+    document.getElementById(`view-${tab}`).addEventListener('scroll', () => markJump(tab), { passive: true });
+  }
+  /** Marks the link of the section that is at the top now. */
+  function markJump(tab) {
+    const nav = jumps[tab];
+    const now = sectionAt(tab);
+    if (!nav || nav.dataset.now === String(now)) return;
+    nav.dataset.now = String(now);
+    for (const link of nav.children) {
+      const current = link.dataset.section === now;
+      link.setAttribute('aria-current', String(current));
+      if (current) nav.scrollTo({ left: link.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2 });
+    }
+  }
+  /** Key of the section at the top of an open tab, or null at its very top. */
+  function sectionAt(tab) {
+    const view = document.getElementById(`view-${tab}`);
+    if (view.scrollTop < 20) return null;
+    const top = view.getBoundingClientRect().top + (jumps[tab]?.offsetHeight || 0);
+    return LAYOUT[tab].find(([key]) => bodies[key].section.getBoundingClientRect().bottom > top + 30)?.[0];
   }
 
   /** Placeholder for a source without data, or null when it is ready to show. */
@@ -451,13 +481,9 @@ export function createPanel(app) {
     bodies,
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
-    /** Key of the section at the top of an open tab. */
-    sectionAt(tab) {
-      const view = document.getElementById(`view-${tab}`);
-      if (view.scrollTop < 20) return null;
-      const { top } = view.getBoundingClientRect();
-      return LAYOUT[tab].find(([key]) => bodies[key].section.getBoundingClientRect().bottom > top + 30)?.[0];
-    },
+    sectionAt,
+    /** How much of a tab's top the links cover. */
+    covered: (tab) => jumps[tab]?.offsetHeight || 0,
     render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),
     renderSource: (source) => uses[source]?.forEach((name) => renderers[name]()),
   };
