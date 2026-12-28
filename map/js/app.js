@@ -1,14 +1,15 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, LEGENDS, RADII_KM, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { createCameraViewer } from './camera.js';
 import {
   createAirfieldLayer, createAreaLayer, createBasemap, createCameraLayer, createImageryLayer, createLabelLayer,
   createPlacesLayer, createRouteLayer, createTileOverlay, createTrafficLayer, createZoneLayer, gridLabels, stationLabels,
 } from './layers.js';
 import { createPanel } from './panel.js';
+import { STEPS, createRadar } from './radar.js';
 import { decodeRoute, encodeRoute, parseGpx, routeCircle, routeLength, sampleRoute, toGpx } from './route.js';
 import { fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, searchPlace } from './sources.js';
-import { debounce, el, formatDistance, parseCoordinates, store, validPoint } from './util.js';
+import { debounce, el, formatClock, formatDistance, parseCoordinates, store, validPoint } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -63,6 +64,14 @@ const app = {
     showMapOnPhone();
     routeLayer.fit();
   },
+  async copySummary(text) {
+    try {
+      await navigator.clipboard.writeText(`${text}\n${shareLink()}`);
+      flash('Summary copied, with a link to this view.');
+    } catch {
+      flash('Could not copy. Select the text instead.');
+    }
+  },
   showRoutePoint: (point) => routeLayer.showPoint(point),
   openCamera: createCameraViewer(),
   toggleImage(image) {
@@ -100,11 +109,17 @@ const places = createPlacesLayer();
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
 const imagery = createImageryLayer(map);
+const radar = createRadar(map, ({ time, index, playing, state }) => {
+  const ago = Math.round((Date.now() - time) / 60000);
+  $('radar-time').value = String(index);
+  $('radar-play').textContent = playing ? 'Pause' : 'Play';
+  $('radar-label').textContent = `${formatClock(time)}, ${state === 'error' ? 'no image' : `${ago} min ago`}`;
+});
 const routeLayer = createRouteLayer(map, (points) => setRoute(points));
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const overlayLayers = {
-  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, places: places.layer,
+  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
@@ -130,6 +145,11 @@ function setLayer(key, on) {
   const box = $(`layer-${key}`);
   if (box) box.checked = on;
   if (key === 'grid' && on) updateGrid();
+  // Both show rain, in different colours, so only one of them makes sense at a time.
+  const other = { radar: 'rainDay', rainDay: 'radar' }[key];
+  if (on && other && app.layers.has(other)) setLayer(other, false);
+  if (key === 'radar') $('radar-bar').hidden = !on;
+  if (key === 'rainDay') $('rain-legend').hidden = !on;
   saveState();
 }
 
@@ -273,7 +293,7 @@ function drawRoute() {
   $('draw-undo').disabled = !points.length;
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing);
-  panel.render('route', 'along');
+  panel.render('route', 'along', 'summary');
 }
 
 function setRoute(points, name = app.route.name, keep = true) {
@@ -300,7 +320,7 @@ async function loadElevation() {
     if (signal.aborted) return;
     app.route.elevation = { state: 'error', error: error.message };
   }
-  panel.render('route');
+  panel.render('route', 'summary');
 }
 const loadElevationSoon = debounce(() => loadElevation(), 900);
 
@@ -396,7 +416,7 @@ function setActivity(key) {
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
   drawPlaces();
-  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'along');
+  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'along', 'summary');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);
@@ -454,6 +474,13 @@ function buildControls() {
     });
   });
 
+  $('radar-time').max = String(STEPS);
+  $('radar-time').addEventListener('input', () => radar.seek(Number($('radar-time').value)));
+  $('radar-play').addEventListener('click', radar.togglePlay);
+  const swatch = (color) => el('i', { style: `background:${color}` });
+  $('radar-legend').append(LEGENDS.radar.from, el('span', { class: 'ramp' }, LEGENDS.radar.colors.map(swatch)), LEGENDS.radar.to);
+  $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
+
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
   $('layers-close').addEventListener('click', () => setLayerMenu(false));
   $('draw').addEventListener('click', () => {
@@ -477,9 +504,8 @@ function buildControls() {
   $('share').addEventListener('click', async () => {
     try {
       const { points } = app.route;
-      const withRoute = points.length > 1 && points.length <= MAX_LINK_POINTS;
-      await navigator.clipboard.writeText(location.href + (withRoute ? `&p=${encodeURIComponent(encodeRoute(points))}` : ''));
-      flash(withRoute ? 'Link copied, with the route.' : points.length > 1 ? 'Link copied without the route, which is too long for a link. Export it as GPX instead.' : 'Link copied.');
+      await navigator.clipboard.writeText(shareLink());
+      flash(routeFitsLink() ? 'Link copied, with the route.' : points.length > 1 ? 'Link copied without the route, which is too long for a link. Export it as GPX instead.' : 'Link copied.');
     } catch {
       flash('Could not copy. The link is in the address bar.');
     }
@@ -519,6 +545,9 @@ function buildControls() {
   });
 }
 
+const routeFitsLink = () => app.route.points.length > 1 && app.route.points.length <= MAX_LINK_POINTS;
+const shareLink = () => location.href + (routeFitsLink() ? `&p=${encodeURIComponent(encodeRoute(app.route.points))}` : '');
+
 function setPanel(open) {
   if (open !== document.body.classList.contains('panel-hidden')) return;
   document.body.classList.toggle('panel-hidden', !open);
@@ -547,6 +576,7 @@ window.addEventListener('hashchange', () => location.reload());
 
 let lastRefresh = Date.now();
 function refresh() {
+  if (!document.hidden) radar.refresh();
   if (document.hidden || Date.now() - lastRefresh < REFRESH_MS) return;
   lastRefresh = Date.now();
   ['stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));

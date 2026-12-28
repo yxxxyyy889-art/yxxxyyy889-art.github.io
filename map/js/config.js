@@ -27,6 +27,9 @@ export const BASEMAPS = {
   mmlPhoto: { label: 'Aerial photo (Finland)', url: `${KAPSI}/ortokuva/{z}/{x}/{y}.jpg`, maxNativeZoom: 18, attribution: MML },
 };
 
+const FMI = '&copy; <a href="https://en.ilmatieteenlaitos.fi/open-data">Finnish Meteorological Institute</a> (CC BY 4.0)';
+const FMI_WMS = 'https://openwms.fmi.fi/geoserver/Radar/wms';
+
 const WMT = (kind) => ({
   url: `https://tile.waymarkedtrails.org/${kind}/{z}/{x}/{y}.png`, maxNativeZoom: 18,
   attribution: `${OSM} | <a href="https://waymarkedtrails.org">Waymarked Trails</a> (CC-BY-SA)`,
@@ -37,11 +40,19 @@ export const TILE_OVERLAYS = {
   hiking: { label: 'Hiking routes', group: 'Routes', ...WMT('hiking') },
   cycling: { label: 'Cycling routes', group: 'Routes', ...WMT('cycling') },
   slopes: { label: 'Ski tracks and slopes', group: 'Routes', ...WMT('slopes') },
-  radar: {
-    label: 'Rain radar (Finland)', group: 'Weather', url: 'https://openwms.fmi.fi/geoserver/Radar/wms', opacity: 0.6, refresh: true,
-    wms: { layers: 'suomi_dbz_eureffin', format: 'image/png', transparent: true, version: '1.3.0' },
-    attribution: '&copy; <a href="https://en.ilmatieteenlaitos.fi/open-data">Finnish Meteorological Institute</a> (CC BY 4.0)',
+  rainDay: {
+    label: 'Rain in the last 24 h (Finland)', group: 'Weather', url: FMI_WMS, opacity: 0.6, refresh: true,
+    wms: { layers: 'suomi_rr24h_eureffin', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: FMI,
   },
+};
+
+/** The radar layer; see radar.js. */
+export const RADAR = { url: FMI_WMS, params: { layers: 'suomi_dbz_eureffin' }, opacity: 0.6, attribution: FMI };
+
+/** Colours as FMI draws them, for the legends. */
+export const LEGENDS = {
+  radar: { from: 'Light', to: 'Heavy', colors: ['#6cebf3', '#58c797', '#409857', '#f1f35a', '#dfc40a', '#eb951a', '#e85616', '#ce0202', '#830a46', '#fa51a5'] },
+  rainDay: { steps: [['0.5 mm', '#025044'], ['1 mm', '#d4eaf6'], ['2.5 mm', '#5da9d5'], ['5 mm', '#cef532'], ['10 mm', '#6b0b01'], ['15 mm', '#36023d'], ['25 mm', '#2b0355']] },
 };
 
 /** Overlays the tool draws itself. */
@@ -49,6 +60,7 @@ export const DATA_OVERLAYS = {
   cameras: { label: 'Road cameras (Finland)', group: 'Live' },
   traffic: { label: 'Traffic notices (Finland)', group: 'Live' },
   stations: { label: 'Weather stations (Finland)', group: 'Weather' },
+  radar: { label: 'Rain radar, last 2 h (Finland)', group: 'Weather' },
   grid: { label: 'Temperature grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },

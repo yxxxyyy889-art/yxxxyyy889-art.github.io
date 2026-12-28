@@ -40,10 +40,19 @@
         <div id="overlays"></div>
         <label class="metric">Weather stations show <select id="metric"></select></label>
       </div>
-      <div id="draw-bar" class="draw-bar" hidden>
-        <b id="draw-length" aria-live="polite"></b>
-        <button type="button" class="btn" id="draw-undo">Undo</button>
-        <button type="button" class="btn" id="draw-done">Done</button>
+      <div class="map-bars">
+        <div id="rain-legend" class="map-bar" hidden></div>
+        <div id="radar-bar" class="map-bar" hidden>
+          <button type="button" class="btn" id="radar-play">Play</button>
+          <input type="range" id="radar-time" min="0" aria-label="Radar time">
+          <span id="radar-label"></span>
+          <span id="radar-legend" class="legend"></span>
+        </div>
+        <div id="draw-bar" class="map-bar" hidden>
+          <b id="draw-length" aria-live="polite"></b>
+          <button type="button" class="btn" id="draw-undo">Undo</button>
+          <button type="button" class="btn" id="draw-done">Done</button>
+        </div>
       </div>
       <div id="notice" class="notice" role="status"></div>
     </div>

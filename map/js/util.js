@@ -74,6 +74,8 @@ export function formatTime(value) {
   return date.toLocaleString([], { year, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+export const formatClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 export function debounce(fn, ms) {
   let timer;
   return (...args) => {

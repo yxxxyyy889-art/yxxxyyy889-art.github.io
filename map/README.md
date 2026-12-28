@@ -15,6 +15,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Map modes, layers, place types and activity limits: `js/config.js`
 - One function per data source: `js/sources.js`
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`
+- Rain radar timeline: `js/radar.js`
 - Route maths and GPX: `js/route.js`
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
 - The place servers lock out heavy users, so `fetchPlaces` remembers answers and waits when told to

@@ -5,6 +5,7 @@ import { addKp, assessHour, bestWindow, kpNeeded, summarizeDays } from '../js/co
 import { ACTIVITIES } from '../js/config.js';
 import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
+import { radarTimes } from '../js/radar.js';
 import { sunTimes } from '../js/sun.js';
 import { distance, parseCoordinates, within } from '../js/util.js';
 import { distanceToOutline, insideZone, parseZones, zonesInArea } from '../js/zones.js';
@@ -216,4 +217,10 @@ test('northern lights: Kp by latitude, darkness and cloud', () => {
   const hours = addKp([{ ...base, t }, { ...base, t: t + 3600000 }, { ...base, t: t + 9 * 3600000 }, { ...base, t, isDark: false }, { ...base, t, cloud: 90 }], steps, { lat: 60.2, lon: 24.9 });
   assert.deepEqual(hours.map((h) => h.kp), [6, 1.33, null, 6, 6]);
   assert.deepEqual(hours.map((h) => assessHour(h, ACTIVITIES.aurora.limits).level), [0, 2, 1, 2, 2]);
+});
+
+test('radar times are past five-minute marks, ten minutes apart', () => {
+  const times = radarTimes(Date.parse('2026-12-28T14:23:10Z')).map((t) => new Date(t).toISOString().slice(11, 16));
+  assert.equal(times.length, 13);
+  assert.deepEqual([times[0], times[11], times[12]], ['12:15', '14:05', '14:15']);
 });

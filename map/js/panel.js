@@ -25,7 +25,7 @@ const LAYOUT = {
   roads: [['cameras', 'Road cameras'], ['traffic', 'Traffic notices']],
   places: [['places', 'Places in the area']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['along', 'Along the route']],
+  plan: [['route', 'Route'], ['along', 'Along the route'], ['summary', 'Trip summary']],
 };
 
 export function createPanel(app) {
@@ -149,6 +149,8 @@ export function createPanel(app) {
       selectedDay = date;
       outlook();
       conditions();
+      sun();
+      summary();
     };
     return bodies.outlook('', el('div', { class: 'days' },
       el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours')),
@@ -367,10 +369,38 @@ export function createPanel(app) {
       found.length > LIST_LIMIT * 3 && hint(`${found.length - LIST_LIMIT * 3} more further on.`));
   }
 
-  const renderers = { glance, saved, elsewhere, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along };
+  /** Plain text to send to the people coming along. */
+  function summary() {
+    const { label } = ACTIVITIES[app.activity];
+    const lines = [`${label}: ${app.placeName || `${app.center.lat.toFixed(4)}, ${app.center.lon.toFixed(4)}`}, within ${app.radius / 1000} km`];
+    const { points, name, elevation } = app.route;
+    if (points.length > 1) {
+      const metres = routeLength(points);
+      const up = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)).up : 0;
+      lines.push(`Route${name ? ` "${name}"` : ''}: ${formatDistance(metres)}, about ${formatHours(travelHours(metres, up, ACTIVITIES[app.activity].speed || DEFAULT_SPEED))}`);
+    }
+    if (app.sources.forecast.state === 'ready') {
+      const all = allHours();
+      const { offset, source } = app.sources.forecast.data;
+      const hours = selectedDay ? all.filter((hour) => hour.time.startsWith(selectedDay)) : all.slice(0, 24);
+      const best = bestText(hours, all);
+      const period = selectedDay ? new Date(`${selectedDay}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) : 'Next 24 hours';
+      const values = (key) => hours.map((hour) => hour[key]).filter(Number.isFinite);
+      const [temps, winds, gusts] = ['temp', 'wind', 'gust'].map(values);
+      lines.push(`${period}: ${Math.min(...temps).toFixed(0)} to ${Math.max(...temps).toFixed(0)} °C, wind up to ${Math.max(...winds).toFixed(0)} m/s${gusts.length ? ` (gusts ${Math.max(...gusts).toFixed(0)})` : ''}, rain or snow ${values('rain').reduce((a, b) => a + b, 0).toFixed(1)} mm`);
+      lines.push(best ? `Best time: ${best}` : 'No good hours in this period');
+      const day = sunTimes(selectedDay ? Date.parse(`${selectedDay}T12:00Z`) - offset : Date.now(), app.center);
+      lines.push(day.always ? (day.always === 'up' ? 'The sun does not set' : 'The sun does not rise') : `Sun up ${clock(localText(day.rise, offset))}–${clock(localText(day.set, offset))}`);
+      lines.push(`Forecast: ${source.name}, ${formatTime(Date.now())}`);
+    }
+    const text = lines.join('\n');
+    bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), button('Copy summary', () => app.copySummary(text)));
+  }
+
+  const renderers = { glance, saved, elsewhere, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
   /** Which sections show which source. */
   const uses = {
-    forecast: ['glance', 'outlook', 'conditions', 'sun'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space'],
+    forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary'],
     places: ['glance', 'places', 'drone', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'],
   };
   return {
