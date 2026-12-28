@@ -1,5 +1,5 @@
 // One stick to aim and walk, buttons for the rest, and keys and mouse on a PC.
-const AIM = .12, WALK = .45
+const DEAD = .12
 
 export class Input {
   constructor(hud) {
@@ -51,12 +51,12 @@ export class Input {
       const x = e.clientX - box.left - box.width / 2, y = e.clientY - box.top - box.height / 2, far = Math.hypot(x, y)
       const m = Math.min(1, far / travel), ux = far ? x / far : 0, uy = far ? y / far : 0
       knob.style.transform = `translate(${ux * m * travel}px,${uy * m * travel}px)`
-      if (m > AIM) this.aim = Math.atan2(uy, ux)
-      // A light push only aims. Nearly straight up or down one stays put, and
-      // it takes a steep push to dig down instead of ahead.
-      const go = Math.min(1, Math.max(0, (m - WALK) / .25))
+      if (m > DEAD) this.aim = Math.atan2(uy, ux)
+      // Straight up or down has no way to walk, and it takes a steep push to
+      // dig down instead of ahead.
+      const go = Math.min(1, Math.max(0, (m - DEAD) / .2))
       this.move = {
-        x: Math.abs(ux) < .3 ? 0 : Math.sign(ux) * Math.min(1, Math.abs(ux) * 1.4) * go,
+        x: Math.abs(ux) < .2 ? 0 : Math.sign(ux) * Math.min(1, Math.abs(ux) * 1.4) * go,
         y: (uy > 0 && uy < .6 ? Math.min(.4, uy) : uy) * go
       }
     }

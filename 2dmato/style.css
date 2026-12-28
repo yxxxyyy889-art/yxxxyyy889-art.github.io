@@ -31,8 +31,6 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 .pads{position:absolute;left:calc(12px + var(--l));right:calc(12px + var(--r));bottom:calc(12px + var(--b));display:none;align-items:flex-end;justify-content:space-between}
 body.touch .pads{display:flex}
 .stick{--size:clamp(124px,min(38vw,40vh),168px);position:relative;width:var(--size);height:var(--size);border-radius:50%;background:#14100e8c;border:1px solid #ffffff55;box-shadow:0 2px 8px #0005;pointer-events:auto;touch-action:none}
-/* While the knob is inside the ring one only aims: it crosses at WALK in input.js. */
-.stick::before{content:'';position:absolute;inset:calc(27.5% - 13.5px);border-radius:50%;border:1.5px dashed #ffffff4d;pointer-events:none}
 .stick.held{border-color:var(--mint)}
 .knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;display:grid;place-items:center;background:#4a3d36;border:2px solid #e6dcd3;box-shadow:0 2px 6px #0007;pointer-events:none;transition:transform 90ms ease-out}
 .stick.held .knob{background:var(--mint);border-color:#dcfff5;color:#09221b;transition:none}
@@ -41,17 +39,17 @@ body.touch .pads{display:flex}
 .pedals button{position:relative;overflow:hidden;min-height:0;padding:0 4px;border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;pointer-events:auto;touch-action:none;color:var(--key-ink);border-color:var(--edge);background:var(--base)}
 .pedals svg{position:relative;width:34px;height:34px}
 .pedals button.held{color:#10221f;background:var(--edge);transform:scale(.95)}
-#shoot{--key-ink:#d3ecff;--edge:#8fcfff;--base:#12324cee}
-#weapon{--key-ink:#ffd88a;--edge:#ffbe50;--base:#452b0ee6}
+#weapon{--key-ink:#d3ecff;--edge:#8fcfff;--base:#12324cee}
+#shoot{--key-ink:#ffd88a;--edge:#ffbe50;--base:#2b1b09ee}
 #rope{--key-ink:#ffb5a8;--edge:#ff8475;--base:#4a1c19e0}
 #jump{--key-ink:#8df0cf;--edge:#5fe0bb;--base:#0b3028e6}
 #rope.roped:not(.held){background:#8f372d;color:#fff}
 #weapon svg{width:20px;height:20px}
 #weapon span{font-size:12px;line-height:1.1;text-align:center}
 /* What is left in the clip, or how far the reload is. */
-#shoot i{position:absolute;inset:0;transform-origin:0 100%;background:#2c6b9c;opacity:.75}
+#shoot i{position:absolute;inset:0;transform-origin:0 100%;background:#8a5a17;opacity:.75}
 #shoot.held i{opacity:.3}
-#shoot.loading i{background:#7a4436}
+#shoot.loading i{background:#6b3a30}
 #shoot.loading svg{opacity:.45}
 #slots i{position:absolute;inset:0;transform-origin:0 0;background:#3d7a62}
 #slots .loading i{background:#7a4436}

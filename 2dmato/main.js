@@ -16,10 +16,10 @@ const LOOKS = [
 const NAMES = ['Kasti', 'Onki', 'Multa', 'Kiemura', 'Liero', 'Luikero', 'Mutka', 'Tahma']
 const shuffle = a => a.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(v => v[1])
 
-const settings = { bots: 2, level: 1, goal: 10, sound: true, shown: false, weapons: STARTERS.slice() }
+const settings = { bots: 2, level: 1, goal: 10, sound: true, weapons: STARTERS.slice() }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
-  for (const [key, ok] of [['bots', [1, 2, 3]], ['level', [0, 1, 2]], ['goal', [5, 10, 20]], ['sound', [true, false]], ['shown', [true, false]]]) if (ok.includes(old[key])) settings[key] = old[key]
+  for (const [key, ok] of [['bots', [1, 2, 3]], ['level', [0, 1, 2]], ['goal', [5, 10, 20]], ['sound', [true, false]]]) if (ok.includes(old[key])) settings[key] = old[key]
   const kept = Array.isArray(old.weapons) ? [...new Set(old.weapons)].filter(k => Object.hasOwn(WEAPONS, k)).slice(0, SLOTS) : []
   if (kept.length) settings.weapons = kept
 } catch { }
@@ -76,10 +76,7 @@ function start() {
     return el
   }))
   show('play')
-  if (settings.shown || !document.body.classList.contains('touch')) return news(`First to ${settings.goal} kills`)
-  news('A light push on the stick aims. Push past the ring to walk.', 6000)
-  settings.shown = true
-  save()
+  news(`First to ${settings.goal} kills`)
 }
 
 function row(w) {
@@ -111,10 +108,10 @@ function show(next) {
 }
 
 const pause = () => { if (state === 'play') show('pause'); else if (state === 'pause') show('play') }
-function news(text, time = 2200) {
+function news(text) {
   $('news').textContent = text
   $('news').classList.add('on')
-  newsAt = performance.now() + time
+  newsAt = performance.now() + 2200
 }
 
 Object.assign(input.on, {
