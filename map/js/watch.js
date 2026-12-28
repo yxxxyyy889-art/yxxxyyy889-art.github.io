@@ -24,7 +24,7 @@ const concerns = (a, scope, now) => a.here || a.unsure || now - a.hereAt < FORGE
 export function newAlerts(alerts, seen, { from = 1, scope = 'here' } = {}, now = Date.now()) {
   const near = (a, b) => (a.from ?? 0) <= (b.until ?? Infinity) + 3 * 3600000 && (b.from ?? 0) <= (a.until ?? Infinity) + 3 * 3600000;
   return alerts.filter((a) => a.level >= from && concerns({ ...a, unsure: false }, scope, now))
-    .filter((a) => !seen.some((b) => concerns(b, scope, now) && (b.id === a.id || (!a.point && !b.point && a.kind === b.kind && b.level >= a.level && near(a, b) && ((a.here && b.here) || a.regions.some((id) => b.regions.includes(id)) || a.places?.some((name) => b.places?.includes(name)))))));
+    .filter((a) => !seen.some((b) => concerns(b, scope, now) && ((b.id === a.id && b.level >= a.level) || (!a.point && !b.point && a.kind === b.kind && b.level >= a.level && near(a, b) && ((a.here && b.here) || a.regions.some((id) => b.regions.includes(id)) || a.places?.some((name) => b.places?.includes(name)))))));
 }
 /** Remembers what is up now, and what went away less than an hour ago. */
 export function remember(seen, alerts, now) {

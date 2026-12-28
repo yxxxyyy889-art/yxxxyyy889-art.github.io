@@ -93,6 +93,7 @@ One browser hosts and the others connect to it; when it goes, another takes over
 - A source that does not answer keeps its last answer, with its time, and is named as not read. The page must never look as if all is well because something failed, so these sources are never answered from the offline cache.
 - `COVERED` in `js/nordic.js` is a rough outline of Finland, Sweden and Norway. Outside it the page never says "no official warnings", because it does not know. Inside, `partsFor()` tells which services must have answered first.
 - Each service is shown as soon as it answers, so a slow neighbour does not hold up the Finnish warnings.
+- The same alert gives another alarm when its level rises. A radiation reading older than three hours is not used, and answers saved for offline use count as not read.
 - Watch mode (`js/watch.js`) keeps the screen on, reads the sources every two minutes and gives an alarm for new alerts from the chosen level. A warning that is sent again with new words gives no second alarm. After ten minutes without fresh warnings it says so.
 - Saved areas count too: `atPlaces()` marks the official warnings and disasters that hold there, and the Alerts tab shows the next five days for each. Watch mode can cover them, or move the area along with the phone (at most once a minute). Coming into a warned area gives an alarm; choosing another area by hand does not.
 - "Try to go on with the screen off" plays a nearly silent sound, since phones stop pages that make none. Phones may still stop it.

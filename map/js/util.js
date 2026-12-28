@@ -128,7 +128,7 @@ async function request(url, read, { signal, timeout = 30000, fresh = false, ...o
     // sw.js answers with the last saved copy when the source cannot be reached.
     const saved = Number(response.headers.get('x-saved'));
     if (saved && fresh) throw Object.assign(new Error('could not reach the server'), { saved: true });
-    if (saved) window.dispatchEvent(new CustomEvent('saved-answer', { detail: saved }));
+    if (saved) window.dispatchEvent(new CustomEvent('saved-answer', { detail: { time: saved, url } }));
     return await response[read]();
   } catch (error) {
     if (signal?.aborted) throw signal.reason;

@@ -173,7 +173,7 @@ export async function loadRegions() {
 /** `data` holds what has loaded: hours, strokes, radiation, quakes, kp, traffic. */
 export function ownAlerts(data, center, radius, now = Date.now()) {
   const alerts = findHazards({ ...data, center }, now).map((hazard) => ({
-    id: `own|${hazard.id}`, kind: hazard.kind, level: hazard.level, title: hazard.text, text: '', from: hazard.from ?? null, until: null, sent: null, source: 'This page’s own reading of the data', here: true, regions: [],
+    id: `own|${hazard.id}`, kind: hazard.kind, level: hazard.level, title: hazard.title, text: hazard.text, from: hazard.from ?? null, until: hazard.until ?? null, past: hazard.past, sent: null, source: 'This page’s own reading of the data', here: true, regions: [],
   }));
   const storm = (data.kp || []).find((step) => step.kp >= 7 && step.t > now - 3 * HOUR && step.t < now + 24 * HOUR);
   if (storm) alerts.push({ id: `own|kp|${storm.t}`, kind: 'solar', level: 1, title: `Strong solar storm, Kp ${storm.kp.toFixed(0)}`, text: '', from: storm.t, until: null, sent: null, source: 'NOAA', url: 'https://www.swpc.noaa.gov/', here: true, regions: [] });
@@ -221,7 +221,7 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now()) {
     const nearest = [...alert.regions].sort((a, b) => away(a) - away(b));
     const far = nearest.length ? away(nearest[0]) : Infinity;
     // `unsure`: without the outlines nobody can tell whether it holds here.
-    return [{ ...alert, regions: nearest, here: far <= radius, distance: far, where: far <= radius ? 'here' : 'finland', remote: !finland && far > 300000, unsure: !known }];
+    return [{ ...alert, regions: nearest, here: far <= radius, distance: far, where: far <= radius ? 'here' : 'finland', remote: !finland && far > 300000, unsure: !known && alert.regions.length > 0 }];
   });
 }
 
@@ -289,6 +289,7 @@ function day(ms) {
   return `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${date.getDate()}.${date.getMonth() + 1}. ${formatClock(ms)}`;
 }
 export function when(alert, now = Date.now()) {
+  if (alert.past) return now - alert.from < 90 * 60000 ? `${Math.max(1, Math.round((now - alert.from) / 60000))} min ago` : day(alert.from);
   if (alert.from > now) return alert.until ? `${day(alert.from)} to ${day(alert.until)}` : `from ${day(alert.from)}`;
   return alert.until ? `now until ${day(alert.until)}` : 'now';
 }
@@ -330,13 +331,13 @@ export function headline(all, now = Date.now()) {
   const saved = sortAlerts(all.alerts.filter((a) => !a.here && a.places && a.level > 0))[0];
   return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.places[0], title: saved.title } : null };
 }
-function hereAndNow({ alerts, warnings, state, center, known }, now) {
+function hereAndNow({ alerts, warnings, state, center }, now) {
   const covered = isCovered(center);
   const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here))[0];
   const failed = covered && (state === 'error' || partsFor(center).some((key) => warnings?.parts[key]?.error));
   const [first, ...rest] = here;
-  if (first) return { level: first.level, text: `${first.title} ${isNow(first, now) ? 'now' : `from ${day(first.from)}`}`, more: rest.length, failed };
+  if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${day(first.from)}`}`, more: rest.length, failed };
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
   // Something read long ago says nothing about now.
   if (!warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };
@@ -345,6 +346,8 @@ function hereAndNow({ alerts, warnings, state, center, known }, now) {
   const finland = inFinland(center) && !partsFor(center).includes('sweden');
   const elsewhere = alerts.filter((a) => !a.here && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));
   const top = Math.max(0, ...elsewhere.map((a) => a.level));
-  const what = known ? 'No official warnings here' : 'Warnings loaded, but not where they hold';
+  // Without the outlines nobody can say which of the warnings hold here.
+  if (alerts.some((a) => a.unsure && a.level > 0)) return { level: null, text: 'There are warnings in Finland, but the map of where did not load', failed: true };
+  const what = 'No official warnings here';
   return { level: null, text: top ? `${what}. ${finland ? 'Elsewhere in Finland' : 'Nearby'}: ${elsewhere.filter((a) => a.level === top).length} ${LEVELS[top].name.toLowerCase()}` : `${what} or ${finland ? 'elsewhere in Finland' : 'nearby'}`, failed: false };
 }

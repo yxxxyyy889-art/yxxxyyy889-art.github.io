@@ -244,3 +244,17 @@ test('from abroad, what is near comes before a warning on the other side of Finl
   const list = sortAlerts(placeAlerts([...read([], [flood()]), near], malmo, 10000, known, now));
   assert.equal(list[0].source, 'SMHI, Sweden');
 });
+
+test('an alert that gets worse gives an alarm again, also under the same id', () => {
+  const stroke = (minutes) => ownAlerts({ strokes: [{ lat: 60.3, lon: 24.6, time: now - minutes * 60000 }] }, nuuksio, 10000, now);
+  const [old, close] = [here(stroke(200)), here(stroke(3))];
+  assert.deepEqual([old[0].id === close[0].id, old[0].level, close[0].level], [true, 0, 2]);
+  assert.equal(newAlerts(close, remember([], old, now), {}, now).length, 1);
+  assert.equal(newAlerts(close, remember([], close, now), {}, now).length, 0);
+});
+
+test('the bar on a day without any warnings, and when the outlines did not load', () => {
+  const bar = (alerts, regions) => headline({ alerts: placeAlerts(alerts, nuuksio, 10000, regions, now), warnings: { parts: {} }, state: 'ready', center: nuuksio, known: regions }, now);
+  assert.equal(bar([], null).text, 'No official warnings here or elsewhere in Finland');
+  assert.equal(bar(read([warning()]), null).failed, true);
+});

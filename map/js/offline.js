@@ -9,7 +9,7 @@ export function startOffline(say) {
   const show = () => say(oldest
     ? `${navigator.onLine ? 'Some sources cannot be reached' : 'No connection'}, so saved data is shown, the oldest from ${formatTime(oldest)}.`
     : navigator.onLine ? null : 'No connection. Areas you have looked at before still work.');
-  window.addEventListener('saved-answer', ({ detail }) => { oldest = Math.min(oldest ?? Infinity, detail); show(); });
+  window.addEventListener('saved-answer', ({ detail }) => { oldest = Math.min(oldest ?? Infinity, detail.time); show(); });
   window.addEventListener('offline', show);
   window.addEventListener('online', () => { oldest = null; show(); });
   show();

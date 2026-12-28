@@ -8,7 +8,7 @@ import { LEVELS, atPlaces, fetchWarnings, headline, joinAlerts, loadRegions, own
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
-import { RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
+import { doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -538,6 +538,7 @@ async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
   const request = requests[key] = new AbortController();
   const source = app.sources[key];
+  source.savedAt = null;
   if (!quiet) {
     Object.assign(source, { state: 'loading', error: null });
     panel.renderSource(key);
@@ -574,6 +575,12 @@ async function load(key, { quiet = false } = {}) {
 /** Every source that can say that something serious is going on, and what it is called when it fails. */
 const ALERT_NAMES = { warnings: 'official warnings', forecast: 'forecast', lightning: 'lightning', radiation: 'radiation', quakes: 'earthquakes', kp: 'solar storms', traffic: 'accidents' };
 const ALERT_SOURCES = Object.keys(ALERT_NAMES);
+// An answer that was saved earlier may miss what has happened since, so it counts as not read.
+const ALERT_URLS = { forecast: /\/v1\/forecast|forecast::edited|locationforecast/, radiation: /external-radiation/, quakes: /earthquake\.usgs/, kp: /planetary-k-index/, traffic: /traffic-announcements/ };
+window.addEventListener('saved-answer', ({ detail }) => {
+  const key = Object.keys(ALERT_URLS).find((name) => ALERT_URLS[name].test(detail.url));
+  if (key) app.sources[key].savedAt = detail.time;
+});
 let known = null; // the outlines of the warning regions
 let naming = null;
 
@@ -593,7 +600,7 @@ const updateAlerts = debounce(() => {
   const places = app.saved.filter((area) => distance(area, app.center) > 1000);
   const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own], places, known), app.center, app.radius, known));
   const alerts = joinAlerts(all);
-  const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing).map((key) => ALERT_NAMES[key])];
+  const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
   const times = partsFor(app.center).map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {
