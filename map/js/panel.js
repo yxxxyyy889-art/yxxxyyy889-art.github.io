@@ -529,6 +529,7 @@ export function createPanel(app) {
       button('Import GPX', () => file.click()),
       points.length > 1 && button('Export GPX', () => app.exportGpx()),
       points.length > 1 && button('Show whole route', () => app.fitRoute()),
+      app.routeBefore && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute()));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
     if (points.length < 2) {

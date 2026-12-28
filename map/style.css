@@ -438,6 +438,19 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .follow-state:empty, .follow-facts:empty { display: none; }
 .follow-state { flex-basis: 100%; }
 .off-route .follow-state { font-weight: bold; }
+.follow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.follow-row select, .follow-row input[type="time"] { min-height: 34px; padding: 4px 6px; background: var(--field-bg); border: 1px solid var(--border); color: var(--text); color-scheme: dark; }
+.follow-ways { flex-basis: 100%; }
+.follow-ways:not(:has(> :not([hidden]))) { display: none; }
+.follow-more { flex-basis: 100%; display: grid; gap: 6px; justify-items: start; padding: 6px 0; border: solid var(--border); border-width: 1px 0; }
+.follow-more[hidden] { display: none; }
+.follow-limit { flex-basis: 100%; }
+.follow-limit:empty { display: none; }
+.follow-limit[data-state="now"], .follow-limit[data-state="late"] { font-weight: bold; color: #facc15; }
+/* A pin can only become a stop when there is a way to stop on. */
+body:not(.has-trip, .following) .go-stop { display: none; }
+.via .btn { min-height: 30px; }
+.via-buttons { display: flex; gap: 5px; grid-area: 1 / 2; }
 .follow-dot { display: grid; place-items: center; background: #2f80ff; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 4px rgba(0, 0, 0, .6); }
 .follow-dot i { position: absolute; inset: -17px 0 auto; margin: auto; width: 0; height: 0; border: 7px solid transparent; border-bottom: 11px solid #2f80ff; border-top: 0; transform-origin: 50% 24px; }
 .follow-dot i[hidden] { display: none; }

@@ -1,7 +1,8 @@
 // Following a route on the move: where on it you are, what is left, and whether you have strayed.
 import { bearing } from './measure.js';
 import { turnArrow, turnText } from './directions.js';
-import { climb, formatHours, travelHours } from './route.js';
+import { clockValue, limitText, nextTime, timeLimit } from './reroute.js';
+import { climb, formatHours, routeLength, simplifyRoute, travelHours } from './route.js';
 import { sunTimes } from './sun.js';
 import { direction, distance, el, formatClock, formatDistance, nearestOnSegment, store } from './util.js';
 import { watchPosition } from './position.js';
@@ -15,6 +16,10 @@ const WRONG_WAY = 3000; // what heading against a part of the route counts for, 
 const PACE_FROM = 500; // metres before your own pace is used
 const LOST_MS = 30000;
 const HOUR = 3600000;
+const AUTO_AFTER = 15000; // off the route for this long before a new way is looked for by itself
+const AUTO_AGAIN = 60000;
+const UNDO_FOR = 300; // metres along a new way
+const LOOP = 150; // metres between the ends of a round trip
 const WARN_SECONDS = 20; // how long before a turn it is said aloud
 
 /**
@@ -104,6 +109,8 @@ export function createPace() {
       }
       last = { at, time };
     },
+    /** The next position is measured from another route. */
+    pause() { last = null; },
     /** How many times as long as planned it takes, between half and double. */
     factor: (speed) => (metres < PACE_FROM ? 1 : Math.min(2, Math.max(0.5, hours / (metres / 1000 / speed)))),
     get known() { return metres >= PACE_FROM; },
@@ -134,8 +141,9 @@ function beep() {
 }
 
 /**
- * layer: {set(place, done), show(place), clear()}. hooks: route() -> {points, samples, speed}, next(at) -> {name, at} or null,
- * changed(active), say(message).
+ * layer: {set(place, done), show(place), clear()}. hooks: route() -> {points, samples, speed, turns, named}, next(at) -> {name, at} or null,
+ * changed(active), say(message), newWay(kind, {place, at, behind, stop}) changes the route through carryOn(),
+ * snapshot() and restore(it) for taking that back.
  */
 export function createFollower({ bar, layer, hooks }) {
   let unwatch = null;
@@ -149,15 +157,142 @@ export function createFollower({ bar, layer, hooks }) {
   let sound = store.get('followSound', true);
   let voice = store.get('followVoice', false);
   let said = null;
+  let onAt = null; // where on the route you last were
+  let behind = []; // the way walked before this route began, when the route was changed on the way
+  let climbBack = 0; // metres to climb on the way back over that
+  let farthest = 0; // metres from the start, along the way walked
+  let limit = null; // {goal: 'end' | 'start', deadline}
+  let warned = null; // the last state of the limit
+  let busy = false;
+  let problem = '';
+  let strayed = 0; // when
+  let tried = 0;
+  let auto = store.get('followAuto', false);
 
   const turning = el('b', { class: 'follow-turn' });
   const main = el('b', { class: 'follow-main' });
   const facts = el('span', { class: 'follow-facts' });
+  const timing = el('span', { class: 'follow-limit', role: 'status' });
   const state = el('span', { class: 'follow-state', role: 'status' });
   const centre = el('button', { type: 'button', class: 'btn', onclick: () => { centred = true; draw(); } }, 'Centre on me');
   const mute = el('input', { type: 'checkbox', checked: sound, onchange: () => { sound = mute.checked; store.set('followSound', sound); } });
   const speaks = el('input', { type: 'checkbox', checked: voice, onchange: () => { voice = speaks.checked; store.set('followVoice', voice); if (voice) speak('Voice on.'); else globalThis.speechSynthesis?.cancel(); } });
-  bar.append(turning, main, facts, state, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', centre, el('button', { type: 'button', class: 'btn', onclick: stop }, 'Stop'));
+  const button = (label, onclick, name = 'btn') => el('button', { type: 'button', class: name, onclick }, label);
+  const back = button('Way back to the route', () => newWay('back'), 'btn main');
+  const straight = button('Straight to the end', () => newWay('end'));
+  const home = button('Go back the way I came', () => newWay('home'), 'btn main');
+  const itself = el('input', { type: 'checkbox', checked: auto, onchange: () => { auto = itself.checked; store.set('followAuto', auto); } });
+  const goal = el('select', { 'aria-label': 'Time limit', onchange: setLimit }, [['', 'No time limit'], ['start', 'Back at the start by'], ['end', 'At the end by']].map(([value, label]) => el('option', { value }, label)));
+  const clockTime = el('input', { type: 'time', 'aria-label': 'Time', hidden: true, onchange: setLimit });
+  const sunset = button('Sunset', () => { clockTime.value = clockValue(sunTimes(Date.now(), hooks.route().points[0]).set); setLimit(); });
+  const revert = button('Undo', undo);
+  const early = button('Go back the way I came', () => newWay('home'));
+  const more = el('div', { class: 'follow-more', hidden: true },
+    el('div', { class: 'follow-row' }, goal, clockTime, sunset),
+    el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', el('label', { class: 'check' }, itself, 'Find a new way by itself')),
+    early);
+  const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => openMore(more.hidden) }, 'More');
+  bar.append(turning, main, facts, timing, state, el('div', { class: 'follow-row follow-ways' }, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
+
+  function openMore(open = true) {
+    more.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? 'Less' : 'More';
+  }
+  function setLimit() {
+    const { set } = sunTimes(Date.now(), hooks.route().points[0]);
+    clockTime.hidden = !goal.value;
+    sunset.hidden = !goal.value || !Number.isFinite(set);
+    // A first guess: sunset, or three hours when that is over.
+    if (goal.value && !clockTime.value) clockTime.value = clockValue(set > Date.now() + HOUR / 4 ? set : Date.now() + 3 * HOUR);
+    limit = goal.value && clockTime.value ? { goal: goal.value, deadline: nextTime(clockTime.value) } : null;
+    warned = null;
+    remember();
+    draw();
+  }
+  function showLimit() {
+    goal.value = limit?.goal || '';
+    clockTime.value = limit ? clockValue(limit.deadline) : '';
+    clockTime.hidden = sunset.hidden = !limit;
+  }
+  /** For a reload in the same tab. */
+  const remember = () => store.tab.set('followMore', JSON.stringify({ behind, climbBack, farthest, limit }));
+
+  async function newWay(kind, extra = {}) {
+    if (busy || !place) return;
+    busy = true;
+    problem = '';
+    tried = Date.now();
+    draw();
+    try {
+      await hooks.newWay(kind, { place, at: onAt, behind, ...extra });
+    } catch (error) {
+      problem = `No new way: ${error.message}.`;
+    }
+    busy = false;
+    draw();
+  }
+  /** change() puts another route in place, which goes on from here. home: it leads back to the start. */
+  function carryOn(isHome, change) {
+    const { points, samples } = hooks.route();
+    const walked = onAt === null ? [] : routeUntil(points, onAt);
+    const heights = (samples || []).filter((sample) => sample.at <= (onAt || 0)).map((sample) => sample.height).reverse();
+    const kept = { pace, farthest: isHome ? 0 : farthest };
+    const past = isHome ? [] : simplifyRoute([...behind, ...walked, { lat: place.lat, lon: place.lon }], 400);
+    const climbing = isHome ? 0 : climbBack + (heights.length > 1 ? climb(heights).up : 0);
+    const was = { route: hooks.snapshot(), more: { pace, past: behind, climbing: climbBack, farthest, at: onAt, limit: limit && { ...limit } } };
+    const left = tracker.total - (onAt || 0);
+    if (isHome && limit) limit.goal = 'end';
+    changing = { ...kept, past, climbing };
+    try { change(); } finally { changing = null; }
+    const longer = tracker.total - left;
+    before = { ...was, note: isHome ? 'This leads back to the start.' : Math.abs(longer) < 50 ? 'New way, about as long.' : `New way: ${formatDistance(Math.abs(longer))} ${longer > 0 ? 'longer' : 'shorter'}.` };
+    speak(before.note);
+    draw();
+  }
+  let changing = null;
+  let before = null; // for Undo: {route, more, note}
+
+  function undo() {
+    const { route, more } = before;
+    limit = more.limit;
+    changing = more;
+    try { hooks.restore(route); } finally { changing = null; }
+    before = null;
+    draw();
+  }
+
+  /** Whether there is time left, said aloud and with the alarm when it runs out. */
+  function drawLimit(left, points, samples, speed, factor) {
+    const metres = routeLength(behind) + found.at;
+    farthest = Math.max(farthest, metres);
+    if (!limit) { timing.textContent = ''; home.hidden = true; early.hidden = false; return; }
+    if (limit.goal === 'start' ? farthest > 300 && metres < ARRIVED : arrived) {
+      timing.textContent = limit.goal === 'start' ? 'You are back at the start' : '';
+      home.hidden = true;
+      return;
+    }
+    const heights = (samples || []).map((sample) => sample.height).reverse();
+    const upBack = (part) => climbBack + (part.length > 1 ? climb(part).up : 0);
+    const walked = (samples || []).filter((sample) => sample.at <= found.at).map((sample) => sample.height).reverse();
+    const loop = distance(behind[0] || points[0], points.at(-1)) < LOOP;
+    const now = timeLimit({
+      ...limit, now: Date.now(), left: left.hours, back: travelHours(metres, upBack(walked), speed) * factor,
+      whole: loop ? 0 : travelHours(routeLength(behind) + tracker.total, upBack(heights), speed) * factor,
+    });
+    const text = limitText(now);
+    if (timing.textContent !== text) timing.textContent = text;
+    timing.dataset.state = now.state;
+    home.hidden = !['now', 'late'].includes(now.state) || now.goal === 'end';
+    // Not when the limit is set: then the answer is right there.
+    if (warned && warned !== now.state && ['now', 'late'].includes(now.state)) {
+      navigator.vibrate?.([400, 150, 400]);
+      if (sound) beep();
+      speak(text);
+    }
+    warned = now.state;
+    early.hidden = !home.hidden;
+  }
 
   function speak(text) {
     if (!voice || !globalThis.speechSynthesis) return;
@@ -182,10 +317,17 @@ export function createFollower({ bar, layer, hooks }) {
     const lost = !place || Date.now() - place.time > LOST_MS;
     const vague = place?.accuracy > MAX_ERROR && `Your position is only accurate to ${formatDistance(place.accuracy)}, waiting for a better one…`;
     bar.classList.toggle('off-route', Boolean(found?.off) && !lost);
+    const fresh = before && (!found || found.at < UNDO_FOR);
+    revert.hidden = !fresh || busy;
+    back.hidden = straight.hidden = !found?.off || lost;
+    back.disabled = straight.disabled = home.disabled = busy;
+    early.disabled = busy || (!onAt && !behind.length);
     if (!found) {
       turning.textContent = '';
       main.textContent = formatDistance(tracker.total);
       facts.textContent = '';
+      timing.textContent = '';
+      home.hidden = true;
       say((!lost && vague) || 'Finding where you are…');
       return;
     }
@@ -202,11 +344,13 @@ export function createFollower({ bar, layer, hooks }) {
       Number.isFinite(set) && Date.now() < set && arrival > set && `after sunset (${formatClock(set)})`,
       next && `${next.name} in ${formatDistance(next.at - found.at)}`,
     ].filter(Boolean).join(' · ');
-    if (lost) say(`No position since ${formatClock(place.time)}. It only updates while this page is on screen.`);
+    drawLimit(left, points, samples, speed, pace.factor(speed));
+    if (busy) say('Looking for a new way…');
+    else if (lost) say(`No position since ${formatClock(place.time)}. It only updates while this page is on screen.`);
     else if (vague) say(vague);
     // Rounded, so that a screen reader does not read out every step.
-    else if (found.off) say(`Off the route: it is ${formatDistance(Math.max(10, found.distance))} to the ${direction(place, found.spot)}.`);
-    else say('');
+    else if (found.off) say(`Off the route: it is ${formatDistance(Math.max(10, found.distance))} to the ${direction(place, found.spot)}.${problem && ` ${problem}`}`);
+    else say(problem || (fresh ? before.note : ''));
     layer.set(place, routeUntil(points, found.at));
     if (centred) layer.show(place);
   }
@@ -217,7 +361,16 @@ export function createFollower({ bar, layer, hooks }) {
     const update = tracker.update(now);
     if (update) {
       found = update;
-      if (!found.off) pace.add(found.at, now.time);
+      if (found.off) strayed ||= now.time;
+      else {
+        pace.add(found.at, now.time);
+        if (strayed) problem = '';
+        strayed = 0;
+        const { named = [] } = hooks.route();
+        const stop = named.find((one) => onAt !== null && onAt < one.at - ARRIVED && found.at >= one.at - ARRIVED && found.at < one.at + 200);
+        if (stop) { speak(`You are at ${stop.name}.`); navigator.vibrate?.(400); }
+        onAt = found.at;
+      }
       // Only straying is worth an alarm, not starting from somewhere else.
       if (found.off && was && !was.off) {
         navigator.vibrate?.([200, 100, 200]);
@@ -230,6 +383,7 @@ export function createFollower({ bar, layer, hooks }) {
         navigator.vibrate?.(400);
       }
       if (arrived && tracker.total - found.at > 5 * ARRIVED) arrived = false;
+      if (auto && found.off && onAt !== null && now.time - strayed > AUTO_AFTER && Date.now() - tried > AUTO_AGAIN) newWay('back');
       store.tab.set('follow', String(Math.round(found.at)));
     } else layer.set(place, found ? routeUntil(hooks.route().points, found.at) : []);
     draw();
@@ -237,15 +391,26 @@ export function createFollower({ bar, layer, hooks }) {
 
   function restart(at = null) {
     tracker = createTracker(hooks.route().points, at);
-    pace = createPace();
+    pace = changing?.pace || createPace();
+    pace.pause();
+    behind = changing?.past || [];
+    climbBack = changing?.climbing || 0;
+    farthest = changing?.farthest || 0;
     said = null;
     found = null;
+    onAt = at;
+    strayed = 0;
+    problem = '';
     arrived = false;
+    remember();
   }
 
   function start(at = null) {
     if (unwatch) return;
     if (hooks.route().points.length < 2) return;
+    limit = null;
+    warned = null;
+    before = null;
     restart(at);
     place = null;
     centred = true;
@@ -253,6 +418,8 @@ export function createFollower({ bar, layer, hooks }) {
     if (!unwatch) return;
     store.tab.set('follow', String(at || 0));
     bar.hidden = false;
+    openMore(false);
+    showLimit();
     clock = setInterval(draw, 5000);
     draw();
     hooks.changed(true);
@@ -260,6 +427,7 @@ export function createFollower({ bar, layer, hooks }) {
 
   function stop() {
     store.tab.set('follow', null);
+    store.tab.set('followMore', null);
     clearInterval(clock);
     globalThis.speechSynthesis?.cancel();
     bar.hidden = true;
@@ -275,16 +443,29 @@ export function createFollower({ bar, layer, hooks }) {
     get place() { return unwatch ? place : null; },
     start,
     stop,
+    newWay,
+    carryOn,
+    openMore,
     /** After a reload in the same tab. */
     resume() {
       const at = store.tab.get('follow');
-      if (at != null) start(Number(at) || null);
+      if (at == null) return;
+      let more = {};
+      try { more = JSON.parse(store.tab.get('followMore')) || {}; } catch { /* Then without them. */ }
+      start(Number(at) || null);
+      if (!unwatch) return;
+      ({ behind = [], climbBack = 0, farthest = 0, limit = null } = more);
+      showLimit();
+      remember();
+      draw();
     },
     /** The route was changed or removed. */
     routeChanged() {
       if (!unwatch) return;
       if (hooks.route().points.length < 2) return stop();
-      restart();
+      if (!changing) before = null;
+      restart(changing ? changing.at || 0 : null);
+      if (changing) showLimit();
       if (place) moved(place);
     },
     redraw: draw,

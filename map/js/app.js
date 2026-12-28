@@ -29,13 +29,14 @@ import { MAX_LEG, createPathfinder } from './paths.js';
 import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
-import { TRAVEL, fetchTrips, turnsOnRoute } from './directions.js';
+import { TRAVEL, fetchTrips, joinTrips, turnsOnRoute } from './directions.js';
 import { createInstruments } from './instruments.js';
 import { paintSavedTile } from './saved-map.js';
 import { createLook } from './look.js';
 import { createModel } from './model.js';
 import { readHeights } from './terrain.js';
-import { createFollower } from './follow.js';
+import { createFollower, routeUntil } from './follow.js';
+import { bestOrder, joinRoute, rejoinSpot } from './reroute.js';
 import { createRecorder, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
@@ -468,7 +469,9 @@ map.on('click', (event) => {
   if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return addStop({ lat, lon: lng });
   const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
-  box.setContent(el('div', { class: 'popup' }, el('div', {}, `${lat.toFixed(5)}, ${lng.toFixed(5)}`),
+  box.setContent(el('div', { class: 'popup' }, el('strong', {}, `${lat.toFixed(5)}, ${lng.toFixed(5)}`),
+    el('button', { type: 'button', class: 'btn', 'data-go': 'directions' }, 'Directions'),
+    el('button', { type: 'button', class: 'btn go-stop', 'data-go': 'stop' }, 'Add as a stop'),
     el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setArea({ lat, lon: lng }); } }, 'Research this area'),
     !app.route.points.length && el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); setDrawing(true); setRoute([{ lat, lon: lng }]); } }, 'Start a route here'),
     el('button', { type: 'button', class: 'btn', onclick: () => { box.remove(); editNote({ lat, lon: lng }); } }, 'Add a note here'),
@@ -951,11 +954,12 @@ function drawRoute() {
 /** Replaces the whole route. Every point becomes a stop, unless `indexes` says which are. */
 const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points, indexes), name, keep);
 
-function setStops(stops, name = app.route.name, keep = true, straight = null) {
+/** guide: what the trip knows that the route was made of: {turns, speed, mode, named: stops with names, changed: on the way}. */
+function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
   const points = flatten(stops);
-  Object.assign(app.route, { points, stops, name, straight, guide: null, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' } });
+  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' } });
   Object.values(journeyRequests).forEach((request) => request.abort());
-  if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops) } : null);
+  if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide } : null);
   drawRoute();
   elevationRequest?.abort();
   if (points.length > 1) { loadElevationSoon(); wakeSoon(); }
@@ -1070,8 +1074,11 @@ const follower = createFollower({
   bar: $('follow-bar'),
   layer: createFollowLayer(map),
   hooks: {
-    route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED, turns: turnsNow() }),
-    next: (at) => panel.placesOnRoute().find((item) => item.at > at + 30) || null,
+    route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED, turns: turnsNow(), named: app.route.guide?.named || [] }),
+    next: (at) => [...(app.route.guide?.named || []), ...panel.placesOnRoute()].filter((item) => item.at > at + 30).sort((a, b) => a.at - b.at)[0] || null,
+    newWay,
+    snapshot: () => ({ stops: app.route.stops, name: app.route.name, guide: app.route.guide }),
+    restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
     changed(on) {
       offerSpot();
       document.body.classList.toggle('following', on);
@@ -1096,14 +1103,74 @@ function turnsNow() {
   if (turnCache.points !== points) turnCache = { points, turns: points.length > 2 ? turnsOnRoute(points) : [] };
   return turnCache.turns;
 }
-/** guide: {turns, speed} from the trip that the route was made of. */
-function guideRoute(guide) {
-  app.route.guide = guide;
-  store.set('route', { ...store.get('route', {}), guide });
+/** Keeps your own route when another takes its place. */
+function keepRoute() {
+  const { points, stops, name, guide } = app.route;
+  if (points.length < 2 || guide) return;
+  app.routeBefore = { points, stops: stopIndexes(stops), name };
+  store.set('routeBefore', app.routeBefore);
+}
+const pathMode = () => app.route.guide?.mode || (app.activity === 'cycling' ? 'bike' : 'foot');
+/** A way on foot or by bike, both ends included. */
+async function wayBetween(from, to, mode) {
+  try {
+    return [from, ...await pathBetween(from, to, mode), to];
+  } catch (error) {
+    const [trip] = await fetchTrips(from, to, mode).catch(() => []);
+    if (!trip) throw error;
+    return trip.legs[0].points;
+  }
+}
+/** Changes the followed route on the move. kind: 'back' to it, straight to its 'end', a 'stop' on the way, or 'home' the way you came. */
+async function newWay(kind, { place: here, at, behind, stop }) {
+  const place = { lat: here.lat, lon: here.lon };
+  const { points, stops, name, guide } = app.route;
+  const mode = pathMode();
+  const since = at || 0;
+  const old = { points, indexes: stopIndexes(stops), turns: guide?.turns, named: guide?.named };
+  let next;
+  if (kind === 'home') {
+    const line = [...behind, ...(at === null ? [] : routeUntil(points, at))].reverse();
+    const gap = distance(place, line[0]);
+    const lead = gap < 40 ? [place] : (await wayBetween(place, line[0], mode).catch(() => [place, line[0]])).slice(0, -1);
+    const all = [...lead, ...line];
+    next = { points: all, indexes: [0, all.length - 1], turns: null, named: [] };
+  } else {
+    const spot = kind === 'end' ? { ...points.at(-1), segment: points.length - 2, at: routeLength(points) } : rejoinSpot(points, stop || place, since);
+    const target = { lat: spot.lat, lon: spot.lon };
+    let lead = await wayBetween(place, stop || target, mode);
+    const named = stop ? [{ name: stop.name, at: routeLength(lead) }] : [];
+    if (stop && distance(stop, target) > 5) lead = [...lead, ...(await wayBetween(stop, target, mode)).slice(1)];
+    next = joinRoute(lead, spot, old);
+    next.named.unshift(...named);
+  }
+  // Somebody may have changed or cleared the route meanwhile.
+  if (app.route.points !== points || !follower.active) return;
+  keepRoute();
+  const title = kind === 'home' ? 'Back to the start' : name;
+  follower.carryOn(kind === 'home', () => setStops(toStops(next.points, next.indexes), title, true, null, { turns: next.turns, speed: guide?.speed, mode, named: next.named, changed: true }));
+  panel.render('route');
+}
+
+/** Trips without stops in between. */
+async function tripsBetween(from, to, trip, when, signal) {
+  try {
+    return await fetchTrips(from, to, trip.mode, when || {}, signal);
+  } catch (error) {
+    // Without the planner, a short way can still be found along the paths themselves.
+    if (signal.aborted || !['foot', 'bike'].includes(trip.mode) || distance(from, to) > MAX_LEG) throw error;
+    const points = await pathBetween(from, to, trip.mode).then((leg) => [from, ...leg, to]).catch(() => { throw error; });
+    const metres = routeLength(points);
+    const seconds = metres / (trip.mode === 'bike' ? 4.2 : 1.2);
+    const start = Date.now();
+    trip.saved = true;
+    return [{ mode: trip.mode, start, end: start + seconds * 1000, seconds, metres, changes: 0, legs: [{ ride: false, mode: TRAVEL[trip.mode].label, line: '', from: {}, until: {}, start, end: start + seconds * 1000, metres, points, turns: turnsOnRoute(points) }] }];
+  }
 }
 
 // --- Directions -----------------------------------------------------------------------------------
 
+const MAX_VIA = 6; // few enough to try every order
 const tripLayer = createTripLayer(map);
 let tripRequest;
 let opened = null; // the popup on the map
@@ -1114,8 +1181,8 @@ const whereAmI = () => new Promise((resolve, reject) => {
 });
 Object.assign(app, {
   /** {to, mode, from: 'me' | 'center', when, start, state, list, picked, error, saved, found} */
-  trip: { to: null, mode: 'foot', from: store.get('tripFrom', 'me'), when: null, state: 'idle' },
-  routeBefore: null,
+  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), when: null, state: 'idle' },
+  routeBefore: store.get('routeBefore', null),
   directionsTo(place) {
     app.jump('plan', 'directions');
     if (!place) {
@@ -1124,11 +1191,19 @@ Object.assign(app, {
       return;
     }
     const away = distance(app.center, place);
-    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
+    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
   },
+  /** From the search field: the destination, or a stop when one is being added. */
+  chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
+  addVia(place) {
+    if (app.trip.via.length >= MAX_VIA) return flash(`At most ${MAX_VIA} stops.`);
+    app.jump('plan', 'directions');
+    app.planTrip({ via: [...app.trip.via, { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }], adding: false });
+  },
+  sortVia: () => app.planTrip({ via: bestOrder(app.trip.start || app.center, app.trip.via, app.trip.to) }),
   async findTarget(text) {
     const spot = parseCoordinates(text);
-    if (spot) return app.directionsTo({ ...spot, name: text });
+    if (spot) return app.chooseTarget({ ...spot, name: text });
     Object.assign(app.trip, { found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
@@ -1144,7 +1219,8 @@ Object.assign(app, {
     const { signal } = tripRequest = new AbortController();
     const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null });
     store.set('tripFrom', trip.from);
-    tripLayer.set(null, trip.to);
+    tripLayer.set(null, trip.to, trip.via);
+    document.body.classList.toggle('has-trip', Boolean(trip.to));
     panel.render('directions');
     if (!trip.to) { trip.state = 'idle'; return panel.render('directions'); }
     try {
@@ -1152,17 +1228,21 @@ Object.assign(app, {
       if (signal.aborted) return;
       trip.known = trip.from;
       panel.render('directions');
-      try {
-        trip.list = await fetchTrips(trip.start, trip.to, trip.mode, trip.when || {}, signal);
-      } catch (error) {
-        // Without the planner, a short way can still be found along the paths themselves.
-        if (signal.aborted || !['foot', 'bike'].includes(trip.mode) || distance(trip.start, trip.to) > MAX_LEG) throw error;
-        const points = await pathBetween(trip.start, trip.to, trip.mode).then((leg) => [trip.start, ...leg, trip.to]).catch(() => { throw error; });
-        const metres = routeLength(points);
-        const seconds = metres / (trip.mode === 'bike' ? 4.2 : 1.2);
-        const start = Date.now();
-        trip.saved = true;
-        trip.list = [{ mode: trip.mode, start, end: start + seconds * 1000, seconds, metres, changes: 0, legs: [{ ride: false, mode: TRAVEL[trip.mode].label, line: '', from: {}, until: {}, start, end: start + seconds * 1000, metres, points, turns: turnsOnRoute(points) }] }];
+      const spots = [trip.start, ...trip.via, trip.to];
+      if (spots.length === 2) trip.list = await tripsBetween(...spots, trip, trip.when, signal);
+      else {
+        // One part after the other, as each starts when the one before it ends. Backwards from a time to be there by.
+        const parts = [];
+        const backwards = Boolean(trip.when?.arrive);
+        let when = trip.when;
+        for (let i = 1; i < spots.length; i++) {
+          const [a, b] = backwards ? spots.slice(-i - 1, spots.length - i + 1) : spots.slice(i - 1, i + 1);
+          const [part] = await tripsBetween(a, b, trip, when, signal);
+          if (!part) { parts.length = 0; break; }
+          parts[backwards ? 'unshift' : 'push'](part);
+          when = { time: backwards ? part.start : part.end, arrive: backwards };
+        }
+        trip.list = parts.length ? [joinTrips(parts, trip.via)] : [];
       }
       if (signal.aborted) return;
       trip.state = 'ready';
@@ -1176,25 +1256,25 @@ Object.assign(app, {
   },
   pickTrip(index) {
     app.trip.picked = index;
-    tripLayer.set(app.trip.list[index], app.trip.to);
+    tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
     creditPaths(true);
     panel.render('directions');
   },
   fitTrip() { showMapOnPhone(); tripLayer.fit(); },
   clearTrip() {
     tripRequest?.abort();
-    Object.assign(app.trip, { to: null, found: null, state: 'idle', list: [], error: null });
+    document.body.classList.remove('has-trip');
+    Object.assign(app.trip, { to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     panel.render('directions');
   },
   /** Makes the trip the route, so that everything about routes works for it: heights, weather on the way, following, sharing. */
   useTrip() {
-    const { list, picked, to } = app.trip;
+    const { list, picked, to, mode } = app.trip;
     const trip = list[picked];
-    const [{ points, turns }] = trip.legs;
-    if (app.route.points.length > 1 && !app.route.guide) app.routeBefore = { stops: app.route.stops, name: app.route.name };
-    setRoute(points, `To ${to.name}`, true, [0, points.length - 1]);
-    guideRoute({ turns, speed: trip.metres / 1000 / (trip.seconds / 3600) });
+    const [{ points, turns, named = [] }] = trip.legs;
+    keepRoute();
+    setStops(toStops(points, [0, ...named.map((stop) => stop.index), points.length - 1]), `To ${to.name}`, true, null, { turns, speed: trip.metres / 1000 / (trip.seconds / 3600), mode, named });
     app.clearTrip();
     app.jump('plan', 'route');
   },
@@ -1203,10 +1283,10 @@ Object.assign(app, {
     if (follower.active) follower.routeChanged(); else follower.start();
   },
   restoreRoute() {
-    const { stops, name } = app.routeBefore;
+    const { points, stops, name } = app.routeBefore;
     app.routeBefore = null;
-    setStops(stops, name);
-    panel.render('directions');
+    store.set('routeBefore', null);
+    setStops(toStops(points, stops), name);
     routeLayer.fit();
   },
   look(thing = null, from = null) {
@@ -1703,6 +1783,7 @@ function features() {
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
+    { label: 'Turn back in time', where: 'While following a route', words: 'time limit turnaround back by sunset aikaraja takaisin kaannos home before dark kotiin', run: () => { if (follower.active) follower.openMore(); else { app.jump('plan', 'route'); flash('Follow a route first. The limit is under More in its bar.'); } } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
@@ -1847,7 +1928,10 @@ function buildControls() {
     const { lat, lng } = opened.getLatLng().wrap();
     const thing = { id: 'chosen', kind: 'place', lat, lon: lng, name: target.closest('.popup').querySelector('strong').textContent };
     map.closePopup();
-    if (go === 'look') app.look(thing); else app.directionsTo(thing);
+    if (go === 'look') app.look(thing);
+    else if (go === 'directions') app.directionsTo(thing);
+    else if (app.trip.to) app.addVia(thing);
+    else follower.newWay('stop', { stop: { lat, lon: lng, name: thing.name } });
   });
   $('alert-open').addEventListener('click', openAlertsNow);
   $('watch').addEventListener('click', () => watch.start());
@@ -1962,9 +2046,7 @@ if (shared.route.length) {
   setRoute(shared.route, null, !own);
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
 } else {
-  const { guide } = app.route;
-  setStops(app.route.stops);
-  if (guide) guideRoute(guide);
+  setStops(app.route.stops, app.route.name, true, null, app.route.guide);
 }
 follower.resume();
 recorder.resume();

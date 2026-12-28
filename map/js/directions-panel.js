@@ -22,9 +22,9 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
     el('ol', {}, part.turns.map((turn) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.focus(turn) }, `${turnArrow(turn)} ${turnText(turn)}`), el('span', { class: 'dim' }, `at ${formatDistance(turn.at)}`)))));
 
   function directions() {
-    const { to, mode, from, state, list = [], picked, error, saved, known } = app.trip;
-    const input = el('input', { type: 'search', id: 'trip-to', placeholder: 'Place or coordinates', 'aria-label': 'Where to', autocomplete: 'off', value: to?.name || '' });
-    const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'));
+    const { to, via, adding, mode, from, state, list = [], picked, error, saved, known } = app.trip;
+    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Place or coordinates', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '' });
+    const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => { Object.assign(app.trip, { adding: false, found: null }); directions(); }));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
       [['me', 'From where I am'], ['center', 'From the centre of the area']].map(([value, label]) => el('option', { value, selected: value === from }, label)));
     const at = el('input', { type: 'datetime-local', 'aria-label': 'Time', id: 'trip-time', value: time, hidden: when === 'now', onchange: () => { time = at.value; ask(); } });
@@ -35,8 +35,17 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
 
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search,
-      app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.directionsTo(place) }, place.name)))),
+      app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
       !to && !app.trip.found && hint('Search for a place, or tap any pin on the map and choose Directions.'),
+      to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => el('li', { class: 'split' },
+        el('span', {}, el('b', {}, `${i + 1} `), stop.name),
+        el('span', { class: 'via-buttons' },
+          i > 0 && button('Earlier', () => app.planTrip({ via: via.with(i, via[i - 1]).with(i - 1, stop) }), { 'aria-label': `${stop.name}: earlier` }),
+          button('Remove', () => app.planTrip({ via: via.toSpliced(i, 1) }), { 'aria-label': `Remove ${stop.name}` }))))),
+      to && !adding && el('div', { class: 'actions' },
+        button('Add a stop', () => { Object.assign(app.trip, { adding: true, found: null }); directions(); document.getElementById('trip-to').focus(); }),
+        via.length > 1 && button('Shortest order', () => app.sortVia())),
+      adding && hint('Search, or tap a pin on the map and choose Add as a stop.'),
       to && [
         el('div', { class: 'modes', role: 'group', 'aria-label': 'How to get there' }, Object.entries(TRAVEL).map(([key, { label }]) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(key === mode), onclick: () => app.planTrip({ mode: key }) }, label))),
         el('div', { class: 'actions' }, start, choice, at),
@@ -52,7 +61,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
           mode === 'transit' && el('span', { class: 'dim' }, trip.legs.filter((part) => part.ride).map((part) => `${part.mode} ${part.line}`).join(', then ') || 'on foot'),
           list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` })))),
         chosen && el('div', { class: 'trip' },
-          (chosen.legs.length > 1 || chosen.legs[0].ride) && el('ul', { class: 'rows' }, chosen.legs.map(leg)),
+          (chosen.legs.length > 1 || chosen.legs[0].ride) && el('ul', { class: 'rows' }, chosen.legs.flatMap((part) => [leg(part), part.stop && el('li', {}, el('b', {}, `Stop: ${part.stop}`))]).filter(Boolean)),
           chosen.legs.length === 1 && turns(chosen.legs[0]),
           el('div', { class: 'actions' },
             ['foot', 'bike'].includes(mode) && button('Follow', () => app.followTrip(), { class: 'btn main' }),
@@ -60,9 +69,9 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
             button('Show on the map', () => app.fitTrip()),
             button('Point the way', () => app.look(to)))),
       ],
-      to && el('div', { class: 'actions' }, link(googleLink(to, mode, from === 'center' ? app.center : null), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps'), button('Clear', () => app.clearTrip())),
-      app.routeBefore && el('div', { class: 'actions' }, button('Bring back the route I had', () => app.restoreRoute())),
+      to && el('div', { class: 'actions' }, link(googleLink(to, mode, from === 'center' ? app.center : null, via), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps'), button('Clear', () => app.clearTrip())),
       to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : `${known === 'me' ? 'Your location and the place are' : 'The two places are'} sent to Transitous to find the way. It does not know about closures, ice or snow.`),
+      to && via.length > 0 && mode === 'transit' && hint('No time is kept for the stops themselves.'),
       to && !saved && el('p', { class: 'hint' }, 'By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap.'));
   }
 

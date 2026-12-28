@@ -83,6 +83,24 @@ export function normalizeTrips(data, mode) {
   }).filter((trip) => trip.legs.length && trip.legs.every((leg) => leg.points.length > 1));
 }
 
+/** Trips from stop to stop as one. via: the stops between them. On foot, by bike or car it stays one leg; `named` says where its stops are. */
+export function joinTrips(trips, via) {
+  const [first, last] = [trips[0], trips.at(-1)];
+  const whole = { mode: first.mode, start: first.start, end: last.end, metres: trips.reduce((sum, trip) => sum + trip.metres, 0), changes: trips.reduce((sum, trip) => sum + trip.changes, 0) };
+  const legs = trips.flatMap((trip, i) => trip.legs.map((leg, k) => ({ ...leg, stop: k === trip.legs.length - 1 && via[i]?.name })));
+  if (first.mode === 'transit') return { ...whole, seconds: (last.end - first.start) / 1000, legs };
+  const joined = { ...legs[0], points: [], turns: [], named: [], stop: null, metres: whole.metres, until: legs.at(-1).until };
+  for (const [i, leg] of legs.entries()) {
+    const at = routeLength(joined.points);
+    joined.points.push(...(i ? leg.points.slice(1) : leg.points));
+    joined.turns.push(...leg.turns.map((turn) => ({ ...turn, at: turn.at + at })));
+    if (via[i]) joined.named.push({ name: via[i].name, at: routeLength(joined.points), index: joined.points.length - 1 });
+  }
+  const seconds = trips.reduce((sum, trip) => sum + trip.seconds, 0);
+  joined.end = joined.start + seconds * 1000;
+  return { ...whole, end: joined.end, seconds, legs: [joined] };
+}
+
 const place = ({ lat, lon }) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 /** when: {time, arrive} for a trip that leaves, or gets there, at a time other than now. */
 export async function fetchTrips(from, to, mode, { time = null, arrive = false } = {}, signal) {
@@ -94,4 +112,4 @@ export async function fetchTrips(from, to, mode, { time = null, arrive = false }
 /** "Bus 245 to Espoon keskus" */
 export const legName = (leg) => (leg.ride ? `${leg.mode} ${leg.line}${leg.to ? ` to ${leg.to}` : ''}` : leg.mode);
 export const legTimes = (leg) => `${departureTime({ time: leg.start, zone: leg.zone })} to ${departureTime({ time: leg.end, zone: leg.zone })}`;
-export const googleLink = (to, mode, from) => `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, ...(from && { origin: place(from) }), destination: place(to), travelmode: TRAVEL[mode].google })}`;
+export const googleLink = (to, mode, from, via = []) => `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, ...(from && { origin: place(from) }), destination: place(to), ...(via.length && mode !== 'transit' && { waypoints: via.map(place).join('|') }), travelmode: TRAVEL[mode].google })}`;

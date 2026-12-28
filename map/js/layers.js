@@ -142,7 +142,7 @@ const plain = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}
 /** With buttons for getting there. app.js handles them for whichever popup is open. */
 const popup = (...parts) => {
   const box = plain(...parts);
-  box.append(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', 'data-go': 'directions' }, 'Directions'), el('button', { type: 'button', class: 'btn', 'data-go': 'look' }, 'Point the way')));
+  box.append(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', 'data-go': 'directions' }, 'Directions'), el('button', { type: 'button', class: 'btn go-stop', 'data-go': 'stop' }, 'Add as a stop'), el('button', { type: 'button', class: 'btn', 'data-go': 'look' }, 'Point the way')));
   return box;
 };
 
@@ -715,8 +715,9 @@ export function createMeasureLayer(map) {
 export function createTripLayer(map) {
   const group = L.featureGroup().addTo(map);
   return {
-    set(trip, to) {
+    set(trip, to, via = []) {
       group.clearLayers();
+      via.forEach((stop, i) => group.addLayer(L.marker(stop, { icon: badge(String(i + 1), 'trip'), title: stop.name, alt: `Stop ${i + 1}: ${stop.name}`, zIndexOffset: 2500 })));
       if (to) group.addLayer(L.marker(to, { icon: badge('To', 'trip'), title: to.name, alt: `Destination: ${to.name}`, zIndexOffset: 2600 }));
       for (const leg of trip?.legs || []) {
         const dash = leg.ride || trip.mode !== 'transit' ? null : '2 9';

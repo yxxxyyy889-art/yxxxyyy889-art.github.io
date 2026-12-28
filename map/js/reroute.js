@@ -1,0 +1,113 @@
+// Changing course on the way: back to a route that was left, back to the start, stops in between, and when to turn back.
+import { turnsOnRoute } from './directions.js';
+import { routeLength } from './route.js';
+import { distance, formatClock, nearestOnSegment } from './util.js';
+
+const HOUR = 3600000;
+const DETOUR = 1.4; // paths are about this much longer than a straight line
+const SKIP = 0.2; // what a metre of the route left out counts for, in metres of walking
+const JOIN = 30; // metres around the place where old and new turns meet
+const RESERVE = [HOUR / 6, 0.1]; // time to spare: at least 10 minutes, or a tenth of the way
+
+/**
+ * Where to return to a route: near `place`, not before `since` metres along it, and without skipping much.
+ * {at, segment, lat, lon, distance}
+ */
+export function rejoinSpot(points, place, since = 0) {
+  let best = { cost: Infinity };
+  let start = 0;
+  for (let segment = 0; segment < points.length - 1; segment++) {
+    const [a, b] = [points[segment], points[segment + 1]];
+    const length = distance(a, b);
+    if (start + length >= since) {
+      const near = nearestOnSegment(place, a, b);
+      const t = Math.max(near.t, length ? (since - start) / length : 0);
+      const spot = { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+      const at = start + length * t;
+      const away = distance(place, spot);
+      const cost = away * DETOUR + (at - since) * SKIP;
+      if (cost < best.cost) best = { cost, at, segment, ...spot, distance: away };
+    }
+    start += length;
+  }
+  return best;
+}
+
+/**
+ * A new beginning for a route. lead: points from where you are to `spot`, which is on the route.
+ * route: {points, indexes: which points are stops, turns, named: [{name, at}]}. Gives the same for the new route.
+ */
+export function joinRoute(lead, spot, { points, indexes = null, turns = null, named = [] }) {
+  const start = [...lead.slice(0, -1), { ...lead.at(-1), fork: true }];
+  const skipped = spot.segment + 1 + (distance(points[spot.segment + 1], spot) < 0.5 ? 1 : 0);
+  const rest = points.slice(skipped);
+  const all = [...start, ...rest];
+  const length = routeLength(start);
+  const move = length - spot.at;
+  const moved = (list) => list.map((one) => ({ ...one, at: one.at + move }));
+  const kept = (indexes || points.map((_, i) => i)).filter((i) => i >= skipped).map((i) => i - skipped + start.length);
+  return {
+    points: all,
+    indexes: [...new Set([0, start.length - 1, ...kept, all.length - 1])].sort((a, b) => a - b),
+    turns: turns && [...turnsOnRoute(all).filter((turn) => turn.at <= length + JOIN), ...moved(turns.filter((turn) => turn.at > spot.at + JOIN))],
+    named: moved(named.filter((stop) => stop.at > spot.at + 1)),
+  };
+}
+
+/**
+ * Whether there is still time. goal: 'end' of the route or back at its 'start'; times in ms, the rest in hours:
+ * left to the end, back to the start the way you came, whole from the end to the start.
+ * state: ok, tight, turn (back by `turn`), now (turn back now) or late.
+ */
+export function timeLimit({ goal, deadline, now, left, back = 0, whole = 0 }) {
+  const reserve = (hours) => Math.max(RESERVE[0], hours * HOUR * RESERVE[1]);
+  if (goal === 'end') {
+    const there = now + left * HOUR;
+    return { goal, deadline, there, state: there > deadline ? 'late' : there + reserve(left) > deadline ? 'tight' : 'ok' };
+  }
+  const planned = now + (left + whole) * HOUR;
+  if (planned + reserve(left + whole) <= deadline) return { goal, deadline, there: planned, state: 'ok' };
+  const there = now + back * HOUR;
+  const spare = deadline - reserve(back) - there;
+  // Every minute further out costs one more on the way back.
+  return { goal, deadline, there, state: there > deadline ? 'late' : spare <= 0 ? 'now' : 'turn', turn: now + spare / 2 };
+}
+
+export function limitText({ goal, deadline, there, state, turn }) {
+  const by = formatClock(deadline);
+  const over = Math.max(1, Math.round((there - deadline) / 60000));
+  if (goal === 'end') return { ok: `In time for ${by}`, tight: `Only just in time for ${by}`, late: `About ${over} min too late for ${by}` }[state];
+  return {
+    ok: `Back at the start about ${formatClock(there)}, in time for ${by}`,
+    turn: `Turn back by ${formatClock(turn)} to be at the start by ${by}`,
+    now: `Turn back now to be at the start by ${by}`,
+    late: `Back at the start about ${formatClock(there)} at best, ${over} min after ${by}`,
+  }[state];
+}
+
+/** For a time field, whatever way the reader writes clocks. */
+export const clockValue = (time) => { const at = new Date(time); return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':'); };
+/** "14:30" as the next time the clock shows that. */
+export function nextTime(clock, now = Date.now()) {
+  const [hours, minutes] = clock.split(':').map(Number);
+  const time = new Date(now);
+  time.setHours(hours, minutes, 0, 0);
+  if (time <= now) time.setDate(time.getDate() + 1);
+  return time.getTime();
+}
+
+/** The order of stops that makes the way from start to end shortest in straight lines. Few enough stops to try all. */
+export function bestOrder(from, stops, to) {
+  let best = { length: Infinity, order: stops };
+  const go = (here, left, order, length) => {
+    if (length >= best.length) return;
+    if (!left.length) {
+      const whole = length + distance(here, to);
+      if (whole < best.length - 1) best = { length: whole, order };
+      return;
+    }
+    left.forEach((stop, i) => go(stop, left.toSpliced(i, 1), [...order, stop], length + distance(here, stop)));
+  };
+  go(from, stops, [], 0);
+  return best.order;
+}
