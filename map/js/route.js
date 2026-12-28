@@ -156,15 +156,15 @@ export function formatHours(hours) {
 
 const escapeXml = (text) => text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function toGpx(points, name) {
-  const lines = points.map((p) => `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"/>`);
+export const toGpx = (points, name) => tracksToGpx([points], name);
+/** One track in parts, with times where the points have them. */
+export function tracksToGpx(parts, name) {
+  const point = (p) => `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lon.toFixed(6)}"${p.time ? `><time>${new Date(p.time).toISOString()}</time></trkpt>` : '/>'}`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Area Research Map" xmlns="http://www.topografix.com/GPX/1/1">
   <trk>
     <name>${escapeXml(name)}</name>
-    <trkseg>
-${lines.join('\n')}
-    </trkseg>
+${parts.map((points) => `    <trkseg>\n${points.map(point).join('\n')}\n    </trkseg>`).join('\n')}
   </trk>
 </gpx>
 `;

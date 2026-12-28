@@ -497,6 +497,21 @@ export function createRouteLayer(map, onMove) {
   };
 }
 
+/** Recorded tracks: a line for every part, dashed where the way in between is not known. */
+export function createTrackLayer(map, color) {
+  const lines = L.layerGroup().addTo(map);
+  return {
+    set(parts) {
+      lines.clearLayers();
+      if (!parts.length) return;
+      for (const [weight, shade] of [[7, '#fff'], [4, color]]) lines.addLayer(L.polyline(parts, { color: shade, weight, interactive: false }));
+      const gaps = parts.slice(1).map((part, i) => [parts[i].at(-1), part[0]]);
+      if (gaps.length) lines.addLayer(L.polyline(gaps, { color, weight: 3, dashArray: '2 7', interactive: false }));
+    },
+    fit: (parts) => map.fitBounds(L.latLngBounds(parts.flat()), { padding: [30, 30], maxZoom: 17 }),
+  };
+}
+
 /** Yourself on the way: the part of the route behind you, how accurate the position is, and which way you go. */
 export function createFollowLayer(map) {
   const done = L.polyline([], { color: '#14171d', weight: 5, opacity: 0.75, interactive: false });

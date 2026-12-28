@@ -3,7 +3,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createTileOverlay, createTrackLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup } from './layers.js';
 import { findFeatures } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -21,7 +21,8 @@ import { createPathfinder } from './paths.js';
 import { createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { createFollower } from './follow.js';
-import { flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, stopIndexes, toGpx, toStops } from './route.js';
+import { createRecorder, trackGpx } from './tracks.js';
+import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
 import { createShareDialog } from './share-dialog.js';
@@ -178,7 +179,7 @@ const app = {
   async clearStored() {
     await clearStoredMaps();
     panel.render('offline');
-    flash('Deleted what you had viewed. Your saved areas, notes and route are still here.');
+    flash('Deleted what you had viewed. Your saved areas, notes, route and tracks are still here.');
   },
   fitRoute() {
     showMapOnPhone();
@@ -610,12 +611,14 @@ function exportNotes() {
   download('Notes.gpx', 'application/gpx+xml', notesToGpx(app.allNotes().map((note) => ({ ...note, title: NOTE_KINDS[note.kind].label }))));
 }
 function exportData() {
-  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup(app));
+  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list }));
 }
 /** Adds to what is here; nothing is overwritten, except notes that are newer in the file. */
 async function importData(file) {
   try {
     const data = readBackup(await file.text());
+    const tracks = recorder.take(data.tracks); // first, because the browser may have no room for them
+    panel.render('tracks');
     const same = (a, b) => a.name === b.name && a.lat === b.lat && a.lon === b.lon;
     const areas = data.saved.filter((area) => !app.saved.some((other) => same(area, other)));
     const notes = data.notes.filter((note) => !app.notes.some((other) => other.id === note.id && other.at >= note.at));
@@ -625,7 +628,7 @@ async function importData(file) {
     keepNotes();
     const route = data.route.points.length > 1 && !app.route.points.length;
     if (route) setRoute(data.route.points, data.route.name);
-    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
+    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}, tracks: ${tracks}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
   } catch (error) {
     flash(`Could not import ${file.name}: ${error.message}.`);
   }
@@ -848,6 +851,85 @@ const follower = createFollower({
 });
 map.on('dragstart', follower.letGo);
 app.follower = follower;
+
+// --- Recorded tracks ------------------------------------------------------------------------------
+
+const TRACK_COLOR = '#7b3ff2';
+const walkedLayer = createTrackLayer(map, TRACK_COLOR);
+const shownLayer = createTrackLayer(map, TRACK_COLOR);
+const meLayer = createFollowLayer(map);
+let keepInView = true;
+let lastPlace = null;
+const recordButton = el('button', { type: 'button', class: 'btn', onclick: () => app.record('start') }, 'Record track');
+$('follow-bar').lastChild.before(recordButton);
+const backToMe = el('button', { type: 'button', class: 'btn', hidden: true, onclick: () => { keepInView = true; backToMe.hidden = true; if (lastPlace) meLayer.show(lastPlace); } }, 'Centre on me');
+
+const recorder = createRecorder({
+  bar: $('track-bar'),
+  hooks: {
+    title: () => app.route.name && follower.active ? app.route.name : app.placeName || `${ACTIVITIES[app.activity].label} track`,
+    draw: walkedLayer.set,
+    /** While a route is followed, that shows you on the map already. */
+    moved(place) {
+      const first = !lastPlace;
+      lastPlace = place;
+      if (follower.active) return meLayer.clear();
+      meLayer.set(place, []);
+      if (first) meLayer.show(place);
+      else if (keepInView && !map.getBounds().pad(-0.15).contains(place)) map.panTo(place);
+    },
+    changed(track) {
+      recordButton.hidden = recorder.active;
+      if (!recorder.active) { meLayer.clear(); lastPlace = null; }
+      if (track) app.showTrack(track);
+      else panel.render('tracks');
+    },
+    say: flash,
+  },
+});
+map.on('dragstart', () => { keepInView = false; backToMe.hidden = follower.active; });
+$('track-bar').lastChild.before(backToMe);
+
+Object.assign(app, {
+  recorder,
+  track: null,
+  record(how) {
+    keepInView = true;
+    backToMe.hidden = true;
+    recorder[how]();
+    if (recorder.active) showMapOnPhone();
+  },
+  async showTrack(track) {
+    app.track = track;
+    shownLayer.set(track?.parts || []);
+    if (track) shownLayer.fit(track.parts);
+    app.showRoutePoint(null);
+    panel.render('tracks');
+    if (!track || track.elevation?.state === 'ready') return;
+    track.elevation = { state: 'loading' };
+    panel.render('tracks');
+    try {
+      const samples = sampleRoute(track.parts.flat(), 100);
+      const heights = await fetchElevations(samples);
+      track.elevation = { state: 'ready', samples: samples.map((sample, i) => ({ ...sample, height: heights[i] })), ...climb(heights) };
+    } catch (error) {
+      track.elevation = { state: 'error', error: error.message };
+    }
+    panel.render('tracks');
+  },
+  exportTrack: (track) => download(`${track.name} ${new Date(track.start).toISOString().slice(0, 10)}.gpx`, 'application/gpx+xml', trackGpx(track)),
+  trackToRoute(track) {
+    if (app.route.points.length > 1 && !confirm('Replace your route with this track?')) return;
+    app.showTrack(null);
+    setRoute(simplifyRoute(track.parts.flat(), 500).map(({ lat, lon }) => ({ lat, lon })), track.name);
+    app.jump('plan', 'route');
+  },
+  deleteTrack(track) {
+    if (!confirm(`Delete the track “${track.name}”? This cannot be undone.`)) return;
+    recorder.remove(track);
+    app.showTrack(null);
+  },
+});
 
 const measure = createMeasure({
   layer: createMeasureLayer(map),
@@ -1098,6 +1180,7 @@ function features() {
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
+    { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
     { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
     { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
@@ -1298,6 +1381,8 @@ if (shared.route.length) {
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
 } else setStops(app.route.stops);
 follower.resume();
+recorder.resume();
+panel.render('tracks');
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));

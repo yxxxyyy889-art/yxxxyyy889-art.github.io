@@ -7,6 +7,7 @@ import { createMoreSections } from './more-panel.js';
 import { PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { noteOwner } from './share.js';
+import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { sunTimes } from './sun.js';
@@ -31,7 +32,7 @@ export const LAYOUT = {
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['notes', 'Notes'], ['route', 'Route'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary']],
+  plan: [['notes', 'Notes'], ['route', 'Route'], ['tracks', 'Recorded tracks'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -152,9 +153,38 @@ export function createPanel(app) {
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
 
+  function tracks() {
+    const { recorder, track: shown } = app;
+    if (!recorder) return;
+    const left = recorder.unfinished;
+    const details = (track) => {
+      const { elevation } = track;
+      return el('div', { class: 'track-details' },
+        el('p', { class: 'dim' }, trackWhen(track)),
+        track.gaps > 0 && hint(`${plural(track.gaps, 'gap')} without a position, drawn dashed. The distance does not include them.`),
+        elevation?.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint(`Up ${elevation.up.toFixed(0)} m, down ${elevation.down.toFixed(0)} m, from the height model and not from your phone.`)],
+        elevation?.state === 'loading' && hint('Loading elevation…'),
+        elevation?.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}.`),
+        el('div', { class: 'actions' },
+          button('Export GPX', () => app.exportTrack(track)),
+          button('Use as route', () => app.trackToRoute(track)),
+          button('Delete', () => app.deleteTrack(track))));
+    };
+    bodies.tracks(recorder.list.length ? String(recorder.list.length) : '',
+      left && el('p', {}, `A recording from ${trackWhen(left)}, was cut off after ${formatDistance(left.metres)}.`),
+      el('div', { class: 'actions' },
+        left && [button('Continue it', () => app.record('goOn')), button('Save it as it is', () => recorder.finish())],
+        !left && (recorder.active ? button('Finish recording', () => recorder.finish()) : button('Record my track', () => app.record('start')))),
+      recorder.list.length > 0 && el('ul', { class: 'rows' }, recorder.list.map((track) => el('li', {},
+        el('button', { type: 'button', class: 'link', 'aria-expanded': String(track === shown), onclick: () => app.showTrack(track === shown ? null : track) }, track.name),
+        el('span', { class: 'dim' }, trackFacts(track)),
+        track === shown && details(track)))),
+      hint('Records while this page is on your screen: a web page gets no position in the background. Tracks stay in this browser.'));
+  }
+
   function data() {
     const file = el('input', { type: 'file', accept: '.json', hidden: true, onchange: () => file.files[0] && app.importData(file.files[0]) });
-    bodies.data('', hint('Saved areas, notes and your route are kept in this browser only. Export them to have a backup or to move them to another device.'),
+    bodies.data('', hint('Saved areas, notes, your route and recorded tracks are kept in this browser only. Export them to have a backup or to move them to another device.'),
       el('div', { class: 'actions' }, file, button('Export', () => app.exportData()), button('Import', () => file.click())));
   }
 
@@ -509,7 +539,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { glance, offline, about, saved, elsewhere, data, notes, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
+  const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   Object.assign(renderers, more.renderers, journey.renderers);

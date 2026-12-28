@@ -15,7 +15,7 @@ const PATIENCE = 8000;
 // tests/offline.test.mjs checks that this list is complete.
 const FILES = [
   './', './style.css', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png', './data/imagery.json',
-  ...['air', 'app', 'backup', 'camera', 'conditions', 'config', 'contours', 'find', 'follow', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'measure', 'media', 'more-panel', 'net', 'offline', 'packs', 'panel', 'paths', 'player', 'position', 'profile', 'qr', 'radar', 'report', 'route', 'saved-map', 'scene', 'secret', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'transit', 'util', 'zones'].map((name) => `./js/${name}.js`),
+  ...['air', 'app', 'backup', 'camera', 'conditions', 'config', 'contours', 'find', 'follow', 'journey', 'journey-panel', 'lakes', 'layers', 'live', 'log', 'measure', 'media', 'more-panel', 'net', 'offline', 'packs', 'panel', 'paths', 'player', 'position', 'profile', 'qr', 'radar', 'report', 'route', 'saved-map', 'scene', 'secret', 'share', 'share-dialog', 'sharing', 'sources', 'sun', 'team', 'team-panel', 'teamwork', 'terrain', 'tracks', 'transit', 'util', 'zones'].map((name) => `./js/${name}.js`),
   './vendor/leaflet/leaflet.js', './vendor/leaflet/leaflet.css', './vendor/markercluster/leaflet.markercluster.js', './vendor/markercluster/MarkerCluster.css',
   './vendor/peerjs/peerjs.min.js', './vendor/qrcode-generator/qrcode.js',
 ];

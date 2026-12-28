@@ -2,13 +2,15 @@
 import { ACTIVITIES, RADII_KM } from './config.js';
 import { cleanNote } from './log.js';
 import { decodeRoute, encodeRoute } from './route.js';
+import { packTrack, unpackTrack } from './tracks.js';
 import { validPoint } from './util.js';
 
 const APP = 'area-research-map';
 
-export const writeBackup = ({ saved, notes, route }) => JSON.stringify({
+export const writeBackup = ({ saved, notes, route, tracks = [] }) => JSON.stringify({
   app: APP, version: 1, time: new Date().toISOString(), saved, notes,
   route: route.points.length > 1 ? { name: route.name, path: encodeRoute(route.points) } : null,
+  tracks: tracks.map(packTrack),
 }, null, 1);
 
 export function readBackup(text) {
@@ -25,5 +27,6 @@ export function readBackup(text) {
       .map((a) => ({ name: a.name.slice(0, 60), lat: a.lat, lon: a.lon, radius: a.radius, activity: Object.hasOwn(ACTIVITIES, a.activity) ? a.activity : 'general' })),
     notes: list(data.notes).map(cleanNote).filter(Boolean),
     route: { points: decodeRoute(String(data.route?.path || '')), name: typeof data.route?.name === 'string' ? data.route.name.slice(0, 80) : null },
+    tracks: list(data.tracks).map(unpackTrack).filter(Boolean),
   };
 }

@@ -366,3 +366,10 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .follow-dot { display: grid; place-items: center; background: #2f80ff; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 4px rgba(0, 0, 0, .6); }
 .follow-dot i { position: absolute; inset: -17px 0 auto; margin: auto; width: 0; height: 0; border: 7px solid transparent; border-bottom: 11px solid #2f80ff; border-top: 0; transform-origin: 50% 24px; }
 .follow-dot i[hidden] { display: none; }
+
+/* Recording a track. */
+#track-bar { border-color: #7b3ff2; }
+#track-bar .hint:empty { display: none; }
+.track-main { font-variant-numeric: tabular-nums; }
+.track-light { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4d; }
+.track-details { margin: 6px 0 4px; }
