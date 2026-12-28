@@ -54,7 +54,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Satellite picture of the area: `js/scene.js` reads a piece of the Sentinel-2 file with geotiff.js
 - Measuring: `js/measure.js`. The line of sight uses ground heights from the elevation sources
 - Printable report: `js/report.js`, with the `.reporting` styles
-- Search box: `js/find.js` finds the page's own sections, layers and map modes; extra search words are in `FEATURE_WORDS` in `js/config.js`
+- Search box: `js/find.js` finds the page's own sections, layers and map modes, and what has been loaded in the area by name or kind. Extra search words are in `FEATURE_WORDS` and `PLACE_WORDS` in `js/config.js`, and `SHORTCUTS` there is what an empty box offers for each activity. Only pressing Search asks a server, because Nominatim does not allow asking while somebody types
 - Saved areas: `js/packs.js`, drawn by `js/saved-map.js`
 - Road stations: `createReadings` in `js/sources.js` asks for the few in sight one by one, because the answer for all of them is 7 MB to unpack
 - A new file in `js/` goes into both `sw.js` and the `modulepreload` list in `index.html`; the tests check both

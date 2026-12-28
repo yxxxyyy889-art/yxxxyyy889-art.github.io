@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FEATURE_WORDS } from '../js/config.js';
-import { findFeatures } from '../js/find.js';
+import { ACTIVITIES, DATA_OVERLAYS, FEATURE_WORDS, PLACE_CATEGORIES, PLACE_WORDS, SHORTCUTS, TILE_OVERLAYS } from '../js/config.js';
+import { findFeatures, findThings } from '../js/find.js';
 import { coordinates } from '../js/report.js';
+import { LAYOUT } from '../js/panel.js';
 import { direction } from '../js/util.js';
 
 const items = [{ label: 'Road cameras', words: FEATURE_WORDS.cameras }, { label: 'Road conditions', words: FEATURE_WORDS.roadcond }, { label: 'Radio', words: FEATURE_WORDS.radio }, { label: 'Lakes and rivers', words: FEATURE_WORDS.lakes }, { label: 'Broad view' }];
@@ -21,4 +22,25 @@ test('directions, and coordinates as paper maps have them', () => {
   assert.deepEqual([[60.4, 24.56], [60.29, 24.7], [60.2, 24.56], [60.29, 24.4], [60.34, 24.66]].map(([lat, lon]) => direction(center, { lat, lon })), ['north', 'east', 'south', 'west', 'north-east']);
   assert.match(coordinates(center), /^60\.29000, 24\.56000 \(ETRS-TM35FIN N 66\d{5}, E 36\d{4}\)$/);
   assert.equal(coordinates({ lat: 52.5, lon: 13.4 }), '52.50000, 13.40000');
+});
+
+test('things in the area: by name, by kind, also in Finnish, nearest first', () => {
+  const place = (name, category, distance) => ({ name, kind: PLACE_CATEGORIES[category].one, words: PLACE_WORDS[category], distance });
+  const things = [place('Holma-Saarijärven laavu', 'shelter', 3400), place('', 'shelter', 900), place('Barbecue Hut', 'shelter', 670), place('Haukkalampi', 'swim', 2800), place('Haukkalammen pysäköinti', 'parking', 2900), place('', 'toilet', 60)];
+  const found = (text) => findThings(text, things).map((thing) => thing.distance);
+  assert.deepEqual(found('laavu'), [670, 900, 3400]);
+  assert.deepEqual(found('saarijarven'), [3400]);
+  assert.deepEqual(found('haukka pysäk'), [2900]);
+  assert.deepEqual(found('haukkalampi'), [2800]);
+  assert.deepEqual([found('nearest toilet'), found('Lähin vessa'), found('wc')], [[60], [60], []]);
+  assert.deepEqual([found('nearest'), found('zzz')], [[], []]);
+  assert.equal(findThings('laavu', things, 2).length, 2);
+});
+
+test('every shortcut leads somewhere, and every kind of place has other words', () => {
+  const sections = Object.entries(LAYOUT).flatMap(([tab, list]) => list.map(([key]) => `${tab}/${key}`));
+  const layers = Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map((key) => `layer/${key}`);
+  for (const id of Object.values(SHORTCUTS).flat()) assert.ok(id.startsWith('do/') || sections.includes(id) || layers.includes(id), id);
+  assert.deepEqual(Object.keys(ACTIVITIES).filter((key) => !SHORTCUTS[key]), []);
+  assert.deepEqual(Object.keys(PLACE_CATEGORIES).filter((key) => !PLACE_WORDS[key]), []);
 });

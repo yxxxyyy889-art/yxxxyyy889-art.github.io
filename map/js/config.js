@@ -217,3 +217,17 @@ export const FEATURE_WORDS = {
   along: 'reitti', tripplan: 'trip plan summary text yhteenveto print report retkisuunnitelma safety contact emergency overdue return time paluu lahtoilmoitus', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
   team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', saved: 'offline download lataa', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
 };
+
+/** Finnish and other words for the kinds of places. */
+export const PLACE_WORDS = {
+  shelter: 'laavu kota autiotupa tupa lean-to cabin', fire: 'nuotiopaikka tulentekopaikka tulipaikka grilli grillikatos campfire bbq', view: 'näköala näkötorni lintutorni tower', peak: 'huippu mäki vuori hill summit',
+  nature: 'luonnonsuojelualue puisto kansallispuisto reserve', camp: 'leirintä telttailu tent', swim: 'uimaranta uimapaikka uinti', boat: 'veneluiska vene boat ramp', ski: 'hiihto latu laskettelu', bike: 'pyörä bicycle',
+  model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'kuntosali frisbee urheilu playground', fishing: 'kalastus kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
+};
+
+/** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */
+export const SHORTCUTS = {
+  general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds'], swimming: ['weather/sea', 'weather/lakes'], skiing: ['layer/slopes', 'layer/trails'],
+  photography: ['weather/sun', 'news/images'], drone: ['drone/drone', 'drone/space'], aurora: ['drone/space', 'layer/clouds'],
+  all: ['weather/conditions', 'layer/radar', 'plan/directions', 'roads/departures', 'safety/rescue', 'roads/cameras'],
+};

@@ -1,5 +1,5 @@
 // Ties state, sources, map layers and the panel together.
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
@@ -10,7 +10,7 @@ import { createPopup } from './popup.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
-import { findFeatures } from './find.js';
+import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
@@ -47,7 +47,7 @@ import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, f
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { debounce, distance, el, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen } from './util.js';
+import { debounce, direction, distance, el, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1814,11 +1814,11 @@ function features() {
     if (on) showMapOnPhone();
     flash(`${label}: ${on ? 'on' : 'off'}.`);
   };
-  const named = (key, label, where, run) => ({ label, where, run, words: FEATURE_WORDS[key] });
-  return [
+  const named = (key, label, where, run, more) => ({ label, where, run, words: FEATURE_WORDS[key], ...more });
+  const all = [
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
-    ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, `${tab.firstChild.textContent} tab`, () => app.jump(tab.dataset.tab, key)))),
-    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label))),
+    ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, `${tab.firstChild.textContent} tab`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
+    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
@@ -1840,6 +1840,22 @@ function features() {
     { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
     { label: compare.active ? 'Stop comparing' : 'Compare two maps', where: 'Map', words: 'compare swipe before after split vertaa vertailu ennen jalkeen', run: () => (compare.active ? compare.set(null) : startCompare()) },
     { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
+  ];
+  // The ones written out above are all things to do.
+  return all.map((item) => (item.id || !item.words || item.where === 'Map mode' ? item : { ...item, id: `do/${item.label}`, group: item.where === 'Tools' ? 'Tools' : 'Do' }));
+}
+
+/** What of the area can be found by name or kind, with what has been loaded so far. */
+function thingsHere() {
+  const { places: found, rescue: help, cameras: roads, articles, events: coming } = app.sources;
+  const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
+  return [
+    ...of(found.data?.places, (p) => ({ name: p.name, kind: PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => { if (!app.categories.has(p.category)) toggleCategory(p.category); app.showPlace(p); } })),
+    ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
+    ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', run: () => app.openCamera(c) })),
+    ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
+    ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
+    ...of(coming.data, (one) => ({ name: one.name, kind: 'Event', run: () => app.showMoving('events', one) })),
   ];
 }
 
@@ -1988,14 +2004,40 @@ function buildControls() {
     if (place.name) store.set('recent', [{ lat: place.lat, lon: place.lon, name: place.name }, ...store.get('recent', []).filter((other) => other.name !== place.name)].slice(0, 5));
     setArea(place, app.radius, place.name?.split(',')[0]);
   };
-  /** While somebody types: the page's own features, and the places they went to before when the box is empty. */
+  const run = (item) => {
+    results.replaceChildren();
+    $('query').value = '';
+    if (item.id) store.set('used', [item.id, ...store.get('used', []).filter((id) => id !== item.id)].slice(0, 4));
+    item.run();
+  };
+  const chips = (title, items) => items.length > 0 && el('div', { class: 'result-group' }, el('h3', {}, title), el('div', { class: 'chips' }, items.map((item) => el('button', { type: 'button', class: 'chip', 'aria-pressed': item.on === undefined ? null : String(item.on), onclick: () => run(item) }, item.label))));
+  const show = (...lines) => results.replaceChildren(...lines.flat().filter(Boolean));
+  const say = (text) => el('p', { role: 'status' }, text);
+
+  /** Everything the page does, by tab. Layers and map modes have their own menu. */
+  function browse() {
+    const groups = Object.groupBy(features().filter((item) => item.group), (item) => item.group);
+    const { Do, Tools, ...sections } = groups;
+    show(chips('Do', Do), chips('Tools', Tools), Object.entries(sections).map(([name, items]) => chips(name, items)), line('Layers and map modes', 'Layers', () => { show(); setLayerMenu(true); showMapOnPhone(); }));
+    results.scrollTop = 0;
+    results.querySelector('button').focus();
+  }
+
+  /** While somebody types: what the page does and what is in the area. When the box is empty: what they used, shortcuts and where they went. */
   const suggest = () => {
     const query = $('query').value.trim();
-    const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
-    if (!query) return results.replaceChildren(...(been.length ? been : [el('p', {}, 'A place, coordinates, or something this page does: “radar”, “departures”, “round trip”.')]));
-    const found = parseCoordinates(query) ? [] : findFeatures(query, features());
-    const run = (item) => { results.replaceChildren(); $('query').value = ''; item.run(); };
-    return results.replaceChildren(...found.map((item) => line(item.label, item.where, () => run(item))), ...(found.length ? [line(`Search places for “${query}”`, null, () => $('search').requestSubmit())] : []));
+    if (!query) {
+      const all = features();
+      const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
+      const used = store.get('used', []);
+      const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
+      return show(chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+    }
+    if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
+    const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
+    const things = findThings(query, thingsHere()).map((thing) => line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)));
+    // A feature that has the word in its name comes before the things, one that only has it as a keyword after them.
+    return show(found.filter(([rank]) => rank < 3).map(([, node]) => node), things, found.filter(([rank]) => rank >= 3).map(([, node]) => node), line(`Search places for “${query}”`, 'Everywhere', () => $('search').requestSubmit()));
   };
   $('query').addEventListener('input', suggest);
   $('query').addEventListener('focus', suggest);
@@ -2012,16 +2054,18 @@ function buildControls() {
     if (!query) return;
     const point = parseCoordinates(query);
     if (point) return choose(point);
-    results.replaceChildren(el('p', {}, 'Searching…'));
+    show(say('Searching…'));
     try {
       const found = await searchPlace(query);
       if (found.length) results.replaceChildren(...found.map((place) => el('button', { type: 'button', onclick: () => choose(place) }, place.name)));
-      else results.replaceChildren(el('p', {}, 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
+      else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
     } catch (error) {
-      results.replaceChildren(el('p', {}, `The search did not work: ${error.message}.`));
+      show(say(`The search did not work: ${error.message}.`));
     }
   });
-  document.addEventListener('click', (event) => { if (!$('search').contains(event.target)) results.replaceChildren(); });
+  $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
+  // By its path: a button in the results may have been replaced by what it did.
+  document.addEventListener('click', (event) => { if (!event.composedPath().includes($('search'))) results.replaceChildren(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       report.close();
