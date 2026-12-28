@@ -2,6 +2,7 @@
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
+import { badge } from './alert-list.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
 import { createSafetySections } from './safety-panel.js';
@@ -274,10 +275,12 @@ export function createPanel(app) {
 
   function saved() {
     const name = el('input', { type: 'text', maxlength: '60', value: app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
+    const worst = (area) => Math.max(0, ...app.watching.all.filter((a) => a.places?.includes(area.name)).map((a) => a.level));
     const form = el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); app.saveArea(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
     bodies.saved(app.saved.length ? String(app.saved.length) : '', form,
       app.saved.length > 0 && el('ul', { class: 'rows' }, app.saved.map((area, i) => el('li', { class: 'split' },
         linkButton(area.name, () => app.openSaved(area)),
+        worst(area) > 0 && badge(worst(area)),
         el('span', { class: 'dim' }, `${ACTIVITIES[area.activity]?.label || ''}, ${area.radius / 1000} km`),
         button('Delete', () => app.deleteSaved(i), { 'aria-label': `Delete ${area.name}` })))),
       app.saved.length > 1 && comparison());

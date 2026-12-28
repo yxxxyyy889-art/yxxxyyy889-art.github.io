@@ -3,7 +3,8 @@
 import { LEVELS, isNow, when } from './alerts.js';
 import { alertCard, cannotRead } from './alert-list.js';
 import { keepAwake } from './awake.js';
-import { el, formatClock, store } from './util.js';
+import { watchPosition } from './position.js';
+import { distance, el, formatClock, store } from './util.js';
 
 export const CHECK_MS = 2 * 60000;
 const SILENCE_MS = 10 * 60000; // without fresh warnings for this long, say so loudly
@@ -11,19 +12,25 @@ const REPEAT_MS = 20000;
 const REPEATS = 6;
 const FORGET_MS = 3600000;
 
+export const SCOPES = { here: 'my area', saved: 'my area and saved areas', finland: 'all of Finland' };
+/** Whether an alert is about the places the user wants to hear about. */
+const concerns = (a, scope, now) => a.here || a.unsure || now - a.hereAt < FORGET_MS || (scope !== 'here' && a.places?.length > 0) || (scope === 'finland' && (a.where !== 'abroad' || a.level === 3));
+
 /**
  * Which alerts deserve an alarm. The institutes send the same warning again with new words and times, so an alert
- * is only new when no earlier one of the same kind, at least as serious, covers the same time and place.
+ * is only new when no earlier one of the same kind, at least as serious, covers the same time and place. What was
+ * known but did not concern you then is new once it does: you moved, or it spread.
  */
-export function newAlerts(alerts, seen, { from = 1, scope = 'here' } = {}) {
+export function newAlerts(alerts, seen, { from = 1, scope = 'here' } = {}, now = Date.now()) {
   const near = (a, b) => (a.from ?? 0) <= (b.until ?? Infinity) + 3 * 3600000 && (b.from ?? 0) <= (a.until ?? Infinity) + 3 * 3600000;
-  return alerts.filter((a) => a.level >= from && (a.here || (scope === 'finland' && (a.where !== 'abroad' || a.level === 3))))
-    .filter((a) => !seen.some((b) => b.id === a.id || (!a.point && !b.point && a.kind === b.kind && b.level >= a.level && near(a, b) && ((a.here && b.here) || a.regions.some((id) => b.regions.includes(id))))));
+  return alerts.filter((a) => a.level >= from && concerns({ ...a, unsure: false }, scope, now))
+    .filter((a) => !seen.some((b) => concerns(b, scope, now) && (b.id === a.id || (!a.point && !b.point && a.kind === b.kind && b.level >= a.level && near(a, b) && ((a.here && b.here) || a.regions.some((id) => b.regions.includes(id)))))));
 }
 /** Remembers what is up now, and what went away less than an hour ago. */
 export function remember(seen, alerts, now) {
   const ids = new Set(alerts.map((a) => a.id));
-  return [...alerts.map(({ id, kind, level, from, until, here, regions, point }) => ({ id, kind, level, from, until, here, regions, point, at: now })), ...seen.filter((b) => !ids.has(b.id) && now - b.at < FORGET_MS)];
+  const before = new Map(seen.map((b) => [b.id, b]));
+  return [...alerts.map(({ id, kind, level, from, until, here, unsure, places, where, regions, point }) => ({ id, kind, level, from, until, here, unsure, places, where, regions, point, at: now, hereAt: here ? now : before.get(id)?.hereAt })), ...seen.filter((b) => !ids.has(b.id) && now - b.at < FORGET_MS)];
 }
 
 /** Barely audible noise as a sound file. Phones let a page go on with the screen off only while it plays sound. */
@@ -42,10 +49,10 @@ const TONES = [[], [[660, 0, 0.25], [660, 0.4, 0.25]], [[880, 0, 0.25], [660, 0.
 
 /**
  * hooks: read() -> {all: every alert, alerts: the joined ones, known, head: {level, text, failed}, weather, checked, finland, unread: [text]},
- * check() reads the sources again, changed(on), show(alert), jump(tab, section), emergency()
+ * area() -> {center, radius}, move(center), check() reads the sources again, changed(on), show(alert), jump(tab, section), emergency()
  */
 export function createWatch(hooks) {
-  const settings = { from: 1, scope: 'here', sound: true, notify: false, night: false, background: false, ...store.get('watch', {}) };
+  const settings = { from: 1, scope: 'here', sound: true, notify: false, night: false, background: false, follow: false, ...store.get('watch', {}) };
   if (globalThis.Notification?.permission !== 'granted') settings.notify = false;
   const open = new Set();
   let on = false;
@@ -57,6 +64,10 @@ export function createWatch(hooks) {
   let alarm = null; // {alerts, level, left}
   let toldSilence = false;
   let since = 0;
+  let unfollow = null;
+  let followError = '';
+  let moving = false; // the area is being moved by the watch itself
+  let settled = true; // false: the user chose another area, so what is up there is not news
 
   const clock = el('b', { class: 'watch-clock' });
   const band = el('div', { class: 'watch-band' });
@@ -79,7 +90,8 @@ export function createWatch(hooks) {
   const options = el('details', { class: 'watch-options' }, el('summary', {}, 'Alarm settings'),
     el('div', { class: 'watch-form' },
       choice('from', 'Alarm from level', [[1, 'Yellow'], [2, 'Orange'], [3, 'Red only']]),
-      choice('scope', 'For', [['here', 'my area'], ['finland', 'all of Finland']]),
+      choice('scope', 'For', Object.entries(SCOPES)),
+      tick('follow', 'Move the area with me', setFollow),
       tick('sound', 'Sound and vibration'),
       tick('notify', 'Notifications', askNotify),
       tick('background', 'Try to go on with the screen off', setBackground),
@@ -96,6 +108,26 @@ export function createWatch(hooks) {
     if (!wanted) return;
     settings.notify = Boolean(globalThis.Notification) && await Notification.requestPermission() === 'granted';
     if (!settings.notify) state.textContent = 'The browser does not allow notifications for this page.';
+  }
+
+  /** Moves the area along. Each move reads everything again, so not at every step. */
+  function setFollow(wanted) {
+    unfollow?.();
+    unfollow = null;
+    if (!wanted || !on) return;
+    let last = 0;
+    unfollow = watchPosition({
+      place(here) {
+        const { center, radius } = hooks.area();
+        if (Date.now() - last < 60000 || distance(center, here) < Math.max(1000, radius / 4)) return;
+        last = Date.now();
+        moving = true;
+        hooks.move(here);
+        moving = false;
+      },
+      failed(message) { settings.follow = false; keep(); unfollow = null; followError = message; draw(); },
+    }, { rough: true });
+    followError = '';
   }
 
   async function setBackground(wanted) {
@@ -162,7 +194,8 @@ export function createWatch(hooks) {
     if (!on) return;
     const now = Date.now();
     const { all, checked, finland } = hooks.read();
-    const fresh = newAlerts(all, seen, settings);
+    const fresh = settled ? newAlerts(all, seen, settings, now) : [];
+    settled = true;
     seen = remember(seen, all, now);
     if (fresh.length) raise(fresh);
     const silent = finland && now - Math.max(checked || 0, since) > SILENCE_MS;
@@ -186,6 +219,7 @@ export function createWatch(hooks) {
     weather.textContent = now || '';
     state.textContent = [checked ? `Official warnings read at ${formatClock(checked)}, again every ${CHECK_MS / 60000} minutes.` : 'Official warnings have not been read yet.', unread.length > 0 && `Not read now: ${unread.join(', ')}.`,
       awake?.on() ? 'The screen stays on.' : 'This browser does not keep the screen on: change it in the phone’s settings.',
+      settings.follow && unfollow && 'The area moves with you.', followError,
       settings.background && (quiet && !quiet.paused ? 'Trying to go on with the screen off.' : 'Will not go on with the screen off.')].filter(Boolean).join(' ');
     dialog.classList.toggle('night', settings.night);
     if (navigator.mediaSession && quiet && !quiet.paused && globalThis.MediaMetadata) {
@@ -207,6 +241,7 @@ export function createWatch(hooks) {
       awake = keepAwake(() => draw());
       timers = [setInterval(() => { hooks.check(); update(); }, CHECK_MS), setInterval(draw, 15000), setInterval(repeat, REPEAT_MS)];
       if (settings.background) setBackground(true);
+      if (settings.follow) setFollow(true);
       hooks.changed(true);
       hooks.check();
     }
@@ -219,9 +254,13 @@ export function createWatch(hooks) {
     timers.forEach(clearInterval);
     awake?.stop();
     quiet?.pause();
+    unfollow?.();
+    unfollow = null;
     if (navigator.mediaSession) navigator.mediaSession.metadata = null;
     dialog.close();
     hooks.changed(false);
   }
-  return { start, stop, update, get on() { return on; } };
+  /** The area was changed. */
+  const moved = () => { if (!moving) settled = false; };
+  return { start, stop, update, moved, get on() { return on; } };
 }

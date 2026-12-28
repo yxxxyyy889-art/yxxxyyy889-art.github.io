@@ -205,9 +205,41 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now()) {
   });
 }
 
+/** Adds the names of the saved areas where an official warning or a disaster holds. places: [{name, lat, lon, radius}] */
+export function atPlaces(alerts, places, known) {
+  if (!places.length) return alerts;
+  const reach = new Map(); // region -> names
+  const names = (id) => {
+    if (!reach.has(id)) {
+      const outline = known?.get(id)?.geometry;
+      reach.set(id, outline?.coordinates.length ? places.filter((p) => distanceToOutline(p, outline) <= p.radius).map((p) => p.name) : []);
+    }
+    return reach.get(id);
+  };
+  return alerts.map((alert) => {
+    if (!alert.official && alert.where !== 'abroad') return alert; // the page's own readings are only about the open area
+    const found = new Set(alert.point ? places.filter((p) => distance(p, alert.point) <= Math.max(p.radius, 50000)).map((p) => p.name) : alert.regions.flatMap(names));
+    return found.size ? { ...alert, places: [...found] } : alert;
+  });
+}
+
+/** The worst level of each of the next days: here (no name), or in one saved area. */
+export function dayLevels(alerts, name = null, days = 5, now = Date.now()) {
+  const mine = alerts.filter((a) => (name == null ? a.here : a.places?.includes(name)));
+  return Array.from({ length: days }, (_, i) => {
+    const start = new Date(now);
+    if (i) start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() + i);
+    const end = new Date(start);
+    end.setHours(24, 0, 0, 0);
+    const on = mine.filter((a) => (a.from ?? 0) < end.getTime() && (a.until ?? (a.from ?? now) + 1) > start.getTime());
+    return { date: start.getTime(), level: Math.max(0, ...on.map((a) => a.level)), titles: [...new Set(on.filter((a) => a.level > 0).map((a) => a.title))] };
+  });
+}
+
 /** How much an alert matters here and now: level first, then place, then time. */
 export function weight(alert, now = Date.now()) {
-  const place = alert.here ? 15 : alert.unsure ? 8 : alert.distance <= 100000 ? 4 : alert.where === 'abroad' ? -8 : 0;
+  const place = alert.here ? 15 : alert.places ? 10 : alert.unsure ? 8 : alert.distance <= 100000 ? 4 : alert.where === 'abroad' ? -8 : 0;
   const time = isNow(alert, now) ? 3 : alert.from - now < 24 * HOUR ? 1 : -3;
   return alert.level * 10 + place + time;
 }
@@ -246,7 +278,9 @@ export function regionNames(alert, known) {
   return [...new Set(list.map((id) => known?.get(id)?.name).filter(Boolean))];
 }
 export function placeText(alert, known) {
-  if (alert.here && !alert.point) return 'Here';
+  const saved = alert.places ? alert.places.slice(0, 3).join(', ') : '';
+  if (alert.here && !alert.point) return saved ? `Here and ${saved}` : 'Here';
+  if (saved) return saved;
   if (alert.point) return alert.where === 'here' ? 'Here' : `${Math.round(alert.distance / 1000)} km away`;
   if (alert.area) return alert.area;
   const names = regionNames(alert, known);
@@ -272,7 +306,11 @@ export function regionLevels(alerts, now = Date.now()) {
 export const unread = (warnings) => Object.values(warnings?.parts || {}).filter((part) => part.error);
 
 /** What the bar at the top says. */
-export function headline({ alerts, warnings, state, finland, known }, now = Date.now()) {
+export function headline(all, now = Date.now()) {
+  const saved = sortAlerts(all.alerts.filter((a) => !a.here && a.places && a.level > 0))[0];
+  return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.places[0], title: saved.title } : null };
+}
+function hereAndNow({ alerts, warnings, state, finland, known }, now) {
   const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here))[0];
   const failed = finland && (state === 'error' || OFFICIAL_PARTS.some((key) => warnings?.parts[key]?.error));

@@ -91,6 +91,7 @@ One browser hosts and the others connect to it; when it goes, another takes over
 
 - A source that does not answer keeps its last answer, with its time, and is named as not read. The page must never look as if all is well because something failed, so these sources are never answered from the offline cache.
 - Watch mode (`js/watch.js`) keeps the screen on, reads the sources every two minutes and gives an alarm for new alerts from the chosen level. A warning that is sent again with new words gives no second alarm. After ten minutes without fresh warnings it says so.
+- Saved areas count too: `atPlaces()` marks the official warnings and disasters that hold there, and the Alerts tab shows the next five days for each. Watch mode can cover them, or move the area along with the phone (at most once a minute). Coming into a warned area gives an alarm; choosing another area by hand does not.
 - "Try to go on with the screen off" plays a nearly silent sound, since phones stop pages that make none. Phones may still stop it.
 
 ## Later: needs a scheduled job
@@ -103,7 +104,7 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 | Emergency warnings (vaaratiedote) | 112.fi | 2 min | The site refused automated requests when tried, so ask the Emergency Response Centre Agency first |
 | Shooting and noise notices | puolustusvoimat.fi | daily | Refused automated requests too. Now a link |
 | GPS disturbance by day | gpsjam.org CSV files | daily | Readable, but not from a web page. Now a link |
-| Military aircraft | adsb.lol `/v2/mil` | 1 min | 500 requests a day per address; whether web pages may read it is not known yet. Now a link to ADS-B Exchange |
+| Military aircraft | adsb.lol `/v2/mil` | 1 min | 500 requests a day per address, and web pages may not read it (no CORS header, checked December 2026). Now a link to ADS-B Exchange |
 | Weather warnings (Europe) | `feeds.meteoalarm.org` | 30 min | Same idea, by country |
 | Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
 | Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |

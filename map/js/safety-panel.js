@@ -1,6 +1,6 @@
 // The sections of the Safety tab.
 import { numberList } from './emergency.js';
-import { SORTS, sortAlerts } from './alerts.js';
+import { LEVELS, SORTS, dayLevels, sortAlerts } from './alerts.js';
 import { alertCard, cannotRead } from './alert-list.js';
 import { newsLinks } from './media.js';
 import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, seesLightning } from './safety.js';
@@ -30,6 +30,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       unread.length > 0 && el('p', { class: 'error' }, `Not read now: ${unread.join(', ')}. `, button('Try again', () => app.checkAlerts())),
       !ready && source.state !== 'error' && hint('Loading…'),
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Nothing in what could be read.' : 'Nothing serious in what this page reads.'),
+      ready && known && days(),
       main.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', choose),
       main.length > 0 && shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }),
       minor.length > 0 && [el('h3', {}, `Less important (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
@@ -38,6 +39,18 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       !inFinland(app.center) && el('p', { class: 'hint' }, 'Official weather and flood warnings are read for Finland only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead());
     if (focused) [...bodies.hazards.body.querySelectorAll('.alert')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
+  }
+  /** The next days at a glance, here and in the saved areas. */
+  function days() {
+    const { all, places } = app.watching;
+    const rows = [inFinland(app.center) && ['Here', null], ...places.filter(inFinland).slice(0, 6).map((area) => [linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
+      .map(([label, name]) => [label, dayLevels(all, name)]);
+    if (!rows.length || (rows.length === 1 && !rows[0][1].some((d) => d.level))) return null;
+    return el('table', { class: 'alert-days' },
+      el('caption', { class: 'unseen' }, 'The worst level of each day'),
+      el('thead', {}, el('tr', {}, el('td'), rows[0][1].map((d, i) => el('th', { scope: 'col' }, i ? new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short' }) : 'Today')))),
+      el('tbody', {}, rows.map(([label, list]) => el('tr', {}, el('th', { scope: 'row' }, label),
+        list.map((d) => el('td', { class: d.level ? `level-${d.level}` : null, title: d.titles.join(', ') || null }, d.level ? LEVELS[d.level].name : '–'))))));
   }
   const sortKey = () => { const key = store.get('alertSort', 'weight'); return Object.hasOwn(SORTS, key) ? key : 'weight'; };
 

@@ -4,7 +4,7 @@ import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
-import { LEVELS, OFFICIAL_PARTS, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { LEVELS, OFFICIAL_PARTS, atPlaces, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
@@ -584,19 +584,21 @@ const updateAlerts = debounce(() => {
   const official = data('warnings');
   const finland = inFinland(app.center);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
-  const all = sortAlerts(placeAlerts([...(official?.alerts || []), ...own], app.center, app.radius, known));
+  // The open area may be a saved one: that one is "here".
+  const places = app.saved.filter((area) => distance(area, app.center) > 1000);
+  const all = sortAlerts(atPlaces(placeAlerts([...(official?.alerts || []), ...own], app.center, app.radius, known), places, known));
   const alerts = joinAlerts(all);
   const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error').map((key) => ALERT_NAMES[key])];
   const times = OFFICIAL_PARTS.map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {
-    ready: Boolean(official), all, alerts, known, finland, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
+    ready: Boolean(official), places, all, alerts, known, finland, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
     head: headline({ alerts, warnings: official, state: app.sources.warnings.state, finland, known }),
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
   if (app.layers.has('warnings')) drawWarnings();
-  panel.render('hazards', 'glance');
+  panel.render('hazards', 'glance', 'saved');
   watch.update();
 }, 150);
 
@@ -606,6 +608,7 @@ function drawAlertBar() {
   bar.className = `alert-bar ${head.level == null ? (head.failed ? 'failed' : '') : `level-${head.level}`}`;
   $('alert-open').replaceChildren(...[
     head.level != null && el('b', {}, LEVELS[head.level].name), el('span', { class: 'alert-text' }, head.text), head.more > 0 && el('span', { class: 'alert-count' }, `+${head.more} more`),
+    head.saved && el('span', { class: `alert-saved level-${head.saved.level}` }, `${LEVELS[head.saved.level].name}: ${head.saved.name}`),
     head.level != null && head.failed && el('b', { class: 'alert-count' }, app.watching.checked ? `Old: read ${formatTime(app.watching.checked)}` : 'Not all read'),
   ].filter(Boolean));
 }
@@ -630,6 +633,8 @@ function showAlert(alert) {
 }
 const watch = createWatch({
   read: () => app.watching,
+  area: () => app,
+  move: (center) => setArea(center),
   check: checkAlerts,
   changed(on) {
     $('watch').textContent = on ? 'Watching' : 'Watch';
@@ -653,6 +658,7 @@ function setArea(center, radius = app.radius, name = null) {
   area.fit();
   offerSpot();
   saveState();
+  watch.moved();
   updateAlerts();
   // Drop the old area's places so they are never shown for the new one.
   app.sources.places.data = null;
@@ -706,6 +712,7 @@ function keepSaved() {
   app.comparison = { state: 'idle', forecasts: [] };
   if (!store.set('saved', app.saved)) flash('This browser does not allow saving.');
   panel.render('saved');
+  updateAlerts();
 }
 function saveArea(name) {
   app.saved.push({ name: name || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}`, ...app.center, radius: app.radius, activity: app.activity });

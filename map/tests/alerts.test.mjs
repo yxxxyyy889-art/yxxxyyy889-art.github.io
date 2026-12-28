@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { headline, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, sortAlerts, weight, when } from '../js/alerts.js';
+import { atPlaces, dayLevels, headline, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, sortAlerts, weight, when } from '../js/alerts.js';
 import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
 import { newAlerts, quietSound, remember } from '../js/watch.js';
 
@@ -82,7 +82,7 @@ test('disasters: near ones, and far ones only when they are grave', () => {
 test('the bar never says that all is well when the warnings did not load', () => {
   const bar = (alerts, parts, more = {}) => headline({ alerts, warnings: parts && { alerts, parts }, state: 'ready', finland: true, known, ...more }, now);
   const fine = { weather: {}, floods: {} };
-  assert.deepEqual(bar([], { ...fine, floods: { error: 'x' } }), { level: null, text: 'Official warnings did not load', failed: true });
+  assert.deepEqual(bar([], { ...fine, floods: { error: 'x' } }), { level: null, text: 'Official warnings did not load', failed: true, saved: null });
   assert.equal(bar([], null, { state: 'error' }).failed, true);
   assert.match(bar([], fine).text, /^No official warnings here or elsewhere/);
   assert.match(bar(here(read([], [flood()])), fine).text, /Elsewhere in Finland: 1 orange/);
@@ -143,4 +143,33 @@ test('military areas: bad shapes and doubles are left out', () => {
   const shape = '{"type":"Polygon","coordinates":[[[24.8,60.13],[24.9,60.13],[24.9,60.14],[24.8,60.13]]]}';
   const row = { id: 1, name: 'Miessaari', military: null, km2: 0.6, lat: 60.1326, lon: 24.7827, shape };
   assert.deepEqual(normalizeMilitary([row, { ...row, id: 2 }, { ...row, id: 3, lat: 60, shape: '{"type":"Point","coordinates":[1,2]}' }], nuuksio).map((a) => a.name), ['Miessaari']);
+});
+
+test('saved areas: warnings there are marked, ranked and shown by day', () => {
+  const all = here(read([warning()], [flood()]));
+  const far = all.find((a) => !a.here);
+  const [lon, lat] = known.get(far.regions[0]).geometry.coordinates.flat(2).reduce(([x, y], [a, b], _, l) => [x + a / l.length, y + b / l.length], [0, 0]);
+  const marked = atPlaces(all, [{ name: 'Cottage', lat, lon, radius: 10000 }], known);
+  const there = marked.find((a) => a.id === far.id);
+  assert.deepEqual(there.places, ['Cottage']);
+  assert.equal(placeText(there, known), 'Cottage');
+  assert.ok(weight(there, now) > weight(far, now));
+  assert.equal(marked.find((a) => a.here).places, undefined);
+  assert.equal(headline({ alerts: marked, warnings: { parts: {} }, state: 'ready', finland: true, known }, now).saved.name, 'Cottage');
+  const days = dayLevels(marked, 'Cottage', 5, now);
+  assert.equal(days.length, 5);
+  assert.equal(Math.max(...days.map((d) => d.level)), far.level);
+  assert.equal(newAlerts(marked.filter((a) => !a.here), [], { scope: 'saved' }, now).length, 1);
+  assert.equal(newAlerts(marked.filter((a) => !a.here), [], { scope: 'here' }, now).length, 0);
+});
+
+test('coming into a warned area gives an alarm, and stepping back over the border does not', () => {
+  const inside = here(read([warning()]));
+  const outside = inside.map((a) => ({ ...a, here: false, where: 'finland' }));
+  let seen = remember([], outside, now);
+  assert.equal(newAlerts(inside, seen, {}, now).length, 1);
+  seen = remember(seen, inside, now);
+  seen = remember(seen, outside, now + HOUR / 4);
+  assert.equal(newAlerts(inside, seen, {}, now + HOUR / 2).length, 0);
+  assert.equal(newAlerts(inside, remember([], outside.map((a) => ({ ...a, unsure: true })), now), {}, now).length, 0, 'the outlines had only not loaded yet');
 });

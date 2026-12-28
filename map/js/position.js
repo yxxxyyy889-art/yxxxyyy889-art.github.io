@@ -3,7 +3,7 @@
 import { keepAwake } from './awake.js';
 
 /** on: place({lat, lon, accuracy, heading, time}), failed(message). Returns a function that stops it. */
-export function watchPosition(on) {
+export function watchPosition(on, { rough = false } = {}) {
   if (!navigator.geolocation) {
     on.failed('This browser cannot tell where you are.');
     return null;
@@ -28,7 +28,7 @@ export function watchPosition(on) {
       stop();
       on.failed('Your location is not available. Allow it in the browser first.');
     },
-    { enableHighAccuracy: true, maximumAge: 5000 },
+    { enableHighAccuracy: !rough, maximumAge: rough ? 30000 : 5000 },
   );
   return stop;
 }

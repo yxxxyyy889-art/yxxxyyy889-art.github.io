@@ -447,7 +447,11 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .alert-bar button:hover { background: rgba(128, 128, 128, 0.18); }
 #alert-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; }
 .alert-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.alert-count { flex: none; }
+.alert-count, .alert-saved { flex: none; }
+.alert-saved { max-width: 45%; padding: 2px 7px; border: 1px solid rgba(0, 0, 0, 0.45); font-size: 12px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alert-days { width: 100%; margin: 6px 0 10px; border-collapse: separate; border-spacing: 2px; table-layout: fixed; font-size: 11.5px; text-align: center; }
+.alert-days td:first-child, .alert-days th[scope="row"] { width: 26%; text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+.alert-days td { padding: 4px 0; }
 #watch { flex: none; border-left: 1px solid rgba(128, 128, 128, 0.5); font-weight: 700; }
 .alerts { display: grid; gap: 6px; }
 .alert { background: rgba(255, 255, 255, 0.018); border: 1px solid var(--border-inner); }
@@ -484,6 +488,7 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 @media (max-width: 760px) {
   .alert-bar { font-size: 12.5px; }
   .alert-bar button { padding: 9px 10px; }
+  .alert-bar .alert-count:has(+ .alert-saved) { display: none; }
   .watch { font-size: 16px; }
 }
 @media print { .alert-bar { display: none; } }
