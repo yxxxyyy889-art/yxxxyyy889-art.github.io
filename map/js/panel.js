@@ -1,4 +1,5 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
+import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
@@ -37,7 +38,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  plan: [['directions', 'Directions'], ['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -631,7 +632,8 @@ export function createPanel(app) {
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
-  Object.assign(renderers, more.renderers, journey.renderers, safety.renderers);
+  const ways = createDirectionsPanel({ app, bodies, button, hint });
+  Object.assign(renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
   /** Which sections show which source. */
   const uses = {
     forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary'],

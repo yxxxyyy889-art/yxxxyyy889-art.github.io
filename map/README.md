@@ -61,6 +61,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Pins from the keyboard: `js/pins.js`: one Tab stop, arrow keys between pins, Enter opens and Escape comes back
 - Round trips: `js/loops.js`, on the same paths as drawn routes (`js/paths.js`)
 - Recording tracks: `js/tracks.js`; they are kept in this browser and are part of the backup file
+- Directions (Plan tab, and the button in every pin's popup): `js/directions.js` asks Transitous for a way on foot, by bike, by car or by public transport, and works out the turns from the shape of the way, because the service does not name them. When it does not answer, short walks and rides are found along OpenStreetMap paths instead. The start and the destination are sent to Transitous
+- "Look around": `js/look.js` shows what is in which direction over the camera's picture, or over a skyline drawn from ground heights. `js/heading.js` turns the motion sensors into a view, and `js/magnetism.js` (World Magnetic Model 2025, public domain, good until the end of 2029) corrects the compass, which is 10 to 16° off in Finland. The picture never leaves the device. Trees and buildings are not in the heights
 - Following a route on the move: `js/follow.js`, with the position from `js/position.js`, which team sharing uses too
 - Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this

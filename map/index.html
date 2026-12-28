@@ -18,6 +18,11 @@
   <!-- Every module, or the browser would find them one level at a time. tests/offline.test.mjs checks the list. -->
   <link rel="modulepreload" href="./js/app.js">
   <link rel="modulepreload" href="./js/config.js">
+  <link rel="modulepreload" href="./js/directions.js">
+  <link rel="modulepreload" href="./js/directions-panel.js">
+  <link rel="modulepreload" href="./js/heading.js">
+  <link rel="modulepreload" href="./js/look.js">
+  <link rel="modulepreload" href="./js/magnetism.js">
   <link rel="modulepreload" href="./js/air.js">
   <link rel="modulepreload" href="./js/alert-list.js">
   <link rel="modulepreload" href="./js/alerts.js">
@@ -104,6 +109,8 @@
       <p id="map-keys" class="unseen">Arrow keys move the map, plus and minus zoom. Tab goes to the pins on it. There, arrow keys go from pin to pin and Enter opens one.</p>
       <div class="map-tools">
         <button type="button" id="layers" aria-expanded="false" aria-controls="layer-menu">Layers</button>
+        <button type="button" id="directions">Directions</button>
+        <button type="button" id="look">Look around</button>
         <button type="button" id="draw" aria-pressed="false">Draw route</button>
         <button type="button" id="measure" aria-pressed="false">Measure</button>
         <button type="button" id="locate">My location</button>
@@ -111,6 +118,7 @@
       <div id="layer-menu" class="layer-menu" role="region" aria-label="Map mode and layers" hidden>
         <div class="menu-head"><b>Map mode</b><button type="button" class="btn" id="layers-close">Close</button></div>
         <div id="basemaps" class="basemaps" role="group" aria-label="Map mode"></div>
+        <div class="menu-tools"><button type="button" class="btn" id="menu-draw">Draw route</button><button type="button" class="btn" id="menu-measure">Measure</button></div>
         <button type="button" class="btn" id="compare-start">Compare two maps</button>
         <form id="mml-form" class="mml" hidden>
           <label>Key for the Finnish maps <input id="mml-key" type="text" autocomplete="off" spellcheck="false" required></label>

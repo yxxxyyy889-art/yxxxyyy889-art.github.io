@@ -32,18 +32,18 @@ export function normalizeDepartures(data, center) {
   });
 }
 
-const ask = (path, query, signal) => fetchJson(`${API}/${path}?${new URLSearchParams(query)}`, { signal });
+export const askTransit = (path, query, signal) => fetchJson(`${API}/${path}?${new URLSearchParams(query)}`, { signal });
 
 export async function fetchDepartures(center, radius, signal) {
   const reaches = REACHES.filter((reach, i) => !i || REACHES[i - 1] < radius);
   for (const reach of reaches) {
-    const list = normalizeDepartures(await ask('v5/stoptimes', { center: `${center.lat.toFixed(4)},${center.lon.toFixed(4)}`, radius: reach, n: ROWS * 2 }, signal), center);
+    const list = normalizeDepartures(await askTransit('v5/stoptimes', { center: `${center.lat.toFixed(4)},${center.lon.toFixed(4)}`, radius: reach, n: ROWS * 2 }, signal), center);
     // One bus tomorrow is no reason to stop looking further.
     const soon = list.filter((d) => d.time - Date.now() < 3 * 3600000);
     if (soon.length >= ENOUGH || reach === reaches.at(-1)) return { list: list.slice(0, ROWS), reach };
   }
 }
-export const fetchStopDepartures = async (stopId, signal) => normalizeDepartures(await ask('v5/stoptimes', { stopId, n: 8 }, signal), null).slice(0, 6);
+export const fetchStopDepartures = async (stopId, signal) => normalizeDepartures(await askTransit('v5/stoptimes', { stopId, n: 8 }, signal), null).slice(0, 6);
 
 /** Two timetables often know the same stop; one copy is enough, because either gives all its departures. */
 export const normalizeStops = (list) => [...new Map(list.filter((stop) => stop.vertexType === 'TRANSIT' && stop.modes?.length)
@@ -51,7 +51,7 @@ export const normalizeStops = (list) => [...new Map(list.filter((stop) => stop.v
   .map((stop) => ({ id: stop.stopId, name: stop.name, code: stop.stopCode || '', lat: stop.lat, lon: stop.lon, mode: modeOf(stop.modes[0]) }));
 export async function fetchStops(center, radius, signal) {
   const { west, south, east, north } = boxAround(center, Math.min(radius, STOPS_REACH));
-  return normalizeStops(await ask('v1/map/stops', { min: `${south.toFixed(4)},${west.toFixed(4)}`, max: `${north.toFixed(4)},${east.toFixed(4)}` }, signal));
+  return normalizeStops(await askTransit('v1/map/stops', { min: `${south.toFixed(4)},${west.toFixed(4)}`, max: `${north.toFixed(4)},${east.toFixed(4)}` }, signal));
 }
 
 /** "18:47", with the weekday when it is not today, in the time of the place. */

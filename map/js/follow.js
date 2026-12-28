@@ -1,5 +1,6 @@
 // Following a route on the move: where on it you are, what is left, and whether you have strayed.
 import { bearing } from './measure.js';
+import { turnArrow, turnText } from './directions.js';
 import { climb, formatHours, travelHours } from './route.js';
 import { sunTimes } from './sun.js';
 import { direction, distance, el, formatClock, formatDistance, nearestOnSegment, store } from './util.js';
@@ -14,6 +15,7 @@ const WRONG_WAY = 3000; // what heading against a part of the route counts for, 
 const PACE_FROM = 500; // metres before your own pace is used
 const LOST_MS = 30000;
 const HOUR = 3600000;
+const WARN_SECONDS = 20; // how long before a turn it is said aloud
 
 /**
  * Finds the place on a route from positions in order. A route may cross itself or come back the same way,
@@ -145,13 +147,32 @@ export function createFollower({ bar, layer, hooks }) {
   let arrived = false;
   let clock = null;
   let sound = store.get('followSound', true);
+  let voice = store.get('followVoice', false);
+  let said = null;
 
+  const turning = el('b', { class: 'follow-turn' });
   const main = el('b', { class: 'follow-main' });
   const facts = el('span', { class: 'follow-facts' });
   const state = el('span', { class: 'follow-state', role: 'status' });
   const centre = el('button', { type: 'button', class: 'btn', onclick: () => { centred = true; draw(); } }, 'Centre on me');
   const mute = el('input', { type: 'checkbox', checked: sound, onchange: () => { sound = mute.checked; store.set('followSound', sound); } });
-  bar.append(main, facts, state, el('label', { class: 'check' }, mute, 'Sound'), centre, el('button', { type: 'button', class: 'btn', onclick: stop }, 'Stop'));
+  const speaks = el('input', { type: 'checkbox', checked: voice, onchange: () => { voice = speaks.checked; store.set('followVoice', voice); if (voice) speak('Voice on.'); else globalThis.speechSynthesis?.cancel(); } });
+  bar.append(turning, main, facts, state, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', centre, el('button', { type: 'button', class: 'btn', onclick: stop }, 'Stop'));
+
+  function speak(text) {
+    if (!voice || !globalThis.speechSynthesis) return;
+    const words = new SpeechSynthesisUtterance(text);
+    words.lang = 'en';
+    speechSynthesis.speak(words);
+  }
+  /** Shows the next turn, and says it once when it is close. */
+  function drawTurn(turns, speed) {
+    const next = !arrived && found && !found.off && turns.find((turn) => turn.at > found.at - 8);
+    turning.textContent = next ? `${turnArrow(next)} ${turnText(next)}${next.at - found.at > 15 ? ` in ${formatDistance(next.at - found.at)}` : ' now'}` : '';
+    if (!next || said === next.at || next.at - found.at > Math.min(250, Math.max(40, speed / 3.6 * WARN_SECONDS))) return;
+    said = next.at;
+    speak(`${next.at - found.at > 15 ? `In ${Math.round((next.at - found.at) / 10) * 10} metres, ` : ''}${turnText(next)}`);
+  }
 
   const say = (text) => { if (state.textContent !== text) state.textContent = text; };
 
@@ -162,12 +183,14 @@ export function createFollower({ bar, layer, hooks }) {
     const vague = place?.accuracy > MAX_ERROR && `Your position is only accurate to ${formatDistance(place.accuracy)}, waiting for a better one…`;
     bar.classList.toggle('off-route', Boolean(found?.off) && !lost);
     if (!found) {
+      turning.textContent = '';
       main.textContent = formatDistance(tracker.total);
       facts.textContent = '';
       say((!lost && vague) || 'Finding where you are…');
       return;
     }
-    const { points, samples, speed } = hooks.route();
+    const { points, samples, speed, turns = [] } = hooks.route();
+    drawTurn(turns, speed);
     const left = whatIsLeft(tracker.total, found.at, samples, speed, pace.factor(speed));
     const arrival = Date.now() + left.hours * HOUR;
     const { set } = sunTimes(Date.now(), points.at(-1));
@@ -199,9 +222,11 @@ export function createFollower({ bar, layer, hooks }) {
       if (found.off && was && !was.off) {
         navigator.vibrate?.([200, 100, 200]);
         if (sound) beep();
+        speak('You are off the route.');
       }
       if (found.arrived && was && was.at < found.at && !arrived) {
         arrived = true;
+        speak('You are there.');
         navigator.vibrate?.(400);
       }
       if (arrived && tracker.total - found.at > 5 * ARRIVED) arrived = false;
@@ -213,6 +238,7 @@ export function createFollower({ bar, layer, hooks }) {
   function restart(at = null) {
     tracker = createTracker(hooks.route().points, at);
     pace = createPace();
+    said = null;
     found = null;
     arrived = false;
   }
@@ -235,6 +261,7 @@ export function createFollower({ bar, layer, hooks }) {
   function stop() {
     store.tab.set('follow', null);
     clearInterval(clock);
+    globalThis.speechSynthesis?.cancel();
     bar.hidden = true;
     if (!unwatch) return;
     unwatch();
@@ -245,6 +272,7 @@ export function createFollower({ bar, layer, hooks }) {
 
   return {
     get active() { return Boolean(unwatch); },
+    get place() { return unwatch ? place : null; },
     start,
     stop,
     /** After a reload in the same tab. */

@@ -147,7 +147,7 @@ function search({ nodes, links }, start, end) {
   }
   if (finish.id < 0) return null;
   const way = [spot(end)];
-  for (let id = finish.id; id !== -1; id = before.get(id)) way.push(nodes[id]);
+  for (let id = finish.id; id !== -1; id = before.get(id)) way.push(links[id].length > 2 ? { ...nodes[id], fork: true } : nodes[id]);
   way.push(spot(start));
   return way.reverse();
 }

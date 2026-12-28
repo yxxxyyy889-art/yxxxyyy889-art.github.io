@@ -81,14 +81,14 @@ export function createWarningLayer(map) {
         const region = known?.get(id);
         if (!region?.geometry.coordinates.length) continue;
         group.addLayer(L.geoJSON(region.geometry, { pane: 'warnings', style: { color: LEVELS[level].color, weight: 1.5, fillColor: LEVELS[level].color, fillOpacity: 0.22 } })
-          .bindPopup(() => popup(region.name, ...lines(alerts))));
+          .bindPopup(() => plain(region.name, ...lines(alerts))));
       }
       for (const a of outlines.toSorted((x, y) => x.level - y.level)) {
         group.addLayer(L.geoJSON(a.outline, { pane: 'warnings', style: { color: LEVELS[a.level].color, weight: 1.5, fillColor: LEVELS[a.level].color, fillOpacity: 0.22 } })
-          .bindPopup(() => popup(a.area, ...lines([a]), a.text, link(a.url, a.source))));
+          .bindPopup(() => plain(a.area, ...lines([a]), a.text, link(a.url, a.source))));
       }
       for (const a of points) {
-        group.addLayer(L.circleMarker(a.point, { radius: 9, color: '#14171d', weight: 2, fillColor: LEVELS[a.level].color, fillOpacity: 0.95 }).bindPopup(() => popup(a.title, ...lines([a]), a.text, link(a.url, a.source))));
+        group.addLayer(L.circleMarker(a.point, { radius: 9, color: '#14171d', weight: 2, fillColor: LEVELS[a.level].color, fillOpacity: 0.95 }).bindPopup(() => plain(a.title, ...lines([a]), a.text, link(a.url, a.source))));
       }
     },
   };
@@ -104,7 +104,7 @@ export function createMilitaryLayer(map) {
       areas.clear();
       for (const a of list) {
         const shape = L.geoJSON(a.geometry, { pane: 'military', style: { color: '#f472b6', weight: 2, dashArray: '6 4', fillColor: '#f472b6', fillOpacity: 0.12 } })
-          .bindPopup(() => popup(a.name, a.what !== a.name && a.what, `${a.km2} km²`, 'Often closed to the public. Follow the signs.', 'From OpenStreetMap'));
+          .bindPopup(() => plain(a.name, a.what !== a.name && a.what, `${a.km2} km²`, 'Often closed to the public. Follow the signs.', 'From OpenStreetMap'));
         areas.set(a.id, shape);
         group.addLayer(shape);
       }
@@ -137,7 +137,14 @@ function createTerrainLayer(kind, options) {
 const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el('span', {}, text), iconSize: [24, 24] });
 
 const link = (href, text) => safeUrl(href) && el('a', { href: safeUrl(href), target: '_blank', rel: 'noopener' }, text);
-const popup = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
+const plain = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
+
+/** With buttons for getting there. app.js handles them for whichever popup is open. */
+const popup = (...parts) => {
+  const box = plain(...parts);
+  box.append(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', 'data-go': 'directions' }, 'Directions'), el('button', { type: 'button', class: 'btn', 'data-go': 'look' }, 'Point the way')));
+  return box;
+};
 
 const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', event: 'events', street: 'street photos', rescue: 'rescue and health points' };
 const cluster = (kind) => L.markerClusterGroup({
@@ -164,7 +171,7 @@ export function createTrafficLayer() {
     set(notices) {
       group.clearLayers();
       group.addLayers(notices.map((n) => L.marker(n, { icon: badge('!', 'traffic'), title: n.title, alt: n.type })
-        .bindPopup(() => popup(n.type, n.title, n.where, new Date(n.start) > new Date() && `Starts ${formatTime(n.start)}`, n.end && `Until ${formatTime(n.end)}`))));
+        .bindPopup(() => plain(n.type, n.title, n.where, new Date(n.start) > new Date() && `Starts ${formatTime(n.start)}`, n.end && `Until ${formatTime(n.end)}`))));
     },
   };
 }
@@ -240,7 +247,7 @@ export function createRoadLayer(map) {
       group.clearLayers();
       lines.clear();
       for (const road of roads) {
-        const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => popup(road.name, ...road.steps.map((step) => (
+        const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => plain(road.name, ...road.steps.map((step) => (
           `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())}: ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? `, ${step.surface}` : ''}, road ${formatTemp(step.road)}`))));
         lines.set(road.id, line);
         group.addLayer(line);
@@ -285,8 +292,8 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
   };
 }
 
-export const maintenancePopup = (m) => popup(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
-export const shipPopup = (s) => popup(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
+export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
+export const shipPopup = (s) => plain(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
 export const eventPopup = (e) => popup(e.name, `${formatTime(e.start)}${e.end ? ` to ${formatClock(e.end)}` : ''}`, e.place, e.free && 'Free entry', link(e.url, 'More about it'));
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
 export const rescuePopup = (r) => popup(r.name || r.what, r.name && r.name !== r.what && r.what, r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
@@ -305,7 +312,7 @@ export function createLightningLayer(map) {
       for (const s of strokes.slice(0, 5000).reverse()) {
         const color = STROKE_AGES.find(([hours]) => Date.now() - s.time < hours * 3600000)[1];
         group.addLayer(L.circleMarker(s, { renderer, pane: 'lightning', radius: s.cloud ? 3 : 5, color: '#14171d', weight: 1, fillColor: color, fillOpacity: 0.9 })
-          .bindPopup(() => popup('Lightning', formatAgo(s.time), s.cloud ? 'Between clouds' : 'Down to the ground')));
+          .bindPopup(() => plain('Lightning', formatAgo(s.time), s.cloud ? 'Between clouds' : 'Down to the ground')));
       }
     },
   };
@@ -321,7 +328,7 @@ export function trainPopup(train, fetchTrain) {
   fetchTrain(train.id).then((t) => details.replaceChildren(...[
     `${t.type}, ${t.from} to ${t.to}`, Number.isFinite(t.late) && (t.late > 1 ? `${t.late} min late` : 'On time'), t.next && `Next: ${t.next.name} ${formatTime(t.next.time)}`,
   ].filter(Boolean).map((line) => el('div', {}, line))), (error) => details.replaceChildren(`No details: ${error.message}`));
-  return popup(`Train ${train.number}`, `${train.speed} km/h`, details);
+  return plain(`Train ${train.number}`, `${train.speed} km/h`, details);
 }
 
 export function stopPopup(stop, fetchStopDepartures) {
@@ -345,7 +352,7 @@ export function createArticleLayer() {
 
 export const gridLabels = (points) => points.filter((p) => Number.isFinite(p.temp)).map((p) => ({
   lat: p.lat, lon: p.lon, title: 'Modelled temperature', label: `${Math.round(p.temp) + 0}°`, color: tempColor(p.temp),
-  popup: () => popup('Modelled temperature', formatTemp(p.temp), 'Weather model, not a measurement'),
+  popup: () => plain('Modelled temperature', formatTemp(p.temp), 'Weather model, not a measurement'),
 }));
 
 const ARROWS = ['↓', '↙', '←', '↖', '↑', '↗', '→', '↘'];
@@ -354,7 +361,7 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
   const arrow = Number.isFinite(p.from) ? ARROWS[Math.round(p.from / 45) % 8] : '';
   return {
     lat: p.lat, lon: p.lon, title: 'Modelled wind', label: `${Math.round(p.wind)} ${arrow}`, color: p.gust >= 21 || p.wind >= 14 ? '#f87171' : p.wind >= 8 ? '#fbbf24' : '#a5d8ff',
-    popup: () => popup('Modelled wind', formatWind(p.wind), Number.isFinite(p.gust) && `Gusts ${formatWind(p.gust)}`, 'Weather model, not a measurement'),
+    popup: () => plain('Modelled wind', formatWind(p.wind), Number.isFinite(p.gust) && `Gusts ${formatWind(p.gust)}`, 'Weather model, not a measurement'),
   };
 });
 
@@ -701,5 +708,21 @@ export function createMeasureLayer(map) {
       });
       if (blocked) handles.addLayer(L.circleMarker(blocked, { radius: 8, color: '#fff', weight: 2, fillColor: '#d92626', fillOpacity: 1, interactive: false }));
     },
+  };
+}
+
+/** A planned trip: solid where you ride, dashed on foot. */
+export function createTripLayer(map) {
+  const group = L.featureGroup().addTo(map);
+  return {
+    set(trip, to) {
+      group.clearLayers();
+      if (to) group.addLayer(L.marker(to, { icon: badge('To', 'trip'), title: to.name, alt: `Destination: ${to.name}`, zIndexOffset: 2600 }));
+      for (const leg of trip?.legs || []) {
+        const dash = leg.ride || trip.mode !== 'transit' ? null : '2 9';
+        for (const [weight, color] of [[9, '#fff'], [5, '#1f6feb']]) group.addLayer(L.polyline(leg.points, { color, weight, dashArray: dash, interactive: false }));
+      }
+    },
+    fit: () => group.getLayers().length && map.fitBounds(group.getBounds(), { padding: [40, 40], maxZoom: 16 }),
   };
 }
