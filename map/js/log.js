@@ -13,9 +13,10 @@ const text = (value, max = MAX_TEXT) => (typeof value === 'string' ? value.trim(
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 /** A note the way it is kept, or null when it is not one. Also used for notes from files. */
+/** `fixes`: on how many visits its place was measured, when it was. */
 export function cleanNote(raw) {
   if (!raw || !isId(raw.id) || !validPoint(raw.lat, raw.lon) || !Number.isFinite(raw.at)) return null;
-  return { id: raw.id, lat: raw.lat, lon: raw.lon, kind: Object.hasOwn(NOTE_KINDS, raw.kind) ? raw.kind : 'note', text: text(raw.text), at: raw.at };
+  return { id: raw.id, lat: raw.lat, lon: raw.lon, kind: Object.hasOwn(NOTE_KINDS, raw.kind) ? raw.kind : 'note', text: text(raw.text), at: raw.at, ...(Number.isInteger(raw.fixes) && raw.fixes > 0 && raw.fixes < 1000 && { fixes: raw.fixes }) };
 }
 
 /** Copies only what is known and well-formed; anything else from another browser is dropped. */

@@ -40,7 +40,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['directions', 'Directions'], ['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['tripplan', 'Trip plan to leave behind'], ['summary', 'Trip summary'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  plan: [['directions', 'Directions'], ['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['tripplan', 'Send the trip'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -600,7 +600,7 @@ export function createPanel(app) {
       pending('places'),
       found.length
         ? shortList('along', found, (item) => row(linkButton(item.name || item.label, item.open),
-          `at ${formatDistance(item.at)}${item.name ? `, ${item.label}` : ''}, ${formatDistance(item.distance)} off the route`), { limit: 8 })
+          `at ${formatDistance(item.at)}${item.name ? `, ${item.label}` : ''}, ${formatDistance(item.distance)} off the route`), { limit: 5 })
         : hint(`Nothing within ${ROUTE_REACH} m of the route.`));
   }
 
@@ -640,7 +640,10 @@ export function createPanel(app) {
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const ways = createDirectionsPanel({ app, bodies, button, hint });
-  const tripPlan = createTripPlan(app, bodies, { hint, button }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
+  // The summary is a part of “Send the trip”.
+  const companions = el('div');
+  bodies.summary = (label, ...content) => companions.replaceChildren(...content);
+  const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
   /** Which sections show which source. */
   const uses = {

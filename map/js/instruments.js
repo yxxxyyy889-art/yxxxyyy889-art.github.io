@@ -2,13 +2,16 @@
 import { blend, headingOf, heightFrom, pitchOf, tiltOf, turnTo, watchMotion } from './heading.js';
 import { howToTurn } from './look.js';
 import { declination } from './magnetism.js';
-import { bearing } from './measure.js';
+import { averagePlace, bearing } from './measure.js';
 import { watchPosition } from './position.js';
 import { coordinates } from './report.js';
 import { degreesMinutes } from './safety.js';
 import { sunPlace } from './sun.js';
 import { direction, distance, el, formatClock, formatDistance, inFinland, store } from './util.js';
 
+const ENOUGH = 5; // readings for an average
+const nameOfNote = (note) => (note.text || 'the note').slice(0, 40);
+const TOO_FAR = 100; // metres: then somebody stands at another place
 const TABS = { compass: 'Compass', position: 'Position', slope: 'Slope', height: 'Height', signal: 'Light and signals' };
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const DOT = 300; // ms; slow enough to be safe for people whom flashing lights can harm
@@ -27,7 +30,7 @@ const nameOf = (angle) => POINTS[Math.round(angle / 45) % 8];
 /** Steepness in words. Slab avalanches start on slopes of 30 to 45 degrees. */
 export const slopeWords = (steep) => (steep < 3 ? 'Level' : steep < 10 ? 'Gentle' : steep < 20 ? 'Moderate' : steep < 30 ? 'Steep' : steep <= 45 ? 'Very steep. With snow, avalanches start on slopes like this' : 'Extremely steep');
 
-/** hooks: area() -> {center, name}, position(), targets() -> [{id, name, lat, lon}], heights(points), copy(text), note(point), look(target, place), emergency() */
+/** hooks: area() -> {center, name}, position(), targets() -> [{id, name, lat, lon}], heights(points), copy(text), note(point with fixes), addFix(note, place), look(target, place), emergency() */
 export function createInstruments(hooks) {
   let [view, north, refused, place, ground, asked] = [null, false, false, null, null, null];
   let [endMotion, endPlace, stream, steps, sound] = [null, null, null, null, null];
@@ -51,8 +54,18 @@ export function createInstruments(hooks) {
   const about = el('p', { class: 'hint' });
   // --- Position
   const facts = el('dl', { class: 'facts-list' });
-  const placeButtons = el('div', { class: 'actions' }, button('Copy', () => hooks.copy(`${coordinates(place || hooks.area().center)}`), { class: 'btn main' }), button('Make a note here', () => { const point = place; dialog.close(); hooks.note(point); }));
   const placeState = el('p', { class: 'hint' });
+  let readings = null; // while the position is averaged, and until the window closes
+  let averaging = false;
+  let moved = false;
+  let again = null; // the note that is measured once more
+  const averageState = el('p', { class: 'way', role: 'status' });
+  const averageButton = button('Average my position', () => { if (!averaging) readings = []; averaging = !averaging; moved = false; draw(); });
+  const moveNote = button('', () => { const [note, spot] = [again, average()]; dialog.close(); hooks.addFix(note, spot); }, { class: 'btn main' });
+  const average = () => (readings?.length >= ENOUGH ? averagePlace(readings) : null);
+  /** The average when there is one. */
+  const best = () => average() || place;
+  const placeButtons = el('div', { class: 'actions' }, button('Copy', () => hooks.copy(`${coordinates(best() || hooks.area().center)}`), { class: 'btn main' }), button('Make a note here', () => { const [point, fixes] = [best(), average() ? 1 : 0]; dialog.close(); hooks.note({ lat: point.lat, lon: point.lon, fixes }); }), averageButton, moveNote);
   // --- Slope
   const bubble = svg('circle', { r: 11, class: 'bubble' });
   const level = svg('svg', { viewBox: '-100 -100 200 200', class: 'dial level-dial', role: 'img', 'aria-label': 'Bubble level' }, svg('circle', { r: 94, class: 'rim' }), svg('circle', { r: 45, class: 'tick' }), svg('circle', { r: 14, class: 'tick big' }), svg('path', { d: 'M-94 0H94M0 -94V94', class: 'tick' }), bubble);
@@ -74,7 +87,7 @@ export function createInstruments(hooks) {
 
   const panes = {
     compass: [dial, degrees, el('label', { class: 'inline-choice' }, 'Point to ', goal), way, about, el('div', { class: 'actions' }, button('Look around with the camera', () => { const [to, from] = [aim(), place]; dialog.close(); hooks.look(to, from); }))],
-    position: [facts, placeButtons, placeState],
+    position: [facts, averageState, placeButtons, placeState],
     slope: [level, steepness, sides, el('div', { class: 'actions' }, zeroButton), el('p', { class: 'hint' }, 'Lay the phone on the slope, or on a ski or a pole that lies on it. One spot says little about the rest: the layer “Steepness” shows the whole hillside.')],
     height: [el('div', { class: 'sight' }, video, el('i')), angle, el('div', { class: 'actions' }, ...markButtons, button('Clear', () => { marks = {}; draw(); })), result,
       el('div', { class: 'sizes' }, el('label', {}, 'Distance, m ', away), el('label', {}, 'Your eyes, m ', eyes)),
@@ -93,7 +106,7 @@ export function createInstruments(hooks) {
   dialog.addEventListener('close', () => {
     endMotion?.();
     endPlace?.();
-    [endMotion, endPlace, view, place] = [null, null, null, null];
+    [endMotion, endPlace, view, place, readings, averaging, moved, again] = [null, null, null, null, null, false, false, null];
     silence();
     endCamera();
   });
@@ -200,7 +213,9 @@ export function createInstruments(hooks) {
     } else if (tab === 'position') {
       if (calm) return;
       const { more = {} } = place || {};
+      const middle = average();
       const rows = !place ? [] : [
+        middle && ['Average', coordinates(middle)],
         ['Degrees and minutes', degreesMinutes(place)], ['Coordinates', coordinates(place)], ['Accuracy', `within ${place.accuracy} m, two times out of three`],
         Number.isFinite(more.altitude) && ['Height by GPS', `${Math.round(more.altitude)} m${more.altitudeAccuracy ? `, within ${Math.round(more.altitudeAccuracy)} m` : ''}${inFinland(place) ? ' (many phones show 15 to 20 m too much in Finland)' : ''}`],
         Number.isFinite(ground) && ['Height of the ground', `${Math.round(ground)} m above the sea, from the terrain model`],
@@ -212,7 +227,15 @@ export function createInstruments(hooks) {
       ].filter(Boolean);
       facts.replaceChildren(...rows.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]));
       placeButtons.hidden = !place;
-      say(placeState, place ? 'Under open sky it becomes more exact in a minute.' : refusedPlace || 'Finding out where you are…');
+      say(averageButton, averaging ? 'Stop averaging' : readings ? 'Average again' : 'Average my position');
+      if (averaging && middle && distance(middle, place) > Math.max(30, 3 * place.accuracy)) [averaging, moved] = [false, true];
+      if (!readings) say(averageState, again && place ? `Stand at “${nameOfNote(again)}” and average your position.` : '');
+      else say(averageState, middle ? `${moved ? 'You have moved, so averaging stopped. ' : averaging ? 'Stay still. ' : ''}${middle.count} readings, two out of three within ${Math.max(1, Math.round(middle.spread))} m of the average.` : averaging ? `Stay still. ${readings.length} of ${ENOUGH} readings…` : 'Too few readings for an average.');
+      const off = again && middle ? distance(again, middle) : 0;
+      moveNote.hidden = !again || !middle;
+      moveNote.disabled = off > TOO_FAR;
+      say(moveNote, off > TOO_FAR ? `The note is ${formatDistance(off)} away` : `Add this visit to “${again ? nameOfNote(again) : ''}”`);
+      say(placeState, !place ? refusedPlace || 'Finding out where you are…' : readings ? 'Satellite errors change slowly, so a few minutes help only a little. For an exact spot, make a note here, come back after an hour or two and choose “Measure again” on the note.' : 'Under open sky it becomes more exact in a minute.');
     } else if (tab === 'slope') {
       const tilt = view && tiltOf(view);
       const lean = tilt && { along: tilt.along - (zero?.along || 0), across: tilt.across - (zero?.across || 0) };
@@ -245,8 +268,9 @@ export function createInstruments(hooks) {
   return {
     get open() { return dialog.open; },
     /** Must be called right after a tap, for the sensors. */
-    start(key = 'compass') {
+    start(key = 'compass', note = null) {
       if (dialog.open) return;
+      again = note;
       [north, refused, refusedPlace, shownAt] = [false, false, '', 0];
       endMotion = watchMotion((seen, knows) => { north = knows; view = blend(view, seen, 0.2); schedule(); }, () => { refused = true; schedule(); });
       place = hooks.position();
@@ -254,6 +278,7 @@ export function createInstruments(hooks) {
       openTab(key);
       endPlace = watchPosition({
         place(now) {
+          if (averaging && now.time !== place?.time) readings.push(now);
           place = now;
           if (!asked || distance(asked, now) > 50) { asked = now; ground = null; hooks.heights([now]).then(([height]) => { ground = height; schedule(); }, () => { asked = null; }); }
           schedule();

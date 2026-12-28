@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { areaInside, bearing, crossesItself, formatArea, sightLine } from '../js/measure.js';
+import { addFix, areaInside, averagePlace, bearing, crossesItself, formatArea, sightLine } from '../js/measure.js';
 import { metresPerPixel, paintShade, paintSteepness, planTiles } from '../js/terrain.js';
 
 const near = (value, expected, slack) => assert.ok(Math.abs(value - expected) <= slack, `${value} is not ${expected}`);
@@ -61,4 +61,27 @@ test('shading and steepness follow the ground', () => {
 test('the backup height source stays at its reliable zoom in the north', () => {
   assert.equal(planTiles([{ lat: 60.29, lon: 24.56 }]).z, 10);
   assert.equal(planTiles([{ lat: 52, lon: 13 }]).z, 13);
+});
+
+test('an average leans on exact readings, leaves out strays and tells the spread', () => {
+  const at = (north, east, accuracy = 5) => ({ lat: 60 + north / 111195, lon: 24 + east / 55597, accuracy });
+  const ring = Array.from({ length: 30 }, (_, i) => at(3 * Math.cos(i), 3 * Math.sin(i)));
+  const plain = averagePlace(ring);
+  near((plain.lat - 60) * 111195, 0, 0.3);
+  near(plain.spread, 3, 0.3);
+  const stray = averagePlace([...ring, at(200, 0, 60)]);
+  assert.equal(stray.count, 30);
+  near((stray.lat - 60) * 111195, 0, 0.3);
+  near((averagePlace([at(0, 0, 5), at(4, 0, 50)]).lat - 60) * 111195, 0.04, 0.02);
+  assert.equal(averagePlace([]), null);
+  const once = averagePlace([at(1, 1)]);
+  assert.deepEqual([once.count, Math.round(once.spread)], [1, 0]);
+});
+
+test('every visit to a note counts the same', () => {
+  const note = { lat: 60, lon: 24, fixes: 2 };
+  const next = addFix(note, { lat: 60.0003, lon: 24.0006 });
+  near(next.lat, 60.0001, 1e-9);
+  near(next.lon, 24.0002, 1e-9);
+  assert.equal(next.fixes, 3);
 });

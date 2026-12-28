@@ -21,7 +21,7 @@ import { clearStoredMaps, startOffline } from './offline.js';
 import { LAYOUT, NEED_ROUTE, createPanel } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
-import { createMeasure } from './measure.js';
+import { addFix, createMeasure } from './measure.js';
 import { createPinKeys } from './pins.js';
 import { createCompare, unlikeDate } from './compare.js';
 import { MAX_ROUTE, ROUTE_REACH, deletePack, boxOf, lineOf, openPack, packAt, packs, savePack, saveTrail, savedWays } from './packs.js';
@@ -811,7 +811,7 @@ function editNote(note) {
   const save = (event) => {
     event.preventDefault();
     box.remove();
-    putNote({ id: note.id, lat: note.lat, lon: note.lon, kind: kind.value, text: text.value }, inTeam && share.checked, note.shared);
+    putNote({ id: note.id, lat: note.lat, lon: note.lon, kind: kind.value, text: text.value, fixes: note.fixes }, inTeam && share.checked, note.shared);
   };
   box.setContent(el('form', { class: 'note-form', onsubmit: save }, kind, text, inTeam && el('label', { class: 'check' }, share, 'Share with the team'),
     el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'btn' }, 'Save'), act('Cancel', () => box.remove()))));
@@ -849,6 +849,7 @@ function noteActions(note) {
   }
   return [
     act('Edit', () => editNote(note)),
+    note.fixes && !note.fromLink && act('Measure again', () => { map.closePopup(); instruments.start('position', note); }),
     note.shared && act('Keep a copy', () => { map.closePopup(); putNote({ ...note, id: null }, false); flash('Copied to your own notes.'); }),
     act('Delete', () => { if (confirm(note.shared ? 'Delete this note for the whole team?' : 'Delete this note?')) { map.closePopup(); dropNote(note); } }),
   ].filter(Boolean);
@@ -1367,7 +1368,12 @@ const instruments = createInstruments({
   async copy(text) {
     try { await navigator.clipboard.writeText(text); flash('Copied.'); } catch { prompt('Copy this', text); }
   },
-  note({ lat, lon }) { showMapOnPhone(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon }); },
+  note({ lat, lon, fixes }) { showMapOnPhone(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon, fixes }); },
+  addFix(note, place) {
+    const next = { ...note, ...addFix(note, place) };
+    putNote(next, note.shared, note.shared);
+    flash(`The note moved ${formatDistance(distance(note, next))}. Its place is now the average of ${next.fixes} visits.`);
+  },
   look: (target, from) => app.look(target && { ...target, kind: 'place' }, from),
   emergency: () => app.openEmergency(),
 });

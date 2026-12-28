@@ -119,3 +119,30 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
   }
   return { set, active: () => active, add: (point) => update([...points, point]) };
 }
+
+/**
+ * Where a device that stays still really is: readings {lat, lon, accuracy} weighed by how exact they are, without
+ * the ones far off. Returns {lat, lon, count, spread}: two out of three readings lie within `spread` metres.
+ */
+export function averagePlace(readings) {
+  const mean = (list) => {
+    const weights = list.map(({ accuracy }) => 1 / Math.max(3, accuracy || 0) ** 2);
+    const total = weights.reduce((a, b) => a + b, 0);
+    const of = (key) => list.reduce((sum, reading, i) => sum + reading[key] * weights[i], 0) / total;
+    return { lat: of('lat'), lon: of('lon') };
+  };
+  const away = (from, list) => list.map((reading) => distance(from, reading)).sort((a, b) => a - b);
+  if (!readings.length) return null;
+  const first = mean(readings);
+  const usual = away(first, readings)[Math.floor(readings.length / 2)];
+  const good = readings.filter((reading) => distance(first, reading) <= Math.max(5, 3 * usual));
+  const place = mean(good.length ? good : readings);
+  const far = away(place, good.length ? good : readings);
+  return { ...place, count: far.length, spread: far[Math.min(far.length - 1, Math.floor(far.length * 0.68))] };
+}
+/** A note measured on `fixes` visits, with one more visit added. */
+export const addFix = (note, place) => {
+  const fixes = note.fixes || 1;
+  const of = (key) => (note[key] * fixes + place[key]) / (fixes + 1);
+  return { lat: of('lat'), lon: of('lon'), fixes: fixes + 1 };
+};

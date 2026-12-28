@@ -613,6 +613,10 @@ body:not(.has-trip, .following) .go-stop { display: none; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
 .field select { min-width: 0; width: 100%; }
 .field input[type="datetime-local"] { color-scheme: dark; }
+.more-plan { border-top: 1px solid var(--border-inner); }
+.more-plan > summary { padding: 9px 0; cursor: pointer; }
+.more-plan > summary:hover { color: var(--link); }
+.more-plan[open] { padding-bottom: 6px; }
 .plan-card { margin-bottom: 10px; padding: 10px 12px; background: rgba(255, 255, 255, 0.018); border: 1px solid var(--border); border-left: 4px solid var(--link); }
 .plan-card.plan-late { border-left-color: #facc15; }
 .plan-card.plan-call { border-left-color: #e05a50; }

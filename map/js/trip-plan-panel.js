@@ -1,4 +1,4 @@
-// The Plan tab's "Trip plan to leave behind": writing one, being on the way, and one that came in a link.
+// The Plan tab's "Send the trip": a summary for those coming along, and the trip plan for somebody at home: writing one, being on the way, and one that came in a link.
 import { routeLength } from './route.js';
 import { LANGUAGES, MAX_PLAN_TEXT, WAITS, calendarFile, callTime, cleanPlan, guessBack, homeText, linkText, planState, planText, planTime } from './trip-plan.js';
 import { distance, el, formatDistance, inFinland, store } from './util.js';
@@ -10,7 +10,7 @@ const FIELD = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).to
 const passed = (ms) => { const minutes = Math.round((Date.now() - ms) / 60000); return minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 6) / 10} h`; };
 
 /** actions: {link(plan) -> address, download(name, type, text), flash, tripHours() -> hours or 0} */
-export function createTripPlan(app, bodies, { hint, button }, { link, download, flash, tripHours }) {
+export function createTripPlan(app, bodies, { hint, button, companions }, { link, download, flash, tripHours }) {
   const kept = store.get('tripPlan', null) || {};
   let own = kept.sent ? cleanPlan(kept) : null; // the plan that somebody has
   let lang = Object.hasOwn(LANGUAGES, kept.lang) ? kept.lang : 'en';
@@ -56,7 +56,9 @@ export function createTripPlan(app, bodies, { hint, button }, { link, download, 
     hint('The message ends with a link that opens the route and these instructions. The link holds everything written here, so send it only to people you trust.'),
     el('div', { class: 'actions' }, send, copy, cancel));
 
-  const aside = el('details', { class: 'more-plan' }, el('summary', {}, 'Make a plan of your own'));
+  const aside = el('details', { class: 'more-plan' }, el('summary', {}, 'To somebody at home: a trip plan'), form);
+  const along = el('details', { class: 'more-plan' }, el('summary', {}, 'To those coming along: a summary, or a report to print'), companions);
+  let cards = false;
 
   /** Times that the user has not chosen follow the route. */
   function suggest() {
@@ -109,7 +111,7 @@ export function createTripPlan(app, bodies, { hint, button }, { link, download, 
     if (!plan || !await pass(`${planText(plan, trip(), lang)}\n\n${linkText(lang)}:\n${link(plan)}`, share)) return;
     own = plan;
     toldState = planState(own);
-    changing = false;
+    changing = aside.open = false;
     keep();
     render();
     app.planChanged();
@@ -173,11 +175,13 @@ export function createTripPlan(app, bodies, { hint, button }, { link, download, 
       cancel.hidden = !changing;
       preview();
     }
-    if (theirs && !changing) aside.append(form);
+    if (changing) aside.open = true;
+    aside.hidden = !editing;
     // The fields stay in the page, so that typing in them is not cut short.
-    const shown = [theirs && fromLink(), own && !changing && mine(), editing && (theirs && !changing ? aside : form)].filter(Boolean);
-    if (shown.length === 1 && shown[0] === form && form.parentNode === bodies.tripplan.body && form.parentNode.children.length === 1) return;
-    bodies.tripplan(own ? `back by ${planTime(own.back)}` : theirs ? 'from a link' : '', ...shown);
+    const now = [theirs && fromLink(), own && !changing && mine()].filter(Boolean);
+    if (!now.length && !cards && aside.isConnected) return;
+    cards = now.length > 0;
+    bodies.tripplan(own ? `back by ${planTime(own.back)}` : theirs ? 'from a link' : '', ...now, aside, along);
   }
 
   /** Now and then: tells when a time has passed while the page is open. */
