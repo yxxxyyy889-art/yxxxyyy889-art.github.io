@@ -1,4 +1,5 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
+import { PATH_AGES, hasPaths, sumPaths } from './upkeep.js';
 import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
@@ -84,12 +85,30 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         : hint('No road forecasts in this area. These cover main roads in Finland only.'));
   }
 
+  /** The walkways and cycleways of Oulu. Nothing elsewhere. */
+  function pathWork() {
+    if (!hasPaths(app.center)) return {};
+    const title = el('h3', {}, 'Walkways and cycleways');
+    const wait = pending('paths');
+    const rest = el('h3', {}, 'Machines at work');
+    if (wait) return { body: [title, wait, rest] };
+    const paths = app.sources.paths.data;
+    if (!paths.length) return {};
+    const { km, share, latest } = sumPaths(paths);
+    return { text: latest ? `paths ${formatTime(latest)}` : '', body: [title,
+      el('p', {}, `${share} % of ${km < 10 ? km.toFixed(1) : Math.round(km)} km maintained in the last 24 h${latest ? `, latest ${formatTime(latest)}` : ''}.`),
+      el('div', { class: 'legend' }, PATH_AGES.flatMap(([, color, words]) => [el('i', { style: `background:${color}` }), words])),
+      el('div', { class: 'actions' }, onMap('paths')),
+      hint('The main paths in the Oulu region. The service does not say whether it was ploughing, gritting or something else. From ', outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), ' (CC BY 4.0).'), rest] };
+  }
+
   function maintenance() {
     const wait = pending('maintenance');
-    if (wait) return bodies.maintenance('', wait);
+    if (wait) return bodies.maintenance('', wait, pathWork().body);
     const inside = near(app.sources.maintenance.data).sort((a, b) => new Date(b.time) - new Date(a.time));
-    return bodies.maintenance(calm(inside.length ? `${inside.length} in the last hour` : nothing()),
-      inside.length ? list('maintenance', inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.showHere('maintenance', m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
+    const { text, body } = pathWork();
+    return bodies.maintenance(calm(text || (inside.length ? `${inside.length} in the last hour` : nothing())),
+      body, inside.length ? list('maintenance', inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.showHere('maintenance', m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
         : hint('No ploughs, gritters or other machines reported here in the last hour. This covers state roads and some towns in Finland.'));
   }
 
@@ -318,6 +337,6 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   return {
     renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, sports, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], sports: ['sports', 'glance'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], sports: ['sports', 'glance'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

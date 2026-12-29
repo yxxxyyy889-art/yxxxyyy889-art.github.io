@@ -43,6 +43,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | The way home and the last ride tonight | `js/home.js`: the planner is asked for trips that are there by 4 o'clock, and the one that leaves last is shown. The reminder is a calendar file, so it does not need the page. Home is kept in this browser and in the backup file, never in shared links | As departures |
 | Parking at the end of a drive | OpenStreetMap (`js/parking.js`; Postpass, then Overpass at Private.coffee), with walking times from Transitous. Asked for when wanted, within 3 km, private parking left out. How full it is cannot be read: Fintraffic's park-and-ride service (`parking.fintraffic.fi`) refuses other web pages, so it would need a scheduled job | World |
 | Ski tracks, ice rinks, sledding hills and water temperature | Service map of the cities (`js/sports.js`, CC BY 4.0). A good state older than 14 days counts as not known. Track conditions elsewhere belong to the municipalities, some of which have asked other sites to take them down, so there is only a link | Helsinki, Espoo, Vantaa, Kauniainen, Kirkkonummi |
+| When walkways and cycleways were last maintained | Oulunliikenne (`js/upkeep.js`, CC BY 4.0). The times are live, the shapes are saved in `data/oulu-paths.json`, because the service fails when asked for both after snowfall. What was done comes as numbers without an explanation, so only the time is shown | Oulu region |
 | Shared bikes and scooters | Transitous (`js/rentals.js`), from the operators' open feeds; within 3 km of the centre. Scooter "stations" are places to park whose counts do not match what stands there, so they are left out | World, in Finland Dott's scooters for now and city bikes in season |
 | Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
@@ -96,6 +97,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Route maths and GPX: `js/route.js`
 - What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
+- Add new walkways and cycleways of Oulu: `node map/tools/update-paths.mjs` (once a winter is enough)
 - "On this drive" (`js/drive.js`, `js/drive-panel.js`): for a drive in Finland, Fintraffic's notices, roadworks, road condition forecast, traffic counters and cameras along the way, each for the time one gets there. A notice counts when the way runs along it (`shared()`), not when it only crosses. How far beside the way it lies tells which carriageway it is on, so works for the other direction are left out. A source that fails is named, and then nothing is said about there being no roadworks.
 - While a drive lasts, `recheckDrive()` in `js/app.js` checks it again every five minutes, from where one is if the trip was planned from there. A closed road or an accident ahead becomes an alert (`driveAlerts()`, level Moderate), which watch mode rings for. What a check could not read stays from the last one, and the page says that it is older.
 - Electricity (`js/power.js`): prices from [spot-hinta.fi](https://api.spot-hinta.fi/swagger/ui), which allows one request a minute, so an answer is kept for half an hour. Power cuts are only linked to: Sähkökatkokartta has no published service. Fingrid's shortage status (data set 336) needs a personal key and cannot be read by a web page, so it would need a scheduled job.
@@ -165,6 +167,7 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 | Weather warnings (Europe) | `feeds.meteoalarm.org` | 30 min | Same idea, by country |
 | Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
 | Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |
+| Shapes of Oulu's maintained paths | Oulunliikenne | Once a winter | `tools/update-paths.mjs` does this by hand now |
 | Aircraft positions | adsb.fi (works, no CORS), airplanes.live (key) | - | Too live for saved files: would need a small server |
 | Finnish photo and museum archives | Finna | - | Refused automated requests when tried |
 

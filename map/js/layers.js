@@ -1,4 +1,5 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
+import { pathAge } from './upkeep.js';
 import { sportWords } from './sports.js';
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
@@ -291,6 +292,24 @@ export function createRoadLayer(map) {
       if (!line) return;
       map.fitBounds(line.getBounds(), { padding: [30, 30] });
       line.openPopup();
+    },
+  };
+}
+
+/** Walkways and cycleways, darker the later somebody worked on them. */
+export function createPathLayer() {
+  const group = L.featureGroup([], { attribution: '<a href="https://www.oulunliikenne.fi/">Oulunliikenne</a> (CC BY 4.0)' });
+  return {
+    layer: group,
+    set(paths) {
+      group.clearLayers();
+      // All the edges first, or they would cut the lines of the neighbours. The latest last, on top.
+      for (const path of paths) group.addLayer(L.polyline(path.line, { color: '#fff', weight: 7, interactive: false }));
+      for (const path of [...paths].sort((a, b) => (a.time || 0) - (b.time || 0))) {
+        const color = pathAge(path)[1];
+        group.addLayer(L.polyline(path.line, { color, weight: 4, opacity: 1, dashArray: path.time ? null : '3 7' })
+          .bindPopup(() => plain('Walkway or cycleway', path.time ? `Last maintained ${formatTime(path.time)}` : 'No maintenance reported in 3 days', path.time && 'The service does not say whether it was ploughing, gritting or something else.')));
+      }
     },
   };
 }

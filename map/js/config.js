@@ -91,6 +91,7 @@ export const DATA_OVERLAYS = {
   flow: { label: 'Traffic speed (Finland)', group: 'Live' },
   roadcond: { label: 'Road conditions (Finland)', group: 'Live' },
   maintenance: { label: 'Ploughs and maintenance (Finland)', group: 'Live' },
+  paths: { label: 'Maintained walkways and cycleways (Oulu)', group: 'Live' },
   stops: { label: 'Public transport stops', group: 'Live' },
   rentals: { label: 'Shared bikes and scooters', group: 'Live' },
   sports: { label: 'Ski tracks, rinks and water (Helsinki region)', group: 'Live' },
@@ -228,7 +229,7 @@ export const FEATURE_WORDS = {
   power: 'sahkokatko sahko sahkon hinta porssisahko outage blackout price spot fingrid',
   lightning: 'ukkonen salama thunder storm', radiation: 'sateily stuk nuclear', quakes: 'maanjaristys seismic',
   cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion', roadcond: 'ajokeli keli slippery liukas ice',
-  maintenance: 'aura aurauskalusto snowplough gritting', transit: 'junat laivat', charging: 'sahkoauto lataus latausasema latauspiste laturi ev charger charging station electric car tesla ionity plugit recharge', rentals: 'kaupunkipyora kaupunkipyorat sahkopotkulauta potkulauta skuutti city bike escooter dott voi lime bolt', departures: 'bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
+  maintenance: 'aura aurauskalusto snowplough gritting pyoratie pyoratiet kevyen liikenteen vayla hiekoitus auraus cycleway winter maintenance', transit: 'junat laivat', charging: 'sahkoauto lataus latausasema latauspiste laturi ev charger charging station electric car tesla ionity plugit recharge', rentals: 'kaupunkipyora kaupunkipyorat sahkopotkulauta potkulauta skuutti city bike escooter dott voi lime bolt', departures: 'bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
   roadsnow: 'liikenne nyt tie tiet suljettu ajokeli keli roads closed traffic driving', now: 'saa nyt sade alkaa loppuu milloin sataa rain soon nowcast feels like tuntuu kuin weather today tanaan', sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',
   lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',
   nearby: 'lahin lahimmat nearest closest', places: 'paikat laavu kota shelter fire beach swim uimaranta parking filter suodata open now auki free ilmainen maksuton wheelchair accessible esteeton pyoratuoli', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
@@ -249,7 +250,7 @@ export const PLACE_WORDS = {
 
 /** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */
 export const SHORTCUTS = {
-  general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds'], swimming: ['weather/sea', 'weather/lakes', 'places/sports'], skiing: ['places/sports', 'layer/slopes', 'layer/trails'],
+  general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds', 'roads/maintenance'], swimming: ['weather/sea', 'weather/lakes', 'places/sports'], skiing: ['places/sports', 'layer/slopes', 'layer/trails'],
   photography: ['weather/sun', 'news/images'], drone: ['drone/drone', 'drone/space'], aurora: ['drone/space', 'layer/clouds'],
   all: ['weather/now', 'layer/radar', 'plan/directions', 'roads/departures', 'safety/rescue', 'roads/cameras'],
 };

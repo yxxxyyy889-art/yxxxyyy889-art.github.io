@@ -1,4 +1,5 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
+import { hasPaths, sumPaths } from './upkeep.js';
 import { hasSports } from './sports.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
@@ -232,6 +233,11 @@ export function createPanel(app) {
       if (!found.length) return kind === 'ski' ? 'No open track reported near here' : null;
       return `${kind === 'ski' ? `${plural(found.length, 'track')} open, nearest` : `${found[0].water.text} at`} ${found[0].name}, ${formatDistance(found[0].distance)} away`;
     };
+    const pathText = (paths) => {
+      if (!paths?.length) return null;
+      const { share, latest } = sumPaths(paths);
+      return latest ? `${share} % maintained in 24 h, latest ${formatTime(latest)}` : 'No maintenance reported in 3 days';
+    };
     const kpText = (steps) => {
       const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
       const needed = kpNeeded(app.center);
@@ -266,6 +272,7 @@ export function createPanel(app) {
         line('Alerts', el('span', {}, ...alertText()), 'safety', 'hazards'),
         from(forecast, 'Now', weatherText, 'weather', 'now'),
         from(forecast, label, goodText, 'weather', 'outlook'),
+        app.activity === 'cycling' && hasPaths(app.center) && from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance'),
         ['skiing', 'swimming'].includes(app.activity) && hasSports(app.center) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : 'Water', trackText, 'places', 'sports'),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
