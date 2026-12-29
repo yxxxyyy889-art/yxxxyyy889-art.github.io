@@ -700,6 +700,12 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .alert summary::after { content: '+'; margin-left: auto; color: var(--text-muted); font-size: 15px; line-height: 1; }
 .alert[open] summary::after { content: '–'; }
 .alert-main { display: grid; gap: 2px; min-width: 0; }
+.alert-fold > summary { display: flex; align-items: center; gap: 10px; list-style: none; }
+.alert-fold > summary::-webkit-details-marker { display: none; }
+.alert-fold > summary::before { content: ''; flex: none; width: 5px; height: 5px; border: solid var(--text-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+.alert-fold[open] > summary::before { transform: rotate(45deg); }
+.alert-fold > summary > span:first-child { flex: 1; min-width: 0; }
+.alert-group + .alert-fold { margin-top: 8px; }
 .alert-more { padding: 0 10px 8px; border-top: 1px solid var(--border-inner); }
 .alert-more p { margin: 7px 0 0; }
 .alert-more .advice { font-weight: 700; }

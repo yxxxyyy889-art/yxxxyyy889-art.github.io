@@ -11,6 +11,8 @@ import { listenButton } from './radio.js';
 import { TOPICS, securityLinks } from './security.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store, finePrint } from './util.js';
 
+const SEVERE = 3; // of LEVELS
+const SORTABLE = 4; // alerts from which on an order is worth choosing
 const NEAR_RADIATION = 100000;
 const FRESH_QUAKE = 7 * 86400000;
 
@@ -22,6 +24,21 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       inFinland(app.center) ? el('details', { class: 'fold-out' }, el('summary', {}, 'Other numbers: medical help 116 117, poisons, sea, roads'), numberList(app.center).slice(1)) : numberList(app.center));
   }
 
+  const openGroups = new Set(); // folded groups that somebody opened, until the page is closed
+  /** A group of alerts on one line that says what is in it. It opens with a tap, or when one of its alerts was asked for from elsewhere. */
+  function foldedAlerts(key, title, list, card) {
+    const kinds = [...new Set(list.map((a) => a.title.toLowerCase()))];
+    const details = el('details', { class: 'fold-out alert-fold', 'data-id': `group-${key}`, open: openGroups.has(key) || list.some((a) => app.openAlerts.has(a.id)) },
+      el('summary', {}, el('span', {}, el('b', {}, `${title} (${list.length})`), ' ', el('span', { class: 'dim' }, `${kinds.slice(0, 3).join(', ')}${kinds.length > 3 ? ' and more' : ''}`)), badge(list[0].level)),
+      ...shortList('hazards', list, card, { limit: 5, kind: 'alerts', id: `hazards-${key}` }));
+    details.addEventListener('toggle', () => {
+      if (details.open) return openGroups.add(key);
+      openGroups.delete(key);
+      list.forEach((a) => app.openAlerts.delete(a.id));
+    });
+    return details;
+  }
+
   /** Everything that matters now, the most serious first, however it was found out. */
   function hazards() {
     const { ready, alerts, known, head, checked, unread, covered } = app.watching;
@@ -31,34 +48,38 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump });
     const [count, onWay] = [main.filter((a) => a.here).length, main.filter((a) => !a.here && a.onRoute).length];
     // By time it is one list, but by weight what is about you stands apart from the rest.
-    const groups = sortKey() === 'weight' ? groupAlerts(main, inFinland(app.center)) : null;
+    const byWeight = sortKey() === 'weight' || main.length < SORTABLE;
+    const groups = byWeight ? groupAlerts(main, inFinland(app.center)) : null;
     const nothing = ready && groups?.length > 0 && !count && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : 'Nothing serious here.');
-    const parts = groups?.map(({ key, title, list }) => el('div', { class: 'alert-group', 'data-group': key },
+    // What is far away and not severe takes one line.
+    const parts = groups?.map(({ key, title, list }) => (['finland', 'abroad'].includes(key) && list[0].level < SEVERE ? foldedAlerts(key, title, list, card) : el('div', { class: 'alert-group', 'data-group': key },
       el('h3', {}, `${title} (${list.length})`, !['here', 'danger'].includes(key) && [' ', badge(list[0].level)]),
-      shortList('hazards', list, card, { limit: key === 'here' ? 5 : 2, kind: 'alerts', id: `hazards-${key}` })));
-    const focused = document.activeElement?.closest('.alert')?.dataset.id;
+      shortList('hazards', list, card, { limit: key === 'here' ? 5 : 2, kind: 'alerts', id: `hazards-${key}` }))));
+    const focused = document.activeElement?.closest('.alert, .alert-fold')?.dataset.id;
     bodies.hazards(main.length ? `${count} here${onWay ? `, ${onWay} on your way` : ''}, ${main.length - count - onWay} elsewhere` : '',
       unread.length > 0 && el('p', { class: 'error' }, `Not read now: ${unread.join(', ')}. `, button('Try again', () => app.checkAlerts())),
       !ready && source.state !== 'error' && hint('Loading…'),
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Nothing in what could be read.' : 'Nothing serious in what this page reads.'),
       nothing, ...(parts || (main.length ? shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }) : [])),
+      minor.length > 0 && foldedAlerts('minor', 'Good to know', sortAlerts(minor), card),
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
-      main.length > 3 && el('label', { class: 'inline-choice' }, 'Order ', choose),
+      main.length >= SORTABLE && el('label', { class: 'inline-choice' }, 'Order ', choose),
       ready && known && days(),
-      minor.length > 0 && [el('h3', {}, `Good to know (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
       checked && hint(`Official warnings read ${formatTime(checked)}.`),
       checked && !unread.length && finePrint('Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'),
       app.watching.spot?.country && el('p', { class: 'hint' }, app.watching.spot.whole && app.watching.spot.country === 'Germany' ? 'The official warnings are from ' : `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
       !covered && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
-      cannotRead(!app.watching.spot?.country && listenButton(app.player, app.center)));
-    if (focused) [...bodies.hazards.body.querySelectorAll('.alert')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
+      cannotRead(),
+      !app.watching.spot?.country && el('div', { class: 'actions' }, listenButton(app.player, app.center)));
+    if (focused) [...bodies.hazards.body.querySelectorAll('.alert, .alert-fold')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
   }
   /** The next days at a glance, here and in the saved areas. */
   function days() {
     const { all, places } = app.watching;
     const rows = [app.watching.covered && ['Here', null], ...places.filter((area) => isCovered(area) || all.some((a) => a.places?.includes(area.name))).slice(0, 6).map((area) => [area.route ? linkButton(area.name.replace(/^y/, 'Y'), () => (area.name === 'your trip' ? app.fitTrip() : app.fitRoute())) : linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
       .map(([label, name]) => [label, dayLevels(all, name)]);
-    if (!rows.length || (rows.length === 1 && !rows[0][1].some((d) => d.level))) return null;
+    // Today alone is in the list above.
+    if (!rows.length || (rows.length === 1 && !rows[0][1].slice(1).some((d) => d.level))) return null;
     return el('table', { class: 'alert-days' },
       el('caption', { class: 'unseen' }, 'The worst level of each day'),
       el('thead', {}, el('tr', {}, el('td'), rows[0][1].map((d, i) => el('th', { scope: 'col' }, i ? new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short' }) : 'Today')))),
