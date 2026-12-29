@@ -23,6 +23,8 @@ const FAR_OFF = 300 * 86400000; // an end this far ahead only means "until furth
 const FRESH = 14 * 86400000;
 
 export const feedsNear = (center, radius = 0) => Object.keys(CITIES).filter((feed) => distance(center, { lat: CITIES[feed][1], lon: CITIES[feed][2] }) < (CITIES[feed][3] || REACH) + Math.min(radius, 10000));
+/** The cities that tell about any of these places. */
+export const feedsAlong = (points) => [...new Set(points.flatMap((point) => feedsNear(point)))].sort();
 export const cityOfFeed = (feed) => CITIES[feed]?.[0] || '';
 
 /**
@@ -41,7 +43,7 @@ export function normalizeBusNotices({ alertsConnection }, now = Date.now()) {
     const text = (node.alertDescriptionText || '').trim();
     const about = node.entities || [];
     return [{
-      id: node.id, city: cityOfFeed(node.feed), title, text: text === title ? '' : text, url: node.alertUrl || '', effect: EFFECTS[node.alertEffect] || '',
+      id: node.id, feed: node.feed, city: cityOfFeed(node.feed), title, text: text === title ? '' : text, url: node.alertUrl || '', effect: EFFECTS[node.alertEffect] || '',
       weight: node.alertSeverityLevel === 'SEVERE' ? 2 : HINDERS.includes(node.alertEffect) ? 1 : 0,
       lines: [...new Set(about.map(({ shortName }) => shortName).filter(Boolean))], stops: about.filter((one) => one.__typename === 'Stop' && Number.isFinite(one.lat)).map(({ name, lat, lon }) => ({ name, lat, lon })),
       start, end: end && end - now < FAR_OFF ? end : null,
@@ -60,6 +62,22 @@ export function lineChanged(notices, line, now = Date.now()) {
   return (notices || []).some((notice) => notice.weight > 0 && holds(notice, now) && notice.lines.includes(line));
 }
 
+/**
+ * What is announced about one ride at the time it runs: {closed: [{end: 'from' or 'until', stop, notice}], notices}.
+ * Lines have the same numbers in every city, so a notice only counts where its own buses go.
+ */
+export function noticesOfRide(all, leg) {
+  const then = (all || []).filter((notice) => notice.weight > 0 && !(notice.start > leg.end) && !(notice.end && notice.end < leg.start));
+  const ends = { from: leg.stops[0], until: leg.stops.at(-1) };
+  const closed = Object.entries(ends).flatMap(([end, stop]) => then.filter((notice) => notice.stops.some((one) => isSame(one, stop))).slice(0, 1).map((notice) => ({ end, stop: stop.name, notice })));
+  // One with stops is about those stops, not about everybody on the line. Trains are not the city's.
+  const notices = leg.mode === 'Train' ? [] : then.filter((notice) => !notice.stops.length && notice.lines.includes(leg.line) && leg.stops.some((stop) => feedsNear(stop).includes(notice.feed)));
+  return { closed, notices };
+}
+/** Whether a trip counts on a stop that is announced as closed. */
+export const hasClosedStop = (trip) => trip.legs.some((leg) => leg.changes?.closed.length > 0);
+export const closedStopText = ({ end, stop, notice }) => `${notice.effect === EFFECTS.STOP_MOVED ? 'Moved' : 'Closed'} stop where you get ${end === 'from' ? 'on' : 'off'}: ${stop}`;
+
 /** {level, text} for an overview. */
 export function busNoticesText(notices, now = Date.now()) {
   const fresh = notices.filter((notice) => isFresh(notice, now));
@@ -70,5 +88,20 @@ export function busNoticesText(notices, now = Date.now()) {
 /** Null where nobody tells: outside these cities, Helsinki included. */
 export async function fetchBusNotices(center, radius, signal) {
   const feeds = feedsNear(center, radius);
-  return feeds.length ? normalizeBusNotices(await askOulu(QUERY, { signal, variables: { f: feeds } })) : null;
+  return feeds.length ? ask(feeds, signal) : null;
+}
+const ask = async (feeds, signal) => normalizeBusNotices(await askOulu(QUERY, { signal, variables: { f: feeds } }));
+
+const KEPT = 5 * 60000;
+let kept = null; // {key, time, answer}
+/** The same for the way between some places, kept for a while, as one trip after the other is looked at. */
+export function noticesAlong(points) {
+  const feeds = feedsAlong(points);
+  if (!feeds.length) return Promise.resolve(null);
+  const key = feeds.join();
+  if (kept?.key !== key || Date.now() - kept.time > KEPT) {
+    const mine = kept = { key, time: Date.now(), answer: ask(feeds, AbortSignal.timeout(12000)) };
+    mine.answer.catch(() => { if (kept === mine) kept = null; });
+  }
+  return kept.answer;
 }

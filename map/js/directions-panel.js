@@ -13,6 +13,7 @@ import { formatHours } from './route.js';
 import { createWayFacts, oldPlacesText, worksOnTheWay } from './way-facts.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
+import { closedStopText, hasClosedStop } from './transit-notices.js';
 import { el, formatDay, formatDistance, formatTime } from './util.js';
 
 const link = (href, words, props = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...props }, words);
@@ -123,6 +124,21 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       !gone.length && ride && el('p', { class: 'first-ride' }, el('b', {}, departureTime({ time: ride.start, zone: ride.zone })), ` ${legName(ride)}, from ${ride.from.name}${ride.from.track ? `, track ${ride.from.track}` : ''}${ride.late !== null ? ` (${lateness(ride)})` : ''}`),
     ];
   }
+  /** What is announced about the lines and stops of this trip. The words of a notice open under its title. */
+  function announced(trip) {
+    const rides = trip.legs.filter((part) => part.changes);
+    const closed = rides.flatMap((part) => part.changes.closed);
+    const seen = new Set(closed.map((one) => one.notice.id));
+    const about = rides.flatMap((part) => part.changes.notices.map((notice) => ({ notice, name: `${part.mode} ${part.line}` }))).filter(({ notice }) => !seen.has(notice.id) && seen.add(notice.id));
+    const words = ({ text, title, url }) => [text && el('p', { lang: 'fi' }, text), url && el('p', {}, link(url, `More about “${title}”`))];
+    const line = (kind, name, notice) => el('details', { class: 'turns' }, el('summary', {}, el('b', { class: kind }, name), ' ', el('span', { lang: 'fi' }, notice.title)), ...words(notice));
+    return [
+      ...closed.map((one) => line('error', `${closedStopText(one)}.`, one.notice)),
+      ...about.map(({ notice, name }) => line(notice.weight > 1 ? 'error' : 'warn', `${name}, ${notice.weight > 1 ? 'serious disruption' : notice.effect || 'change'}:`, notice)),
+      closed.length > 0 && hint('The timetable may not know of this. Check another trip or the next stop.'),
+      app.trip.changes === 'error' && hint('Announced changes to buses and trams could not be read now.'),
+    ];
+  }
   const google = (main) => {
     const { to, via, mode, from } = app.trip;
     return link(googleLink(to, mode, from === 'center' ? app.center : null, via), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps', { class: main ? 'btn main' : 'btn' });
@@ -158,6 +174,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. ', onThisDrive.around(closed)),
       worksOnTheWay(app, { button, hint }, trip, { find: () => app.roundTripWorks(), back: () => app.oldTripWay() }),
       ...firstRide(trip),
+      ...(mode === 'transit' ? announced(trip) : []),
       el('div', { class: 'actions' },
         self && button('Follow', () => app.followTrip(), { class: 'btn main' }),
         ['transit', 'hire'].includes(mode) && !app.ride?.active && !trip.legs.some((part) => part.cancelled) && button('Guide me', () => app.goAlong(), { class: 'btn main' }),
@@ -229,7 +246,8 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
           el('span', {}, el('b', {}, formatHours(trip.seconds / 3600)), mode === 'transit'
             ? ` ${departureTime({ time: trip.start, zone: trip.legs[0].zone })} to ${departureTime({ time: trip.end, zone: trip.legs[0].zone })}`
             : `, ${formatDistance(trip.metres)}`),
-          mode === 'transit' && el('span', { class: 'dim' }, trip.legs.some((part) => part.cancelled) && el('b', { class: 'warn' }, 'Cancelled '), ridesOf(trip) || 'on foot'),
+          mode === 'transit' && el('span', { class: 'dim' }, trip.legs.some((part) => part.cancelled) && el('b', { class: 'warn' }, 'Cancelled '), hasClosedStop(trip) && el('b', { class: 'warn' }, 'Closed stop '), ridesOf(trip) || 'on foot',
+            trip.legs.some((part) => part.changes?.notices.length) && el('span', { class: 'warn' }, ', changes')),
           mode === 'hire' && el('span', { class: 'dim' }, `${trip.legs.find((part) => part.hire).mode}, ${formatDistance(trip.legs[0].hire ? 0 : trip.legs[0].metres)} from the start`),
           list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` }),
           i === picked && details(trip)))),
@@ -244,7 +262,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       mode === 'transit' && app.trip.access === 'bike' && list.length > 0 && hint('Not every train or bus takes bikes at busy times, and some want a ticket or a booking for it. Check with the operator.'),
       chosen?.legs.some((part) => part.hire) && hint(`${later ? 'Scooters and bikes move, so look again closer to the time.' : chosen.legs.some((part) => part.hire?.one) ? 'Free a moment ago, so somebody else may take it first.' : 'Whether it is still there could not be checked.'} The operator’s app tells the price and where you may ride and park.`),
       to && via.length > 0 && ['transit', 'hire'].includes(mode) && hint('No time is kept for the stops themselves.'),
-      to && !saved && el('p', { class: 'hint' }, 'By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap.'));
+      to && !saved && el('p', { class: 'hint' }, 'By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap', mode === 'transit' && app.trip.changes === 'ready' && [', and announced changes by ', link('https://www.oulunliikenne.fi/', 'Oulunliikenne')], '.'));
     if (focused) document.querySelector(`[data-kind="${focused}"]`)?.focus({ preventScroll: true });
   }
 

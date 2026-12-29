@@ -7,6 +7,7 @@ import { watchPosition } from './position.js';
 import { createRainWatch, firstWet, outdoors } from './rain-ahead.js';
 import { formatHours } from './route.js';
 import { askTransit, departureTime, lateness } from './transit.js';
+import { closedStopText } from './transit-notices.js';
 import { el, distance, formatDistance, nearestOnSegment, store } from './util.js';
 
 const MINUTE = 60000;
@@ -132,6 +133,12 @@ export function problemWith(legs, step, now) {
   }
   return '';
 }
+/** A stop announced as closed, where you are about to get on or off, or ''. */
+export function closedAt({ phase, leg, next }) {
+  const [ride, end] = phase === 'ride' ? [leg, 'until'] : phase === 'wait' ? [leg, 'from'] : [next, 'from'];
+  const closed = ride?.changes?.closed.find((one) => one.end === end);
+  return closed ? `${closedStopText(closed)}. ${end === 'from' ? 'Look for a notice at the stop' : 'Ask the driver'}.` : '';
+}
 const nameOf = (leg) => (leg.ride ? `${leg.mode} ${leg.line}`.trim() : leg.mode);
 const clock = (leg, time) => departureTime({ time, zone: leg.zone });
 const within = (ms) => (ms < MINUTE ? 'now' : `in ${formatHours(ms / 3600000)}`);
@@ -216,7 +223,7 @@ export function createRide({ bar, layer, hooks }) {
     put(facts, more);
     put(turning, step.turn ? `${turnArrow(step.turn)} ${turnText(step.turn)} in ${formatDistance(Math.max(0, step.turn.at - step.at))}` : '');
     const problem = problemWith(trip.legs, step, now) || (step.late ? `${nameOf(step.leg)} should have left by now.` : step.astray ? 'You are far from the way of this line. Is it the right one, or on a diversion?' : '');
-    put(state, busy ? 'Looking for another way…' : problem || (step.phase !== 'done' && step.guessed ? 'No position now, so this goes by the timetable.' : ''));
+    put(state, busy ? 'Looking for another way…' : problem || closedAt(step) || (step.phase !== 'done' && step.guessed ? 'No position now, so this goes by the timetable.' : ''));
     bar.classList.toggle('off-route', Boolean(problem) || Boolean(step.off));
     another.hidden = !problem || busy;
     centre.hidden = centred || !place;

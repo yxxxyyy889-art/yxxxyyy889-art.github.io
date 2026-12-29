@@ -37,7 +37,7 @@ import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
-import { fetchBusNotices, noticesAtStop } from './transit-notices.js';
+import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
 import { fetchLights } from './lights.js';
 import { fetchSigns, signBadge } from './road-signs.js';
 import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
@@ -1896,6 +1896,7 @@ Object.assign(app, {
   /** One that is not in the list yet is added to it. */
   showTrip(chosen) {
     const { list } = app.trip;
+    app.checkChanges(app.trip, [chosen]);
     let index = list.findIndex((one) => one.start === chosen.start && one.end === chosen.end);
     if (index < 0) index = list.push(chosen) - 1;
     app.pickTrip(index);
@@ -1972,7 +1973,7 @@ Object.assign(app, {
     else if (app.trip.onFoot && changes.mode && changes.mode !== 'car') changes = { ...changes, to: app.trip.onFoot.to, onFoot: null };
     if (changes.to || changes.mode) { parkRequest?.abort(); app.trip.parking = null; }
     if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
-    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null });
+    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
     driveRequest?.abort();
     store.set('tripFrom', trip.from);
     store.set('tripAccess', trip.access);
@@ -1987,6 +1988,8 @@ Object.assign(app, {
       trip.known = trip.from;
       panel.render('directions');
       const spots = [trip.start, ...trip.via, trip.to];
+      // Asked for at once, so that it is most often there when the trips are.
+      if (trip.mode === 'transit') noticesAlong(spots).catch(() => {});
       if (spots.length === 2) trip.list = await tripsBetween(...spots, trip, trip.when, signal);
       else {
         // One part after the other, as each starts when the one before it ends. Backwards from a time to be there by.
@@ -2002,11 +2005,13 @@ Object.assign(app, {
         }
         trip.list = parts.length ? [joinTrips(parts, trip.via)] : [];
       }
+      if (trip.mode === 'transit') await Promise.race([app.checkChanges(trip), new Promise((done) => { setTimeout(done, 1000); })]);
       if (signal.aborted) return;
       trip.state = 'ready';
       if (trip.to.home) store.set('homeMode', trip.mode);
-      // One with a cancelled ride is not suggested while there is another.
-      app.pickTrip(Math.max(0, trip.list.findIndex((one) => !one.legs.some((leg) => leg.cancelled))));
+      // One with a cancelled ride or a closed stop is not suggested while there is another.
+      const runs = (one) => !one.legs.some((leg) => leg.cancelled);
+      app.pickTrip([(one) => runs(one) && !hasClosedStop(one), runs, () => true].map((good) => trip.list.findIndex(good)).find((i) => i >= 0) ?? 0);
       tripLayer.fit();
       if (trip.to.home && trip.mode === 'transit') app.lastTonight();
     } catch (error) {
@@ -2014,6 +2019,18 @@ Object.assign(app, {
       Object.assign(trip, { state: 'error', error: /[.]$/.test(error.message) ? error.message : `Could not find the way: ${error.message}.` });
       panel.render('directions');
     }
+  },
+  /** Puts what is announced about the lines and stops into the rides of the trips. trip.changes: 'ready', 'error' or null where nobody tells. */
+  async checkChanges(trip, list = trip.list) {
+    const rides = list.flatMap((one) => one.legs).filter((leg) => leg.ride);
+    try {
+      const all = await noticesAlong(rides.flatMap((leg) => [leg.stops[0], leg.stops.at(-1)]));
+      for (const leg of rides) leg.changes = noticesOfRide(all, leg);
+      trip.changes = all && 'ready';
+    } catch {
+      trip.changes = 'error';
+    }
+    if (trip.state === 'ready') panel.render('directions');
   },
   /** What happened and what is old beside the shown trip. app.trip.beside: {risks, past}, each {state, data, error}. */
   besideOpen: new Set(),

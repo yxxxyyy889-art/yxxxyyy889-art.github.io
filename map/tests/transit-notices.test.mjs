@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { busNoticesText, feedsNear, isFresh, lineChanged, normalizeBusNotices, noticesAtStop } from '../js/transit-notices.js';
+import { busNoticesText, closedStopText, feedsAlong, feedsNear, hasClosedStop, isFresh, lineChanged, normalizeBusNotices, noticesAtStop, noticesOfRide } from '../js/transit-notices.js';
+import { closedAt } from '../js/ride.js';
 
 const NOW = Date.parse('2026-12-29T13:00:00Z');
 const DAY = 86400000;
@@ -43,4 +44,27 @@ test('which cities tell about a place', () => {
   assert.deepEqual(feedsNear({ lat: 60.45, lon: 22.27 }), ['FOLI', 'FUNI']);
   assert.deepEqual(feedsNear({ lat: 60.17, lon: 24.94 }, 10000), []);
   assert.deepEqual(feedsNear({ lat: 48.86, lon: 2.35 }), []);
+});
+
+test('a trip: its own stops and lines, in its own city, at its own time', () => {
+  const at = (name, lat, lon) => ({ name, lat, lon });
+  const line = (shortName) => ({ __typename: 'Route', shortName });
+  const leg = (more = {}) => ({ ride: true, mode: 'Bus', line: '3', start: NOW, end: NOW + 1800000, stops: [at('Koulu', 65.01, 25.47), at('Mid', 65.02, 25.47), at('Tori', 65.03, 25.47)], ...more });
+  const stop = (one) => ({ __typename: 'Stop', ...one });
+  const list = read(node('tampere', { feed: 'tampere', alertEffect: 'DETOUR', entities: [line('3')] }), node('detour', { alertEffect: 'DETOUR', entities: [line('3')] }), node('later', { alertEffect: 'DETOUR', effectiveStartDate: (NOW + DAY / 2) / 1000, entities: [line('3')] }),
+    node('extra', { alertEffect: 'ADDITIONAL_SERVICE', entities: [line('3')] }), node('passed', { alertEffect: 'NO_SERVICE', entities: [line('3'), stop(at('Mid', 65.02, 25.47))] }), node('moved', { alertEffect: 'STOP_MOVED', entities: [stop(at('Tori', 65.0301, 25.47))] }));
+  const found = noticesOfRide(list, leg());
+  assert.deepEqual(found.notices.map(({ id }) => id), ['detour']);
+  assert.deepEqual(found.closed.map((one) => [one.end, one.notice.id, closedStopText(one)]), [['until', 'moved', 'Moved stop where you get off: Tori']]);
+  assert.deepEqual(noticesOfRide(list, leg({ start: NOW + DAY * 0.6, end: NOW + DAY * 0.7 })).notices.map(({ id }) => id).sort(), ['detour', 'later'], 'tonight');
+  assert.deepEqual(noticesOfRide(list, leg({ start: NOW + DAY * 2, end: NOW + DAY * 2.1 })), { closed: [], notices: [] }, 'when all is over');
+  assert.deepEqual(noticesOfRide(list, leg({ mode: 'Train' })).notices, []);
+  assert.deepEqual(noticesOfRide(null, leg()), { closed: [], notices: [] });
+  assert.ok(hasClosedStop({ legs: [{ mode: 'Walk' }, { changes: found }] }));
+  assert.ok(!hasClosedStop({ legs: [{ mode: 'Walk' }] }));
+  assert.deepEqual(feedsAlong([at('', 65.01, 25.47), at('', 60.17, 24.94), at('', 61.5, 23.76)]), ['OULU', 'tampere']);
+  const ride = { ...leg(), changes: found };
+  assert.equal(closedAt({ phase: 'ride', leg: ride }), 'Moved stop where you get off: Tori. Ask the driver.');
+  assert.equal(closedAt({ phase: 'walk', leg: {}, next: ride }), '');
+  assert.equal(closedAt({ phase: 'done' }), '');
 });
