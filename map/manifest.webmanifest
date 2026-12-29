@@ -6,6 +6,7 @@
   "scope": "./",
   "display": "standalone",
   "shortcuts": [
+    { "name": "Take me home", "url": "./#go=home" },
     { "name": "Alerts", "url": "./#o=safety&s=hazards" },
     { "name": "Weather", "url": "./#o=weather" },
     { "name": "Traffic", "url": "./#o=roads" }

@@ -144,7 +144,7 @@ const plain = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}
 const goButton = ([what, label, more = '']) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what }, label);
 /** The same buttons for every pin and for an empty spot. app.js handles them for whichever popup is open. */
 export function placeActions(...more) {
-  const rest = el('div', { class: 'actions', hidden: true }, [['look', 'Point the way'], ['research', 'Research here'], ['measure', 'Measure from here'], ...more].map(goButton));
+  const rest = el('div', { class: 'actions', hidden: true }, [['look', 'Point the way'], ['research', 'Research here'], ['measure', 'Measure from here'], ['home', 'Set as home'], ...more].map(goButton));
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => {
     rest.hidden = !rest.hidden;
     toggle.setAttribute('aria-expanded', String(!rest.hidden));

@@ -80,10 +80,10 @@ function foldLine(line) {
   }
   return parts.join('\r\n');
 }
-/** Reminders for a phone's own calendar, which also ring when this page is closed. events: [{at, title, text}] */
+/** Reminders for a phone's own calendar, which also ring when this page is closed. events: [{at, title, text}], and `until` (ms) and `before` (minutes from the reminder to the start) */
 export function calendarFile(events, now = Date.now()) {
   return `${['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Area Research Map//Trip plan//EN',
-    ...events.flatMap(({ at: time, title, text }) => ['BEGIN:VEVENT', `UID:${stamp(time)}-${Math.random().toString(36).slice(2)}@area-research-map`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(time)}`, `DTEND:${stamp(time + 15 * MINUTE)}`,
-      `SUMMARY:${escapeText(title)}`, `DESCRIPTION:${escapeText(text)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escapeText(title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT']),
+    ...events.flatMap(({ at: time, title, text, until = time + 15 * MINUTE, before = 0 }) => ['BEGIN:VEVENT', `UID:${stamp(time)}-${Math.random().toString(36).slice(2)}@area-research-map`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(time)}`, `DTEND:${stamp(until)}`,
+      `SUMMARY:${escapeText(title)}`, `DESCRIPTION:${escapeText(text)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escapeText(title)}`, before ? `TRIGGER:-PT${before}M` : 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT']),
     'END:VCALENDAR'].map(foldLine).join('\r\n')}\r\n`;
 }

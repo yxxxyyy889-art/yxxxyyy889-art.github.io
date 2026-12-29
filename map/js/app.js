@@ -15,6 +15,8 @@ import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchR
 import { FILTERS, passes } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
+import { lastOne, nightEnd, tripEvent } from './home.js';
+import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
 import { findFeatures, findThings } from './find.js';
@@ -1011,6 +1013,7 @@ async function importData(file) {
     const notes = data.notes.filter((note) => !app.notes.some((other) => other.id === note.id && other.at >= note.at));
     app.saved.push(...areas);
     keepSaved();
+    if (data.home && !app.home) { app.home = data.home; store.set('home', app.home); }
     app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
     keepNotes();
     const route = data.route.points.length > 1 && !app.route.points.length;
@@ -1575,6 +1578,47 @@ Object.assign(app, {
     const end = app.trip.onFoot?.to || app.trip.to;
     app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || `Parking near ${end.name}` }, onFoot: { to: end, walk: place.walk } });
   },
+  /** Looks for the last bus or train of the night to the same place. app.trip.last: {state, trip, gone, through, error}. */
+  async lastTonight() {
+    const { trip } = app;
+    const { signal } = tripRequest;
+    const last = trip.last = { state: 'loading' };
+    panel.render('directions');
+    try {
+      const end = nightEnd(Date.now(), app.localOffset());
+      const found = lastOne(await tripsBetween(trip.start, trip.to, trip, { time: end, arrive: true }, signal), Date.now(), end);
+      Object.assign(last, { state: 'ready', ...found });
+    } catch (error) {
+      Object.assign(last, { state: 'error', error: error.message });
+    }
+    if (!signal.aborted) panel.render('directions');
+  },
+  /** One that is not in the list yet is added to it. */
+  showTrip(chosen) {
+    const { list } = app.trip;
+    let index = list.findIndex((one) => one.start === chosen.start && one.end === chosen.end);
+    if (index < 0) index = list.push(chosen) - 1;
+    app.pickTrip(index);
+    panel.render('directions');
+    app.fitTrip();
+  },
+  tripToCalendar: (trip) => download('Trip.ics', 'text/calendar', calendarFile([tripEvent(trip, app.trip.to.name)])),
+  /** {lat, lon, name}, only in this browser and in its backup file. */
+  home: store.get('home', null),
+  setHome(place) {
+    app.home = place && { lat: place.lat, lon: place.lon, name: 'Home' };
+    store.set('home', app.home);
+    panel.render('directions');
+    if (place) flash('Saved as home, in this browser only.');
+  },
+  async homeIsHere() {
+    try { app.setHome(await whereAmI()); } catch (error) { flash(error.message); }
+  },
+  goHome() {
+    app.jump('plan', 'directions');
+    if (!app.home) { app.directionsTo(null); return flash('Set your home first: press the button when you are there, or tap it on the map.'); }
+    app.planTrip({ to: { ...app.home, home: true }, via: [], adding: false, from: 'me', when: null, mode: store.get('homeMode', 'transit') });
+  },
   /** Where the car was left: {lat, lon, name, time}. Only in this browser. */
   car: store.get('car', null),
   setCar(car) {
@@ -1621,6 +1665,7 @@ Object.assign(app, {
     stopRequest?.abort();
     tripLayer.offer([]);
     const { signal } = tripRequest = new AbortController();
+    app.trip.last = null;
     // A way around a closed road is for this drive only.
     if (changes.to && !changes.onFoot) changes = { ...changes, onFoot: null };
     // Without the car the way goes to the place itself again, not to where the car stands.
@@ -1658,8 +1703,10 @@ Object.assign(app, {
       }
       if (signal.aborted) return;
       trip.state = 'ready';
+      if (trip.to.home) store.set('homeMode', trip.mode);
       app.pickTrip(0);
       tripLayer.fit();
+      if (trip.to.home && trip.mode === 'transit') app.lastTonight();
     } catch (error) {
       if (signal.aborted) return;
       Object.assign(trip, { state: 'error', error: /[.]$/.test(error.message) ? error.message : `Could not find the way: ${error.message}.` });
@@ -2284,6 +2331,7 @@ function features() {
     { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else if (app.route.points.length > 1) app.jump('plan', 'along'); else { app.directionsTo(null); flash('First choose where you are going, or draw a route.'); } } },
     { label: app.car ? 'Back to the car' : 'Remember where the car is', where: 'Plan tab', words: 'missa auto on parkissa pysakointi parkkipaikka parked car find my car', run: () => { if (app.car) app.backToCar(); else { app.directionsTo(null); app.carIsHere(); } } },
     { label: 'Parking at the destination', where: 'Plan tab', words: 'pysakointi parkkipaikka parkki parkkihalli park the car', run: () => { if (!app.trip.to) { app.directionsTo(null); return flash('First choose where you are going.'); } app.jump('plan', 'directions'); if (app.trip.mode === 'car' && app.trip.state === 'ready') app.findParking(); else flash('Choose Drive first.'); } },
+    { label: 'Take me home', where: 'Plan tab', words: 'koti kotiin kotimatka vie minut home way home last bus viimeinen bussi juna illan viimeinen', run: () => app.goHome() },
     { label: 'Guide me on a bus or train trip', where: 'Plan tab', words: 'get off alert milloin jaan pois pysakki bussi juna opastus halytys follow transit trip', run: () => { app.directionsTo(null); if (app.trip.mode === 'transit' && app.trip.list?.length) app.goAlong(); else flash('Choose where to go and Bus or train, then press Guide me.'); } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
@@ -2460,6 +2508,7 @@ function buildControls() {
     map.closePopup();
     if (go === 'look') app.look(thing);
     else if (go === 'save') editNote({ ...point, kind: NOTE_FOR[content.dataset.kind], text: thing.name === spotName(point) ? '' : thing.name });
+    else if (go === 'home') app.setHome(point);
     else if (go === 'research') setArea(point);
     else if (go === 'measure') measure.set(true, [point]);
     else if (go === 'team') app.teamwork.point(point);
@@ -2619,6 +2668,8 @@ if (shared.route.length) {
 }
 follower.resume();
 ride.resume();
+// From the icon on the home screen.
+if (/(^|&)go=home(&|$)/.test(sharedLink)) app.goHome();
 recorder.resume();
 panel.render('tracks', 'loops');
 
