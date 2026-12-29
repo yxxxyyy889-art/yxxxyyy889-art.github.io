@@ -647,6 +647,12 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .welcome { margin-bottom: 12px; padding: 12px; border: 1px solid var(--link); background: var(--box-bg); }
 .welcome h2 { margin: 0 0 6px; font-size: 15px; }
 .welcome p { margin: 0 0 10px; }
+.welcome .heading-row { margin-bottom: 6px; }
+.welcome .heading-row h2 { margin: 0; border: 0; }
+.welcome h2:focus { outline: none; }
+.welcome .chips { margin: 10px 0 0; }
+.welcome .chip { padding: 8px 12px; color: var(--text); font-size: 13px; }
+.welcome .hint { margin: 10px 0 0; }
 
 /* Two maps side by side: what is right of the line lies over the map. */
 .compare-fill { position: absolute; background: #20242c; }

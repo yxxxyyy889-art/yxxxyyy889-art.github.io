@@ -239,11 +239,19 @@ const app = {
   placeName: null,
   follow: store.get('follow', true),
   route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
-  endWelcome() {
-    store.set('welcome', 'done');
-    panel.welcome(false);
+  /** On a first visit: 'open' asks where, 'what' asks what for, 'done' for good. */
+  welcomeStep: store.get('welcome', null),
+  welcome(step) {
+    app.welcomeStep = step;
+    store.set('welcome', step);
+    panel.welcome();
   },
-  locate: () => $('locate').click(),
+  startAt: (city) => setArea(city, app.radius, city.name),
+  chooseActivity: setActivity,
+  /** The area around the visitor. Says in a word when that did not work, or tells `failed` why. */
+  async locate(failed = flash) {
+    try { setArea(await whereAmI({ enableHighAccuracy: false })); } catch { failed('Your location is not available. Allow it in the browser, or choose a place.'); }
+  },
   openEmergency() {
     emergency.open();
     if (app.sources.rescue.state === 'idle') load('rescue');
@@ -1093,7 +1101,10 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   loadLocalSoon();
   panel.render();
   markLayers();
+  // However the place was chosen, the first question is answered.
+  if (started && app.welcomeStep === 'open') app.welcome('what');
 }
+let started = false;
 
 let gridRequest;
 const updateGrid = debounce(async () => {
@@ -1792,10 +1803,10 @@ function recheckDrive() {
   app.checkDrive({ quiet: true });
 }
 let opened = null; // the popup on the map
-const whereAmI = () => new Promise((resolve, reject) => {
+const whereAmI = (options) => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
   navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
-    () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true });
+    () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
 });
 function clearAhead() {
   if (!app.ahead) return;
@@ -3014,14 +3025,7 @@ function buildControls() {
   nameGrip();
   $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
-  $('locate').addEventListener('click', () => {
-    if (!navigator.geolocation) return flash('This browser cannot tell where you are.');
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => setArea({ lat: coords.latitude, lon: coords.longitude }),
-      () => flash('Your location is not available. Allow it in the browser, or search for a place.'),
-      { timeout: 15000 },
-    );
-  });
+  $('locate').addEventListener('click', () => app.locate());
   $('look-here').addEventListener('click', () => {
     const { lat, lng } = map.getCenter().wrap();
     setArea({ lat, lon: lng });
@@ -3272,7 +3276,8 @@ teamPanel.mode();
 // Not animated: the animation would end after, and undo, the view that a link asks for below.
 setArea(app.center, app.radius, shared.name, { animate: false });
 if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
-panel.welcome(store.get('welcome', null) === 'open');
+panel.welcome();
+started = true;
 createPinKeys(map);
 Object.keys(NATIONAL).forEach((key) => load(key));
 map.on('moveend', askInSight);

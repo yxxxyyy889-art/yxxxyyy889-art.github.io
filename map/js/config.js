@@ -7,6 +7,11 @@ const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land 
 const mml = (layer, type) => ({ url: `https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/${layer}/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.${type}?api-key={key}`, needsKey: true, maxNativeZoom: 18, attribution: MML });
 
 export const DEFAULT_AREA = { lat: 60.2941, lon: 24.5567, name: 'Nuuksio' };
+/** To start with on a first visit, without telling where one is. */
+export const START_CITIES = [
+  { name: 'Helsinki', lat: 60.1699, lon: 24.9384 }, { name: 'Tampere', lat: 61.4978, lon: 23.761 }, { name: 'Turku', lat: 60.4518, lon: 22.2666 },
+  { name: 'Oulu', lat: 65.0121, lon: 25.4651 }, { name: 'Jyväskylä', lat: 62.2426, lon: 25.7473 }, { name: 'Rovaniemi', lat: 66.5039, lon: 25.7294 },
+];
 export const RADII_KM = [2, 5, 10, 20, 30];
 
 export const BASEMAPS = {

@@ -6,7 +6,7 @@ import { sumPaths } from './upkeep.js';
 import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
-import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
+import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, START_CITIES, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
@@ -516,14 +516,32 @@ export function createPanel(app) {
   }
 
   /** For somebody who opens the page for the first time, until they choose an area or close it. */
-  function welcome(open) {
+  /** For a first visit: where, and then what for. One tap each, and both can be passed by. */
+  function welcome() {
     const box = document.getElementById('welcome');
-    box.hidden = !open;
-    if (!open) return box.replaceChildren();
-    const done = (text, run, props) => button(text, () => { app.endWelcome(); run?.(); }, props);
-    return box.replaceChildren(el('h2', {}, 'Everything about one area, on one map'),
-      el('p', {}, 'Choose a place and what you want to do there. You get the weather and the best time to go, road cameras, places, routes, news and more. Shown now: Nuuksio near Helsinki.'),
-      el('div', { class: 'actions' }, done('Use my location', () => app.locate(), { class: 'btn main' }), done('Find a place', () => document.getElementById('query').focus()), done('Look around here')));
+    const step = app.welcomeStep;
+    box.hidden = !['open', 'what'].includes(step);
+    if (box.hidden) return box.replaceChildren();
+    const held = box.contains(document.activeElement);
+    const chips = (list) => el('div', { class: 'chips' }, list.map(([text, run]) => el('button', { type: 'button', class: 'chip', onclick: run }, text)));
+    const head = (title, away) => el('div', { class: 'heading-row' }, el('h2', { tabindex: '-1' }, title), el('button', { type: 'button', class: 'link', onclick: () => app.welcome('done') }, away));
+    if (step === 'what') {
+      const name = app.placeName ? `in ${app.placeName.split(',')[0]}` : 'here';
+      box.replaceChildren(head(`What do you want to do ${name}?`, 'Skip'),
+        chips(Object.entries(ACTIVITIES).map(([key, { label }]) => [label, () => { app.welcome('done'); app.chooseActivity(key); }])),
+        el('p', { class: 'hint' }, 'It decides the best time to go and which places come first. Change it any time above.'));
+    } else {
+      const said = el('p', { role: 'status' }, 'Weather, warnings, roads, places and news of one area, on one map.');
+      const mine = button('Use my location', async () => {
+        mine.disabled = true;
+        said.textContent = 'Finding where you are…';
+        await app.locate((why) => { said.textContent = why; mine.disabled = false; });
+      }, { class: 'btn main' });
+      box.replaceChildren(head('Where do you want to look?', 'Not now'), said,
+        el('div', { class: 'actions' }, mine, button('Search a place', () => document.getElementById('query').focus())),
+        chips(START_CITIES.map((city) => [city.name, () => app.startAt(city)])));
+    }
+    if (held) box.querySelector('h2').focus({ preventScroll: true });
   }
   function about() {
     bodies.about('', el('p', {}, 'A free hobby project with open source code (MIT licence). Data comes from many open services, so check anything important at its source.'),
