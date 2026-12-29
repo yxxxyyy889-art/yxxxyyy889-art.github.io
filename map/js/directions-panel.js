@@ -1,6 +1,6 @@
 // The Directions section of the Plan tab.
 import { TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './directions.js';
-import { createDrivePanel, driveHeadline } from './drive-panel.js';
+import { createDrivePanel, driveHeadline, worstNotice } from './drive-panel.js';
 import { ON_THE_WAY } from './on-the-way.js';
 import { formatHours } from './route.js';
 import { stopFinder } from './stops-panel.js';
@@ -13,6 +13,8 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
   let when = 'now';
   let time = '';
   const onThisDrive = createDrivePanel({ app, button, hint });
+
+  const extra = (seconds) => (Math.abs(seconds) < 60 ? 'As fast as the closed way' : `${formatHours(Math.abs(seconds) / 3600)} ${seconds > 0 ? 'more' : 'less'} than the closed way`);
 
   /** One leg: what it is, when, and the turns or stops on it. */
   function leg(part) {
@@ -48,19 +50,23 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       [['now', 'Leave now'], ['leave', 'Leave at'], ['arrive', 'Be there by']].map(([value, label]) => el('option', { value, selected: value === when }, label)));
     const chosen = list[picked];
 
-    const warning = chosen && driveHeadline(app.trip.drive?.view);
+    const closed = chosen && worstNotice(app.trip.drive?.view);
+    const warning = closed && driveHeadline(closed);
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search,
       app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
       !to && !app.trip.found && hint('Search for a place, or tap any pin on the map and choose Directions.'),
-      to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => el('li', { class: 'split' },
-        el('span', {}, el('b', {}, `${i + 1} `), stop.name),
+      to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
+        el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),
+        chosen && el('span', { class: 'dim' }, extra(chosen.seconds - stop.around.before)),
+        el('span', { class: 'via-buttons' }, button('Remove', () => app.planTrip({ via: via.filter((one) => one.around?.id !== stop.around.id) }), { 'aria-label': `Remove the way around: ${stop.name}` }))) : el('li', { class: 'split' },
+        el('span', {}, el('b', {}, `${via.slice(0, i + 1).filter((one) => !one.around).length} `), stop.name),
         el('span', { class: 'via-buttons' },
-          i > 0 && button('Earlier', () => app.planTrip({ via: via.with(i, via[i - 1]).with(i - 1, stop) }), { 'aria-label': `${stop.name}: earlier` }),
-          button('Remove', () => app.planTrip({ via: via.toSpliced(i, 1) }), { 'aria-label': `Remove ${stop.name}` }))))),
+          i > 0 && !via.some((one) => one.around) && button('Earlier', () => app.planTrip({ via: via.with(i, via[i - 1]).with(i - 1, stop) }), { 'aria-label': `${stop.name}: earlier` }),
+          button('Remove', () => app.planTrip({ via: via.toSpliced(i, 1) }), { 'aria-label': `Remove ${stop.name}` })))))),
       to && !adding && el('div', { class: 'actions' },
         button('Add a stop', () => app.addingStop()),
-        via.length > 1 && button('Shortest order', () => app.sortVia())),
+        via.length > 1 && !via.some((stop) => stop.around) && button('Shortest order', () => app.sortVia())),
       adding && hint('Search, or tap a pin on the map and choose Add as a stop.'),
       adding && state === 'ready' && ON_THE_WAY[mode] && list.length > 0 && onTheWay(),
       to && [
@@ -78,7 +84,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
           mode === 'transit' && el('span', { class: 'dim' }, trip.legs.filter((part) => part.ride).map((part) => `${part.mode} ${part.line}`).join(', then ') || 'on foot'),
           list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` })))),
         chosen && el('div', { class: 'trip' },
-          warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. See the notice below.'),
+          warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. ', onThisDrive.around(closed)),
           (chosen.legs.length > 1 || chosen.legs[0].ride) && el('ul', { class: 'rows' }, chosen.legs.flatMap((part) => [leg(part), part.stop && el('li', {}, el('b', {}, `Stop: ${part.stop}`))]).filter(Boolean)),
           chosen.legs.length === 1 && turns(chosen.legs[0]),
           el('div', { class: 'actions' },

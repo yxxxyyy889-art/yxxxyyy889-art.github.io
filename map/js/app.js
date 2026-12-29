@@ -1483,7 +1483,9 @@ Object.assign(app, {
     stopRequest?.abort();
     tripLayer.offer([]);
     const { signal } = tripRequest = new AbortController();
-    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null });
+    // A way around a closed road is for this drive only.
+    if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
+    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null });
     driveRequest?.abort();
     store.set('tripFrom', trip.from);
     tripLayer.set(null, trip.to, trip.via);
@@ -1533,7 +1535,7 @@ Object.assign(app, {
     const { trip } = app;
     const shown = trip.list[trip.picked];
     driveRequest?.abort();
-    trip.drive = null;
+    Object.assign(trip, { drive: null, around: null });
     const points = shown?.mode === 'car' ? shown.legs.flatMap((leg) => leg.points) : [];
     if (!drivesInFinland(points)) return panel.render('directions');
     const { signal } = driveRequest = new AbortController();
@@ -1544,6 +1546,30 @@ Object.assign(app, {
       Object.assign(drive, { state: 'ready', failed, checked: Date.now(), view: alongDrive(points, shown, read) });
       panel.render('directions');
     } catch (error) { if (!signal.aborted) throw error; }
+  },
+  /** Leads the trip around a closed road, with stops that nobody has to make. app.trip.around: {id, state, error}. */
+  async goAround(notice) {
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    driveRequest?.abort();
+    const { signal } = driveRequest = new AbortController();
+    const around = trip.around = { id: notice.id, state: 'loading' };
+    panel.render('directions');
+    try {
+      const [{ points, named = [] }] = shown.legs;
+      const cuts = [0, ...named.map((stop) => stop.at), routeLength(points)];
+      const part = named.filter((stop) => stop.at <= notice.at).length;
+      const { findAround } = await import('./around.js');
+      const found = await findAround(points, { lines: notice.lines, from: notice.at, to: notice.to }, cuts.slice(part, part + 2), signal);
+      if (signal.aborted) return;
+      if (!found) throw new Error('No way around found. You can add a stop on another road yourself');
+      const stops = found.stops.map((stop) => ({ ...stop, name: `Around ${notice.road || 'the closed road'}`, around: { id: notice.id, by: found.road, before: shown.seconds } }));
+      await app.planTrip({ via: trip.via.toSpliced(part, 0, ...stops) });
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(around, { state: 'error', error: /^[A-Z]/.test(error.message) ? `${error.message}.` : `The search did not work: ${error.message}.` });
+      panel.render('directions');
+    }
   },
   showNotice(notice) {
     focus(notice);

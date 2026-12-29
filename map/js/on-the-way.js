@@ -132,11 +132,14 @@ function near(points, places, reach, mode) {
 
 const spot = ({ lat, lon }) => `${lat.toFixed(5)};${lon.toFixed(5)}`;
 /** Seconds between one place and each of many, null where there is no way. */
-async function secondsTo(one, many, mode, back, signal) {
+async function secondsTo(one, many, mode, back, signal, matching = 250) {
   const { ask, hours } = TRAVEL[mode];
-  const answer = await askTransit('v1/one-to-many', { one: spot(one), many: many.map(spot).join(','), mode: ask, max: Math.min(MAX_SECONDS, hours * 3600), maxMatchingDistance: 250, arriveBy: back }, signal);
+  const answer = await askTransit('v1/one-to-many', { one: spot(one), many: many.map(spot).join(','), mode: ask, max: Math.min(MAX_SECONDS, hours * 3600), maxMatchingDistance: matching, arriveBy: back }, signal);
   return many.map((_, i) => (Number.isFinite(answer[i]?.duration) ? answer[i].duration : null));
 }
+
+/** The same by car between spots that are on a road, so that the opposite carriageway is not taken for this one. */
+export const roundTimes = (one, many, back, signal) => secondsTo(one, many, 'car', back, signal, 12);
 
 /**
  * Adds to each place: `part`, after which of the trip's stops it comes; `detour` in seconds; `arrival` in ms.

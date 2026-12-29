@@ -9,11 +9,9 @@ const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one :
 const until = (time) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(new Date(time).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 const where = ({ at, passing }) => (at < 500 ? 'at the start' : `after ${formatDistance(at)}, about ${formatClock(passing)}`);
 
-/** The one thing to know before leaving, for the top of the section: words, or null. */
-export function driveHeadline(view) {
-  const worst = view?.notices?.filter((one) => !one.across).find((one) => one.weight === 3) || view?.notices?.find((one) => one.type === 'Accident' && !one.across);
-  return worst ? `${worst.type === 'Accident' ? 'Accident' : 'Road closed'} ${where(worst)}` : null;
-}
+/** The one thing to know before leaving, or null. */
+export const worstNotice = (view) => view?.notices?.find((one) => one.weight === 3 && !one.across) || view?.notices?.find((one) => one.type === 'Accident' && !one.across) || null;
+export const driveHeadline = (notice) => `${notice.type === 'Accident' ? 'Accident' : 'Road closed'} ${where(notice)}`;
 
 export function createDrivePanel({ app, button, hint }) {
   const open = new Set(); // folded parts that somebody opened
@@ -30,7 +28,8 @@ export function createDrivePanel({ app, button, hint }) {
         where(one), one.sites > 1 && `${one.sites} sites`, one.across ? 'the other direction' : one.towards && `towards ${one.towards}`,
         hours && `${one.working === false ? 'no work when you pass, ' : ''}work ${hours}`,
         one.end && (one.overdue ? `was to end ${until(one.end)}, but is still listed` : `until ${until(one.end)}`),
-      ].filter(Boolean).join(' · ')));
+      ].filter(Boolean).join(' · ')),
+      (one.weight === 3 || one.type === 'Accident') && !one.across && one !== worstNotice(app.trip.drive.view) && el('span', {}, around(one)));
   };
 
   /** Main roads: one line when all is well, else the stretches that are not. */
@@ -45,7 +44,14 @@ export function createDrivePanel({ app, button, hint }) {
     return el('p', {}, dot(CONDITIONS.NORMAL_CONDITION.color), `Normal road conditions on the main roads${unknown.length ? ' as far as the forecast reaches, about 12 hours' : ''}.`);
   }
 
-  return function onThisDrive() {
+  /** The button that looks for a way around, or how that goes. */
+  function around(one) {
+    const { around: search } = app.trip;
+    if (search?.id === one.id && search.state === 'loading') return el('span', { role: 'status' }, 'Looking for a way around. This can take 20 seconds…');
+    return [search?.id === one.id && el('span', { class: 'error', role: 'alert' }, `${search.error} `), button(search?.id === one.id ? 'Try again' : 'Find a way around', () => app.goAround(one), { 'data-kind': `around-${one.id}` })];
+  }
+
+  function onThisDrive() {
     const { drive } = app.trip;
     if (!drive) return null;
     const title = el('h3', {}, 'On this drive');
@@ -65,5 +71,7 @@ export function createDrivePanel({ app, button, hint }) {
       cameras?.length > 0 && fold('cameras', plural(cameras.length, 'camera'), el('div', { class: 'thumbs' }, cameras.map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }), el('span', {}, camera.name), el('span', { class: 'dim' }, where(camera)))))),
       el('p', { class: 'hint' }, `Checked ${formatClock(checked)} from Fintraffic. Finland only, and few city streets. `, !failed.length && again('Check again')));
-  };
+  }
+  onThisDrive.around = around;
+  return onThisDrive;
 }

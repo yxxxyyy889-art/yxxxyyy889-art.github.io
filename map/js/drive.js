@@ -15,7 +15,7 @@ const BY_ROAD = 90; // cameras and counters stand beside the road
 const BLOCK = 40;
 const CURRENT_MS = 3600000; // how far ahead the speed of traffic now says anything
 
-const boxOf = (points) => points.reduce((box, { lat, lon }) => ({ west: Math.min(box.west, lon), east: Math.max(box.east, lon), south: Math.min(box.south, lat), north: Math.max(box.north, lat) }), { west: 180, east: -180, south: 90, north: -90 });
+export const boxOf = (points) => points.reduce((box, { lat, lon }) => ({ west: Math.min(box.west, lon), east: Math.max(box.east, lon), south: Math.min(box.south, lat), north: Math.max(box.north, lat) }), { west: 180, east: -180, south: 90, north: -90 });
 /** A line that can tell where on it a place is. nearest(point, reach) -> {at, away} in metres, or null. */
 export function lineOf(points) {
   const starts = [0];
@@ -187,7 +187,7 @@ function joinSites(notices) {
     const same = list.find((one) => one.type === 'Roadworks' && notice.type === 'Roadworks' && one.road && one.road === notice.road && notice.at - one.at < 1000);
     if (!same) { list.push({ ...notice, sites: 1 }); continue; }
     Object.assign(same, {
-      sites: same.sites + 1, weight: Math.max(same.weight, notice.weight), end: same.end && notice.end && Math.max(same.end, notice.end),
+      sites: same.sites + 1, to: Math.max(same.to, notice.to), lines: [...same.lines, ...notice.lines], weight: Math.max(same.weight, notice.weight), end: same.end && notice.end && Math.max(same.end, notice.end),
       effects: [...new Set([...same.effects, ...notice.effects])], other: [...new Set([...same.other, ...notice.other])],
       towards: same.towards === notice.towards ? same.towards : '', working: same.working === notice.working ? same.working : null, hours: hoursText(same.hours) === hoursText(notice.hours) ? same.hours : [], overdue: same.overdue && notice.overdue,
     });
@@ -216,7 +216,7 @@ export function alongDrive(points, trip, { notices, roads, flow, cameras }, now 
       seen.add(notice.id);
       const working = atWork(state.hours, passing(part.from));
       const spot = notice.lines[0][0];
-      return [{ id: notice.id, type: notice.type, name: notice.name, title: notice.title, road: notice.road, towards: notice.towards, lat: spot.lat, lon: spot.lon, at: part.from, passing: passing(part.from), across: oneWay && part.away > SAME_SIDE, ...state, working, weight: working === false && state.weight < 3 ? Math.min(1, state.weight) : state.weight }];
+      return [{ id: notice.id, type: notice.type, name: notice.name, title: notice.title, road: notice.road, towards: notice.towards, lat: spot.lat, lon: spot.lon, lines: notice.lines, to: part.to, at: part.from, passing: passing(part.from), across: oneWay && part.away > SAME_SIDE, ...state, working, weight: working === false && state.weight < 3 ? Math.min(1, state.weight) : state.weight }];
     }).sort((a, b) => a.at - b.at)),
     roads: roads?.flatMap((road) => {
       const part = shared(line, [road.line], ON_SECTION);

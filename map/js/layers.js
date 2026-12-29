@@ -775,7 +775,7 @@ export function createTripLayer(map, popupOf) {
     },
     set(trip, to, via = []) {
       group.clearLayers();
-      via.forEach((stop, i) => group.addLayer(L.marker(stop, { icon: badge(String(i + 1), 'trip'), title: stop.name, alt: `Stop ${i + 1}: ${stop.name}`, zIndexOffset: 2500 })));
+      via.filter((stop) => !stop.around).forEach((stop, i) => group.addLayer(L.marker(stop, { icon: badge(String(i + 1), 'trip'), title: stop.name, alt: `Stop ${i + 1}: ${stop.name}`, zIndexOffset: 2500 })));
       if (to) group.addLayer(L.marker(to, { icon: badge('To', 'trip'), title: to.name, alt: `Destination: ${to.name}`, zIndexOffset: 2600 }));
       for (const leg of trip?.legs || []) {
         const dash = leg.ride || trip.mode !== 'transit' ? null : '2 9';
