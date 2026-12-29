@@ -24,7 +24,7 @@ export function drivingText(all, clock, now = 0) {
   const roads = all.filter((road) => Date.parse(road.steps.at(-1).time) > now);
   if (!roads.length) return all.length ? { text: 'The saved road forecast has run out' } : null;
   const poor = roads.flatMap((road) => { const times = poorTimes(road.steps, clock); return times ? [{ name: road.name, ...times }] : []; }).sort((a, b) => b.level - a.level || a.start - b.start);
-  if (!poor.length) return { level: 0, text: `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${clock(Math.min(...roads.map((road) => Date.parse(road.steps.at(-1).time))))}` };
+  if (!poor.length) return { level: 0, quiet: true, text: `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${clock(Math.min(...roads.map((road) => Date.parse(road.steps.at(-1).time))))}` };
   const [{ name, label, words }] = poor;
   return { level: poor[0].level, text: `${label} on ${poor.length} of ${plural(roads.length, 'main road')}. ${name}: ${words}` };
 }
@@ -41,7 +41,7 @@ export function closuresText(sorted, distanceText) {
   // What could not be read as anything known is still something.
   const unclear = inForce.filter((one) => one.now.finnish && one.now.weight === 0).length;
   const rest = [waits && `${plural(waits, 'place')} where you may have to wait`, unclear && plural(unclear, 'other notice')].filter(Boolean).join(', ');
-  if (!hard.length) return { level: 0, text: `No closures or accidents${rest ? `. ${rest}` : ''}` };
+  if (!hard.length) return { level: 0, quiet: !rest, text: `No closures or accidents${rest ? `. ${rest}` : ''}` };
   const [{ now, distance }] = hard;
   return { level: 1, text: `${now.kind === 'Accident' ? 'Accident' : now.words.split(', ')[0].replace(/^./, (c) => c.toUpperCase())}: ${now.name}, ${distanceText(distance)}${hard.length > 1 ? `, and ${hard.length - 1} more` : ''}` };
 }
@@ -50,7 +50,7 @@ export function closuresText(sorted, distanceText) {
 export function pathsText(sorted, distanceText) {
   const [closed, works] = [3, 1].map((weight) => sorted.filter((one) => one.foot && one.now?.weight === weight));
   const more = works.length ? `. Works at ${plural(works.length, 'other place')}`.replace('other ', closed.length ? 'other ' : '') : '';
-  if (!closed.length) return { level: 0, text: `No closed paths${more}` };
+  if (!closed.length) return { level: 0, quiet: !more, text: `No closed paths${more}` };
   const nearest = closed.reduce((a, b) => (b.distance < a.distance ? b : a));
   return { level: 1, text: `${plural(closed.length, 'path')} closed, the nearest ${distanceText(nearest.distance)} away${more}` };
 }
@@ -59,5 +59,5 @@ export function pathsText(sorted, distanceText) {
 export function speedText(counters) {
   if (!counters.length) return null;
   const slow = counters.filter(isSlow).sort((a, b) => a.free - b.free);
-  return slow.length ? { level: 1, text: `Slow at ${slow.length} of ${plural(counters.length, 'counter')}, the most at ${slow[0].name}` } : { level: 0, text: `Flows normally at ${counters.length === 1 ? 'the only counter' : `all ${counters.length} counters`}` };
+  return slow.length ? { level: 1, text: `Slow at ${slow.length} of ${plural(counters.length, 'counter')}, the most at ${slow[0].name}` } : { level: 0, quiet: true, text: `Flows normally at ${counters.length === 1 ? 'the only counter' : `all ${counters.length} counters`}` };
 }

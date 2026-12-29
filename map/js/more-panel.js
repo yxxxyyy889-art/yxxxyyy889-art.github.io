@@ -23,7 +23,7 @@ import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
-import { departureTime, lateness, rideName, trackOf } from './transit.js';
+import { departureTime, groupRides, lateness, leavesIn, nextRide, trackOf } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
 const FAIR_AIR = 40; // the European index; up to here the air is good or fair
@@ -74,7 +74,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return el('span', { class: 'dim' }, dot(Object.values(CONDITIONS)[level].color), `${label} ${words}`);
   };
 
-  /** The Traffic tab in four lines, each the way to its section. */
+  /** What needs a look, a line each, and in one line everything that is as it should be. Each is the way to its section. */
   function roadsnow() {
     const { roadcond: roads, traffic: notices, signs: screens, flow: counters, departures: rides } = app.sources;
     const line = (label, section, source, read) => {
@@ -82,25 +82,30 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       // Saved for use offline, or the refresh fails: what it says may no longer hold, so it says how old it is and wears no colour.
       const old = source.oldFrom ?? (source.failing ? source.read : null);
       const said = state === 'ready' ? read(data) : { text: state === 'error' ? 'did not load' : 'loading…' };
-      return said && el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
-        el('span', {}, said.level >= 0 && dot(old ? 'var(--text-muted)' : Object.values(CONDITIONS)[said.level].color), said.text, old && el('span', { class: 'warn' }, ` (old: read ${formatTime(old)})`)));
+      return said && { label, open: () => app.jump('roads', section), quiet: said.quiet && !old, node: () => el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
+        el('span', {}, said.level >= 0 && dot(old ? 'var(--text-muted)' : Object.values(CONDITIONS)[said.level].color), said.text, old && el('span', { class: 'warn' }, ` (old: read ${formatTime(old)})`))) };
     };
     const local = hasSection('roadcond', app.center, app.radius);
-    bodies.roadsnow('', el('div', { class: 'brief' },
-      local && [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now()) || { text: 'No road forecast here' }),
+    const lines = [
+      ...(local ? [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now()) || { text: 'No road forecast here' }),
         line('Closures', 'traffic', notices, (data) => {
           const said = closuresText(sortNotices(near(data), Date.now()), formatDistance);
           return data.cityFailed && !said.level ? { text: `${said.text} on the main roads. The city’s streets were not read` } : said;
         }),
         line('Signs', 'signs', screens, (data) => signsText(near(data), formatDistance)),
-        line('Speed', 'flow', counters, (data) => speedText(near(data)))],
+        line('Speed', 'flow', counters, (data) => speedText(near(data)))] : []),
       hasOulu(app.center) && line('City lights', 'flow', app.sources.lights, (data) => lightsText(near(data || [])) || { text: 'No recent answer from the lights' }),
       hasOulu(app.center) && line('Paths', 'traffic', notices, (data) => (data.cityFailed ? { text: 'The city’s notices did not load' } : pathsText(sortNotices(near(data), Date.now()), formatDistance))),
       line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
-        const next = coming.find((d) => !d.cancelled && d.time > Date.now() - 60000);
-        return { text: next ? `${departureTime(next)} ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
+        const next = nextRide(groupRides(coming));
+        return { text: next ? `${inTime(next)}: ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
       }),
-      feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))));
+      feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))].filter(Boolean);
+    const quiet = lines.filter((one) => one.quiet);
+    const together = quiet.length > 1;
+    bodies.roadsnow('', el('div', { class: 'brief' }, lines.filter((one) => !together || !one.quiet).map((one) => one.node()),
+      together && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'All fine'),
+        el('span', {}, dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })])))));
   }
 
   /** What the screens beside the main roads say. The same words on many signs are one row. */
@@ -189,6 +194,21 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       finePrint(`Announced by the bus companies of ${[...new Set(feedsNear(app.center, app.radius).map(cityOfFeed))].join(', ')}, in Finnish. From `, outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), '.')];
   }
 
+  const inTime = (d) => { const text = leavesIn(d); return / min$/.test(text) ? `in ${text}` : text; };
+  /** A row as on the boards at the stops: the line, where it goes, and how soon. */
+  const ride = (d, where, note) => {
+    const { later, dropped } = d;
+    const soon = leavesIn(d);
+    const trouble = d.cancelled || d.late > 2;
+    const clocks = [...(/^now$| min$/.test(soon) ? [d] : []), ...later].slice(0, 3).map((one) => departureTime(one));
+    return el('li', {}, el('button', { type: 'button', class: 'ride', onclick: () => app.showHere('departure', d) },
+      el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode),
+      el('span', { class: 'ride-to' }, el('b', {}, d.to || d.mode), el('span', { class: 'dim' }, [d.name || d.mode, !trouble && lateness(d), where].filter(Boolean).join(', ')),
+        trouble && el('span', { class: 'error' }, lateness(d)),
+        dropped.length > 0 && el('span', { class: 'error' }, `${dropped.map((one) => departureTime(one)).join(', ')} cancelled`), note && el('span', { class: 'warn' }, note)),
+      el('span', { class: 'ride-in' }, el('b', { class: d.cancelled ? 'gone' : null }, soon), clocks.length > 0 && el('span', { class: 'dim' }, clocks.join('  ')))));
+  };
+
   /** From the nearest station that has any, with where they stop on the way. */
   function trains() {
     const { data } = app.sources.trainRides;
@@ -199,8 +219,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (!mine.length || near > app.radius) return [];
     const via = ({ calls }) => { const between = calls.slice(0, -1); return between.length ? `via ${(between.length > 3 ? [0, 1, 2].map((i) => between[Math.round((i + 1) * between.length / 4)]) : between).map(({ name }) => name).join(', ')}` : ''; };
     return [el('h3', {}, `Trains from ${mine[0].stop}, ${formatDistance(near)}`),
-      list('departures', mine, (d) => row(linkButton(`${departureTime(d)} ${rideName(d)}`, () => app.showHere('departure', d)),
-        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, [lateness(d), d.track && `track ${d.track}`, via(d)].filter(Boolean).join(', '))), 3, 'trainRides'),
+      list('departures', groupRides(mine), (d) => ride(d, [d.track && `track ${d.track}`, via(d)].filter(Boolean).join(', ')), 3, 'trainRides'),
       finePrint('Timetables and live times: ', outside('https://www.digitraffic.fi/en/railway-traffic/', 'Fintraffic / digitraffic.fi'), ' (CC BY 4.0). To find one by where it stops, search for example “train Tampere”.')];
   }
 
@@ -210,10 +229,13 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const { data: changes } = app.sources.changes;
     const { list: coming, reach } = app.sources.departures.data;
     const source = finePrint('Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
-    return bodies.departures(coming.length ? `next ${departureTime(coming[0])}, ${formatDistance(coming[0].distance)} away` : 'none soon',
-      coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${rideName(d)}`, () => app.showHere('departure', d)),
-        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`), lineChanged(changes, d.line) && el('span', { class: 'warn' }, 'changes on this line, see below')), 4)
-        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source, ...trains(), ...busNotices());
+    // The trains of Finland have a list of their own, which knows more about them.
+    const theirs = trains();
+    const rides = groupRides(theirs.length ? coming.filter((d) => d.mode !== 'Train') : coming);
+    const first = nextRide(rides);
+    return bodies.departures(first ? `${inTime(first)}, ${formatDistance(first.distance)} away` : 'none soon',
+      rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, lineChanged(changes, d.line) && 'changes on this line, see below'), 5)
+        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source, ...theirs, ...busNotices());
   }
 
   /** Only the garages of Oulu tell how full they are. */

@@ -16,7 +16,7 @@ test('the serious ones first, then the newest, without copies and what is over',
   assert.deepEqual([list[0].city, list[0].text, list[1].effect], ['Oulu', '', 'detour']);
   assert.deepEqual(list.map((one) => isFresh(one, NOW)), [true, false, true, true]);
   assert.deepEqual(busNoticesText(list, NOW), { level: 2, text: 'Notice c, and 2 more' });
-  assert.deepEqual(busNoticesText([], NOW), { level: 0, text: 'Nothing new announced' });
+  assert.deepEqual(busNoticesText([], NOW), { level: 0, quiet: true, text: 'Nothing new announced' });
 });
 
 test('an end far ahead is none, and the text is kept when it says more', () => {

@@ -65,7 +65,7 @@ export function lightsText(lights) {
   if (!lights?.length) return null;
   const worst = sortLights(lights).find((one) => one.level > 0 && one.name !== UNNAMED);
   const heavy = lights.filter((one) => one.level > 0).length;
-  return heavy ? { level: 1, text: `Heavier than normal on ${heavy} ${heavy === 1 ? 'way' : 'ways'} to traffic lights${worst ? `, the most ${worst.name.startsWith('Lights') ? worst.name.replace('Lights ', '') : `on ${worst.name}`}` : ''}` } : { level: 0, text: `Normal at the city’s traffic lights` };
+  return heavy ? { level: 1, text: `Heavier than normal on ${heavy} ${heavy === 1 ? 'way' : 'ways'} to traffic lights${worst ? `, the most ${worst.name.startsWith('Lights') ? worst.name.replace('Lights ', '') : `on ${worst.name}`}` : ''}` } : { level: 0, quiet: true, text: `Normal at the city’s traffic lights` };
 }
 
 /** Those of the lights that a way goes through, the way they are measured: [{...light, at}], one for each crossing. line: from lineOf() in js/drive.js */

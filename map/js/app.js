@@ -3374,7 +3374,7 @@ let nowDrawn = Date.now();
 function redrawNow() {
   if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
   nowDrawn = Date.now();
-  for (const key of ['glance', 'now', 'roadsnow']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
+  for (const key of ['glance', 'now', 'roadsnow', 'departures']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
 }
 setInterval(redrawNow, 10000);
 setInterval(() => panel.tripPlan.tick(), 20000);

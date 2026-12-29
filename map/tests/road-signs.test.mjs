@@ -41,7 +41,7 @@ test('an area in short', () => {
   assert.deepEqual(signsText(list, (m) => `${m} m`), { level: 2, text: 'Road closed, 2000 m away, and 1 other message' });
   assert.deepEqual(limitsOn(list), [[80, 1], [100, 2]]);
   assert.equal(airOn(list), 'Air -1 to 2 °C, road 0 °C on 2 signs');
-  assert.deepEqual(signsText(list.slice(3), String), { level: 0, text: 'Nothing special on 5 signs' });
+  assert.deepEqual(signsText(list.slice(3), String), { level: 0, quiet: true, text: 'Nothing special on 5 signs' });
   assert.equal(signsText([], String), null);
   assert.equal(airOn([]), '');
 });
