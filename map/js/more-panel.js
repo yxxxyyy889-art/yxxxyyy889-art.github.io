@@ -15,7 +15,7 @@ import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { createHappeningsSection } from './happenings-panel.js';
 import { calm } from './folds.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
-import { isSlow, CONDITIONS } from './live.js';
+import { isSlow, CONDITIONS, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, poorTimes, sortNotices, speedText } from './roads-now.js';
@@ -48,7 +48,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const heavy = sortLights(inside).filter((one) => one.level > 0);
     return inside.length ? [el('h3', {}, 'City streets'),
       el('p', {}, heavy.length ? `Heavier than normal on ${heavy.length} of ${inside.length} ways to traffic lights.` : `Normal on all ${inside.length} ways to traffic lights.`),
-      heavy.length > 0 && list('lights', heavy, (one) => row(el('span', {}, dot(LIGHT_COLORS[one.level]), linkButton(one.name, () => app.showLight(one))), `Coming from the ${one.from}: ${waitText(one)}`), 5),
+      heavy.length > 0 && list('lights', heavy, (one) => row(el('span', {}, dot(LIGHT_COLORS[one.level]), linkButton(one.name, () => app.showLight(one))), `${formatDistance(one.distance)} ${direction(app.center, one)}, coming from the ${one.from}: ${waitText(one)}`), 5),
       finePrint('How long one waits at the lights now, measured by the City of Oulu. What is normal is the city’s own judgement.')]
       : state === 'ready' ? [el('h3', {}, 'City streets'), hint('No traffic light here has reported in the last half an hour.')] : [];
   }
@@ -64,7 +64,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const unread = city && !app.sources.lights.data;
     const said = [slow > 0 && `${slow} of ${inside.length} slow`, busy > 0 && `${busy} busy ${busy === 1 ? 'light' : 'lights'}`].filter(Boolean).join(', ');
     return bodies.flow(said || (unread ? (app.sources.lights.state === 'error' ? 'city streets did not load' : '') : calm(inside.length || city ? 'normal' : 'not measured here')), city && el('h3', {}, 'Main roads'),
-      inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.showHere('flow', s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
+      inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.showHere('flow', s))), `${speedsText(s.speeds)}, ${s.free} % of the speed on a clear road, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
         : hint('No traffic counters in this area. These cover main roads in Finland only.'), ...streets, el('div', { class: 'actions' }, onMap('flow')));
   }
 
@@ -328,7 +328,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const moving = ships.filter((ship) => ship.knots > 0.5);
     return bodies.transit(waiting.some(Boolean) ? '' : trains.length + moving.length ? calm(`${plural(trains.length, 'train')}, ${plural(ships.length, 'ship')}`) : calm(ships.length ? `no trains, ${ships.length} ships at rest` : nothing()),
       el('h3', {}, 'Trains'), waiting[0] || (trains.length
-        ? list('transit', trains, (t) => row(linkButton(`Train ${t.number}`, () => app.showMoving('trains', t)), `${t.speed > 0 ? `${t.speed} km/h` : 'standing'}, ${formatDistance(t.distance)}`), 3, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
+        ? list('transit', trains, (t) => row(linkButton(t.name, () => app.showMoving('trains', t)), `${t.speed > 0 ? `${t.speed} km/h` : 'standing'}, ${formatDistance(t.distance)}`), 3, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
       el('h3', {}, 'Ships'), waiting[1] || (ships.length
         ? list('transit', moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 3, 'ships') : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
   }
@@ -396,10 +396,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       el('p', {}, all.length ? `${thousands(all.length)} ${all.length === 1 ? 'accident' : 'accidents'} with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}. ${harmText(all)}` : `The police know of no accidents with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}.`),
       all.length > 0 && el('div', { class: 'actions' }, picker, onMap('accidents')),
       places.length > 0 && el('h3', {}, 'Where they repeat'),
-      ...(places.length ? list('accidents', places, (place) => row(linkButton(`${formatDistance(place.distance)} ${direction(app.center, place)}`, () => app.showHere('accidents', place)),
-        [`${place.count} within a junction’s size`, place.bad && `${place.bad} with death or serious injury`, place.walk && `${place.walk} with pedestrians`, place.bike && `${place.bike} with cyclists`].filter(Boolean).join(', ')), 4) : []),
+      ...(places.length ? list('accidents', places, (place) => row(linkButton(`${place.count} accidents, ${formatDistance(place.distance)} ${direction(app.center, place)}`, () => app.showHere('accidents', place)),
+        [place.bad && `${place.bad} with death or serious injury`, place.walk && `${place.walk} with pedestrians`, place.bike && `${place.bike} with cyclists`].filter(Boolean).join(', ')), 4) : []),
       hint('Busy places have more accidents because more people pass.'),
-      finePrint('Small falls and many bicycle accidents never reach the police. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
+      finePrint('Accidents within the size of one junction count as the same place. Small falls and many bicycle accidents never reach the police. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
   }
 
   function boating() {

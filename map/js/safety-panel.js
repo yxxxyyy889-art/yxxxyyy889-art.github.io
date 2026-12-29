@@ -2,6 +2,7 @@
 import { numberList } from './emergency.js';
 import { LEVELS, SORTS, dayLevels, groupAlerts, sortAlerts } from './alerts.js';
 import { alertCard, badge, cannotRead } from './alert-list.js';
+import { stateNow } from './facts.js';
 import { calm } from './folds.js';
 import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
@@ -122,7 +123,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       saved && hint(`The servers did not answer. This is what was saved ${formatDay(saved)}.`),
       inside.length > 0 && el('div', { class: 'actions' }, onMap('rescue')),
       groups.flatMap(([kind, label, sorted]) => { const { list, first } = nearestHelp(sorted); const [rows, more] = shortList('rescue', list, (r) => row(linkButton(r.name || r.what, () => app.showMoving('rescue', r)),
-        [`${formatDistance(r.distance)} ${direction(app.center, r)}`, r.name && r.name !== r.what && r.what.toLowerCase(), r.about, r.hours].filter(Boolean).join(', ')), { limit: first, id: `rescue-${kind}` }); return [el('div', { class: 'heading-row' }, el('h3', {}, label), more), rows]; }),
+        [`${formatDistance(r.distance)} ${direction(app.center, r)}`, r.name && r.name !== r.what && r.what.toLowerCase(), r.about?.replace(/\.(?=,|$)/g, ''), r.hours && (stateNow(r, Date.now() + app.localOffset())?.text.toLowerCase() || r.hours)].filter(Boolean).join(', ')), { limit: first, id: `rescue-${kind}` }); return [el('div', { class: 'heading-row' }, el('h3', {}, label), more), rows]; }),
       !inside.length && hint('OpenStreetMap has no rescue or health points in this area. Try a larger radius.'),
       hint('Many defibrillators are missing here, and some are behind locked doors.'),
       finePrint('Distances are from the centre of the area. From OpenStreetMap.'));

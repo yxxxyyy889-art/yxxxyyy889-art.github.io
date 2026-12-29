@@ -5,19 +5,17 @@ import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
 import { boxOf, meets, savedPlaces, savedWays, savedWaysAlong, savedWaysNear, searchSaved } from './packs.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
-import { readFacts } from './facts.js';
+import { kindFromTags, readFacts } from './facts.js';
 import { readNotices } from './notices.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { fetchPathStations, fetchStreetWorks } from './street-works.js';
 import { hasOulu } from './oulu.js';
-import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
+import { boxAround, distance, fetchJson, fetchText, inFinland, isTrial, roadName, safeUrl, store, validPoint } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
 export const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
 
 const text = (value) => (value == null ? '' : String(value));
-/** "vt1_Espoo_Nupuri" -> "vt1 Espoo Nupuri" */
-const roadName = (value) => text(value).replaceAll('_', ' ');
 
 function pointOf(feature) {
   const [lon, lat] = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : [];
@@ -61,6 +59,7 @@ export function normalizeCameras(data) {
     const p = feature.properties;
     const presets = (p.presets || []).filter((preset) => preset.inCollection !== false).map((preset) => text(preset.id));
     if (!point || !presets.length || (p.collectionStatus && p.collectionStatus !== 'GATHERING')) return [];
+    if (isTrial(p.name)) return [];
     return [{ ...point, id: text(p.id ?? feature.id), name: roadName(p.name), presets }];
   });
 }
@@ -108,7 +107,7 @@ export function normalizeStations(list, data, now = Date.now()) {
     const point = pointOf(feature);
     const id = String(feature.properties.id ?? feature.id);
     const values = readings.get(id);
-    return point && values?.time ? [{ ...point, id, name: roadName(feature.properties.name), ...values }] : [];
+    return point && values?.time && !isTrial(feature.properties.name) ? [{ ...point, id, name: roadName(feature.properties.name), ...values }] : [];
   });
 }
 
@@ -405,7 +404,7 @@ export function normalizePlaces(data) {
       continue;
     }
     const category = Object.keys(OUTDOORS).find((key) => PLACE_CATEGORIES[key].match.some((wanted) => matches(tags, wanted)));
-    if (category) places.push({ ...base, category, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), ...readFacts(tags, category) });
+    if (category) places.push({ ...base, category, kind: kindFromTags(tags, category), hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), ...readFacts(tags, category) });
   }
   const parking = places.filter((p) => p.category === 'parking').length;
   return { places, airfields, truncated: places.length - parking >= PLACE_CAP || parking >= PARKING_CAP };
@@ -546,11 +545,13 @@ const LIPAS_CAP = 3000;
 const LIPAS = 'https://lipas.fi/geoserver/lipas/ows';
 const LIPAS_CATEGORY = new Map(Object.entries(PLACE_CATEGORIES).flatMap(([key, { lipas = [] }]) => lipas.map((code) => [code, key])));
 
+/** Shorter than the register's own words. */
+const LIPAS_KINDS = { 202: 'Camp site', 204: 'Observation tower', 206: 'Cooking shelter', 301: 'Lean-to or kota', 302: 'Hut', 304: 'Outdoor lodge' };
 export const normalizeLipas = (data) => data.features.flatMap((feature) => {
   const point = pointOf(feature);
   const p = feature.properties;
   const category = LIPAS_CATEGORY.get(p.tyyppikoodi);
-  return point && category ? [{ ...point, id: `lipas/${p.id}`, lipasId: p.id, category, name: text(p.nimi_fi), kind: text(p.tyyppi_nimi_en).trim(), about: text(p.lisatieto_fi).trim().replace(/^([\s\S]{300}\S*)\s[\s\S]+$/, '$1…'), website: safeUrl(p.www), town: text(p.kunta_nimi_fi), lipas: true }] : [];
+  return point && category ? [{ ...point, id: `lipas/${p.id}`, lipasId: p.id, category, name: text(p.nimi_fi), kind: LIPAS_KINDS[p.tyyppikoodi] || text(p.tyyppi_nimi_en).trim(), about: text(p.lisatieto_fi).trim().replace(/^([\s\S]{300}\S*)\s[\s\S]+$/, '$1…'), website: safeUrl(p.www), town: text(p.kunta_nimi_fi), lipas: true }] : [];
 });
 
 export async function fetchLipas(center, radius, signal) {

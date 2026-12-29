@@ -71,12 +71,19 @@ export async function fetchIce(signal) {
   return normalizeIce(places, ice, temperatures);
 }
 
+/** Leaves out one day that is more than a metre off all the others. The newest day stays: that may be a flood. */
+function withoutSlips(rows) {
+  const off = (row) => rows.every((other) => other === row || Math.abs(other.Arvo - row.Arvo) > 100);
+  const slip = rows.length > 3 && rows.slice(0, -1).filter(off);
+  return slip?.length === 1 ? rows.filter((row) => row !== slip[0]) : rows;
+}
+
 /** Newest level at each station and how it changed (cm) in about a week. The level itself has no common zero, so it says little. */
 export function normalizeLevels(places, rows, center) {
   const byPlace = Object.groupBy(rows.filter((row) => Number.isFinite(row.Arvo) && !DOUBTFUL.includes(row.Lippu_id)), (row) => row.Paikka_Id);
   return places.flatMap((place) => {
     const base = station(place);
-    const values = (byPlace[place.Paikka_Id] || []).sort((a, b) => a.Aika.localeCompare(b.Aika));
+    const values = withoutSlips((byPlace[place.Paikka_Id] || []).sort((a, b) => a.Aika.localeCompare(b.Aika)));
     if (!base || values.length < 2) return [];
     const [first, last] = [values[0], values.at(-1)];
     return [{ ...base, change: last.Arvo - first.Arvo, days: Math.round((dayOf(last) - dayOf(first)) / DAY), time: dayOf(last), distance: distance(center, base) }];

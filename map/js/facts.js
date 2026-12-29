@@ -7,6 +7,18 @@ const ACCESS = { private: 'Private', no: 'Not open to the public', customers: 'F
 const SHUT = ['private', 'no', 'members', 'residents'];
 const DRY = ['pitlatrine', 'bucket', 'dry_toilet', 'compost', 'composting', 'long_drop'];
 
+const KINDS = {
+  shelter: [['shelter_type', 'lean_to', 'Lean-to shelter'], ['shelter_type', 'basic_hut', 'Simple hut'], ['tourism', 'wilderness_hut', 'Simple hut']],
+  fire: [['leisure', 'firepit', 'Fire spot'], ['amenity', 'bbq', 'Barbecue spot']],
+  view: [['tourism', 'viewpoint', 'Viewpoint'], ['man_made', 'tower', 'Observation tower']],
+  nature: [['boundary', 'national_park', 'National park'], ['leisure', 'nature_reserve', 'Nature reserve']],
+  swim: [['natural', 'beach', 'Beach'], ['leisure', 'swimming_area', 'Swimming spot'], ['leisure', 'bathing_place', 'Swimming spot']],
+  bike: [['amenity', 'bicycle_rental', 'Bike rental'], ['amenity', 'bicycle_repair_station', 'Bike repair stand']],
+  water: [['amenity', 'drinking_water', 'Drinking water'], ['natural', 'spring', 'Spring']],
+};
+/** Which of the kinds in a category of places it is, or undefined. */
+export const kindFromTags = (tags, category) => KINDS[category]?.find(([key, value]) => tags[key] === value)?.[2];
+
 /** tags -> {facts, warn, shut, seasons, phone, about, checked}, without what the tags do not say. shut: no use to a visitor. */
 export function readFacts(tags, category) {
   const facts = [];
@@ -15,8 +27,6 @@ export function readFacts(tags, category) {
   const broken = is('operational_status', 'broken', 'out_of_order', 'closed');
   const warn = [ACCESS[tags.access], broken && 'Reported out of order', is('operational_status', 'needs_maintenance') && 'Reported to need repair'];
 
-  add(is('shelter_type', 'lean_to'), 'Lean-to');
-  add(is('tourism', 'wilderness_hut') || is('shelter_type', 'basic_hut'), 'Simple hut');
   if (category === 'water') {
     if (is('drinking_water', 'no')) warn.push('Not drinking water');
     else if (is('drinking_water', 'yes') || is('amenity', 'drinking_water')) facts.push('Drinking water');

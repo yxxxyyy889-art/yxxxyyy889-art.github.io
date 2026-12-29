@@ -13,7 +13,7 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
@@ -577,7 +577,7 @@ function drawHeritage() {
   heritage.set(ofHeritage([...new Map(all.map((one) => [one.id, one])).values()], app.heritageKind));
 }
 rentals.layer.options.attribution = stops.layer.options.attribution;
-const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
+const trains = createMovingLayer('train', 'T', (t) => t.name, (t) => trainPopup(t, fetchTrain));
 const boating = createMovingLayer('boating', (b) => (b.kind === 'fault' ? 'F' : '!'), (b) => b.title, boatingPopup);
 const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
 const articles = createArticleLayer();
@@ -774,7 +774,7 @@ async function describeSpot(point, box) {
   const near = within(app.allPlaces(), point, 400).slice(0, 4);
   const address = el('div', {}, 'Looking for the address…');
   const height = el('div', {});
-  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${place.name || PLACE_CATEGORIES[place.category].one} ${formatDistance(place.distance)}`))));
+  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${placeName(place)} ${formatDistance(place.distance)}`))));
   await Promise.all([
     addressAt(point).then((found) => { address.textContent = found || 'No address here'; }, () => { address.textContent = 'The address could not be found out'; }),
     fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `${Math.round(metres)} m above sea level`; }, () => {}),
@@ -2338,7 +2338,7 @@ function thingsAround() {
   const { rescue: help, cameras: roads } = app.sources;
   const of = (kind, items, more) => (items || []).map((item) => ({ kind, lat: item.lat, lon: item.lon, id: `${kind}|${item.id}`, ...more(item) }));
   return [
-    ...of('place', app.allPlaces().filter(app.isWanted), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
+    ...of('place', app.allPlaces().filter(app.isWanted), (place) => ({ name: placeName(place), note: place.name && placeKind(place) })),
     ...of('rescue', help.data?.points, (r) => ({ name: r.name || r.what, note: r.name !== r.what && r.what })),
     ...of('camera', roads.data, (camera) => ({ name: camera.name, note: 'Road camera' })),
     ...of('note', app.allNotes(), (note) => ({ name: note.text?.slice(0, 40) || NOTE_KINDS[note.kind].label, note: NOTE_KINDS[note.kind].label })),
@@ -2875,9 +2875,9 @@ function thingsHere() {
   const { rescue: help, cameras: roads, articles } = app.sources;
   const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
   return [
-    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: p.service ? p.kind : PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
+    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
-    ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', run: () => app.openCamera(c) })),
+    ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', words: c.name.replace(/^Road (\d+).*/, 'vt$1 kt$1 st$1 tie $1 road camera kelikamera'), run: () => app.openCamera(c) })),
     ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
     ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
     ...happeningsNear().filter((one) => one.lat !== undefined).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: KINDS[one.kind].one, words: `${KINDS[one.kind].label} ${whenText(one)}`, run: () => showHappening(one) })),

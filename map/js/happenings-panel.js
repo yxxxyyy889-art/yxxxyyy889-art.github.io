@@ -9,7 +9,7 @@ const at = (day) => { const [y, m, d] = day.split('-').map(Number); return new D
 /** 'Fri 15 Jan to Sat 16 Jan', 'today 18:00 to 20:00' */
 export function whenText(item, now = Date.now()) {
   const day = (key) => comingDay(at(key), now);
-  if (item.allDay) return item.first === item.last ? day(item.first) : item.start <= now ? `until ${day(item.last)}` : `${day(item.first)} to ${day(item.last)}`;
+  if (item.allDay) return item.first === item.last ? day(item.first) : item.start <= now ? `until ${day(item.last)}` : `${day(item.first).replace(item.first.slice(0, 4) === item.last.slice(0, 4) ? / \d{4}$/ : /$^/, '')} to ${day(item.last)}`;
   if (item.start < now) return item.end ? `on now, until ${item.last === calendarDayKey(now) ? formatClock(item.end) : formatComing(item.end, now)}` : `began ${formatClock(item.start)}`;
   return `${formatComing(item.start, now)}${item.end ? ` to ${item.first === item.last ? formatClock(item.end) : formatComing(item.end, now)}` : ''}`;
 }

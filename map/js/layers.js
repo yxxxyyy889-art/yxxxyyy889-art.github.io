@@ -6,8 +6,8 @@ import { createCrowd } from './crowd.js';
 import { SPORTS, sportWords } from './sports.js';
 import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
-import { CONDITIONS } from './live.js';
-import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
+import { CONDITIONS, speedsText } from './live.js';
+import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, placeKind, placeName } from './config.js';
 import { decodeRoute, flatten } from './route.js';
 import { LEVELS, when } from './alerts.js';
 import { readSeasons, stateNow, stateThen } from './facts.js';
@@ -290,7 +290,7 @@ export const flowLabels = (counters) => counters.map((c) => ({
   lat: c.lat, lon: c.lon, title: `Traffic speed: ${c.name}`, label: String(Math.round(c.speed)), color: flowColor(c.free),
   popup: () => flowPopup(c),
 }));
-export const flowPopup = (c) => popup(c.name, `${c.speeds.join(' and ')} km/h by direction`, `${c.free} % of the speed in free traffic`, `${c.cars} vehicles per hour`, `Measured ${formatTime(c.time)}`);
+export const flowPopup = (c) => popup(c.name, speedsText(c.speeds), `${c.free} % of the speed on a clear road`, `${c.cars} vehicles per hour`, `Measured ${formatTime(c.time)}`);
 
 const iceColor = ({ total }) => (total == null ? '#ef4444' : total < 10 ? '#fb923c' : total < 25 ? '#7dd3fc' : '#3b82f6');
 export const describeIce = (ice) => (ice.total == null ? 'ice too weak to measure' : [`ice ${ice.total} cm`, ice.solid > 0 && ice.slush > 0 && `(${ice.solid} solid, ${ice.slush} slush ice)`, ice.snow > 0 && `under ${ice.snow} cm of snow`].filter(Boolean).join(' '));
@@ -471,9 +471,9 @@ export const radiationPopup = (s) => popup(s.name, `${s.dose.toFixed(2)} µSv/h`
 export function trainPopup(train, fetchTrain) {
   const details = el('div', {}, 'Loading…');
   fetchTrain(train.id).then((t) => details.replaceChildren(...[
-    `${t.type}, ${t.from} to ${t.to}`, Number.isFinite(t.late) && (t.late > 1 ? `${t.late} min late` : 'On time'), t.next && `Next: ${t.next.name} ${formatTime(t.next.time)}`,
+    `${train.name.includes(' to ') ? 'From' : `${t.type}, from`} ${t.from} to ${t.to}`, Number.isFinite(t.late) && (t.late > 1 ? `${t.late} min late` : 'On time'), t.next && `Next: ${t.next.name} ${formatTime(t.next.time)}`,
   ].filter(Boolean).map((line) => el('div', {}, line))), (error) => details.replaceChildren(`No details: ${error.message}`));
-  return plain(`Train ${train.number}`, `${train.speed} km/h`, details);
+  return plain(train.name, `${train.speed} km/h`, details);
 }
 
 /** notices: what is wrong with the stop now */
@@ -579,13 +579,12 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 
 /** here: {center, offset}: the middle of the area, and how far its clocks are ahead of UTC. */
 export function placePopup(place, { center, offset, arrival = null }) {
-  const { one } = PLACE_CATEGORIES[place.category];
   const local = (arrival ?? Date.now()) + offset;
   const state = arrival ? stateThen(place, local) : stateNow(place, local);
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
   const facts = [...(place.facts || []), seasons && !seasons.off && seasons.text].filter(Boolean);
-  const kind = place.kind || (place.name && one);
-  const box = popup(place.name || one, `${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`.replace(/^./, (c) => c.toUpperCase()),
+  const kind = place.name && placeKind(place);
+  const box = popup(placeName(place), `${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`.replace(/^./, (c) => c.toUpperCase()),
     place.warn && el('b', { class: 'warn' }, place.warn),
     place.live && el('b', { class: place.live.open ? 'open' : place.live.open === false ? 'warn' : 'dim' }, place.live.text),
     ...(place.points || []),
@@ -975,7 +974,7 @@ export function createTripLayer(map, popupOf) {
     /** Possible stops, to choose from. */
     offer(places) {
       offers.clearLayers();
-      for (const place of places) offers.addLayer(L.marker(place, { icon: badge(PLACE_CATEGORIES[place.category].badge, 'offer'), title: place.name || PLACE_CATEGORIES[place.category].one, alt: `Possible stop: ${place.name || PLACE_CATEGORIES[place.category].one}`, zIndexOffset: 2400 }).bindPopup(() => popupOf(place), { maxWidth: 290, autoPanPaddingTopLeft: [10, 60] }));
+      for (const place of places) offers.addLayer(L.marker(place, { icon: badge(PLACE_CATEGORIES[place.category].badge, 'offer'), title: placeName(place), alt: `Possible stop: ${placeName(place)}`, zIndexOffset: 2400 }).bindPopup(() => popupOf(place), { maxWidth: 290, autoPanPaddingTopLeft: [10, 60] }));
     },
     set(trip, to, via = []) {
       group.clearLayers();

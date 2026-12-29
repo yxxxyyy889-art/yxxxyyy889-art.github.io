@@ -34,7 +34,7 @@ test('cameras: views and stations out of use are dropped', () => {
     { geometry: point(24, 60), properties: { id: 'C1', name: 'kt51_Inkoo', collectionStatus: 'GATHERING', presets: [{ id: 'C101', inCollection: true }, { id: 'C102', inCollection: false }] } },
     { geometry: point(25, 60), properties: { id: 'C2', name: 'x', collectionStatus: 'REMOVED_TEMPORARILY', presets: [{ id: 'C201', inCollection: true }] } },
   ] });
-  assert.deepEqual(cameras, [{ lat: 60, lon: 24, id: 'C1', name: 'kt51 Inkoo', presets: ['C101'] }]);
+  assert.deepEqual(cameras, [{ lat: 60, lon: 24, id: 'C1', name: 'Road 51, Inkoo', presets: ['C101'] }]);
 });
 
 test('stations: old readings are dropped, zero is kept', () => {

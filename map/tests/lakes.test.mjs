@@ -22,3 +22,10 @@ test('level: the change in a week, without the spare device', () => {
   const [level, ...rest] = normalizeLevels([place(1, 1), place(2, 1)], [row(1, 28, 115), row(1, 21, 119), row(1, 28, 300, 115), row(2, 28, 5)], { lat: 60.25, lon: 24.75 });
   assert.deepEqual([level.change, level.days, rest.length], [-4, 7, 0]);
 });
+
+test('a single wrong day does not become a flood, a jump on the newest day may be one', () => {
+  const here = { lat: 60.25, lon: 24.75 };
+  const change = (...values) => normalizeLevels([place(1, 1)], values.map((value, i) => row(1, 20 + i, value)), here)[0].change;
+  assert.equal(change(641, 1098, 1092, 1087, 1098), 0);
+  assert.equal(change(300, 301, 302, 303, 450), 150);
+});

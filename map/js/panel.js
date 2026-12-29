@@ -6,7 +6,7 @@ import { sumPaths } from './upkeep.js';
 import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
-import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
+import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
@@ -48,7 +48,7 @@ const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 /** Offered for every activity. */
 const EVERYDAY = ['grocery', 'food'];
-const kindOf = (place) => (place.service ? place.kind : PLACE_CATEGORIES[place.category].one);
+const kindOf = placeKind;
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const outside = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -352,7 +352,7 @@ export function createPanel(app) {
       if (!chosen.length) return app.filters.size ? line('Nearest', 'No place passes the filters', 'places') : null;
       const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).slice(0, NEAREST_KINDS).map(({ place }) => place);
       return el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Nearest'), el('span', { class: 'brief-links' },
-        first.map((p) => el('button', { type: 'button', class: 'link', title: p.name || null, onclick: () => app.showPlace(p) }, `${PLACE_CATEGORIES[p.category].one} ${formatDistance(p.distance)}`)),
+        first.map((p) => el('button', { type: 'button', class: 'link', title: p.name || null, onclick: () => app.showPlace(p) }, `${placeKind(p)} ${formatDistance(p.distance)}`)),
         el('button', { type: 'button', class: 'link', onclick: () => app.openTab('places') }, `All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`)));
     };
     const airfieldText = ({ airfields, waiting: loading }) => (airfields ? `${plural(near(airfields, airfieldRadius()).length, 'airfield')} within ${airfieldRadius() / 1000} km` : loading ? 'loading…' : 'did not load');
@@ -709,7 +709,7 @@ export function createPanel(app) {
     const has = new Set(found.map(({ place }) => place.category));
     const far = (app.sources.services.data?.beyond || []).filter((p) => app.categories.has(p.category) && !has.has(p.category) && !(p.category === 'charging' && app.officialCharging()));
     const rowOf = (p, show, more, all) => el('div', { class: 'near-row' },
-      el('button', { type: 'button', class: 'near-place', onclick: () => show(p) }, el('span', { class: 'dim' }, PLACE_CATEGORIES[p.category].one),
+      el('button', { type: 'button', class: 'near-place', onclick: () => show(p) }, el('span', { class: 'dim' }, placeKind(p)),
         el('span', {}, `${p.name ? `${p.name}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, more && el('span', { class: 'dim' }, more), placeState(p, local))), all);
     // Only said of what was asked for and answered.
     const none = waiting || osmError || app.filters.size ? [] : [...app.categories].filter((key) => !has.has(key) && !isService(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
@@ -798,10 +798,10 @@ export function createPanel(app) {
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       inList.length
-        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
+        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => row(linkButton(placeName(p), () => app.showPlace(p)),
           `${p.name ? `${p.offer || kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: listed ? 8 : 5 })]
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.categories].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
-      beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showBeyond(p)), `${kindOf(p)}, ${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local))))],
+      beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => row(linkButton(placeName(p), () => app.showBeyond(p)), `${kindOf(p)}, ${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local))))],
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
   }
 
@@ -834,7 +834,7 @@ export function createPanel(app) {
         outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
-        ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))
+        ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.name && a.kind, a.code, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')))
         : hint('None mapped in OpenStreetMap.')),
       hasSource('protected', app.center) && [
         el('h3', {}, 'Nature reserves'),
@@ -940,7 +940,7 @@ export function createPanel(app) {
     const all = app.allPlaces();
     const kinds = [...app.categories, ...app.filters].join();
     if (onRoute.points !== points || onRoute.all !== all || onRoute.kinds !== kinds) {
-      const items = (all || []).filter(app.isWanted).map((p) => ({ ...p, name: p.name || PLACE_CATEGORIES[p.category].one }));
+      const items = (all || []).filter(app.isWanted).map((p) => ({ ...p, name: placeName(p) }));
       onRoute = { points, all, kinds, found: points.length > 1 ? alongRoute(points, items, ROUTE_REACH) : [] };
     }
     return onRoute.found;

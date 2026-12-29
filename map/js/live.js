@@ -1,10 +1,9 @@
 // Things that move or change by the minute: traffic speeds, road conditions, maintenance, trains, ships.
 // All from Fintraffic's Digitraffic. Fetched only while somebody is looking; see ON_DEMAND in app.js.
 import { createReadings, roadJson } from './sources.js';
-import { boxAround, distance, fetchJson, validPoint, inFinland } from './util.js';
+import { boxAround, distance, fetchJson, validPoint, inFinland, roadName } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
-const names = (value) => text(value).replaceAll('_', ' ');
 const FRESH_MS = 30 * 60000;
 /** A request made once and kept, but tried again after a failure. */
 function once(make) {
@@ -17,6 +16,9 @@ const boxQuery = (center, radius) => {
 };
 
 // --- Traffic speed from counters in the road ------------------------------------------------------
+
+/** [slower or first, other direction] in km/h */
+export const speedsText = ([a, b]) => (b === undefined || a === b ? `${a} km/h${b === undefined ? '' : ' both ways'}` : `${a} and ${b} km/h`);
 
 /** `free` is the slower direction's speed as a share (%) of what it is in free traffic. */
 export function normalizeFlow(list, data, now = Date.now()) {
@@ -35,7 +37,7 @@ export function normalizeFlow(list, data, now = Date.now()) {
     if (!validPoint(lat, lon) || !directions?.length) return [];
     const slowest = directions.reduce((a, b) => (b.free.value < a.free.value ? b : a));
     return [{
-      id: properties.id, lat, lon, name: names(properties.name), speed: slowest.speed.value, free: slowest.free.value,
+      id: properties.id, lat, lon, name: roadName(properties.name), speed: slowest.speed.value, free: slowest.free.value,
       speeds: directions.map((d) => d.speed.value), cars: directions.reduce((sum, d) => sum + (d.cars?.value || 0), 0), time: slowest.speed.measuredTime,
     }];
   });
@@ -62,7 +64,7 @@ export function normalizeRoads(shapes, data) {
   return shapes.features.flatMap(({ id, geometry, properties }) => {
     const line = (geometry?.coordinates || []).filter(([lon, lat]) => validPoint(lat, lon)).map(([lon, lat]) => ({ lat, lon }));
     const steps = forecasts.get(id);
-    return line.length > 1 && steps?.length ? [{ id, name: text(properties.description), line, steps }] : [];
+    return line.length > 1 && steps?.length ? [{ id, name: roadName(properties.description), line, steps }] : [];
   });
 }
 export async function fetchRoads(center, radius, signal) {
@@ -84,13 +86,40 @@ export const fetchMaintenance = async (center, radius, signal) => (inFinland(cen
 const RAIL = 'https://rata.digitraffic.fi/api/v1';
 const railJson = (path, options) => fetchJson(RAIL + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
 
+const TRAINS = { IC: 'IC', S: 'Pendolino', PYO: 'Night train', HL: 'Commuter train', HV: 'Empty commuter train', MUS: 'Museum train', T: 'Freight train', TYO: 'Track machine' };
+const TRAIN_CATEGORIES = { 'Long-distance': 'Regional train', Commuter: 'Commuter train', Cargo: 'Freight train', Locomotive: 'Engine', Shunting: 'Shunting engine', 'On-track machines': 'Track machine' };
+const station = (name) => text(name).replace(/ asema$/, '');
+/** The running trains as the timetables know them -> Map of id -> "IC 28 to Helsinki" */
+export const nameTrains = (list) => new Map(list.map(({ departureDate, trainNumber, commuterLineid: line, trainType: type, timeTableRows: [last] }) => [
+  `${departureDate}/${trainNumber}`,
+  `${TRAINS[type?.name] || TRAIN_CATEGORIES[type?.trainCategory?.name] || 'Train'} ${line || trainNumber}${last?.station?.name ? ` to ${station(last.station.name)}` : ''}`,
+]));
+const NAMES_QUERY = '{currentlyRunningTrains{departureDate trainNumber commuterLineid trainType{name trainCategory{name}} timeTableRows(where:{type:{equals:"ARRIVAL"}},take:1,orderBy:{scheduledTime:DESCENDING}){station{name}}}}';
+let trainNames = new Map();
+let namesAsked = -Infinity;
+/** Asked for again when a train has set out since, at most once a minute. Without the names there are still the numbers. */
+async function namesFor(positions, signal) {
+  if (positions.some(({ id }) => !trainNames.has(id)) && Date.now() - namesAsked > 60000) {
+    namesAsked = Date.now();
+    const answer = await fetchJson('https://rata.digitraffic.fi/api/v2/graphql/graphql', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Digitraffic-User': 'area-research-map' }, body: JSON.stringify({ query: NAMES_QUERY }), timeout: 8000, signal,
+    }).catch(() => { if (signal?.aborted) namesAsked = -Infinity; return null; });
+    if (answer?.data?.currentlyRunningTrains) trainNames = nameTrains(answer.data.currentlyRunningTrains);
+  }
+  return trainNames;
+}
+
 export const normalizeTrains = (data, now = Date.now()) => data.flatMap(({ location, speed, trainNumber, departureDate, timestamp }) => {
   const [lon, lat] = location?.coordinates || [];
-  return validPoint(lat, lon) && now - new Date(timestamp) < 10 * 60000 ? [{ id: `${departureDate}/${trainNumber}`, lat, lon, number: trainNumber, speed, time: timestamp }] : [];
+  return validPoint(lat, lon) && now - new Date(timestamp) < 10 * 60000 ? [{ id: `${departureDate}/${trainNumber}`, lat, lon, name: `Train ${trainNumber}`, speed, time: timestamp }] : [];
 });
-export const fetchTrains = async (signal) => normalizeTrains(await railJson('/train-locations/latest/', { signal }));
+export async function fetchTrains(signal) {
+  const trains = normalizeTrains(await railJson('/train-locations/latest/', { signal }));
+  const names = await namesFor(trains, signal);
+  return trains.map((train) => ({ ...train, name: names.get(train.id) || train.name }));
+}
 
-const stops = once(async () => new Map((await railJson('/metadata/stations')).map((s) => [s.stationShortCode, s.stationName.replace(/ asema$/, '')])));
+const stops = once(async () => new Map((await railJson('/metadata/stations')).map((s) => [s.stationShortCode, station(s.stationName)])));
 /** Type, route and lateness of one train. */
 export async function fetchTrain(id) {
   const [[train], stations] = await Promise.all([railJson(`/trains/${id}`), stops()]);
@@ -108,13 +137,16 @@ const SEA = 'https://meri.digitraffic.fi/api/ais/v1';
 const seaJson = (path, options) => fetchJson(SEA + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
 const vessels = once(() => seaJson('/vessels'));
 
+/** Crews write in capitals. Codes such as FIOUL and routes such as FI HEL>EE TLL stay as they are. */
+export const portName = (value) => (/^(?:FI|SE|EE|LV|LT|DE|PL|DK|NO|NL|BE|GB|RU) ?[A-Z]{3}$|[^\p{L} .-]/u.test(value) || value !== value.toUpperCase() ? value : value.toLowerCase().replace(/(?<=^|[ .-])\p{L}/gu, (c) => c.toUpperCase()));
+
 export function normalizeShips(data, list, center) {
   const known = new Map(list.map((vessel) => [vessel.mmsi, vessel]));
   return data.features.flatMap(({ mmsi, geometry, properties }) => {
     const [lon, lat] = geometry?.coordinates || [];
     if (!validPoint(lat, lon)) return [];
     const vessel = known.get(mmsi);
-    return [{ id: mmsi, lat, lon, name: text(vessel?.name) || `Ship ${mmsi}`, destination: text(vessel?.destination), knots: properties.sog < 102 ? properties.sog : null, time: properties.timestampExternal, distance: distance(center, { lat, lon }) }];
+    return [{ id: mmsi, lat, lon, name: text(vessel?.name) || `Ship ${mmsi}`, destination: portName(text(vessel?.destination)), knots: properties.sog < 102 ? properties.sog : null, time: properties.timestampExternal, distance: distance(center, { lat, lon }) }];
   }).sort((a, b) => (b.knots > 0.5) - (a.knots > 0.5) || a.distance - b.distance);
 }
 export async function fetchShips(center, radius, signal) {

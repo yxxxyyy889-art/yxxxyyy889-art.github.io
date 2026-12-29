@@ -23,7 +23,7 @@ const site = (value) => { const url = String(value ?? '').trim(); return safeUrl
 
 /** "8.8 km, lit, classic and free style" */
 export function trackFacts({ reitin_pituus_km: length, valaistua_km_reitti: lit, latu_perinteinen: classic, latu_vapaa: free }) {
-  const [km, light] = [number(length), number(lit)];
+  const [km, light] = [length, lit].map((value) => { const n = number(value); return n && (Math.round(n * 10) / 10 || n); });
   return [km && `${km} km`, light && (km && light < km * 0.9 ? `${light} km of it lit` : 'lit'), yes(classic) && yes(free) ? 'classic and free style' : yes(classic) ? 'classic' : yes(free) && 'free style'].filter(Boolean).join(', ');
 }
 

@@ -166,6 +166,10 @@ export const ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.
 
 export const PERSON_COLORS = ['#8bb8ff', '#ffb454', '#6ee7a0', '#ff9acb', '#c9a7ff', '#5fe0e0', '#ffe27a', '#ff9a8b'];
 
+/** What a place is, as exactly as is known, and what to call it when it has no name. */
+export const placeKind = (place) => place.kind || PLACE_CATEGORIES[place.category].one;
+export const placeName = (place) => place.name || placeKind(place);
+
 /** `match` lists OSM tag sets, `lipas` type codes of the Finnish register; a place belongs to the first category with a match. `*` means any value. */
 export const PLACE_CATEGORIES = {
   shelter: { label: 'Shelters and huts', one: 'Shelter or hut', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }], lipas: [301, 302, 304] },
