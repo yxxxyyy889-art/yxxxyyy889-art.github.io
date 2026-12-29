@@ -1,6 +1,6 @@
-import { Game, THEMES, CRATES, loot } from './sim.js'
+import { Game, THEMES, CRATES, loot, arms } from './sim.js'
 import { AIR, ROCK, LOOKS, TEAMS } from './shared.js'
-import { WEAPONS, LOANS, SLOTS, STARTERS } from './weapons.js'
+import { WEAPONS, SLOTS, STARTERS } from './weapons.js'
 import { View, CRATE } from './view.js'
 import { Input } from './input.js'
 import { play, sound, unlock } from './sound.js'
@@ -56,7 +56,7 @@ const MIXES = {
   healthy: blend(1, { health: 3 }), harsh: blend(1, { health: 0 })
 }
 const PERSONAL = ['zoom', 'keys', 'hand']
-const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: blend(1), barred: [], look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
+const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: blend(1), bonus: [], banned: [], look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
   for (const [key, [, list]] of Object.entries(CHOICES)) if (list.some(([v]) => v === old[key])) settings[key] = old[key]
@@ -65,7 +65,7 @@ try {
   if (Array.isArray(old.kinds)) {
     for (const k of Object.keys(CRATES)) if (!old.kinds.includes(k)) { settings.kinds[k] = 0; settings.mix = 'own' }
   } else for (const k of Object.keys(CRATES)) if (AMOUNTS.some(([v]) => v === old.kinds?.[k])) settings.kinds[k] = old.kinds[k]
-  if (Array.isArray(old.barred)) settings.barred = LOANS.filter(k => old.barred.includes(k))
+  Object.assign(settings, arms(old))
   settings.name = String(old.name ?? '').slice(0, 12)
   settings.own = String(old.own ?? '')
   if (Number.isInteger(old.best) && old.best > 0) settings.best = old.best
@@ -110,9 +110,8 @@ function demo() {
   view.load(game)
 }
 
-// Only an own mix leaves weapons out.
-const inside = () => settings.mix === 'own' ? { kinds: settings.kinds, barred: settings.barred } : { kinds: MIXES[settings.mix], barred: [] }
-const rules = () => ({ ...settings, ...inside(), grow: settings.mode === 'forever' ? settings.regrow : settings.grow })
+const inside = () => settings.mix === 'own' ? settings.kinds : MIXES[settings.mix]
+const rules = () => ({ ...settings, kinds: inside(), grow: settings.mode === 'forever' ? settings.regrow : settings.grow })
 
 const goalText = g => g.mode === 'kills' ? `First ${g.teams ? 'team ' : ''}to ${g.goal} kills` : g.mode === 'lives' ? `${g.goal} lives each` : g.mode === 'zone' ? `Hold the zone for ${g.goal} seconds` : 'No end, just play'
 
@@ -394,12 +393,15 @@ for (const [key, [title, list]] of Object.entries(CHOICES)) {
 // An own mix begins as the one picked before it, unless there already is one.
 function begin() {
   const same = m => Object.keys(CRATES).every(k => m[k] === settings.kinds[k])
-  if (settings.mix !== 'own' && !settings.barred.length && Object.values(MIXES).some(same)) settings.kinds = { ...MIXES[settings.mix] }
+  if (settings.mix !== 'own' && Object.values(MIXES).some(same)) settings.kinds = { ...MIXES[settings.mix] }
 }
-// How much of each kind there is, and which weapons.
-const mixer = make('div', { id: 'mixer', hidden: true }), guns = make('div', { id: 'guns' }), gunsHead = make('div', { className: 'about' })
+// How much of each kind there is, and what each weapon is.
+const mixer = make('div', { id: 'mixer', className: 'more', hidden: true }), guns = make('div', { id: 'guns' }), gunsHint = make('p', { role: 'status' }), gunsAll = make('button', { textContent: 'All available' })
+const gunsOpen = make('button', { id: 'gunsOpen', className: 'fold' }), gunsBox = make('div', { id: 'gunsBox', className: 'more', hidden: true }, make('div', { className: 'about' }, gunsHint, gunsAll), guns)
+const STATES = { menu: ['Available', 'to pick, and in crates'], bonus: ['Bonus', 'only in crates'], banned: ['Banned', 'out of the round'] }
+const stateOf = (key, { bonus, banned }) => banned.includes(key) ? 'banned' : bonus.includes(key) ? 'bonus' : 'menu'
 {
-  const names = { ...TOOK, ammo: 'Reload', gun: 'Weapon', power: 'Damage' }, hint = make('p', { role: 'status' }), all = make('button')
+  const names = { ...TOOK, ammo: 'Reload', gun: 'Weapon', power: 'Damage' }
   const changed = () => { save(); goals(); said() }
   for (const kind of Object.keys(CRATES)) {
     const box = make('div', { className: 'choice' }), dot = make('i', { className: 'crate' })
@@ -413,43 +415,55 @@ const mixer = make('div', { id: 'mixer', hidden: true }), guns = make('div', { i
     line.dataset.kind = kind
     mixer.append(line)
   }
-  for (const key of LOANS) {
-    const b = make('button', { title: WEAPONS[key].name }, make('img', { src: icon(key), alt: '' }))
+  mixer.dataset.setting = 'mixer'
+  fields.mix.after(mixer)
+  for (const [key, w] of Object.entries(WEAPONS)) {
+    const b = make('button', { title: w.name }, make('img', { src: icon(key), alt: '' }))
     b.dataset.gun = key
-    b.setAttribute('aria-label', WEAPONS[key].name)
     b.addEventListener('click', () => {
-      const off = !settings.barred.includes(key)
-      settings.barred = LOANS.filter(k => k === key ? off : settings.barred.includes(k))
+      const order = Object.keys(STATES), was = stateOf(key, settings), next = order[(order.indexOf(was) + 1) % 3]
+      if (was === 'menu' && settings.bonus.length + settings.banned.length === Object.keys(WEAPONS).length - 1) return gunsHint.replaceChildren('One weapon has to stay available')
+      for (const k of ['bonus', 'banned']) settings[k] = settings[k].filter(o => o !== key).concat(next === k ? key : [])
       changed()
-      hint.replaceChildren(make('b', { textContent: WEAPONS[key].name }), off ? ' is in no crate' : ' can be in a crate')
+      gunsHint.replaceChildren(make('b', { textContent: `${w.name}: ${STATES[next][0].toLowerCase()}` }), `, ${STATES[next][1]}`)
     })
     guns.append(b)
   }
-  all.addEventListener('click', () => { settings.barred = settings.barred.length ? [] : LOANS.slice(); changed() })
-  gunsHead.append(hint, all)
-  mixer.append(gunsHead, guns)
-  mixer.dataset.setting = 'mixer'
-  fields.mix.after(mixer)
+  gunsAll.addEventListener('click', () => { settings.bonus = []; settings.banned = []; changed() })
+  gunsOpen.setAttribute('aria-controls', 'gunsBox')
+  gunsOpen.addEventListener('click', () => { gunsBox.hidden = !gunsBox.hidden; gunsOpen.setAttribute('aria-expanded', !gunsBox.hidden) })
+  gunsOpen.setAttribute('aria-expanded', false)
+  fields.guns = make('fieldset', {}, make('legend', { textContent: 'Allowed' }), gunsOpen)
+  fields.guns.dataset.setting = gunsBox.dataset.setting = 'guns'
+  fields.lottery.after(fields.guns, gunsBox)
   const b = make('button', { id: 'defaults', textContent: 'Reset these' })
   b.addEventListener('click', () => {
     for (const [k, v] of Object.entries(USUAL)) choose(k, v)
     settings.kinds = blend(1)
-    settings.barred = []
+    settings.bonus = []
+    settings.banned = []
     changed()
   })
   $('extra').append(b)
 }
 function blended() {
-  const list = loot(inside()), sum = list.reduce((n, [, much]) => n + much, 0), { barred } = settings
+  const list = loot(inside()), sum = list.reduce((n, [, much]) => n + much, 0)
   for (const line of mixer.querySelectorAll('[data-kind]')) {
     const { kind } = line.dataset, much = list.find(([k]) => k === kind)?.[1] ?? 0
     for (const el of line.querySelectorAll('input')) el.checked = +el.value === settings.kinds[kind]
     line.querySelector('output').textContent = `${much ? Math.max(1, Math.round(much / sum * 100)) : 0}%`
   }
-  for (const b of guns.children) b.setAttribute('aria-pressed', !barred.includes(b.dataset.gun))
-  gunsHead.firstChild.textContent = barred.length ? `${LOANS.length - barred.length} of ${LOANS.length} weapons in crates` : 'Tap a weapon to keep it out of crates'
-  gunsHead.lastChild.textContent = barred.length ? 'All' : 'None'
-  guns.hidden = gunsHead.hidden = !settings.kinds.gun
+}
+function sorted() {
+  const n = settings.bonus.length, out = settings.banned.length
+  for (const b of guns.children) {
+    const state = stateOf(b.dataset.gun, settings)
+    b.dataset.state = state
+    b.setAttribute('aria-label', `${b.title}: ${STATES[state][0]}`)
+  }
+  gunsOpen.textContent = n || out ? [n && `${n} bonus`, out && `${out} banned`].filter(Boolean).join(', ') : 'All weapons'
+  gunsHint.textContent = 'Tap for bonus (only in crates), again for banned'
+  gunsAll.hidden = !n && !out
 }
 $('more').addEventListener('click', () => {
   $('extra').hidden = !$('extra').hidden
@@ -469,13 +483,15 @@ function goals() {
   fields.mix.hidden = !settings.crates
   mixer.hidden = !settings.crates || settings.mix !== 'own'
   if (!mixer.hidden) blended()
+  sorted()
+  arsenal()
   fields.grow.hidden = settings.mode === 'forever'
   fields.regrow.hidden = !fields.grow.hidden
   fields.size.hidden = settings.ground === 'mine'
   fields.goal.querySelectorAll('span').forEach((el, k) => { el.textContent = GOALS[settings.mode][k] + (settings.mode === 'zone' ? ' s' : '') })
   fields.goal.hidden = settings.mode === 'forever'
   // Those that do nothing right now don't count.
-  const other = Object.keys(USUAL).filter(k => settings[k] !== USUAL[k] && !fields[k].hidden).length
+  const other = Object.keys(USUAL).filter(k => settings[k] !== USUAL[k] && !fields[k].hidden).length + (settings.bonus.length + settings.banned.length > 0)
   $('more').replaceChildren('More options', ...other ? [make('b', { textContent: `${other} changed` })] : [])
   $('defaults').hidden = !other
   levels.hidden = settings.ground !== 'mine'
@@ -487,7 +503,8 @@ for (const [key, w] of Object.entries(WEAPONS)) {
   b.dataset.weapon = key
   b.setAttribute('aria-label', w.name)
   b.addEventListener('click', () => {
-    const list = settings.weapons, at = list.indexOf(key)
+    // Those that aren't available make room first.
+    const list = settings.weapons = mine(), at = list.indexOf(key)
     if (at < 0) { list.push(key); if (list.length > SLOTS) list.shift() }
     else if (list.length > 1) list.splice(at, 1)
     save()
@@ -501,12 +518,16 @@ function armed() {
   if (me && !(room && !room.host)) me.next = settings.weapons.slice()
   said()
 }
+// What can be picked. For a guest the host decides.
+const allowed = key => stateOf(key, room && !room.host ? hostArms : settings) === 'menu'
+const mine = () => settings.weapons.filter(allowed)
 function arsenal(key) {
-  for (const b of $('arsenal').children) b.setAttribute('aria-pressed', settings.weapons.includes(b.dataset.weapon))
-  const n = settings.weapons.length
-  $('about').replaceChildren(...key ? [make('b', { textContent: WEAPONS[key].name }), ` ${WEAPONS[key].about}`] : [n < SLOTS ? `Pick ${SLOTS - n} more` : 'Tap to swap weapons'])
+  const list = mine(), most = Math.min(SLOTS, Object.keys(WEAPONS).filter(allowed).length)
+  for (const b of $('arsenal').children) { b.disabled = !allowed(b.dataset.weapon); b.setAttribute('aria-pressed', list.includes(b.dataset.weapon)) }
+  const n = list.length, lost = n < settings.weapons.length
+  $('about').replaceChildren(...key ? [make('b', { textContent: WEAPONS[key].name }), ` ${WEAPONS[key].about}`] : [n < most ? `Pick ${most - n} more${lost ? ', or get random ones' : ''}` : 'Tap to swap weapons'])
 }
-$('random').addEventListener('click', () => { settings.weapons = shuffle(Object.keys(WEAPONS)).slice(0, SLOTS); save(); arsenal(); armed() })
+$('random').addEventListener('click', () => { settings.weapons = shuffle(Object.keys(WEAPONS).filter(allowed)).slice(0, SLOTS); save(); arsenal(); armed() })
 
 const tools = {
   help: b => { $('help').hidden = !$('help').hidden; b.setAttribute('aria-expanded', !$('help').hidden); if (!$('help').hidden) $('help').scrollIntoView({ block: 'nearest' }) },
@@ -629,8 +650,8 @@ async function copy(text, b) {
 // ---- together
 
 const seats = new Map()
-// asked: the teams that a guest's host has set.
-let asked = 0
+// asked: the teams that a guest's host has set. hostArms: its bonus and banned weapons.
+let asked = 0, hostArms = arms()
 let room = null, away = false, silent = 0
 const guests = () => room?.host ? [...room.links].filter(l => l.info) : []
 const others = () => !!room && (!room.host || guests().length > 0) && !!me
@@ -696,13 +717,15 @@ function terms() {
   if (settings.size !== 'normal' && settings.ground !== 'mine') list.push(`${name('size')} map`)
   if (settings.crates !== 1) list.push(settings.crates ? `${name('crates')}${settings.crates > 2 ? ' of' : ''} crates` : 'no crates')
   for (const key of Object.keys(USUAL)) if (settings[key] !== USUAL[key] && !PERSONAL.includes(key) && !fields[key].hidden) list.push(`${CHOICES[key][0].toLowerCase()} ${name(key)}`)
+  if (settings.bonus.length) list.push(`${settings.bonus.length} only in crates`)
+  if (settings.banned.length) list.push(`${settings.banned.length} banned`)
   return list.join(', ')
 }
 
 // Who is here, for everybody's menu.
 function lobby() {
   const seat = seating(), team = side => settings.teams === 2 ? 1 : settings.teams ? side || -1 : 0, list = [[settings.name, settings.look, team(settings.side)], ...guests().map(l => [l.info.name, seat(l.info.look), team(l.info.side)])]
-  if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, playing: !!me, text: terms() })
+  if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, arms: arms(settings), playing: !!me, text: terms() })
   party(room?.host && list.length > 1 ? list : null, 'You start the round.')
 }
 function party(list, text) {
@@ -742,7 +765,8 @@ function join(code) {
       if (m.t === 'away') { away = m.yes === true; return }
       try {
         if (m.t === 'lobby') {
-          if (asked !== m.teams) { asked = m.teams; goals() }
+          const theirs = arms(m.arms)
+          if (asked !== m.teams || String([theirs.bonus, '/', theirs.banned]) !== String([hostArms.bonus, '/', hostArms.banned])) { asked = m.teams; hostArms = theirs; goals() }
           party(m.list, m.playing ? 'Joining…' : `The host starts the round. ${String(m.text).slice(0, 200)}`)
           if (!m.playing && me) { demo(); show('menu') }
         } else if (m.t === 'start') { game = new Mirror(m); enter(game.me) } else if (m.t === 's' && me) game.apply(m)
@@ -750,6 +774,7 @@ function join(code) {
     },
     ended: text => leave(text)
   })
+  goals()
   party(null, 'Connecting…')
 }
 
@@ -761,6 +786,7 @@ function leave(text = '') {
   if (guest || !me) { demo(); show('menu') }
   party(null)
   asked = 0
+  hostArms = arms()
   goals()
   note(text)
 }

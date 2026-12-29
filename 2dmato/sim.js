@@ -40,9 +40,15 @@ const SHAPES = {
 }
 // What can be in a crate, and how often.
 export const CRATES = { health: 3, gun: 2, ammo: 1, power: 1, shield: 1, speed: 1, rapid: 1, ghost: 1 }
-// The same under some rules, without what never comes: kinds has a factor for
-// each, barred the weapons that are in no crate.
-export const loot = ({ kinds, barred }) => Object.keys(CRATES).map(k => [k, CRATES[k] * kinds[k]]).filter(([k, n]) => n > 0 && (k !== 'gun' || LOANS.some(g => !barred.includes(g))))
+// The same with a factor for each, without what never comes.
+export const loot = kinds => Object.keys(CRATES).map(k => [k, CRATES[k] * kinds[k]]).filter(([, n]) => n > 0)
+// As in Liero: a weapon is available, or a bonus that is only in crates, or
+// banned. At least one has to be available.
+export function arms(from) {
+  const all = Object.keys(WEAPONS), named = list => all.filter(k => Array.isArray(list) && list.includes(k))
+  const banned = named(from?.banned), bonus = named(from?.bonus).filter(k => !banned.includes(k))
+  return banned.length + bonus.length < all.length ? { bonus, banned } : { bonus: [], banned: [] }
+}
 // These last for a while. So does the cold.
 const TIMED = ['power', 'shield', 'speed', 'rapid', 'ghost', 'cold']
 const LASTS = 720
@@ -52,7 +58,7 @@ export function fair(from) {
   return {
     hp: num(f.hp, 10, 500, 100), reload: num(f.reload, 0, 4, 1), gravity: num(f.gravity, .2, 3, 1), respawn: num(f.respawn, 30, 600, 130) | 0,
     lottery: !!f.lottery, friendly: !!f.friendly, refill: !!f.refill, grow: !!f.grow,
-    kinds: Object.fromEntries(Object.keys(CRATES).map(k => [k, num(f.kinds?.[k], 0, 10, 1)])), barred: LOANS.filter(k => Array.isArray(f.barred) && f.barred.includes(k))
+    kinds: Object.fromEntries(Object.keys(CRATES).map(k => [k, num(f.kinds?.[k], 0, 10, 1)])), ...arms(f)
   }
 }
 const ZONE_TIME = 1500
@@ -70,7 +76,11 @@ export class Game {
     // Next to the normal size.
     this.area = this.w * this.h / 256000
     this.rules = fair({ grow: mode === 'forever', ...rules })
-    this.loot = loot(this.rules)
+    this.loot = loot(this.rules.kinds)
+    const { bonus, banned } = this.rules
+    // What one can begin with, and what a crate can hold.
+    this.finds = Object.keys(WEAPONS).filter(k => !banned.includes(k))
+    this.menu = this.finds.filter(k => !bonus.includes(k))
     this.full = this.rules.hp
     this.gravity = GRAVITY * this.rules.gravity
     this.mode = mode
@@ -125,7 +135,7 @@ export class Game {
       id: this.worms.length, ...p, ...team ? { ...TEAMS[team], name: p.name } : {}, team, level: p.level ?? 1, x: this.w / 2, y: this.h / 2, vx: 0, vy: 0, hp: this.full, aim: 0, face: 1, step: 0,
       ground: 0, hop: 0, dig: 0, dead: 1, safe: 0, hurt: 0, frags: 0, deaths: 0, dealt: 0, lives: goal, out: false, gone: false, held: 0, power: 0, shield: 0, speed: 0, rapid: 0, ghost: 0, cold: 0, flash: 0, struck: 0, cur: 0, rope: null, ai: {},
       in: { x: 0, y: 0, hop: true, aim: null, fire: false, jump: 0, rope: 0, ropeAim: null },
-      slots: this.arm(p.weapons)
+      slots: this.arm(this.legal(p.weapons, p.bot))
     }
     this.worms.push(w)
     return w
@@ -133,7 +143,17 @@ export class Game {
 
   arm(keys) { return keys.map(key => ({ key, def: WEAPONS[key], ammo: WEAPONS[key].clip, wait: 0, load: 0 })) }
 
-  lots() { const all = [...LOANS]; return Array.from({ length: SLOTS }, () => all.splice(Math.random() * all.length | 0, 1)[0]) }
+  // What a bot can use, if there is any of it.
+  usable(keys) { const some = keys.filter(k => LOANS.includes(k)); return some.length ? some : keys }
+
+  // Random ones take the place of those that aren't available.
+  legal(keys, bot) {
+    const list = keys.filter(k => this.menu.includes(k)), rest = this.menu.filter(k => !list.includes(k)), free = bot ? this.usable(rest) : rest
+    while (list.length < keys.length && free.length) list.push(free.splice(Math.random() * free.length | 0, 1)[0])
+    return list
+  }
+
+  lots() { const all = [...this.usable(this.menu)]; return Array.from({ length: Math.min(SLOTS, all.length) }, () => all.splice(Math.random() * all.length | 0, 1)[0]) }
 
   // A weapon from a crate, on top of one's own, until its clip is empty.
   lend(w, key) {
@@ -326,7 +346,8 @@ export class Game {
     Object.assign(w, { x, y, vx: 0, vy: 0, hp: this.full, dead: 0, safe: 100, rope: null, hurt: 0, hop: 0, ai: {} })
     for (const k of TIMED) w[k] = 0
     // Other weapons picked meanwhile.
-    w.slots = this.arm(this.rules.lottery ? this.lots() : w.next ?? w.slots.filter(s => !s.loan).map(s => s.key))
+    w.slots = this.arm(this.rules.lottery ? this.lots() : this.legal(w.next ?? w.slots.filter(s => !s.loan).map(s => s.key), w.bot))
+    w.next = null
     w.cur = Math.min(w.cur, w.slots.length - 1)
     this.say('spawn', w)
   }
@@ -521,7 +542,7 @@ export class Game {
     if (c.kind === 'health') { if (w.hp >= this.full) return; w.hp = Math.min(this.full, w.hp + this.full * .45) }
     else if (c.kind === 'gun') {
       // One that it doesn't have, unless the rules leave no other.
-      const all = LOANS.filter(k => !this.rules.barred.includes(k)), others = all.filter(k => !w.slots.some(s => s.key === k)), free = others.length ? others : all
+      const all = w.bot ? this.usable(this.finds) : this.finds, others = all.filter(k => !w.slots.some(s => s.key === k)), free = others.length ? others : all
       this.lend(w, free[Math.random() * free.length | 0])
     }
     else if (c.kind === 'ammo') for (const s of w.slots) Object.assign(s, { ammo: s.def.clip, load: 0 })

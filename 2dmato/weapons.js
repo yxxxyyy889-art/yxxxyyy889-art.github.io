@@ -69,7 +69,7 @@ for (const all of [WEAPONS, PARTS]) for (const [key, d] of Object.entries(all)) 
 }
 export const DEFS = { ...WEAPONS, ...PARTS }
 
-// What a crate can hold.
+// What hurts, so what a bot can use.
 export const LOANS = Object.keys(WEAPONS).filter(k => WEAPONS[k].reach !== 0)
 
 export const SLOTS = 5
