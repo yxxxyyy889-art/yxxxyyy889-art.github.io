@@ -1,10 +1,11 @@
 // "On this drive": what the road network says about the drive that Directions shows.
 import { hoursText } from './notices.js';
+import { LIGHT_COLORS, waitText, waitsText } from './lights.js';
 import { CONDITIONS } from './live.js';
 import { cameraImage } from './sources.js';
 import { el, formatClock, formatDistance, formatTemp } from './util.js';
 
-const PARTS = { announcements: 'accidents and other notices', roadworks: 'roadworks', roads: 'road conditions', flow: 'traffic speed', cameras: 'road cameras', signs: 'electronic road signs' };
+const PARTS = { announcements: 'accidents and other notices', roadworks: 'roadworks', roads: 'road conditions', flow: 'traffic speed', cameras: 'road cameras', signs: 'electronic road signs', lights: 'traffic lights in Oulu' };
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const until = (time) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(new Date(time).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 const where = ({ at, passing, ahead }) => (ahead !== undefined ? (ahead < 300 ? 'here, now' : `in ${formatDistance(ahead)}, about ${formatClock(passing)}`) : at < 500 ? 'at the start' : `after ${formatDistance(at)}, about ${formatClock(passing)}`);
@@ -13,7 +14,7 @@ const where = ({ at, passing, ahead }) => (ahead !== undefined ? (ahead < 300 ? 
 export const worstNotice = (view) => view?.notices?.find((one) => one.weight === 3 && !one.across) || view?.notices?.find((one) => one.type === 'Accident' && !one.across) || null;
 export const driveHeadline = (notice) => `${notice.type === 'Accident' ? 'Accident' : 'Road closed'} ${where(notice)}`;
 
-export function createDrivePanel({ app, button, hint }) {
+export function createDrivePanel({ app, button, linkButton, hint }) {
   const open = new Set(); // folded parts that somebody opened
   const fold = (key, title, ...content) => el('details', { class: 'turns', 'data-fold': key, open: open.has(key), ontoggle: (event) => { if (event.target.open) open.add(key); else open.delete(key); } }, el('summary', {}, title), ...content);
   const dot = (color) => el('i', { class: 'dot', style: `background:${color}` });
@@ -56,7 +57,7 @@ export function createDrivePanel({ app, button, hint }) {
     if (!drive) return null;
     const title = el('h3', {}, 'On this drive');
     if (drive.state === 'loading') return el('div', { class: 'drive' }, title, hint('Checking the roads…'));
-    const { view: { notices, roads, slow, cameras, signs }, failed, old, checked } = drive;
+    const { view: { notices, roads, slow, cameras, signs, lights }, failed, old, checked } = drive;
     const again = (words) => button(words, () => app.checkDrive(), { 'data-kind': 'check-drive' });
     const main = notices?.filter((one) => one.weight >= 2 || one.type === 'Accident') || [];
     const small = notices?.filter((one) => !main.includes(one)) || [];
@@ -69,6 +70,8 @@ export function createDrivePanel({ app, button, hint }) {
       small.length > 0 && fold('small', `${plural(small.length, 'smaller notice')}`, el('ul', { class: 'rows' }, small.map(notice))),
       roads && surface(roads),
       slow?.length > 0 && el('ul', { class: 'rows' }, slow.map((one) => el('li', {}, el('span', {}, el('b', {}, 'Slow traffic '), one.name), el('span', { class: 'dim' }, `${where(one)} · ${one.speed} km/h now, ${one.free} % of normal, in one direction at least`)))),
+      lights?.length > 0 && el('p', {}, waitsText(lights)),
+      lights?.some((one) => one.level > 0) && el('ul', { class: 'rows' }, lights.filter((one) => one.level > 0).map((one) => el('li', {}, el('span', {}, dot(LIGHT_COLORS[one.level]), linkButton(one.name, () => app.showLight(one))), el('span', { class: 'dim' }, `${where(one)} · busier than normal, ${waitText(one)}`)))),
       signs?.length > 0 && el('ul', { class: 'rows' }, signs.map(({ words, level, foreign, signs: [first, ...others] }) => el('li', {},
         el('span', {}, dot(Object.values(CONDITIONS)[level].color), 'A sign says: ', el('b', foreign ? { lang: 'fi' } : {}, words)),
         el('span', { class: 'dim' }, `${where(first)}${others.length ? ` · ${others.length} more` : ''} · it can be for the other direction`)))),

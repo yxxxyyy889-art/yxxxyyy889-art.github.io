@@ -5,6 +5,8 @@ import { routeLength, sampleRoute } from './route.js';
 import { CONDITIONS, fetchFlow, fetchRoads, isSlow } from './live.js';
 import { atWork, hoursText, noticeAt, readNotices } from './notices.js';
 import { roadJson } from './sources.js';
+import { fetchLights, lightsOnWay } from './lights.js';
+import { hasOulu } from './oulu.js';
 import { fetchSigns, groupSigns } from './road-signs.js';
 import { distance, formatDistance, inFinland, nearestOnSegment, widen } from './util.js';
 
@@ -97,8 +99,8 @@ function joinSites(notices) {
   return list;
 }
 
-/** points: the way; trip: {start, seconds, here}, `here` being how many metres of it are behind already, if it has begun. What was read: {notices, roads, flow, cameras}, each a list, or null when it could not be read. */
-export function alongDrive(points, trip, { notices, roads, flow, cameras, signs }, now = Date.now()) {
+/** points: the way; trip: {start, seconds, here}, `here` being how many metres of it are behind already, if it has begun. What was read: {notices, roads, flow, cameras, signs, lights}, each a list, or null when it could not be read. */
+export function alongDrive(points, trip, { notices, roads, flow, cameras, signs, lights }, now = Date.now()) {
   const line = lineOf(points);
   const here = trip.here || 0;
   const start = here ? now : Math.max(trip.start, now);
@@ -134,6 +136,8 @@ export function alongDrive(points, trip, { notices, roads, flow, cameras, signs 
     }).sort((a, b) => a.at - b.at) ?? null,
     slow: beside(flow)?.filter((counter) => isSlow(counter) && counter.passing - now < CURRENT_MS) ?? null,
     cameras: beside(cameras),
+    // What they say now is of no use for a drive tomorrow.
+    lights: lights ? lightsOnWay(line, lights).filter((one) => one.at >= here && passing(one.at) - now < CURRENT_MS).map((one) => ({ ...one, passing: passing(one.at), ...ahead(one.at) })) : null,
     signs: signs ? groupSigns(beside(signs)).filter((one) => one.level > 0) : null,
   };
 }
@@ -153,6 +157,7 @@ export async function fetchDrive(points, getCameras, signal) {
     flow: fetchFlow((point) => Boolean(line.nearest(point, BY_ROAD)), signal),
     cameras: getCameras(),
     signs: fetchSigns(signal),
+    lights: points.some(hasOulu) ? fetchLights(points.find(hasOulu), signal) : [],
   };
   const names = Object.keys(parts);
   const answers = await Promise.allSettled(Object.values(parts));

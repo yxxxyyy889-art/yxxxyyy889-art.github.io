@@ -16,6 +16,7 @@ import { createHappeningsSection } from './happenings-panel.js';
 import { calm } from './folds.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
+import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, poorTimes, sortNotices, speedText } from './roads-now.js';
 import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
@@ -44,14 +45,33 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
   }
 
+  /** The city's traffic lights, in and around Oulu only. */
+  function cityLights() {
+    const { data, state } = app.sources.lights;
+    const wait = pending('lights');
+    if (wait) return [el('h3', {}, 'City streets'), wait];
+    const inside = near(data || []);
+    const heavy = sortLights(inside).filter((one) => one.level > 0);
+    return inside.length ? [el('h3', {}, 'City streets'),
+      el('p', {}, heavy.length ? `Heavier than normal on ${heavy.length} of ${inside.length} ways to traffic lights.` : `Normal on all ${inside.length} ways to traffic lights.`),
+      heavy.length > 0 && list('lights', heavy, (one) => row(el('span', {}, dot(LIGHT_COLORS[one.level]), linkButton(one.name, () => app.showLight(one))), `Coming from the ${one.from}: ${waitText(one)}`), 5),
+      hint('How long one waits at the lights now, measured by the City of Oulu. What is normal is the city’s own judgement.')]
+      : state === 'ready' ? [el('h3', {}, 'City streets'), hint('No traffic light here has reported in the last half an hour.')] : [];
+  }
+
   function flow() {
+    const city = hasOulu(app.center);
+    const streets = city ? cityLights() : [];
     const wait = pending('flow');
-    if (wait) return bodies.flow('', wait);
+    if (wait) return bodies.flow('', wait, ...streets);
     const inside = near(app.sources.flow.data).sort((a, b) => a.free - b.free);
     const slow = inside.filter(isSlow).length;
-    return bodies.flow(slow ? `${slow} of ${inside.length} slow` : calm(inside.length ? 'normal' : 'not measured here'),
+    const busy = city ? near(app.sources.lights.data || []).filter((one) => one.level > 0).length : 0;
+    const unread = city && !app.sources.lights.data;
+    const said = [slow > 0 && `${slow} of ${inside.length} slow`, busy > 0 && `${busy} busy ${busy === 1 ? 'light' : 'lights'}`].filter(Boolean).join(', ');
+    return bodies.flow(said || (unread ? (app.sources.lights.state === 'error' ? 'city streets did not load' : '') : calm(inside.length || city ? 'normal' : 'not measured here')), city && el('h3', {}, 'Main roads'),
       inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.showHere('flow', s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
-        : hint('No traffic counters in this area. These cover main roads in Finland only.'));
+        : hint('No traffic counters in this area. These cover main roads in Finland only.'), ...streets, el('div', { class: 'actions' }, onMap('flow')));
   }
 
   const at = (ms) => formatClock(ms);
@@ -80,6 +100,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         }),
         line('Signs', 'signs', screens, (data) => signsText(near(data), formatDistance)),
         line('Speed', 'flow', counters, (data) => speedText(near(data)))],
+      hasOulu(app.center) && line('City lights', 'flow', app.sources.lights, (data) => lightsText(near(data || [])) || { text: 'No recent answer from the lights' }),
       hasOulu(app.center) && line('Paths', 'traffic', notices, (data) => (data.cityFailed ? { text: 'The city’s notices did not load' } : pathsText(sortNotices(near(data), Date.now()), formatDistance))),
       line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = coming.find((d) => !d.cancelled && d.time > Date.now() - 60000);
@@ -511,6 +532,6 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   return {
     renderers: { air, lakes, sea, ...happenings.renderers, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, signs, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

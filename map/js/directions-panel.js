@@ -18,13 +18,13 @@ import { el, formatDay, formatDistance, formatTime } from './util.js';
 const link = (href, words, props = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...props }, words);
 const FEW = 3; // trips to choose from at first
 
-export function createDirectionsPanel({ app, bodies, button, hint, outside }) {
+export function createDirectionsPanel({ app, bodies, button, linkButton, hint, outside }) {
   let when = 'now';
   let time = '';
   let more = false; // the seldom used buttons of the trip
   let steps = false; // the legs of the trip
   let whole = null; // the list of trips that is shown in full
-  const onThisDrive = createDrivePanel({ app, button, hint });
+  const onThisDrive = createDrivePanel({ app, button, linkButton, hint });
 
   const extra = (seconds) => (seconds < 60 ? 'About as fast as the closed way' : `${formatHours(seconds / 3600)} more than the closed way`);
 

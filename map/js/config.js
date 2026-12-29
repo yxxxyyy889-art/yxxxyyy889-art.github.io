@@ -103,7 +103,7 @@ export const STEEP_STEPS = [[10, '#ffe97a'], [15, '#ffb52e'], [20, '#f5761a'], [
 export const DATA_OVERLAYS = {
   cameras: { label: 'Road cameras (Finland)', group: 'Live' },
   traffic: { label: 'Traffic notices (Finland)', group: 'Live' },
-  flow: { label: 'Traffic speed (Finland)', group: 'Live' },
+  flow: { label: 'Traffic speed (Finland), city lights (Oulu)', group: 'Live' },
   roadcond: { label: 'Road conditions (Finland)', group: 'Live' },
   signs: { label: 'Electronic road signs (Finland)', group: 'Live' },
   maintenance: { label: 'Ploughs and maintenance (Finland)', group: 'Live' },
@@ -261,7 +261,7 @@ export const FEATURE_WORDS = {
   clouds: 'pilvet satellite saa', rainWorld: 'sade sadetutka precipitation snow', winds: 'tuuli', fires: 'maastopalo metsapalo wildfire hotspots smoke savu', fireRisk: 'metsapalovaroitus maastopalo wildfire dry kuiva', rescue: 'defibrillator aed defibrillaattori sairaala hospital apteekki pharmacy pelastus poliisi police fire life ring pelastusrengas doctor',
   power: 'sahkokatko sahko sahkon hinta porssisahko outage blackout price spot fingrid',
   lightning: 'ukkonen salama thunder storm', radiation: 'sateily stuk nuclear', quakes: 'maanjaristys seismic',
-  cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion', roadcond: 'ajokeli keli slippery liukas ice', signs: 'muuttuvat opasteet opaste liikennemerkki nopeusrajoitus variable message speed limit tunnel tunneli suljettu slippery',
+  cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion liikennevalot traffic lights sujuvuus', roadcond: 'ajokeli keli slippery liukas ice', signs: 'muuttuvat opasteet opaste liikennemerkki nopeusrajoitus variable message speed limit tunnel tunneli suljettu slippery',
   maintenance: 'aura aurauskalusto snowplough gritting pyoratie pyoratiet kevyen liikenteen vayla hiekoitus auraus cycleway winter maintenance', transit: 'junat laivat', charging: 'sahkoauto lataus latausasema latauspiste laturi ev charger charging station electric car tesla ionity plugit recharge', rentals: 'kaupunkipyora kaupunkipyorat sahkopotkulauta potkulauta skuutti city bike escooter dott voi lime bolt', departures: 'bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
   roadsnow: 'liikenne nyt tie tiet suljettu ajokeli keli roads closed traffic driving', now: 'saa nyt sade alkaa loppuu milloin sataa rain soon nowcast feels like tuntuu kuin weather today tanaan', sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',
   lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',

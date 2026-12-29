@@ -15,7 +15,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -37,6 +37,7 @@ import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
+import { fetchLights } from './lights.js';
 import { fetchSigns, signBadge } from './road-signs.js';
 import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
@@ -142,6 +143,7 @@ const ON_DEMAND = {
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
   roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
+  lights: { tab: 'roads', every: 120 * SECOND, wanted: () => app.layers.has('flow'), fetch: (signal) => fetchLights(app.center, signal) },
   signs: { tab: 'roads', every: 120 * SECOND, wide: true, fetch: fetchSigns },
   garages: { tab: 'roads', every: 120 * SECOND, fetch: (signal) => fetchGarages(app.center, signal) },
   paths: { tab: 'roads', every: 600 * SECOND, wanted: () => tabOpen('area') && app.activity === 'cycling', fetch: (signal) => fetchPaths(app.center, app.radius, signal) },
@@ -249,6 +251,11 @@ const app = {
     setLayer('roadcond', true);
     showMapOnPhone();
     roads.show(road.id);
+  },
+  showLight(light) {
+    setLayer('flow', true);
+    showMapOnPhone();
+    lights.show(light.id);
   },
   showMoving(key, item) {
     setLayer(key, true);
@@ -504,6 +511,7 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
 const routeLayer = createRouteLayer(map, (index, point) => moveStop(index, point));
 const sceneLayer = createSceneLayer(map);
 const flow = createLabelLayer(map, 'speed');
+const lights = createLightLayer(map);
 const ice = createLabelLayer(map, 'ice', 56);
 const roads = createRoadLayer(map);
 const paths = createPathLayer();
@@ -547,7 +555,7 @@ const area = createAreaLayer(map, (center) => setArea(center));
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, signs: signs.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
+  ice: ice.layer, flow: L.layerGroup([lights.layer, flow.layer]), roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, signs: signs.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -742,6 +750,7 @@ const draw = {
   charging: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
   flow: (data) => flow.set(flowLabels(data)),
+  lights: (data) => lights.set(data || []),
   ice: (data) => ice.set(iceLabels(data)),
   roadcond: (data) => roads.set(data),
   maintenance: (data) => maintenance.set(data),
@@ -2092,8 +2101,8 @@ Object.assign(app, {
       for (const name of old) read[name] = last.read[name];
       const at = me && wayOf(points).nearest(me, OFF_DRIVE)?.at;
       const here = Math.max(before?.here || 0, at > 300 ? at : 0);
-      const { roads, flow, cameras, signs: screens } = read;
-      trip.drive = { state: 'ready', shown, read, here, old, failed: failed.filter((name) => !old.includes(name)), checked: Date.now(), view: alongDrive(points, { ...shown, here }, { notices: allNotices(read), roads, flow, cameras, signs: screens }) };
+      const { roads, flow, cameras, signs: screens, lights: waits } = read;
+      trip.drive = { state: 'ready', shown, read, here, old, failed: failed.filter((name) => !old.includes(name)), checked: Date.now(), view: alongDrive(points, { ...shown, here }, { notices: allNotices(read), roads, flow, cameras, signs: screens, lights: waits }) };
       panel.render('directions');
       updateAlerts();
     } catch (error) { if (!signal.aborted) throw error; }

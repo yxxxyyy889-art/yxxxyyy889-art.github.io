@@ -964,7 +964,7 @@ export function createPanel(app) {
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours });
-  const ways = createDirectionsPanel({ app, bodies, button, hint, outside });
+  const ways = createDirectionsPanel({ app, bodies, button, linkButton, hint, outside });
   // The summary is a part of “Send the trip”.
   const companions = el('div');
   bodies.summary = (label, ...content) => companions.replaceChildren(...content);

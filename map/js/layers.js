@@ -16,6 +16,7 @@ import { noticeNow } from './notices.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
+import { LIGHT_COLORS, LIGHT_WORDS, waitText } from './lights.js';
 import { stationText } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
@@ -314,6 +315,36 @@ export function createRoadLayer(map) {
       const line = lines.get(id);
       if (!line) return;
       map.fitBounds(line.getBounds(), { padding: [30, 30] });
+      line.openPopup();
+    },
+  };
+}
+
+const lightPopup = (l) => plain(l.name, `Coming from the ${l.from}`, `${LIGHT_WORDS[l.level]}, ${waitText(l)}`, `Measured ${formatTime(l.time)}`, 'City of Oulu / Oulunliikenne (CC BY 4.0), street names from OpenStreetMap');
+/** The ways to the traffic lights, coloured by how the traffic runs there. */
+export function createLightLayer(map) {
+  const group = L.featureGroup([], { attribution: '<a href="https://www.oulunliikenne.fi/">Oulunliikenne</a> (CC BY 4.0)' });
+  let lines = new Map();
+  let open = null;
+  return {
+    layer: group,
+    set(lights) {
+      const kept = open;
+      group.clearLayers();
+      // The busy ones last, on top.
+      lines = new Map([...lights].sort((a, b) => a.level - b.level).map((light) => {
+        const line = L.polyline(light.line, { color: LIGHT_COLORS[light.level], weight: light.level ? 7 : 4, opacity: light.level ? 0.95 : 0.6 }).bindPopup(() => lightPopup(light));
+        line.on('popupopen', () => { open = light.id; }).on('popupclose', () => { open = null; });
+        group.addLayer(line);
+        return [light.id, line];
+      }));
+      // New numbers do not close what somebody is reading.
+      if (kept) lines.get(kept)?.openPopup();
+    },
+    show(id) {
+      const line = lines.get(id);
+      if (!line) return;
+      map.fitBounds(line.getBounds(), { padding: [30, 30], maxZoom: 16, animate: false });
       line.openPopup();
     },
   };
