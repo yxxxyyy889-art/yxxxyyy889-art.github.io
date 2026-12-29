@@ -45,6 +45,7 @@ import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineO
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { keepClear } from './crowd.js';
 import { createSwitches, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
@@ -507,6 +508,7 @@ map.attributionControl.addAttribution('Traffic and cameras: <a href="https://www
 
 const cameras = createCameraLayer((camera) => app.openCamera(camera));
 const traffic = createTrafficLayer();
+keepClear(map);
 const stations = createLabelLayer(map);
 const grid = createLabelLayer(map);
 const places = createPlacesLayer(() => ({ center: app.center, offset: app.localOffset() }));
@@ -3042,9 +3044,11 @@ function buildControls() {
     }
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
     const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
-    const things = findThings(query, thingsHere()).map((thing) => line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)));
-    // A feature that has the word in its name comes before the things, one that only has it as a keyword after them.
-    return show(found.filter(([rank]) => rank < 3).map(([, node]) => node), things, found.filter(([rank]) => rank >= 3).map(([, node]) => node), line(`Search places for “${query}”`, 'Everywhere', () => $('search').requestSubmit()));
+    const things = findThings(query, thingsHere()).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
+    const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
+    // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
+    // with the word in the middle of another.
+    return show(found.filter(([rank]) => rank < 3).map(([, node]) => node), thingsWhere(false), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => $('search').requestSubmit()));
   };
   $('query').addEventListener('input', suggest);
   $('query').addEventListener('focus', suggest);
@@ -3115,7 +3119,8 @@ function setSheet(state, { still = false } = {}) {
   if (teamTabOpen()) setUnread(0);
 }
 const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
-const onPhone = matchMedia('(max-width: 760px)');
+/** The panel is a sheet over the map: upright phones. On its side it stands beside the map. As in style.css. */
+const onPhone = matchMedia('(max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px)');
 const showMapOnPhone = () => { if (onPhone.matches) setPanel(false); };
 onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
 

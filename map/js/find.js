@@ -25,7 +25,7 @@ const NEAREST = /^(nearest|closest|nearby|lahin|lahimmat|lahella)\s+/;
 
 /**
  * Things in the area whose name or kind fits, nearest first. things: [{name, kind, words, distance}].
- * A Finnish name is often one long word, so its inside counts too. "Nearest" in front is left out.
+ * A Finnish name is often one long word, so its inside counts too, as `inside`, after the others. "Nearest" in front is left out.
  */
 export function findThings(text, things, limit = 4) {
   const query = plain(text).trim().replace(NEAREST, '');
@@ -36,6 +36,13 @@ export function findThings(text, things, limit = 4) {
     const kinds = plain(`${thing.kind || ''} ${thing.words || ''}`).split(/[^\p{L}\p{N}]+/u);
     return words.every((word) => name.includes(word) || kinds.some((kind) => kind.startsWith(word)));
   };
-  const exact = (thing) => Number(plain(thing.name || '') === query);
-  return things.filter(fits).sort((a, b) => exact(b) - exact(a) || a.distance - b.distance).slice(0, limit);
+  // The whole name, then the start of a word in it or its kind, then only somewhere inside a word: "ralli" in "epävirallinen".
+  const rankOf = (thing) => {
+    const name = plain(thing.name || '');
+    if (name === query) return 0;
+    const parts = plain(`${name} ${thing.kind || ''} ${thing.words || ''}`).split(/[^\p{L}\p{N}]+/u);
+    return words.every((word) => parts.some((part) => part.startsWith(word))) ? 1 : 2;
+  };
+  return things.filter(fits).map((thing) => ({ thing, rank: rankOf(thing) })).sort((a, b) => a.rank - b.rank || a.thing.distance - b.thing.distance)
+    .slice(0, limit).map(({ thing, rank }) => ({ ...thing, inside: rank === 2 }));
 }

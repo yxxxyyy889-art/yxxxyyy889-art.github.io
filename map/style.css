@@ -346,7 +346,6 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .pin-event { background: #ffd166; }
 .pin-rescue { background: #ffb3b3; }
 .pin-street { background: #d3c6ff; border-radius: 3px; }
-.cluster-article { border-color: #d9dee8; }
 .popup-image { max-width: 160px; }
 .dot { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
 .steps { display: grid; gap: 1px; }
@@ -362,12 +361,10 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 }
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .note-form { display: grid; gap: 6px; width: 230px; }
-.pin-cluster { background: #242934; border: 2px solid #8bb8ff; color: #fff; }
-.cluster-place { border-color: #a7e08a; }
-.cluster-event { border-color: #ffd166; }
-.cluster-street { border-color: #d3c6ff; }
-.cluster-traffic { border-color: #ffb454; }
-.cluster-rescue { border-color: #ff7b7b; }
+/* A counter for pins close together. Its ring tells which kinds. */
+.pin-cluster { background: none; border: 0; box-shadow: none; }
+.pin-cluster > span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.7), 0 1px 4px rgba(0, 0, 0, 0.5); }
+.pin-cluster b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #242934; color: #fff; }
 .value-label { display: grid; place-items: center; }
 .value-label span { min-width: 34px; padding: 1px 4px; background: rgba(16, 19, 26, 0.92); border: 0 solid; border-left-width: 4px; color: #fff; font: 700 11px/16px Verdana, Arial, sans-serif; text-align: center; }
 .value-label.speed span { background: #f4f6fa; color: #10131a; }
@@ -457,7 +454,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   #draw:not([aria-pressed="true"]), #measure:not([aria-pressed="true"]) { display: none; }
   .menu-tools { display: flex; }
 }
-@media (max-width: 760px) {
+@media (max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px) {
   /* One row: the name of the page is on the tab and in the menu of the phone already. */
   .toolbar { flex-wrap: nowrap; }
   .toolbar h1 { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
@@ -547,20 +544,15 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 }
 .measure-handle { border-color: #ffb000; box-shadow: 0 0 0 1px #14171d; }
 .pin-stop { background: #ffffff; border-radius: 3px; }
-.cluster-stop { border-color: #ffffff; }
 .pin-sport { background: #a9d4ff; }
 .pin-heritage { background: #e3bd8f; }
 .pin-accident { background: #d9c3e8; }
 .pin-boating { background: #ffb454; border-radius: 3px; }
-.cluster-heritage { border-color: #e3bd8f; }
 /* The server draws them grey. */
 .residents, #residents-legend i { filter: hue-rotate(200deg) saturate(.8); }
 .reserves { filter: sepia(1) saturate(1.8) hue-rotate(60deg); }
-.cluster-sport { border-color: #a9d4ff; }
 .pin-rental { background: #5fd9c4; }
 .pin-sign { background: #fde047; border-radius: 3px; }
-.cluster-rental { border-color: #5fd9c4; }
-.cluster-sign { border-color: #fde047; }
 .departures, .run { min-width: 220px; }
 .run { display: grid; gap: 3px; justify-items: start; }
 .run-stops { width: 100%; max-height: 116px; margin: 0; padding: 3px 0; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--border-inner); list-style: none; }
@@ -733,7 +725,7 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .watch.night > * { opacity: 0.45; }
 .watch.night .watch-new { opacity: 1; }
 .reporting .alert-bar { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px) {
   .alert-bar { font-size: 12.5px; }
   .alert-bar button { padding: 9px 10px; }
   .alert-bar .alert-count:has(+ .alert-saved) { display: none; }
@@ -874,9 +866,35 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .more-calendars input[type="text"] { flex: 1; min-width: 140px; }
 .more-calendars input[type="text"] { min-height: 32px; padding: 0 8px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text); }
 
-/* A small phone on its side: the map is low, so the switches go beside the buttons. */
-@media (max-width: 760px) and (max-height: 480px) {
+/* A phone on its side: the panel beside the map, one row on top, and sizes for a thumb. */
+@media (min-width: 560px) and (max-width: 960px) and (max-height: 480px) {
+  body:not(.reporting) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 3fr) minmax(0, 2fr); }
+  body > main { grid-column: 1 / -1; min-height: 0; }
+  /* "Map" beside the tabs hides the panel already. */
+  body:not(.panel-hidden) #panel-toggle { display: none; }
+  .toolbar { flex-wrap: nowrap; }
+  .toolbar h1 { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .wide, #search .bar-btn { display: none; }
+  .narrow { display: inline; }
+  #search { position: static; flex: 1 1 0; min-width: 0; }
+  #query { min-height: 42px; font-size: 16px; }
+  .alert-bar { min-width: 0; border-left: 1px solid var(--border); }
+  #alert-open { flex: 1; min-width: 0; overflow: hidden; }
+  .bar-btn, .alert-bar button { padding: 4px 10px; }
+  #panel { flex-basis: 46%; }
+  .area-form { padding: 5px 8px; }
+  .area-form label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .area-form select { width: 100%; min-height: 36px; }
+  #panel:has(#view-area[hidden]) .area-form { display: none; }
+  .tabs button { min-height: 36px; }
   .map-tools { top: 6px; left: 6px; }
-  .switches { top: 7px; left: 292px; max-width: calc(100% - 342px); }
-  .notice { top: 56px; }
+  .map-tools button { min-height: 40px; padding: 6px 9px; }
+  .switches { top: 52px; padding: 0 6px 6px; }
+  .switch, .layer-chip span { min-height: 36px; }
+  .notice { top: 96px; }
+  .jumps button { min-height: 38px; }
+  #panel .btn { min-height: 38px; }
+  .layer-menu { inset: 0; z-index: 1002; width: auto; max-width: none; max-height: none; border: 0; }
+  .layer-menu .menu-head { position: sticky; z-index: 1; top: -10px; margin: -10px -10px 8px; padding: 6px 10px; background: var(--box-bg); border-bottom: 1px solid var(--border); }
+  .layer-menu .btn { min-height: 38px; }
 }

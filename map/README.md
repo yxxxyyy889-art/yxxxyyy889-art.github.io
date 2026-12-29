@@ -90,6 +90,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Measuring: `js/measure.js`. The line of sight uses ground heights from the elevation sources
 - Printable report: `js/report.js`, with the `.reporting` styles. `open('living')` or `open('compare')` starts with that part alone and leaves the usual choice of parts as it was
 - Quick switches on the map: `js/switches.js` picks which layers are offered (`USUAL`, plus what is on and the last five used that are not there) and their short names (`SHORT`). On a phone the layer menu fills the screen, with the same names.
+- Crowded maps: `js/crowd.js` puts pins of all kinds in the same counters (a new kind made with `createCrowd`, or `createMovingLayer(…, true)`, needs a line in its `KINDS`), and moves number labels aside for pins.
+- Phones: upright, the panel is a sheet over the map (`onPhone` in `js/app.js` and the same query in `style.css`). On its side it stands beside the map (last block of `style.css`).
 - Search box: `js/find.js` finds the page's own sections, layers and map modes, and what has been loaded in the area by name or kind. Extra search words are in `FEATURE_WORDS` and `PLACE_WORDS` in `js/config.js`, and `SHORTCUTS` there is what an empty box offers for each activity. Only pressing Search asks a server, because Nominatim does not allow asking while somebody types
 - Saved areas: `js/packs.js`, drawn by `js/saved-map.js`
 - Road stations: `createReadings` in `js/sources.js` asks for the few in sight one by one, because the answer for all of them is 7 MB to unpack

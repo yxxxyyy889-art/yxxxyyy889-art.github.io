@@ -2,6 +2,7 @@
 import { HARM_TEXT } from './accidents.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
+import { createCrowd } from './crowd.js';
 import { SPORTS, sportWords } from './sports.js';
 import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
@@ -179,17 +180,8 @@ const popup = (...parts) => {
   return box;
 };
 
-const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', sport: 'places for sports', event: 'events', heritage: 'old places', accident: 'road accidents', street: 'street photos', rescue: 'rescue and health points' };
-const cluster = (kind) => L.markerClusterGroup({
-  maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
-  iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
-});
-
-/** Groups that are still splitting after a change of zoom forget what they are asked to show. */
-const whenStill = (group, act) => (group._inZoomAnimation ? group.once('animationend', act) : act());
-
 export function createCameraLayer(onOpen) {
-  const group = cluster('camera');
+  const group = createCrowd('camera');
   return {
     layer: group,
     set(cameras) {
@@ -214,7 +206,7 @@ export function outlineNotice(n, box, map, color = '#fb923c') {
   box.once('remove', () => drawn.remove());
 }
 export function createTrafficLayer() {
-  const group = cluster('traffic');
+  const group = createCrowd('traffic');
   return {
     layer: group,
     set(notices) {
@@ -371,13 +363,15 @@ export function createPathLayer() {
 /** Things that move: a marker is moved, not replaced, so that its popup stays open. */
 /** `grouped` things share a counter when they are close, for places where several are at one spot. */
 export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = false) {
-  const group = grouped ? cluster(kind) : L.layerGroup();
+  const group = grouped ? createCrowd(kind) : L.layerGroup();
   const markers = new Map();
   return {
     layer: group,
     set(items) {
       const now = new Set(items.map((item) => item.id));
-      for (const [id, marker] of markers) if (!now.has(id)) { group.removeLayer(marker); markers.delete(id); }
+      const gone = [...markers].filter(([id]) => !now.has(id));
+      const added = [];
+      gone.forEach(([id]) => markers.delete(id));
       for (const item of items) {
         let marker = markers.get(item.id);
         if (marker) marker.setLatLng(item);
@@ -386,14 +380,16 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
           marker.bindPopup(() => contentOf(marker.item));
           marker.on('popupopen', ({ popup: box }) => { if (marker.item.shapes) outlineNotice(marker.item, box, marker._map, '#2563eb'); });
           markers.set(item.id, marker);
-          group.addLayer(marker);
+          added.push(marker);
         }
         marker.item = item;
       }
+      if (grouped) { group.removeLayers(gone.map(([, marker]) => marker)); group.addLayers(added); }
+      else { gone.forEach(([, marker]) => group.removeLayer(marker)); added.forEach((marker) => group.addLayer(marker)); }
     },
     show(id) {
       const marker = markers.get(id);
-      if (marker && grouped) whenStill(group, () => group.zoomToShowLayer(marker, () => marker.openPopup()));
+      if (marker && grouped) group.open(marker);
       else marker?.openPopup();
     },
   };
@@ -523,7 +519,7 @@ export const heritagePopup = (s) => popup(s.name, `${upper(heritageText(s))}${s.
 export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 
 export function createArticleLayer() {
-  const group = cluster('article');
+  const group = createCrowd('article');
   return {
     layer: group,
     set(articles) {
@@ -571,14 +567,14 @@ export function placePopup(place, { center, offset, arrival = null }) {
 }
 
 export function createPlacesLayer(here) {
-  const group = cluster('place');
+  const group = createCrowd('place');
   const markers = new Map(); // place id -> {marker, place, look}
   let wanted = null; // the place that is being zoomed to
   function show(id) {
     const marker = markers.get(id)?.marker;
     if (!marker) return;
     wanted = id;
-    whenStill(group, () => group.zoomToShowLayer(marker, () => { wanted = null; marker.openPopup(); }));
+    group.open(marker, () => { wanted = null; });
   }
   return {
     layer: group,
