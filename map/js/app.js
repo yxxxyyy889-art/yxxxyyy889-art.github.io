@@ -37,6 +37,7 @@ import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
+import { tripFromOpenStop } from './open-stop.js';
 import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
 import { fetchLights } from './lights.js';
 import { fetchSigns, signBadge } from './road-signs.js';
@@ -2019,6 +2020,29 @@ Object.assign(app, {
       Object.assign(trip, { state: 'error', error: /[.]$/.test(error.message) ? error.message : `Could not find the way: ${error.message}.` });
       panel.render('directions');
     }
+  },
+  /** A trip counts on a closed stop: one from or to an open stop close by is put into the list and shown. */
+  async useOpenStop(old = app.trip.list[app.trip.picked]) {
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    const { signal } = tripRequest;
+    Object.assign(old, { seeking: true, problem: null });
+    panel.render('directions');
+    try {
+      const next = await tripFromOpenStop(old, trip.start, trip.to, trip.when, signal);
+      if (signal.aborted) return;
+      if (!next) old.problem = 'No bus or train found from an open stop near it.';
+      else if (trip.list[trip.picked] === shown) {
+        trip.list = [next, ...trip.list.filter((one) => !one.instead)];
+        app.pickTrip(0);
+        tripLayer.fit();
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      old.problem = `Could not look from another stop: ${error.message}.`;
+    }
+    old.seeking = false;
+    panel.render('directions');
   },
   /** Puts what is announced about the lines and stops into the rides of the trips. trip.changes: 'ready', 'error' or null where nobody tells. */
   async checkChanges(trip, list = trip.list) {

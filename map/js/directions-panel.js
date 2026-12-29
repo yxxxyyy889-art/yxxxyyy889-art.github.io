@@ -13,6 +13,7 @@ import { formatHours } from './route.js';
 import { createWayFacts, oldPlacesText, worksOnTheWay } from './way-facts.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
+import { closedEnds, passedOver } from './open-stop.js';
 import { closedStopText, hasClosedStop } from './transit-notices.js';
 import { el, formatDay, formatDistance, formatTime } from './util.js';
 
@@ -124,6 +125,21 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       !gone.length && ride && el('p', { class: 'first-ride' }, el('b', {}, departureTime({ time: ride.start, zone: ride.zone })), ` ${legName(ride)}, from ${ride.from.name}${ride.from.track ? `, track ${ride.from.track}` : ''}${ride.late !== null ? ` (${lateness(ride)})` : ''}`),
     ];
   }
+  /** The way out of a closed stop: a trip from one that is open. */
+  function openStop(trip, closed) {
+    if (trip.instead) return [el('p', {}, `Uses ${trip.instead.map(({ closed: shut, open }) => `${open} instead of ${shut}, which is not in use`).join(', and ')}.`)];
+    const plain = app.trip.access === 'walk' && !app.trip.via.length;
+    const sooner = plain && passedOver(app.trip.list, trip);
+    if (!closed.length && !sooner) return [];
+    const { from, until } = closedEnds(trip);
+    const canHelp = plain && (from || until || sooner);
+    const { problem, seeking } = sooner || trip;
+    return [
+      hint(sooner ? 'Earlier ones use a stop that is closed.' : 'The timetable may not know of this.', !canHelp && ' Check another trip or the next stop.'),
+      problem && el('p', { class: 'error', role: 'alert' }, problem),
+      canHelp && (seeking ? el('p', { class: 'hint', role: 'status' }, 'Looking for an open stop…') : el('div', { class: 'actions' }, button('Use an open stop nearby', () => app.useOpenStop(sooner || trip)))),
+    ];
+  }
   /** What is announced about the lines and stops of this trip. The words of a notice open under its title. */
   function announced(trip) {
     const rides = trip.legs.filter((part) => part.changes);
@@ -135,7 +151,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     return [
       ...closed.map((one) => line('error', `${closedStopText(one)}.`, one.notice)),
       ...about.map(({ notice, name }) => line(notice.weight > 1 ? 'error' : 'warn', `${name}, ${notice.weight > 1 ? 'serious disruption' : notice.effect || 'change'}:`, notice)),
-      closed.length > 0 && hint('The timetable may not know of this. Check another trip or the next stop.'),
+      ...openStop(trip, closed),
       app.trip.changes === 'error' && hint('Announced changes to buses and trams could not be read now.'),
     ];
   }

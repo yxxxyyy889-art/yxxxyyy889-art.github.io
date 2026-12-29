@@ -126,10 +126,10 @@ function accessQuery(access) {
 }
 
 const place = ({ lat, lon }) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
-/** when: {time, arrive} for a trip that leaves, or gets there, at a time other than now. access: a key of ACCESS, for public transport. */
-export async function fetchTrips(from, to, mode, { time = null, arrive = false, access = 'walk' } = {}, signal) {
+/** when: {time, arrive} for a trip that leaves, or gets there, at a time other than now. access: a key of ACCESS, for public transport. nearStart, nearEnd: the most seconds to walk there. */
+export async function fetchTrips(from, to, mode, { time = null, arrive = false, access = 'walk', nearStart = null, nearEnd = null } = {}, signal) {
   const { ask, hours } = TRAVEL[mode];
-  const query = { fromPlace: place(from), toPlace: place(to), ...(time && { time: new Date(time).toISOString(), arriveBy: arrive }), ...(ask ? { directModes: ask, transitModes: '', maxDirectTime: hours * 3600 } : { maxDirectTime: 0, ...accessQuery(access) }) };
+  const query = { fromPlace: place(from), toPlace: place(to), ...(time && { time: new Date(time).toISOString(), arriveBy: arrive }), ...(ask ? { directModes: ask, transitModes: '', maxDirectTime: hours * 3600 } : { maxDirectTime: 0, ...accessQuery(access), ...(nearStart && { maxPreTransitTime: nearStart }), ...(nearEnd && { maxPostTransitTime: nearEnd }) }) };
   if (mode === 'hire') {
     // The planner knows of bikes in winter storage and of scooters that are gone, so what stands there is asked too.
     const [data, found] = await Promise.all([
