@@ -3,7 +3,7 @@ import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
 import { LEVELS, when } from './alerts.js';
-import { readSeasons, stateNow } from './facts.js';
+import { readSeasons, stateNow, stateThen } from './facts.js';
 import { DOSE } from './safety.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
@@ -377,10 +377,10 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 });
 
 /** here: {center, offset}: the middle of the area, and how far its clocks are ahead of UTC. */
-export function placePopup(place, { center, offset }) {
+export function placePopup(place, { center, offset, arrival = null }) {
   const { one } = PLACE_CATEGORIES[place.category];
-  const local = Date.now() + offset;
-  const state = stateNow(place, local);
+  const local = (arrival ?? Date.now()) + offset;
+  const state = arrival ? stateThen(place, local) : stateNow(place, local);
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
   const facts = [...(place.facts || []), seasons && !seasons.off && seasons.text].filter(Boolean);
   const kind = place.kind || (place.name && one);
@@ -756,9 +756,21 @@ export function createMeasureLayer(map) {
 }
 
 /** A planned trip: solid where you ride, dashed on foot. */
-export function createTripLayer(map) {
+export function createTripLayer(map, popupOf) {
   const group = L.featureGroup().addTo(map);
+  const offers = L.featureGroup().addTo(map);
   return {
+    show(place) {
+      const marker = offers.getLayers().find((one) => distance({ lat: one.getLatLng().lat, lon: one.getLatLng().lng }, place) < 1);
+      if (!marker) return;
+      map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14), { animate: false });
+      marker.openPopup();
+    },
+    /** Possible stops, to choose from. */
+    offer(places) {
+      offers.clearLayers();
+      for (const place of places) offers.addLayer(L.marker(place, { icon: badge(PLACE_CATEGORIES[place.category].badge, 'offer'), title: place.name || PLACE_CATEGORIES[place.category].one, alt: `Possible stop: ${place.name || PLACE_CATEGORIES[place.category].one}`, zIndexOffset: 2400 }).bindPopup(() => popupOf(place), { maxWidth: 290, autoPanPaddingTopLeft: [10, 60] }));
+    },
     set(trip, to, via = []) {
       group.clearLayers();
       via.forEach((stop, i) => group.addLayer(L.marker(stop, { icon: badge(String(i + 1), 'trip'), title: stop.name, alt: `Stop ${i + 1}: ${stop.name}`, zIndexOffset: 2500 })));

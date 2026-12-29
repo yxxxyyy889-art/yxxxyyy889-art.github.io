@@ -1,0 +1,146 @@
+// Stops along a trip: what there is of a kind near the way, how much longer each makes the trip, and whether it is
+// open by the time you get there.
+import { PLACE_CATEGORIES } from './config.js';
+import { TRAVEL } from './directions.js';
+import { stateNow } from './facts.js';
+import { alongRoute, routeLength, sampleRoute, simplifyRoute } from './route.js';
+import { isService, normalizeServices } from './services.js';
+import { PRIVATE_COFFEE, askMap, normalizePlaces } from './sources.js';
+import { askTransit } from './transit.js';
+import { distance, fetchJson } from './util.js';
+
+/** What to look for on each kind of trip, and how far from the way in metres. */
+export const ON_THE_WAY = {
+  foot: { reach: 600, kinds: ['food', 'grocery', 'water', 'toilet', 'shelter', 'fire', 'sleep'] },
+  bike: { reach: 1500, kinds: ['food', 'grocery', 'water', 'toilet', 'gear', 'shelter', 'sleep'] },
+  car: { reach: 3000, kinds: ['fuel', 'charging', 'food', 'grocery', 'toilet', 'sleep', 'swim'] },
+};
+const STRETCHES = 8; // equal parts of the trip, so that the stops do not all come from the town it starts in
+const PER_STRETCH = 8;
+const ASKED = 24; // detours looked up at a time
+const SHOWN = 8;
+const PATIENCE = 12000; // it usually takes 1 to 2 seconds, but can get stuck
+const BOXES = 24;
+const MAX_LINE = 120;
+const MAX_SECONDS = 21600; // the most the planner accepts here
+const SPEED = { foot: 1.2, bike: 4.2, car: 14 }; // metres a second, for the rough detours
+
+/** OpenStreetMap's tags of a kind: [{key: [values]}], all keys of one entry together. */
+const tagsOf = (kind) => {
+  const { service, match } = PLACE_CATEGORIES[kind];
+  return service ? Object.entries(service).map(([key, values]) => ({ [key]: Object.keys(values) })) : match.map((tags) => Object.fromEntries(Object.entries(tags).map(([key, value]) => [key, [value]])));
+};
+const lineOf = (points) => simplifyRoute(points, MAX_LINE);
+
+/** Boxes that together cover everything within `reach` metres of the line. */
+export function boxesAlong(points, reach) {
+  const parts = sampleRoute(points, BOXES + 1);
+  // The line bends between the samples, so each box holds every point of its piece.
+  const starts = [0];
+  for (let i = 1; i < points.length; i++) starts.push(starts[i - 1] + distance(points[i - 1], points[i]));
+  const south = reach / 111000;
+  return parts.slice(1).map((end, i) => {
+    const piece = [parts[i], end, ...points.filter((_, k) => starts[k] >= parts[i].at && starts[k] <= end.at)];
+    const [lats, lons] = [piece.map((p) => p.lat), piece.map((p) => p.lon)];
+    const east = south / Math.cos(Math.max(...lats.map(Math.abs)) * Math.PI / 180);
+    return { south: Math.min(...lats) - south, north: Math.max(...lats) + south, west: Math.min(...lons) - east, east: Math.max(...lons) + east };
+  });
+}
+
+export function stopsSql(points, kind, reach) {
+  const line = lineOf(points).map((p) => `${p.lon.toFixed(5)} ${p.lat.toFixed(5)}`).join(',');
+  const wanted = tagsOf(kind).map((tags) => `(${Object.entries(tags).map(([key, values]) => `tags->>'${key}' IN (${values.map((value) => `'${value}'`).join(',')})`).join(' AND ')})`).join(' OR ');
+  // Plain boxes along the way: with a computed corridor the database often picks a plan that takes minutes.
+  const boxes = boxesAlong(points, reach).map((box) => `geom && ST_MakeEnvelope(${[box.west, box.south, box.east, box.north].map((n) => n.toFixed(4)).join(',')},4326)`).join(' OR ');
+  return `WITH way AS (SELECT ST_GeomFromText('LINESTRING(${line})', 4326) AS line), found AS MATERIALIZED (SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS spot FROM postpass_pointpolygon WHERE (${boxes}) AND (${wanted}))
+    SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY least(${STRETCHES - 1}, floor(at * ${STRETCHES})) ORDER BY away) AS place FROM (
+      SELECT osm_type AS type, osm_id AS id, tags, round(ST_X(spot)::numeric, 6) AS lon, round(ST_Y(spot)::numeric, 6) AS lat,
+        ST_LineLocatePoint(line, spot) AS at, ST_Distance(spot::geography, line::geography) AS away
+      FROM found CROSS JOIN way) AS near WHERE away <= ${reach}) AS ranked
+    WHERE place <= ${PER_STRETCH * 2}`;
+}
+export function stopsQuery(points, kind, reach) {
+  const around = `(around:${reach},${lineOf(points).map((p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(',')})`;
+  return `[out:json][timeout:30];(${tagsOf(kind).map((tags) => `nwr${Object.entries(tags).map(([key, values]) => `["${key}"~"^(${values.join('|')})$"]`).join('')}${around};`).join('')});out center tags 600;`;
+}
+
+const TYPES = { N: 'node', W: 'way', R: 'relation' };
+export function normalizeFound(rows, kind) {
+  const places = isService(kind) ? normalizeServices(rows)
+    : normalizePlaces({ elements: rows.map((row) => ({ ...row, type: TYPES[row.type] || row.type, ...(row.lat && { lat: Number(row.lat), lon: Number(row.lon) }) })) }).places;
+  return places.filter((place) => place.category === kind);
+}
+
+/** Up to `size` of them from all along the trip: the best of each stretch, then the second best and so on. Best first. */
+export function spread(list, total, size, order) {
+  const taken = new Map();
+  return [...list].sort(order).map((item) => {
+    const stretch = Math.min(STRETCHES - 1, Math.floor(item.at / total * STRETCHES));
+    taken.set(stretch, (taken.get(stretch) || 0) + 1);
+    return { item, turn: taken.get(stretch) };
+  }).sort((a, b) => a.turn - b.turn).slice(0, size).map(({ item }) => item);
+}
+
+/** The places of a kind near the line, those out of use left out: [{...place, at, distance}]. */
+export async function findStops(points, kind, mode, signal, loaded = []) {
+  const { reach } = ON_THE_WAY[mode];
+  let problem;
+  for (const ask of [
+    () => askMap(stopsSql(points, kind, reach), AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)].filter(Boolean))),
+    async () => (await fetchJson(PRIVATE_COFFEE, { method: 'POST', body: new URLSearchParams({ data: stopsQuery(points, kind, reach) }), signal, timeout: 40000 })).elements,
+  ]) {
+    try {
+      return { places: near(points, normalizeFound(await ask(), kind), reach, mode) };
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      problem = error;
+    }
+  }
+  const places = near(points, loaded.filter((place) => place.category === kind), reach, mode);
+  if (!places.length) throw problem;
+  return { places, partial: true };
+}
+function near(points, places, reach, mode) {
+  const usable = places.filter((place) => !place.shut && !(mode === 'car' && place.warn?.includes('Not for cars')));
+  return spread(alongRoute(points, usable, reach), routeLength(points), ASKED, (a, b) => a.distance - b.distance);
+}
+
+const spot = ({ lat, lon }) => `${lat.toFixed(5)};${lon.toFixed(5)}`;
+/** Seconds between one place and each of many, null where there is no way. */
+async function secondsTo(one, many, mode, back, signal) {
+  const { ask, hours } = TRAVEL[mode];
+  const answer = await askTransit('v1/one-to-many', { one: spot(one), many: many.map(spot).join(','), mode: ask, max: Math.min(MAX_SECONDS, hours * 3600), maxMatchingDistance: 250, arriveBy: back }, signal);
+  return many.map((_, i) => (Number.isFinite(answer[i]?.duration) ? answer[i].duration : null));
+}
+
+/**
+ * Adds to each place: `part`, after which of the trip's stops it comes; `detour` in seconds; `arrival` in ms.
+ * spots: the start, the stops there already are and the end. Those that cannot be reached are left out.
+ * rough: the planner did not answer, so the detours are only guessed from how far off the way they are.
+ */
+export async function addDetours(trip, spots, places, signal) {
+  const [{ points, named = [] }] = trip.legs;
+  const total = routeLength(points) || 1;
+  const cuts = [0, ...named.map((stop) => stop.at), total];
+  const timeAt = (at) => trip.start + trip.seconds * 1000 * at / total;
+  const parted = places.map((place) => ({ ...place, part: named.filter((stop) => stop.at <= place.at).length }));
+  try {
+    const parts = await Promise.all([...new Set(parted.map((place) => place.part))].map(async (part) => {
+      const group = parted.filter((place) => place.part === part);
+      const [there, back] = await Promise.all([secondsTo(spots[part], [...group, spots[part + 1]], trip.mode, false, signal), secondsTo(spots[part + 1], group, trip.mode, true, signal)]);
+      const straight = there.at(-1);
+      if (straight === null) throw new Error('no way between the ends');
+      return group.flatMap((place, i) => (there[i] === null || back[i] === null ? [] : [{ ...place, detour: Math.max(0, there[i] + back[i] - straight), arrival: timeAt(cuts[part]) + there[i] * 1000 }]));
+    }));
+    return { places: parts.flat(), rough: false };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { places: parted.map((place) => ({ ...place, detour: 2 * 1.3 * place.distance / SPEED[trip.mode], arrival: timeAt(place.at) })), rough: true };
+  }
+}
+
+/** The few to show first, in the order you pass them: open by then if possible, and with a short detour. */
+export function bestStops(places, total, offset, size = SHOWN) {
+  const closed = (place) => Number(stateNow(place, place.arrival + offset)?.open === false);
+  return spread(places, total, size, (a, b) => closed(a) - closed(b) || a.detour - b.detour).sort((a, b) => a.at - b.at);
+}

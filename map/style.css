@@ -351,6 +351,9 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .turns li { padding: 3px 0; }
 .turns .dim { margin-left: 6px; }
 .pin-trip { background: #1f6feb; color: #fff; }
+.pin-offer { border: 2px solid #1f6feb; background: #fff; color: #0b3d91; }
+.on-way { margin: 8px 0 12px; }
+.rows.stops .split .btn { grid-row-end: span 3; }
 .menu-tools { display: none; gap: 6px; margin-bottom: 6px; }
 
 /* Look around */

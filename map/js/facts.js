@@ -51,8 +51,8 @@ export function readFacts(tags, category) {
     add(power, `Up to ${power} kW`);
     const plugs = [tags['socket:type2'] || tags['socket:type2_cable'] ? 'Type 2' : '', tags['socket:type2_combo'] && 'CCS', tags['socket:chademo'] && 'CHAdeMO'].filter(Boolean);
     add(plugs.length, plugs.join(', '));
-    if (is('motorcar', 'no')) warn.push('Not for cars');
   }
+  if (['charging', 'fuel'].includes(category) && is('motorcar', 'no')) warn.push('Not for cars');
   add(tags.cuisine, text(tags.cuisine, 60).split(';').slice(0, 3).map((word) => word.trim().replaceAll('_', ' ')).join(', ').replace(/^./, (c) => c.toUpperCase()));
   add(/^[1-5]S?$/.test(tags.stars || ''), `${Number.parseInt(tags.stars, 10)} stars`);
   add(is('internet_access', 'yes', 'wlan', 'wifi'), 'Wi-Fi');
@@ -82,6 +82,12 @@ export function stateNow(place, local) {
   if (seasons?.off) return { open: false, text: seasons.text };
   return openState(place.hours, local, inFinland(place) ? isHoliday : undefined);
 }
+
+/** The same said about a later time, when somebody gets there. */
+export const stateThen = (place, local) => {
+  const state = stateNow(place, local);
+  return state && { ...state, text: state.text.replace(/^(Open|Closed) now/, '$1 when you get there').replace('holiday today', 'holiday then') };
+};
 
 /** Ways to narrow the places down. Few places tell their hours, so the first one takes away what is known to be closed. */
 export const FILTERS = {

@@ -11,6 +11,7 @@ import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { FILTERS, passes } from './facts.js';
+import { addDetours, bestStops, findStops } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
@@ -1275,8 +1276,9 @@ async function tripsBetween(from, to, trip, when, signal) {
 // --- Directions -----------------------------------------------------------------------------------
 
 const MAX_VIA = 6; // few enough to try every order
-const tripLayer = createTripLayer(map);
+const tripLayer = createTripLayer(map, (place) => placePopup(place, { center: app.center, offset: app.localOffset(), arrival: place.arrival }));
 let tripRequest;
+let stopRequest;
 let opened = null; // the popup on the map
 const whereAmI = () => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
@@ -1301,8 +1303,44 @@ Object.assign(app, {
   chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
   addVia(place) {
     if (app.trip.via.length >= MAX_VIA) return flash(`At most ${MAX_VIA} stops.`);
+    // One that was found on the way goes where the way passes it, any other after the stops there already are.
+    const offered = app.trip.onWay?.list?.find((one) => distance(one, place) < 1);
     app.jump('plan', 'directions');
-    app.planTrip({ via: [...app.trip.via, { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }], adding: false });
+    app.planTrip({ via: app.trip.via.toSpliced(offered ? offered.part : app.trip.via.length, 0, { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }), adding: false });
+  },
+  /** Opens the search for a stop, when there is a trip to add it to. */
+  addingStop(on = true) {
+    Object.assign(app.trip, { adding: on, found: null, onWay: null });
+    tripLayer.offer([]);
+    panel.render('directions');
+    if (on) $('trip-to').focus({ preventScroll: true });
+  },
+  /** Looks for a kind of stop along the shown trip. app.trip.onWay: {kind, state, list, best, partial, rough, error}. */
+  async findOnWay(kind) {
+    stopRequest?.abort();
+    const { signal } = stopRequest = new AbortController();
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    const onWay = trip.onWay = { kind, state: 'loading', list: [], best: [] };
+    tripLayer.offer([]);
+    panel.render('directions');
+    try {
+      const { points } = shown.legs[0];
+      const { places, partial } = await findStops(points, kind, shown.mode, signal, app.allPlaces());
+      const { places: list, rough } = places.length ? await addDetours(shown, [trip.start, ...trip.via, trip.to], places, signal) : { places };
+      if (signal.aborted) return;
+      list.sort((a, b) => a.at - b.at);
+      Object.assign(onWay, { state: 'ready', list, partial, rough, best: bestStops(list, routeLength(points), app.localOffset()) });
+      tripLayer.offer(list);
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(onWay, { state: 'error', error: error.message });
+    }
+    panel.render('directions');
+  },
+  showStop(place) {
+    showMapOnPhone();
+    tripLayer.show(place);
   },
   sortVia: () => app.planTrip({ via: bestOrder(app.trip.start || app.center, app.trip.via, app.trip.to) }),
   async findTarget(text) {
@@ -1320,8 +1358,10 @@ Object.assign(app, {
   },
   async planTrip(changes) {
     tripRequest?.abort();
+    stopRequest?.abort();
+    tripLayer.offer([]);
     const { signal } = tripRequest = new AbortController();
-    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null });
+    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null });
     store.set('tripFrom', trip.from);
     tripLayer.set(null, trip.to, trip.via);
     document.body.classList.toggle('has-trip', Boolean(trip.to));
@@ -1367,8 +1407,10 @@ Object.assign(app, {
   fitTrip() { showMapOnPhone(); tripLayer.fit(); },
   clearTrip() {
     tripRequest?.abort();
+    stopRequest?.abort();
     document.body.classList.remove('has-trip');
-    Object.assign(app.trip, { to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
+    tripLayer.offer([]);
+    Object.assign(app.trip, { onWay: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     panel.render('directions');
   },
@@ -1904,6 +1946,7 @@ function features() {
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'Turn back in time', where: 'While following a route', words: 'time limit turnaround back by sunset aikaraja takaisin kaannos home before dark kotiin', run: () => { if (follower.active) follower.openMore(); else { app.jump('plan', 'route'); flash('Follow a route first. The limit is under More in its bar.'); } } },
+    { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else { app.directionsTo(null); flash('First choose where you are going.'); } } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
