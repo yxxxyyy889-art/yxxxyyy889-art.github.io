@@ -48,7 +48,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
       return part('Weather', list(lines.slice(1).filter((line) => !line.startsWith('Route'))), missing('forecast', 'The forecast'),
         days.length > 0 && el('table', {}, el('thead', {}, el('tr', {}, ['Day', 'Temperature', 'Rain or snow', 'Wind up to', `Good hours for ${ACTIVITIES[app.activity].label.toLowerCase()}`].map((h) => el('th', { scope: 'col' }, h)))),
           el('tbody', {}, days.map((day) => el('tr', {}, el('th', { scope: 'row' }, new Date(`${day.date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })),
-            el('td', {}, `${wholeDegrees(day.min)} to ${wholeDegrees(day.max)} °C`), el('td', {}, `${day.rain?.toFixed(1) ?? '–'} mm`), el('td', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('td', {}, String(day.good)))))),
+            el('td', {}, `${wholeDegrees(day.min)} to ${wholeDegrees(day.max)} °C`), el('td', {}, `${day.rain?.toFixed(1) ?? '–'} mm`), el('td', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('td', {}, `${day.good}${day.lamp ? `, ${day.lamp} more with a lamp` : ''}`))))),
         (model || station) && el('p', {}, `Air quality: ${(model ? airStep(model.index).label : STATION_AIR[station.index - 1]).toLowerCase()}.`),
         ice.length > 0 && el('p', {}, `Lake ice, one spot per lake: ${ice.map((s) => `${s.name} ${describeIce(s.ice)} (${formatDay(s.time)}, ${away(s)})`).join('; ')}. Measure it yourself before you step on it.`));
     },

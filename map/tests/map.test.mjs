@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { when } from '../js/alerts.js';
-import { addKp, assessHour, groundNote, windChill, bestWindow, kpNeeded, summarizeDays } from '../js/conditions.js';
+import { addKp, assessHour, groundNote, windChill, bestWindow, kpNeeded, summarizeDays, needsLamp, summarizeHours } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
@@ -190,6 +190,17 @@ test('activities: who can slip, and who needs to know how far one sees', () => {
   assert.deepEqual(Object.entries(ACTIVITIES).filter(([, { ground }]) => ground).map(([key, { ground }]) => `${key} ${ground}`), ['general grip', 'hiking grip', 'cycling grip', 'skiing snow']);
   const hour = { temp: 5, wind: 2, gust: 4, wind120: 5, rain: 0, rainChance: 0, visibility: null, isDay: 1 };
   assert.deepEqual(['photography', 'drone'].map((name) => assessHour(hour, ACTIVITIES[name].limits).level), [0, 1]);
+});
+
+test('darkness: twilight is light, and a lamp helps some', () => {
+  const night = { temp: 5, wind: 2, gust: 4, wind120: 5, rain: 0, rainChance: 0, visibility: 20000, cloudBase: null, icing: null, isDay: false, isLight: false };
+  const { hiking, swimming, drone } = ACTIVITIES;
+  assert.deepEqual([{ ...night, isLight: true }, night].map((hour) => assessHour(hour, drone.limits).level), [0, 2]);
+  assert.equal(assessHour(night, hiking.limits).level, 1);
+  assert.deepEqual([needsLamp(night, hiking.limits), needsLamp({ ...night, isLight: true }, hiking.limits), needsLamp({ ...night, wind: 11 }, hiking.limits), needsLamp({ ...night, temp: 25 }, swimming.limits)], [true, false, false, false]);
+  const { good, lamp } = summarizeHours([night, night, { ...night, isLight: true }, { ...night, wind: 20 }], hiking.limits);
+  assert.deepEqual([good, lamp], [1, 2]);
+  assert.equal(normalizeForecast({ utc_offset_seconds: 0, current: { time: '2026-12-29T07:00' }, hourly: { time: ['2026-12-29T07:00', '2026-12-29T03:00'] } }, { lat: 60.3, lon: 24.5 }).hours[0].isLight, true);
 });
 
 test('best window is the longest good run', () => {

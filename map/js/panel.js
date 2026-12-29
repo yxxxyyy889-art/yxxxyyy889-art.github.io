@@ -2,7 +2,7 @@
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
-import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, kpNeeded, summarizeDays, summarizeHours } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { FILTERS, isKnown, stateNow, nearestOfKinds } from './facts.js';
@@ -176,9 +176,10 @@ export function createPanel(app) {
     return ['Today', 'Tomorrow'][index] || new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
   }
 
-  function bestText(hours, all) {
-    const best = bestWindow(hours.map((hour) => assessHour(hour, limits()).level));
-    if (!best) return null;
+  /** The longest good time in words, or null. withLamp: hours that are only too dark count too, if there are two or more in a row. */
+  function bestText(hours, all, withLamp = false) {
+    const best = bestWindow(hours.map((hour) => (withLamp && needsLamp(hour, limits()) ? 0 : assessHour(hour, limits()).level)));
+    if (!best || (withLamp && best.end === best.start)) return null;
     const { offset } = app.sources.forecast.data;
     if (best.end - best.start === 23) return 'any time';
     return `${dayName(hours[best.start].time.slice(0, 10), all)} ${clock(hours[best.start].time)}–${clock(localText(hours[best.end].t + 3600000, offset))}`;
@@ -215,6 +216,8 @@ export function createPanel(app) {
       const hours = allHours();
       const soon = bestText(hours.slice(0, 24), hours);
       if (soon) return soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}`;
+      const lamp = bestText(hours.slice(0, 24), hours, true);
+      if (lamp) return `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}`;
       const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
       return later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10), hours))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast';
     };
@@ -451,7 +454,7 @@ export function createPanel(app) {
     };
     const facts = (day) => [
       el('span', {}, `${wholeDegrees(day.min)}…${wholeDegrees(day.max)} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
-      el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : 'fit-2' }, `${day.good} good h`)];
+      el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : day.lamp ? 'fit-1' : 'fit-2' }, day.good || !day.lamp ? `${day.good} good h` : 'none in light'), day.lamp > 0 && el('span', {}, `${day.good ? '+' : ''}${day.lamp} h with a lamp`)];
     return bodies.outlook('', el('div', { class: 'days' },
       el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
       days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pick(day.date) },
@@ -467,8 +470,9 @@ export function createPanel(app) {
     const { label } = ACTIVITIES[app.activity];
     const hours = selectedDay ? all.filter((hour) => hour.time.startsWith(selectedDay)) : all.slice(0, 24);
     const best = bestText(hours, all);
+    const lamp = !best && bestText(hours, all, true);
     return bodies.conditions(selectedDay ? dayName(selectedDay, all) : 'Next 24 hours',
-      el('p', { class: 'verdict' }, best ? `Best time for ${label.toLowerCase()}: ${best}` : `No good hours for ${label.toLowerCase()} in this period`),
+      el('p', { class: 'verdict' }, best ? `Best time for ${label.toLowerCase()}: ${best}` : lamp ? `No good hours for ${label.toLowerCase()} in daylight, but good with a lamp: ${lamp}` : `No good hours for ${label.toLowerCase()} in this period`),
       noteOnGround(hours) && el('p', { class: 'warn' }, noteOnGround(hours)),
       // Late in the evening today has too few hours left for lines.
       hours.length > 2 && renderHours(hours, limits(), label),
@@ -846,7 +850,8 @@ export function createPanel(app) {
       const values = (key) => hours.map((hour) => hour[key]).filter(Number.isFinite);
       const [temps, winds, gusts] = ['temp', 'wind', 'gust'].map(values);
       lines.push(`${period}: ${Math.min(...temps).toFixed(0)} to ${Math.max(...temps).toFixed(0)} °C, wind up to ${Math.max(...winds).toFixed(0)} m/s${gusts.length ? ` (gusts ${Math.max(...gusts).toFixed(0)})` : ''}, rain or snow ${values('rain').reduce((a, b) => a + b, 0).toFixed(1)} mm`);
-      lines.push(best ? `Best time: ${best}` : 'No good hours in this period');
+      const lamp = !best && bestText(hours, all, true);
+      lines.push(best ? `Best time: ${best}` : lamp ? `Good with a lamp: ${lamp}` : 'No good hours in this period');
       const day = sunTimes(selectedDay ? Date.parse(`${selectedDay}T12:00Z`) - offset : Date.now(), app.center);
       lines.push(day.always ? (day.always === 'up' ? 'The sun does not set' : 'The sun does not rise') : `Sun up ${clock(localText(day.rise, offset))}–${clock(localText(day.set, offset))}`);
       lines.push(`Forecast: ${source.name}, ${formatMoment(Date.now())}`);

@@ -210,7 +210,7 @@ const HOUR = 3600000;
 export const localText = (ms, offset) => new Date(ms + offset).toISOString().slice(0, 16);
 
 const withDaylight = (hours, point) => hours.map((hour) => ({
-  ...hour, isDay: isSunUp(hour.t + HOUR / 2, point), isDark: !isSunUp(hour.t + HOUR / 2, point, -9),
+  ...hour, isDay: isSunUp(hour.t + HOUR / 2, point), isLight: isSunUp(hour.t + HOUR / 2, point, -6), isDark: !isSunUp(hour.t + HOUR / 2, point, -9),
 }));
 
 export function normalizeForecast(data, point) {

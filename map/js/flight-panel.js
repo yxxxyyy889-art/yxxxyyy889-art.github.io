@@ -27,7 +27,7 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const { level, reasons } = assessHour(hour, limits);
     const next = nextFlight(hours, limits);
     const when = el('select', { id: 'flight-hour', onchange: () => { chosen = Number(when.value); flying(); document.getElementById('flight-hour').focus({ preventScroll: true }); } },
-      hours.filter((one, i) => !i || one === hour || one.isDay).map((one) => el('option', { value: one.t, selected: one === hour }, one === hours[0] ? 'Now' : clock(one.t))));
+      hours.filter((one, i) => !i || one === hour || one.isLight).map((one) => el('option', { value: one.t, selected: one === hour }, one === hours[0] ? 'Now' : clock(one.t))));
     const row = (height, wind, from, temp, ice) => el('tr', {}, el('th', { scope: 'row' }, height),
       el('td', { class: ice || wind > limits.wind120 ? 'fit-2' : null }, Number.isFinite(wind) ? `${wind.toFixed(0)} m/s` : '–'),
       el('td', {}, Number.isFinite(from) ? compassPoint(from) : '–'), el('td', {}, formatTemp(temp), ice && ', icing'));

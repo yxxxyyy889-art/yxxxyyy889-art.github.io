@@ -67,7 +67,7 @@ export function assessHour(hour, limits) {
     else if (hour.kp < hour.kpNeeded) flag(1, `Kp ${hour.kp.toFixed(0)}, needs about ${hour.kpNeeded.toFixed(0)}`);
   }
   if (limits.dark && !hour.isDark) flag(2, 'not dark');
-  if (limits.daylight && !hour.isDay) flag(limits.daylight === 'required' ? 2 : 1, 'dark');
+  if (limits.daylight && !isLight(hour)) flag(limits.daylight === 'required' ? 2 : 1, 'dark');
   // What weighs most is said first.
   return { level, reasons: found.sort((a, b) => b[0] - a[0]).map(([, reason]) => reason) };
 }
@@ -104,6 +104,10 @@ export function addKp(hours, steps, point) {
   return hours.map((hour) => ({ ...hour, kpNeeded: needed, kp: steps?.find((step) => hour.t >= step.t && hour.t < step.t + 3 * 3600000)?.kp ?? null }));
 }
 
+const isLight = (hour) => hour.isLight ?? hour.isDay;
+/** Would the hour be good if one had a lamp? */
+export const needsLamp = (hour, limits) => limits.daylight === 'lamp' && !isLight(hour) && assessHour({ ...hour, isLight: true }, limits).level === 0;
+
 /** Longest run of good hours as {start, end} indexes (inclusive), or null. */
 export function bestWindow(levels) {
   let best = null;
@@ -132,6 +136,7 @@ export function summarizeHours(list, limits) {
     wind: range(list, 'wind', Math.max),
     rain: list.some((hour) => Number.isFinite(hour.rain)) ? list.reduce((sum, hour) => sum + (hour.rain || 0), 0) : null,
     good: list.filter((hour) => assessHour(hour, limits).level === 0).length,
+    lamp: list.filter((hour) => needsLamp(hour, limits)).length,
   };
 }
 export const summarizeDays = (hours, limits) => Object.entries(Object.groupBy(hours, (hour) => hour.time.slice(0, 10))).map(([date, list]) => ({ date, hours: list, ...summarizeHours(list, limits) }));
@@ -148,6 +153,6 @@ export function describeLimits(limits) {
   if (limits.kp != null) parts.push(`Kp up to ${limits.kp}`);
   if (limits.aurora) parts.push('Kp high enough for this latitude');
   if (limits.dark) parts.push('dark');
-  if (limits.daylight) parts.push(`daylight ${limits.daylight}`);
+  if (limits.daylight) parts.push(limits.daylight === 'lamp' ? 'daylight, else a lamp' : `daylight ${limits.daylight}`);
   return parts.join(', ');
 }
