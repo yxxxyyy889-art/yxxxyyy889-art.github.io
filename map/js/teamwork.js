@@ -1,6 +1,7 @@
 // The team as the rest of the app sees it: joining and leaving, what is remembered, and what is shared.
-import { newId, tidyName } from './log.js';
+import { newId, openCalls, tidyName } from './log.js';
 import { Net } from './net.js';
+import { whereAmI } from './position.js';
 import { decodeRoute, encodeRoute, sampleRoute } from './route.js';
 import { isSecret, newSecret, unlock } from './secret.js';
 import { createSharing } from './sharing.js';
@@ -131,6 +132,18 @@ export function createTeamwork(hooks) {
     notes: () => team?.log.list('note') || [],
     routes: () => team?.log.list('route') || [],
     say: (text, area) => team?.add({ id: newId(), type: 'msg', text, area }),
+    calls: () => openCalls(self.messages()),
+    /** Goes out at once. The place follows in the same message when it is found, as that can take a while. */
+    async askHelp() {
+      const id = newId();
+      const say = (text, place) => team?.add({ id, type: 'msg', help: true, text, ...(place && { area: { lat: place.lat, lon: place.lon, radius: 2000 } }) });
+      const known = team?.me.place;
+      const now = known && Date.now() - known.time < 60000 ? known : null;
+      say(now ? helpAt(now) : 'I need help', now);
+      if (now) return;
+      const found = await whereAmI();
+      if (openCalls(self.messages()).some((item) => item.id === id)) say(found ? helpAt(found) : 'I need help. This device cannot tell where I am.', found);
+    },
     putNote: (note) => team?.add({ ...note, type: 'note' }),
     dropItem: (item) => team?.add({ id: item.id, type: item.type, gone: true }),
     putRoute({ points, name }) {
@@ -143,4 +156,5 @@ export function createTeamwork(hooks) {
   return self;
 }
 
+const helpAt = ({ lat, lon, accuracy }) => `I need help. I am at ${lat.toFixed(5)}, ${lon.toFixed(5)}, within ${Math.max(10, accuracy)} m`;
 const isId = (value) => typeof value === 'string' && /^[\w-]{1,60}$/.test(value);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readBackup, writeBackup } from '../js/backup.js';
-import { TeamLog, cleanItem } from '../js/log.js';
+import { OK_NOW, TeamLog, cleanItem, openCalls } from '../js/log.js';
 import { notesToGpx } from '../js/route.js';
 import { isSecret, newSecret, unlock } from '../js/secret.js';
 import { Team, readPerson } from '../js/team.js';
@@ -131,4 +131,14 @@ test('a backup comes back whole, and other files are refused', () => {
   assert.throws(() => readBackup('{}'), /not exported/);
   assert.throws(() => readBackup('nope'), /not a JSON/);
   assert.match(notesToGpx([{ ...app.notes[0], title: 'Water', text: '<a>&' }]), /<wpt lat="60.000000".*[\s\S]*&#60;a&#62;&#38;/);
+});
+
+test('a call for help stands until its sender is OK, and only the newest of each counts', () => {
+  const now = Date.now();
+  const said = (id, from, text, ago, more) => ({ id, from, text, type: 'msg', name: from, at: now - ago, ...more });
+  const list = [said('1', 'ben', 'I need help', 9000, { help: true }), said('2', 'cleo', 'I need help', 8000, { help: true }), said('3', 'ben', 'I need help', 7000, { help: true }), said('4', 'cleo', OK_NOW, 6000), said('5', 'anna', 'All well', 5000)];
+  assert.deepEqual(openCalls(list, now).map((item) => item.id), ['3']);
+  assert.deepEqual(openCalls(list, now + 7 * 3600000), []);
+  assert.equal(cleanItem(list[0]).help, true);
+  assert.equal(Object.hasOwn(cleanItem({ ...list[4], help: 'yes' }), 'help'), false);
 });

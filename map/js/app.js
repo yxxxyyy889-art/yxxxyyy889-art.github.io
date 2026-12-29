@@ -298,6 +298,21 @@ const app = {
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
   allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.linkNotes.map((note) => ({ ...note, shared: false, fromLink: true })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
   editNote, showNote, exportNotes, exportData, importData, sendArea, inviteLink, copyInvite, takeRoute,
+  /** Everybody whose place is known, on the map at once. */
+  showPeople() {
+    const places = [app.teamwork.team.me, ...app.teamwork.team.people.values()].filter((person) => person.place).map(({ place }) => [place.lat, place.lon]);
+    if (!places.length) return;
+    setLayer('team', true);
+    showMapOnPhone();
+    map.fitBounds(L.latLngBounds(places), { padding: [50, 50], maxZoom: 15 });
+  },
+  /** Where a teammate called for help. */
+  showCall({ name, at, area: { lat, lon } }) {
+    const spot = { lat, lon, name };
+    focus(spot);
+    L.popup().setLatLng([lat, lon]).setContent(el('div', { class: 'popup' }, el('b', {}, `${name} asked for help here`), el('p', {}, `At ${formatClock(at)}. ${lat.toFixed(5)}, ${lon.toFixed(5)}`),
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn main', onclick: () => { map.closePopup(); app.directionsTo({ ...spot, passing: true }); } }, 'Directions')))).openOn(map);
+  },
   showPerson(person) {
     setLayer('team', true);
     focus(person.place);
@@ -1405,6 +1420,7 @@ function gotMessage(item) {
   // Old messages arrive in one go when joining; only news is worth an interruption.
   if (teamTabOpen() || Date.now() - item.at > 120000) return;
   setUnread(unread + 1);
+  if (item.help) return; // It has its own window.
   flash(`${item.name}: ${item.text.slice(0, 140)}`);
 }
 
@@ -1840,7 +1856,8 @@ Object.assign(app, {
       if (!app.trip.to) $('trip-to')?.focus({ preventScroll: true });
       return;
     }
-    if (place.name && place.name !== 'Home') store.set('targets', app.targets = [{ lat: place.lat, lon: place.lon, name: place.name }, ...app.targets.filter(({ name }) => name !== place.name)].slice(0, 5));
+    // Where a teammate was stays out of what this browser remembers.
+    if (place.name && place.name !== 'Home' && !place.passing) store.set('targets', app.targets = [{ lat: place.lat, lon: place.lon, name: place.name }, ...app.targets.filter(({ name }) => name !== place.name)].slice(0, 5));
     const away = distance(app.center, place);
     app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
   },

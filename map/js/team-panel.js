@@ -1,5 +1,6 @@
 // The Team tab. Unlike the other tabs it is updated piece by piece: people type here while news arrives.
-import { MAX_TEXT, tidyName } from './log.js';
+import { beep } from './follow.js';
+import { MAX_TEXT, OK_NOW, tidyName } from './log.js';
 import { isSecret } from './secret.js';
 import { routeLength } from './route.js';
 import { personColor } from './layers.js';
@@ -9,6 +10,7 @@ import { distance, el, formatAgo, formatClock, formatDistance, formatTime, fineP
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 const button = (text, onclick, props = {}) => el('button', { type: 'button', class: 'btn', onclick, ...props }, text);
 const linkButton = (text, onclick) => el('button', { type: 'button', class: 'link', onclick }, text);
+const QUICK = ['On my way', 'Arrived', 'Wait for me', 'All well', 'Turning back'];
 const SHARE_FOR = [[15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [600, '10 hours']];
 
 /** The secret in an invite link, or null. */
@@ -107,14 +109,17 @@ export function createTeamPanel(app, bodies) {
     const invite = inviteBox();
     const status = el('p', { class: 'verdict', role: 'status' });
     const { label } = nameField();
-    bodies.team('', status, el('div', { class: 'actions' }, invite.toggle, button('Leave', () => teamwork.leave())), invite.box, label);
+    const lead = el('div');
+    bodies.team('', lead, el('div', { class: 'actions' }, invite.toggle, button('Leave', () => teamwork.leave())), invite.box, label);
 
     const time = el('select', { 'aria-label': 'Share for' }, SHARE_FOR.map(([minutes, text]) => el('option', { value: String(minutes), selected: minutes === 60 }, text)));
-    const start = el('div', { class: 'inline' }, button('Share my location', () => teamwork.sharing.start(Number(time.value))), time);
+    const start = el('div', { class: 'inline' }, button('Share my location', () => teamwork.sharing.start(Number(time.value)), { class: 'btn main' }), time);
     const until = el('span', {});
     const stop = el('div', { class: 'sharing' }, until, button('Stop sharing', () => teamwork.sharing.stop()));
     const people = el('ul', { class: 'rows' });
-    bodies.people('', start, stop, people, hint('Your location updates only while this page is open on your screen.'));
+    const everyone = el('div', { class: 'actions' }, button('Show everyone on the map', () => app.showPeople()));
+    const top = el('div');
+    bodies.people('', top, start, stop, people, everyone, finePrint('Your location updates only while this page is open on your screen.'));
 
     const list = el('ol', { class: 'chat', 'aria-live': 'polite', 'aria-label': 'Messages', tabindex: '0' });
     const text = el('textarea', { rows: '2', maxlength: String(MAX_TEXT), placeholder: 'Message', 'aria-label': 'Message', enterkeyhint: 'send' });
@@ -129,9 +134,27 @@ export function createTeamPanel(app, bodies) {
     text.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) send(event);
     });
-    bodies.messages('', list, form, el('div', { class: 'actions' }, button('Send this area', () => app.sendArea())));
-    parts = { invite, status, start, stop, until, people, list, rows: new Map() };
-    invite.show(!teamwork.messages().length);
+    const quick = el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Quick messages' },
+      [...QUICK.map((words) => [words, () => teamwork.say(words)]), ['Send this area', () => app.sendArea()]].map(([words, onclick]) => el('button', { type: 'button', class: 'chip', onclick }, words)));
+    const help = button('', () => {
+      if (teamwork.calls().some(teamwork.isMine)) teamwork.say(OK_NOW);
+      else if (confirm('Tell everybody in the team that you need help, and where you are? This does not call 112.')) teamwork.askHelp();
+    }, { class: 'btn sos' });
+    bodies.messages('', list, quick, form, el('div', { class: 'actions' }, help));
+    parts = { invite, status, lead, top, start, stop, until, people, everyone, list, help, rows: new Map() };
+    order(teamwork.team.people.size > 0);
+    invite.show(!teamwork.messages().length && !parts.together);
+  }
+
+  /** Alone, the invite comes first. Once somebody has come, it goes last: people and messages are what the tab is opened for. */
+  function order(together) {
+    parts.together = together;
+    (together ? parts.top : parts.lead).append(parts.status);
+    const { section } = bodies.team;
+    if (together ? !section.nextElementSibling : !section.previousElementSibling) return;
+    const focused = section.contains(document.activeElement) && document.activeElement;
+    if (together) section.parentNode.append(section); else section.parentNode.prepend(section);
+    if (focused) focused.focus({ preventScroll: true });
   }
 
   function status() {
@@ -144,6 +167,7 @@ export function createTeamPanel(app, bodies) {
     parts.status.textContent = team.status !== 'online' ? waiting : here > 1 ? `Connected, ${here} people here` : 'Waiting for others. Send them the invite.';
     // Once somebody has come, the code has done its job.
     if (here > 1 && parts.here === 1) parts.invite.show(false);
+    if (here > 1 && !parts.together) order(true);
     parts.here = here;
   }
 
@@ -154,15 +178,24 @@ export function createTeamPanel(app, bodies) {
     parts.start.hidden = Boolean(sharing.until);
     parts.stop.hidden = !sharing.until;
     parts.until.textContent = sharing.until ? (team.me.place ? `Sharing until ${formatClock(sharing.until)}` : 'Looking for your location…') : '';
+    parts.everyone.hidden = !everyone.some((person) => person.place);
+    const calls = new Map(teamwork.calls().map((item) => [item.from, item]));
+    parts.help.textContent = calls.has(me.id) ? 'Tell them that I am OK now' : 'I need help';
+    // Somebody who looks for the way to a teammate keeps the button under the finger.
+    const held = parts.people.contains(document.activeElement) && document.activeElement.dataset.who;
     parts.people.replaceChildren(...everyone.map((person) => {
       const mine = person.id === me.id;
       const { place } = person;
       const from = !mine && place && team.me.place ? `, ${formatDistance(distance(team.me.place, place))} from you` : '';
       const where = place ? `Located ${formatAgo(place.time)}${from}` : 'Location not shared';
       const name = `${person.name}${mine ? ' (you)' : ''}`;
-      return el('li', { class: 'who' }, el('i', { style: `background:${personColor(person.id)}` }), place ? linkButton(name, () => app.showPerson(person)) : name,
-        el('span', { class: 'dim' }, person.online ? where : `Left ${formatAgo(person.seen)}. ${where}`));
+      const call = calls.get(person.id);
+      return el('li', { class: 'who' }, el('i', { style: `background:${personColor(person.id)}` }), place ? el('button', { type: 'button', class: 'link', 'data-who': person.id, onclick: () => app.showPerson(person) }, name) : el('span', {}, name),
+        el('span', { class: 'dim' }, person.online ? where : `Left ${formatAgo(person.seen)}. ${where}`),
+        call && el('span', { class: 'warn' }, `Asked for help at ${formatClock(call.at)}`),
+        !mine && place && el('button', { type: 'button', class: 'btn', 'data-who': `${person.id}-go`, 'aria-label': `Directions to ${person.name}`, onclick: () => app.directionsTo({ ...place, name: person.name, passing: true }) }, 'Directions'));
     }));
+    if (held) [...parts.people.querySelectorAll('[data-who]')].find((one) => one.dataset.who === held)?.focus({ preventScroll: true });
     status();
   }
 
@@ -176,9 +209,12 @@ export function createTeamPanel(app, bodies) {
     items.forEach((item, i) => {
       const mine = teamwork.isMine(item);
       let node = rows.get(item.id);
+      // A call for help gets its place a little later.
+      if (node && node.dataset.at !== String(item.at)) { node.remove(); node = null; }
       if (!node) {
-        node = el('li', { class: mine ? 'mine' : null }, el('span', { class: 'dim' }, mine ? formatTime(item.at) : `${item.name}, ${formatTime(item.at)}`),
-          item.area ? linkButton(item.text, () => app.setArea(item.area, item.area.radius)) : el('span', {}, item.text));
+        node = el('li', { class: [mine && 'mine', item.help && 'help'].filter(Boolean).join(' ') || null, 'data-at': String(item.at) }, el('span', { class: 'dim' }, mine ? formatTime(item.at) : `${item.name}, ${formatTime(item.at)}`),
+          item.help && item.area ? linkButton(item.text, () => app.showCall(item))
+            : item.area ? linkButton(item.text, () => app.setArea(item.area, item.area.radius)) : el('span', {}, item.text));
         rows.set(item.id, node);
       }
       const waiting = teamwork.team.unsent.has(item.id);
@@ -188,6 +224,47 @@ export function createTeamPanel(app, bodies) {
       if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null);
     });
     if (low || teamwork.isMine(items.at(-1) || {})) list.scrollTop = list.scrollHeight;
+    people();
+    callWindow();
+  }
+
+  // --- Somebody needs help ---
+
+  const box = el('div');
+  const dialog = el('dialog', { class: 'extreme', role: 'alertdialog', 'aria-labelledby': 'help-title', 'aria-describedby': 'help-text' }, box);
+  document.body.append(dialog);
+  const answered = new Set();
+  let shown = '';
+  dialog.addEventListener('cancel', (event) => { event.preventDefault(); answered.add(shown.split(' ')[0]); dialog.close(); callWindow(); });
+
+  /** A teammate's call for help comes up by itself, whatever else is open, until it is answered or taken back. */
+  function callWindow() {
+    const call = teamwork.calls().find((item) => !teamwork.isMine(item) && !answered.has(item.id));
+    if (!call) { shown = ''; if (dialog.open) dialog.close(); return; }
+    const state = `${call.id} ${call.at}`;
+    if (shown === state) return;
+    const isNew = shown.split(' ')[0] !== call.id;
+    shown = state;
+    const done = (action) => () => { answered.add(call.id); dialog.close(); action(); callWindow(); };
+    const spot = call.area && { lat: call.area.lat, lon: call.area.lon, name: call.name };
+    box.replaceChildren(...[
+      el('p', { class: 'extreme-word' }, 'From your team'),
+      // Not a button: who is typing when it opens must not answer by accident.
+      el('h2', { id: 'help-title', tabindex: '-1', autofocus: true }, `${call.name} needs help`),
+      el('p', { id: 'help-text', class: 'extreme-do' }, `${call.text}.`.replace(/\.\.$/, '.')),
+      el('p', {}, `Sent at ${formatClock(call.at)}${spot && teamwork.team.me.place ? `, ${formatDistance(distance(teamwork.team.me.place, spot))} from you` : ''}.`),
+      el('div', { class: 'extreme-buttons' },
+        button('I am coming', done(() => { teamwork.say(`${call.name}, I am coming`); if (spot) app.directionsTo({ ...spot, passing: true }); }), { class: 'btn main' }),
+        spot && button('Show on the map', done(() => app.showCall(call))),
+        button('Emergency: 112', done(() => app.openEmergency()), { class: 'btn call' }),
+        button('I have seen this', done(() => teamwork.say(`${call.name}, I have seen your message`)))),
+    ].filter(Boolean));
+    if (isNew) {
+      if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([400, 150, 400, 150, 400]);
+      beep();
+    }
+    if (!dialog.open) dialog.showModal();
+    else box.querySelector('h2').focus();
   }
 
   function routes() {
@@ -206,6 +283,7 @@ export function createTeamPanel(app, bodies) {
 
   function mode() {
     const joined = Boolean(teamwork.team);
+    if (!joined) { bodies.team.section.parentNode.prepend(bodies.team.section); callWindow(); }
     for (const key of ['people', 'messages', 'routes']) bodies[key].section.hidden = !joined;
     parts = null;
     if (!joined) return outside();

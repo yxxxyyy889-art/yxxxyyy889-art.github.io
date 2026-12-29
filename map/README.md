@@ -170,7 +170,8 @@ One browser hosts and the others connect to it; when it goes, another takes over
 
 - Anyone with the link is fully trusted: they can read everything, and could pose as another member.
 - There is no relay (TURN) server, so two strict networks may not reach each other. Add one to `ICE_SERVERS` in `js/config.js`.
-- After any change to the messages, raise the number in `PREFIX` in `js/net.js`.
+- After any change to the messages, raise the number in `PREFIX` in `js/net.js`. An extra field that older pages can drop, such as `help`, needs no new number.
+- A call for help (`askHelp()` in `js/teamwork.js`) goes out at once and gets its place in the same message a little later. It opens a window for the others (`callWindow()` in `js/team-panel.js`) until they answer or the sender is OK. It only reaches teammates who have the page open, and it never calls 112.
 
 ## Alerts and watch mode
 
