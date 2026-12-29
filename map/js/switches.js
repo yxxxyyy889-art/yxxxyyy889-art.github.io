@@ -2,7 +2,9 @@
 // The usual ones come first. What somebody turns on in the menu joins them, so it can be turned off as easily.
 import { DATA_OVERLAYS, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { hasLayer } from './coverage.js';
-import { el } from './util.js';
+import { isSlow } from './live.js';
+import { el, within } from './util.js';
+import { isFresh, stepsAhead } from './nowcast.js';
 
 export const OVERLAYS = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
 /** Names short enough for a switch, where the label without what is in brackets is not. */
@@ -29,7 +31,37 @@ export function offered(on, used, center, radius) {
 /** The list of those used, with one more. The oldest makes room. */
 export const keepUsed = (used, key) => (USUAL.flat().includes(key) || used.includes(key) ? used : [...used, key].slice(-MOST_USED));
 
-/** hooks: {layers, used, center, radius, metric, isBusy(key), hidden: how many can be shown again, toggle(key), drawn(any on, any hidden)} */
+/** Layers whose data is a list of things with a place: how many of them are in the area says what a tap would add. */
+const COUNTED = ['cameras', 'traffic', 'stops', 'trains', 'ships', 'accidents', 'heritage'];
+const number = (count) => count.toLocaleString('en-GB');
+const degrees = (value) => `${Math.round(value) || 0}°`;
+/**
+ * What is there, in a word or two, or '' when nobody has looked yet: "37", "1°", "dry here".
+ * now: {temp, wind} at this moment or null; places, events: how many are chosen, or null; warnings: how many hold here, or null
+ */
+export function factOf(key, sources, { center, radius, metric = 'air', now = null, places = null, events = null, warnings = null, at = Date.now() }) {
+  const ready = (name) => (sources[name]?.state === 'ready' ? sources[name].data : null);
+  if (COUNTED.includes(key)) return Array.isArray(ready(key)) ? number(within(ready(key), center, radius).length) : '';
+  if (key === 'flow') {
+    const near = within(ready('flow') || [], center, radius);
+    const slow = near.filter(isSlow).length;
+    return near.length ? (slow ? `${slow} slow` : 'normal') : '';
+  }
+  if (key === 'stations') {
+    const [near] = within((ready('stations') || []).filter((station) => Number.isFinite(station[metric])), center, radius);
+    return near ? { wind: `${Math.round(near.wind)} m/s`, snow: `${Math.round(near.snow)} cm` }[metric] || degrees(near[metric]) : '';
+  }
+  if (key === 'grid') return Number.isFinite(now?.temp) ? degrees(now.temp) : '';
+  if (key === 'winds') return Number.isFinite(now?.wind) ? `${Math.round(now.wind)} m/s` : '';
+  if (key === 'radar' || key === 'rainWorld') {
+    const [step] = isFresh(ready('nowcast'), at) ? stepsAhead(ready('nowcast'), at) : [];
+    return step ? (step.rate > 0 ? 'rain here' : 'dry here') : '';
+  }
+  const count = { places, events, warnings }[key];
+  return count == null ? '' : number(count);
+}
+
+/** hooks: {fact(key), layers, used, center, radius, metric, isBusy(key), hidden: how many can be shown again, toggle(key), drawn(any on, any hidden)} */
 export function createSwitches(root, hooks) {
   let drawn = '';
   const button = (key, props) => el('button', { type: 'button', class: 'switch', 'data-layer': key, ...props });
@@ -47,7 +79,9 @@ export function createSwitches(root, hooks) {
       const on = hooks.layers().has(key);
       // Outside Finland the worldwide ones stand in for the Finnish ones, under the same name.
       const plain = { grid: 'Temperature', rainWorld: 'Rain' }[key];
-      one.textContent = plain && !keys.includes(key === 'grid' ? 'stations' : 'radar') ? plain : shortName(key, hooks.metric());
+      const fact = hooks.fact(key);
+      one.replaceChildren(...[plain && !keys.includes(key === 'grid' ? 'stations' : 'radar') ? plain : shortName(key, hooks.metric()), fact && el('span', { class: 'fact' }, fact)].filter(Boolean));
+      one.classList.toggle('empty', fact === '0' && !on);
       one.setAttribute('aria-pressed', String(on));
       one.classList.toggle('busy', on && hooks.isBusy(key));
     }

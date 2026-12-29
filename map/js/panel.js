@@ -1102,6 +1102,8 @@ export function createPanel(app) {
     tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
     placesOnRoute, welcome,
+    /** {temp, wind, …} at this moment, or null when it is not known. */
+    weatherNow: () => (app.sources.forecast.state === 'ready' && hoursLeft(app.sources.forecast.data.hours).length ? weatherNow() : null),
     render: (...names) => { if (!names.length) showReach(); (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()); },
     /** Goes to the line that says why a section is not there. */
     showAway: (tab) => away[tab]?.scrollIntoView({ block: 'end' }),

@@ -94,6 +94,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Crowded maps: `js/crowd.js` puts pins of all kinds in the same counters (a new kind made with `createCrowd`, or `createMovingLayer(…, true)`, needs a line in its `KINDS`), and moves number labels aside for pins.
 - Phones: upright, the panel is a sheet over the map (`onPhone` in `js/app.js` and the same query in `style.css`). On its side it stands beside the map (last block of `style.css`).
 - Alerts tab: `foldedAlerts()` in `js/safety-panel.js` puts alerts from elsewhere and those of level Info on one line. Alerts here, on the route, in saved areas or of level Severe and up are never folded.
+- Layer sheet: each switch says what is there, from what has been loaded already (`factOf()` in `js/switches.js`), and stays silent when nobody has looked.
 - Camera window: `js/camera.js` steps through the area's cameras, nearest to the centre first (`besides()`), or along a drive in its order, and says what the closest road station measured (`measuredAt()`).
 - "My places" in the empty search box: home, saved areas and "Save this area" (`myPlaces()` in `js/app.js`).
 - First visit: `welcome()` in `js/panel.js` asks where to look (own location, a search or one of `START_CITIES`) and then what for. The step is kept in `map_welcome` (`open`, `what`, `done`); somebody who opens a shared link is not asked.

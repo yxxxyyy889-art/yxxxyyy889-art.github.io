@@ -50,7 +50,7 @@ import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchT
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
 import { keepClear } from './crowd.js';
-import { createSwitches, keepUsed, shortName } from './switches.js';
+import { createSwitches, factOf, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
 import { fetchRadio, listenButton } from './radio.js';
@@ -683,6 +683,13 @@ const updateSwitches = createSwitches($('switches'), {
   layers: () => app.layers, used: () => store.get('switches', []), center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
   drawn(any, hidden) { $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again'; $('layers-none').disabled = !any && !hidden; },
   isBusy: (key) => app.sources[key]?.state === 'loading',
+  // Only while somebody can read it.
+  fact: (key) => ($('layer-menu').hidden ? '' : factOf(key, app.sources, {
+    center: app.center, radius: app.radius, metric: app.metric, now: panel.weatherNow(),
+    places: app.sources.places.state === 'ready' ? within(app.allPlaces(), app.center, app.radius).filter(app.isWanted).length : null,
+    events: app.sources.happenings.state === 'ready' ? within(happeningsNear().filter((item) => item.lat !== undefined), app.center, app.radius).length : null,
+    warnings: app.watching.head.level == null || app.watching.head.failed ? null : app.watching.alerts.filter((alert) => alert.here && alert.level > 0).length,
+  })),
   toggle(key) {
     const on = !app.layers.has(key);
     store.set('switches', keepUsed(store.get('switches', []), key));
@@ -702,6 +709,7 @@ function hideLayers() {
 function markLayers() {
   for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
   updateSwitches();
+  offerBases();
 }
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
@@ -2922,9 +2930,17 @@ function setMoreMenu(open) {
   if (open) { setLayerMenu(false); $('directions').focus({ preventScroll: true }); }
   backChanged();
 }
+/** Leaves out the map modes that show nothing here: the Finnish ones abroad, and the saved one before anything is saved. */
+function offerBases() {
+  for (const input of $('basemaps').querySelectorAll('input')) {
+    const { needsKey, saved } = BASEMAPS[input.value];
+    input.parentElement.hidden = !input.checked && Boolean((needsKey && !inFinland(app.center)) || (saved && !packs().length));
+  }
+}
 function setLayerMenu(open) {
   if (open) setMoreMenu(false);
   $('layer-menu').hidden = !open;
+  if (open) { updateSwitches(); offerBases(); }
   $('layers').setAttribute('aria-expanded', String(open));
   // On a phone it covers everything, so whoever uses a keyboard or a screen reader has to be taken along.
   if (open) $('layers-close').focus({ preventScroll: true });

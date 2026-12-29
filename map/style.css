@@ -277,6 +277,10 @@ legend { padding: 0 4px; font-weight: 700; }
 .switch:hover, .layer-chip span:hover { border-color: var(--link); }
 .switch[aria-pressed="true"], .layer-chip input:checked + span { background: #22375c; border-color: var(--link); color: #fff; }
 .switch[aria-pressed="true"]::before, .layer-chip input:checked + span::before { background: var(--good); border-color: var(--good); }
+#basemaps { margin-bottom: 10px; }
+.switch .fact { color: var(--text-muted); font-size: 11px; }
+.switch[aria-pressed="true"] .fact { color: #c3d5f2; }
+.switch.empty { border-style: dashed; }
 .switch.busy::before { background: none; border-color: #fff #fff #fff transparent; }
 @media (prefers-reduced-motion: no-preference) { .switch.busy::before { animation: turn 0.8s linear infinite; } }
 @keyframes turn { to { transform: rotate(360deg); } }
