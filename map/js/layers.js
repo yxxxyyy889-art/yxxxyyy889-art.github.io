@@ -121,19 +121,21 @@ export function createMilitaryLayer(map) {
   const group = L.layerGroup();
   map.createPane('military').style.zIndex = 385;
   const areas = new Map();
+  const draw = (a) => L.geoJSON(a.geometry, { pane: 'military', style: { color: '#f472b6', weight: 2, dashArray: '6 4', fillColor: '#f472b6', fillOpacity: 0.12 } });
+  const about = (a) => plain(a.name, a.what !== a.name && a.what, `${a.km2} km²`, 'Often closed to the public. Follow the signs.', 'From OpenStreetMap');
   return {
     layer: group,
+    alone: (a) => openAlone(map, a, about(a), [draw(a)]),
     set(list) {
       group.clearLayers();
       areas.clear();
       for (const a of list) {
-        const shape = L.geoJSON(a.geometry, { pane: 'military', style: { color: '#f472b6', weight: 2, dashArray: '6 4', fillColor: '#f472b6', fillOpacity: 0.12 } })
-          .bindPopup(() => plain(a.name, a.what !== a.name && a.what, `${a.km2} km²`, 'Often closed to the public. Follow the signs.', 'From OpenStreetMap'));
+        const shape = draw(a).bindPopup(() => about(a));
         areas.set(a.id, shape);
         group.addLayer(shape);
       }
     },
-    show: (id) => areas.get(id)?.openPopup(),
+    show: (id) => Boolean(areas.get(id)?.openPopup()),
   };
 }
 
@@ -204,6 +206,11 @@ export function outlineNotice(n, box, map, color = '#fb923c') {
   const shapes = n.shapes || (n.notice?.lines || []).map((points) => ({ area: false, points }));
   const drawn = L.layerGroup(shapes.filter(({ points }) => points.length > 1).map(({ area, points }) => L[area ? 'polygon' : 'polyline'](points, { color, weight: area ? 3 : 6, opacity: 0.9, fillOpacity: 0.25, interactive: false }))).addTo(map);
   box.once('remove', () => drawn.remove());
+}
+/** One thing while its layer is off: its popup, and its shapes for as long as that is open. */
+function openAlone(map, spot, content, shapes = []) {
+  const drawn = L.layerGroup(shapes).addTo(map);
+  L.popup().setLatLng(spot).setContent(content).on('remove', () => drawn.remove()).openOn(map);
 }
 export function createTrafficLayer() {
   const group = createCrowd('traffic');
@@ -316,16 +323,22 @@ const lightPopup = (l) => plain(l.name, `Coming from the ${l.from}`, `${LIGHT_WO
 /** The ways to the traffic lights, coloured by how the traffic runs there. */
 export function createLightLayer(map) {
   const group = L.featureGroup([], { attribution: '<a href="https://www.oulunliikenne.fi/">Oulunliikenne</a> (CC BY 4.0)' });
+  const draw = (light) => L.polyline(light.line, { color: LIGHT_COLORS[light.level], weight: light.level ? 7 : 4, opacity: light.level ? 0.95 : 0.6 });
   let lines = new Map();
   let open = null;
   return {
     layer: group,
+    alone(light) {
+      const line = draw(light);
+      map.fitBounds(line.getBounds(), { padding: [30, 30], maxZoom: 16, animate: false });
+      openAlone(map, light.line[Math.floor(light.line.length / 2)], lightPopup(light), [line]);
+    },
     set(lights) {
       const kept = open;
       group.clearLayers();
       // The busy ones last, on top.
       lines = new Map([...lights].sort((a, b) => a.level - b.level).map((light) => {
-        const line = L.polyline(light.line, { color: LIGHT_COLORS[light.level], weight: light.level ? 7 : 4, opacity: light.level ? 0.95 : 0.6 }).bindPopup(() => lightPopup(light));
+        const line = draw(light).bindPopup(() => lightPopup(light));
         line.on('popupopen', () => { open = light.id; }).on('popupclose', () => { open = null; });
         group.addLayer(line);
         return [light.id, line];
@@ -391,6 +404,12 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
       const marker = markers.get(id);
       if (marker && grouped) group.open(marker);
       else marker?.openPopup();
+      return Boolean(marker);
+    },
+    alone(item, map) {
+      const box = L.popup().setLatLng(item).setContent(contentOf(item));
+      if (item.shapes) outlineNotice(item, box, map, '#2563eb');
+      box.openOn(map);
     },
   };
 }

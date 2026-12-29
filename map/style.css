@@ -110,7 +110,7 @@ main { flex: 1; min-height: 0; display: flex; }
 
 
 /* Panel content */
-select { padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; }
+select { max-width: 100%; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; }
 .area-form { display: flex; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border-inner); }
 .area-form label { display: grid; gap: 3px; flex: 1; color: var(--text-muted); font-size: 11px; }
 .area-form select { color: var(--text); font-size: 13px; }
@@ -380,6 +380,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .popup:has(> .actions) { min-width: 248px; }
 .popup .warn, .rows .warn, p.warn { color: var(--marginal); }
 .popup .open, .rows .open { color: var(--good); }
+.popup { min-width: min(200px, 60vw); }
 .popup-links { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .popup-found { display: grid; gap: 3px; }
 .popup-found:empty { display: none; }
@@ -879,4 +880,29 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   #panel .btn { min-height: 38px; }
   .map-menu { top: 6px; right: 56px; max-height: calc(100% - 12px); }
   .layer-menu .btn { min-height: 38px; }
+}
+
+/* Fingers: a whole row of a list answers to a tap, and nothing is smaller than a fingertip. */
+@media (pointer: coarse) {
+  .rows li { position: relative; padding: 9px 0; }
+  .rows li > :first-child:is(.link, a)::after, .rows li > span:first-child .link:last-child::after { content: ''; position: absolute; inset: 0; }
+  .rows li > :first-child:is(.link, a):active::after, .rows li > span:first-child .link:last-child:active::after { background: rgba(255, 255, 255, 0.06); }
+  .rows li > span:first-child .link:not(:last-child), .rows li > :not(:first-child):is(a, button, details, select), .rows li > :not(:first-child) :is(a, button, summary, input, select) { position: relative; z-index: 1; }
+  .rows li > .link, .rows li > span:first-child .link, .rows li > a { font-size: 14px; }
+  .brief-row, .near-place, .near-all { min-height: 42px; }
+  .brief-row, .near-place { align-content: center; }
+  .chip { min-height: 38px; padding: 6px 11px; font-size: 12px; }
+  .show-all { min-height: 40px; }
+  .popup-links { gap: 0 16px; }
+  .popup-links .link { min-height: 36px; }
+  .popup .btn { min-height: 40px; }
+  .leaflet-container a.leaflet-popup-close-button { width: 40px; height: 40px; font-size: 22px; line-height: 40px; }
+  .popup > :first-child { padding-right: 22px; }
+  .fold-out > summary { padding: 11px 0; }
+  /* Below 16 px an iPhone zooms the whole page in when a field is chosen. */
+  :is(#panel, dialog, .map-menu, .popup) :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 42px; font-size: 16px; }
+}
+@media (max-width: 559.98px) and (max-height: 600px) {
+  .map-tools { top: 6px; gap: 3px; }
+  .map-tools .round, .map-tools > button { width: 40px; height: 40px; }
 }

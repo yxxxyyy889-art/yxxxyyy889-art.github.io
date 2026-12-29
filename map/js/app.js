@@ -265,14 +265,15 @@ const app = {
     roads.show(road.id);
   },
   showLight(light) {
-    setLayer('flow', true);
     showMapOnPhone();
-    lights.show(light.id);
+    if (app.layers.has('flow')) lights.show(light.id);
+    else lights.alone(light);
   },
+  /** Opens one thing out of a list. With its layer off, only this one comes on the map. */
   showMoving(key, item) {
-    setLayer(key, true);
     focus(item, false); // a pin in a group cannot be opened while the map is still on its way
-    ({ stops, rentals, signs, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military })[key].show(item.id);
+    const layer = { stops, rentals, signs, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military }[key];
+    if (!app.layers.has(key) || !layer.show(item.id)) layer.alone(item, map);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
@@ -978,6 +979,7 @@ const updateAlerts = debounce(() => {
   };
   drawAlertBar();
   $('grip-text').replaceChildren(el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather}`);
+  nameGrip();
   if (!watch.showing) popup.show(extreme(all));
   if (app.layers.has('warnings')) drawWarnings();
   panel.render('hazards', 'glance', 'saved');
@@ -2987,7 +2989,7 @@ function buildControls() {
     main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tab-row')], active: onPhone,
     state: sheetState, set: setSheet, grow: () => map.invalidateSize({ pan: false }),
   });
-  $('grip').setAttribute('aria-label', GRIP[sheetState()]);
+  nameGrip();
   $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
   $('locate').addEventListener('click', () => {
@@ -3140,11 +3142,15 @@ function openAlertsNow() {
 /** The panel: 'half' beside the map, 'map' without it, and on a phone 'full' over the map. */
 const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'map' : document.body.classList.contains('panel-full') ? 'full' : 'half');
 const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
+/** While the panel is away the grip shows the weather, so its name says that too. */
+function nameGrip(state = sheetState()) {
+  $('grip').setAttribute('aria-label', state === 'map' ? `${$('grip-text').textContent}. ${GRIP.map}` : GRIP[state]);
+}
 function setSheet(state, { still = false } = {}) {
   const before = sheetState();
   document.body.classList.toggle('panel-hidden', state === 'map');
   document.body.classList.toggle('panel-full', state === 'full');
-  $('grip').setAttribute('aria-label', GRIP[state]);
+  nameGrip(state);
   $('panel-toggle').setAttribute('aria-expanded', String(state !== 'map'));
   $('panel-toggle').textContent = state === 'map' ? 'Show panel' : 'Hide panel';
   // Behind a full sheet nobody sees the map.
