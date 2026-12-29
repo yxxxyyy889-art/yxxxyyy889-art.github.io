@@ -1,3 +1,5 @@
+import { ACTIVITIES } from '../js/config.js';
+import { hourText } from '../js/conditions.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { betterStart, groundText, bestPerDay, bestStart, compareStarts, forecastSpots, groundSql, readGround, surfaceOf, tripFit, weatherOnWay, windOnRoute } from '../js/journey.js';
@@ -64,7 +66,7 @@ test('of two starts that are as bad, the one with fewer things wrong', () => {
 test('a trip in short', () => {
   const row = (level, reasons, wind, more) => ({ level, reasons, wind, hour: { rain: 1, wind: 5, ...more } });
   const fit = tripFit([row(0, [], 'headwind'), row(2, ['dark'], 'tailwind', { wind: 9 }), row(2, ['dark', 'gusts 12 m/s'], 'tailwind'), row(1, ['dark'], 'tailwind', { rain: null })], 3);
-  assert.deepEqual(fit, { level: 2, share: 0.5, reasons: ['dark', 'gusts 12 m/s'], bad: 9, flaws: 4, rain: 3, wind: 9, end: 'tailwind' });
+  assert.deepEqual(fit, { level: 2, share: 0.5, reasons: ['dark', 'gusts 12 m/s'], lamp: false, bad: 9, flaws: 4, rain: 3, wind: 9, end: 'tailwind' });
   assert.equal(tripFit([row(0, [], 'headwind', { wind: 2 }), row(0, [], 'headwind', { wind: 2 })], 1).end, null, 'too weak to feel');
   assert.deepEqual([tripFit([row(0, [], null, { wind: null, rain: null })], 1)].map(({ rain, wind }) => [rain, wind]), [[null, null]]);
 });
@@ -84,4 +86,15 @@ test('the ground in a few words', () => {
   assert.equal(groundText({ paved: 55, gravel: 5, off: 40 }, 100), 'paved');
   assert.equal(groundText({ paved: 20, unknown: 80 }, 100), 'mostly not recorded');
   assert.equal(groundText({}, 0), 'mostly not recorded');
+});
+
+test('a trip in the dark is good with a lamp, unless something else is wrong too', () => {
+  const night = { temp: 5, wind: 2, gust: 4, rain: 0, rainChance: 0, isDay: false, isLight: false };
+  const row = (hour, level, reasons, lamp) => ({ hour, level, reasons, lamp });
+  const dark = row(night, 1, ['dark'], true);
+  const wet = row({ ...night, rain: 0.7 }, 1, ['0.7 mm/h rain', 'dark'], false);
+  assert.deepEqual([[dark, dark], [dark, row(night, 0, [], false)], [dark, wet]].map((rows) => { const { lamp, bad } = tripFit(rows, 1); return [lamp, bad]; }), [[true, 1], [true, 0.5], [false, 1.5]]);
+  assert.equal(tripFit([dark, dark, dark, wet], 1).share, 0.25, 'the dark alone is not what is wrong');
+  assert.equal(tripFit([row(night, 0, [], false)], 1).lamp, false);
+  assert.deepEqual([night, { ...night, rain: 0.7 }, { ...night, isLight: true }].map((hour) => hourText(hour, ACTIVITIES.hiking.limits)), ['Good with a lamp', 'Marginal, 0.7 mm/h rain, dark', 'Good']);
 });

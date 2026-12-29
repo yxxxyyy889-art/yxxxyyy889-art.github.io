@@ -1,6 +1,6 @@
 // The Plan tab's two sections about the way itself: what is underfoot, and the weather when you get there.
 import { ACTIVITIES, DEFAULT_SPEED } from './config.js';
-import { LEVELS, addKp } from './conditions.js';
+import { LEVELS, addKp, hourText } from './conditions.js';
 import { COMPARED_HOURS, SURFACES, bestPerDay, bestStart, betterStart, compareStarts, groundText, tripFit, weatherOnWay } from './journey.js';
 import { climb, formatHours, routeLength, travelHours } from './route.js';
 import { localText } from './sources.js';
@@ -112,7 +112,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
   }
 
   /** "Good all the way", or how much of the way is as bad as it gets, and why. */
-  const fitText = ({ level, share, reasons }) => (level === 0 ? 'Good all the way' : `${LEVELS[level]} ${share > 0.99 ? 'all the way' : `for ${Math.round(share * 10) * 10 || 10} % of the way`}: ${reasons.join(', ')}`);
+  const fitText = ({ level, share, reasons, lamp }) => (level === 0 ? 'Good all the way' : lamp ? 'Good all the way with a lamp' : `${LEVELS[level]} ${share > 0.99 ? 'all the way' : `for ${Math.round(share * 10) * 10 || 10} % of the way`}: ${reasons.join(', ')}`);
   const factsText = ({ rain, wind, end }, dark) => [
     rain != null && (rain < 0.05 ? 'dry' : `${rain.toFixed(1)} mm of rain or snow`),
     wind != null && `wind up to ${wind.toFixed(0)} m/s${end === 'headwind' ? ', against you at the end' : end === 'tailwind' ? ', behind you at the end' : ''}`,
@@ -175,10 +175,10 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
         !day.always && ` Sunset ${clock(day.set, offset, start)}.`),
       rows ? el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Weather along the route' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Time', 'At', 'Temp', 'Wind', 'Rain', label].map((h) => el('th', { scope: 'col' }, h)))),
-        el('tbody', {}, rows.map(({ time, at, hour, wind, level, reasons, lat, lon }) => el('tr', { onpointerenter: () => app.showRoutePoint({ lat, lon }), onpointerleave: () => app.showRoutePoint(null) },
+        el('tbody', {}, rows.map(({ time, at, hour, wind, level, lat, lon }) => el('tr', { onpointerenter: () => app.showRoutePoint({ lat, lon }), onpointerleave: () => app.showRoutePoint(null) },
           el('th', { scope: 'row' }, clock(time, offset, start)), el('td', {}, at ? formatDistance(at) : 'Start'), el('td', {}, formatTemp(hour.temp)),
           el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} m/s${wind && hour.wind >= 3 ? `, ${wind}` : ''}` : '–'),
-          el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'), el('td', { class: `fit-${level}` }, [LEVELS[level], ...reasons].join(', ')))))))
+          el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'), el('td', { class: `fit-${level}` }, hourText(hour, limits())))))))
         : hint('The hourly forecast does not reach that far. Choose an earlier start.'),
       best?.start === start && el('p', {}, `This is the ${best.bad ? 'least bad' : 'first good'} start in ${span} for ${label.toLowerCase()}.`),
       options.length > 0 && el('h3', {}, `${best.start === start ? 'Best on other days' : 'Best start each day'}${usual === list ? '' : `, from ${WAKING.join(' to ')} o’clock`}`),
@@ -192,11 +192,11 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     const now = rows && { start, ...tripFit(rows, hours) };
     const better = now && betterStart(now, best);
     const lower = (text) => text[0].toLowerCase() + text.slice(1);
-    bodies.onway.say(now ? `${LEVELS[now.level].toLowerCase()} from ${clock(start, offset)}` : '');
+    bodies.onway.say(now ? `${now.lamp ? 'good with a lamp' : LEVELS[now.level].toLowerCase()} from ${clock(start, offset)}` : '');
     drawGlance('way', [
       now && el('li', {}, goTo('onway', `Start ${clock(start, offset)}, finish about ${clock(end, offset, start)}`), el('span', { class: `fit-${now.level}` }, fitText(now)), el('span', { class: 'dim' }, factsText(now, dark)),
         noteOnGround(rows.map(({ hour }) => hour)) && el('span', { class: 'warn' }, noteOnGround(rows.map(({ hour }) => hour)))),
-      better && el('li', { class: 'split' }, el('span', { class: `fit-${better.level}` }, `Better ${clock(better.start, offset)}: ${lower(fitText(better))}`),
+      better && el('li', { class: 'split' }, el('span', { class: `fit-${better.level}` }, `${now.lamp && !better.lamp ? 'In daylight' : 'Better'} ${clock(better.start, offset)}: ${lower(fitText(better))}`),
         button('Start then', () => app.setRouteStart(better.start), { 'aria-label': `Start ${clock(better.start, offset)} instead` }),
         el('span', { class: 'dim' }, factsText(better, darkHours(better.start, hours, points[0])))),
     ]);

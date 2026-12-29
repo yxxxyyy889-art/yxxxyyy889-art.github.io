@@ -1,6 +1,6 @@
 // The hourly forecast as small charts on one timeline: how well each hour suits, temperature, rain and wind.
 // Pointer, touch or arrow keys choose an hour, and one line of text reads out everything about it.
-import { LEVELS, assessHour } from './conditions.js';
+import { LEVELS, assessHour, hourText } from './conditions.js';
 import { svg, ticks } from './profile.js';
 import { compassPoint, el, formatTemp, wholeDegrees } from './util.js';
 
@@ -137,8 +137,8 @@ export function renderHours(hours, limits, label) {
       node.setAttribute('visibility', Number.isFinite(hour[key]) ? 'inherit' : 'hidden');
       if (Number.isFinite(hour[key])) node.setAttribute('cy', y(hour[key]));
     }
-    const { level, reasons } = suits[i];
-    return readout.replaceChildren(el('b', {}, clock(hour)), ` ${describeHour(hour)}. `, el('span', { class: `fit-${level}` }, [LEVELS[level], ...reasons].join(', ')));
+    const { level } = suits[i];
+    return readout.replaceChildren(el('b', {}, clock(hour)), ` ${describeHour(hour)}. `, el('span', { class: `fit-${level}` }, hourText(hour, limits)));
   }
   const choose = (event) => {
     const area = box.getBoundingClientRect();

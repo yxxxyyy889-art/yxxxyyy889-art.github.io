@@ -108,6 +108,13 @@ const isLight = (hour) => hour.isLight ?? hour.isDay;
 /** Would the hour be good if one had a lamp? */
 export const needsLamp = (hour, limits) => limits.daylight === 'lamp' && !isLight(hour) && assessHour({ ...hour, isLight: true }, limits).level === 0;
 
+/** What an hour is like, in words: "Good", "Good with a lamp", "Marginal, rain or snow 70 %, dark". */
+export function hourText(hour, limits) {
+  if (needsLamp(hour, limits)) return 'Good with a lamp';
+  const { level, reasons } = assessHour(hour, limits);
+  return [LEVELS[level], ...reasons].join(', ');
+}
+
 /** Longest run of good hours as {start, end} indexes (inclusive), or null. */
 export function bestWindow(levels) {
   let best = null;

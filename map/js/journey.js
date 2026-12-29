@@ -1,5 +1,5 @@
 // What a route is like on the way: what is underfoot, and the weather when you get to each part of it.
-import { assessHour } from './conditions.js';
+import { assessHour, needsLamp } from './conditions.js';
 import { decodeRoute, sampleRoute, simplifyRoute } from './route.js';
 import { distance, nearestOnSegment } from './util.js';
 
@@ -138,7 +138,7 @@ function weatherAt(list, start, limits) {
   const rows = list.map(({ after, ends, place, ...spot }) => {
     const time = start + after;
     const hour = place.forecast.hours.find((h) => time >= h.t && time < h.t + HOUR);
-    return hour && { ...spot, time, hour, wind: windOnRoute(...ends, hour.from), ...assessHour(hour, limits) };
+    return hour && { ...spot, time, hour, wind: windOnRoute(...ends, hour.from), ...assessHour(hour, limits), lamp: needsLamp(hour, limits) };
   });
   return rows.every(Boolean) ? rows : null;
 }
@@ -155,17 +155,20 @@ const NOTICEABLE_WIND = 3; // m/s
 
 /**
  * A trip in short: the worst level on it, the share of it that is as bad as that with the reasons there, how bad it is
- * altogether, rain in mm, the strongest wind, and how that blows on the last third when you feel it.
+ * altogether, rain in mm, the strongest wind, and how that blows on the last third when you feel it. `lamp`: it is good but for the dark.
+ * A lamp mends the dark, so that weighs half of what a shower does.
  */
 export function tripFit(rows, hours) {
   const known = (key) => rows.map(({ hour }) => hour[key]).filter(Number.isFinite);
   const level = Math.max(...rows.map((row) => row.level));
-  const worst = rows.filter((row) => row.level === level);
+  const flawed = rows.filter((row) => row.level === level && !row.lamp);
+  const worst = flawed.length ? flawed : rows.filter((row) => row.level === level);
   const last = rows.slice(-Math.ceil(rows.length / 3));
   const [rain, wind] = [known('rain'), known('wind')];
   return {
     level, share: worst.length / rows.length, reasons: worst.reduce((a, b) => (b.reasons.length > a.reasons.length ? b : a)).reasons,
-    bad: rows.reduce((sum, row) => sum + row.level ** 2, 0), flaws: rows.reduce((sum, row) => sum + row.reasons.length, 0),
+    lamp: level === 1 && rows.every((row) => row.level === 0 || row.lamp),
+    bad: rows.reduce((sum, row) => sum + (row.lamp ? 0.5 : row.level ** 2), 0), flaws: rows.reduce((sum, row) => sum + row.reasons.length, 0),
     rain: rain.length ? (rain.reduce((a, b) => a + b, 0) / rain.length) * hours : null,
     wind: wind.length ? Math.max(...wind) : null,
     end: ['headwind', 'tailwind'].find((name) => last.every((row) => row.wind === name && row.hour.wind >= NOTICEABLE_WIND)) || null,

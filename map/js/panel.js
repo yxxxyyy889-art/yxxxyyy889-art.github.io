@@ -2,7 +2,7 @@
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
-import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { FILTERS, isKnown, stateNow, nearestOfKinds } from './facts.js';
@@ -479,13 +479,13 @@ export function createPanel(app) {
       el('details', { class: 'fold-out', open: tableOpen || hours.length < 3, ontoggle: (event) => { if (hours.length > 2) tableOpen = event.target.open; } }, el('summary', {}, 'All hours as a table'), el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Hourly forecast' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Time', 'Temp', 'Wind (gusts)', 'Rain', label].map((h) => el('th', { scope: 'col' }, h)))),
         el('tbody', {}, hours.map((hour) => {
-          const { level, reasons } = assessHour(hour, limits());
+          const { level } = assessHour(hour, limits());
           return el('tr', {},
             el('th', { scope: 'row' }, clock(hour.time)),
             el('td', {}, formatTemp(hour.temp)),
             el('td', {}, Number.isFinite(hour.wind) ? `${hour.wind.toFixed(0)} (${hour.gust?.toFixed(0) ?? '–'}) m/s` : '–'),
             el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'),
-            el('td', { class: `fit-${level}` }, [LEVELS[level], ...reasons].join(', ')));
+            el('td', { class: `fit-${level}` }, hourText(hour, limits())));
         }))))),
       hint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
   }
