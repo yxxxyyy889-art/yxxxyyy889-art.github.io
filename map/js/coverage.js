@@ -71,7 +71,7 @@ export const extrasHere = (center, radius = 0) => Object.entries(EXTRAS).filter(
 export const EVERYWHERE = [
   ['Helsinki region', 'which ski tracks and rinks are in use and how warm the water is, city events day by day'],
   ['Oulu region', 'free parking spaces, street cameras, closed streets and paths, weather on the cycleways, maintained walkways and cycleways'],
-  ['Twenty Finnish cities, Oulu included', 'announced changes to buses and trams'],
+  ['18 Finnish cities, Oulu included', 'announced changes to buses and trams'],
   ['Finland', 'ski tracks, rinks and swimming places, road cameras, conditions, closures, electronic signs and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings, festivals, races and markets'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
   ['Germany and Austria', 'official weather warnings, in Austria for single places'],
