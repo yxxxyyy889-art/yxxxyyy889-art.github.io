@@ -319,8 +319,6 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .cursor circle { fill: var(--mark); stroke: var(--box-bg); stroke-width: 2; }
 
 /* Where somebody was before the map came up. */
-.came-back { animation: came-back 1.6s; }
-@keyframes came-back { 0%, 60% { background: rgba(139, 184, 255, 0.16); } }
 .rows { margin: 0 0 8px; padding: 0; list-style: none; }
 .rows li { display: grid; justify-items: start; gap: 2px; padding: 6px 0; border-top: 1px solid var(--border-inner); }
 .rows li:first-child { border-top: 0; }
@@ -371,6 +369,8 @@ legend { padding: 0 4px; font-weight: 700; }
 .map-menu { position: absolute; z-index: 1001; top: 10px; right: 62px; max-height: calc(100% - 20px); overflow-y: auto; overscroll-behavior: contain; background: var(--box-bg); border: 1px solid var(--border); }
 .more-menu { display: grid; min-width: 220px; }
 .more-menu > button { min-height: 42px; padding: 8px 14px; background: none; border: 0; border-bottom: 1px solid var(--border-inner); text-align: left; }
+.more-menu > .menu-head { display: none; }
+.hold-hint { margin: 0; padding: 9px 14px; }
 .more-menu button:hover { background: var(--btn-grad-hover); }
 .zoom-row { display: none; }
 .zoom-row button { flex: 1; min-height: 44px; background: none; border: 0; font-size: 20px; }
@@ -406,6 +406,30 @@ legend { padding: 0 4px; font-weight: 700; }
 [aria-invalid="true"] { border-color: var(--poor) !important; }
 .map-bars { position: absolute; z-index: 1000; bottom: 34px; left: 10px; right: 56px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: center; pointer-events: none; }
 .map-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; max-width: 100%; padding: 7px 10px; background: var(--box-bg); border: 1px solid var(--border); pointer-events: auto; }
+/* In the panel: along its bottom edge. */
+#panel > .map-bars { position: relative; z-index: 4; inset: auto; order: 9; flex: none; gap: 0; max-height: 50%; overflow-y: auto; background: var(--box-bg); }
+#panel > .map-bars > .map-bar { box-sizing: border-box; width: 100%; max-width: none; border-width: 1px 0 0; }
+#panel > .notice { inset: auto 0 var(--bars, 0px); z-index: 5; padding: 0 8px 8px; }
+#panel { position: relative; }
+/* A tapped pin, in the place of the list. */
+#panel > .leaflet-card-pane { position: absolute; inset: var(--tabs, 107px) 0 var(--bars, 0px); z-index: 2; overflow-y: auto; overscroll-behavior: contain; background: var(--box-bg); }
+#panel:not(.has-card) > .leaflet-card-pane { display: none; }
+#panel > .leaflet-card-pane .leaflet-popup { box-shadow: none; }
+#panel > .leaflet-card-pane .leaflet-popup-content-wrapper { border: 0; border-radius: 0; }
+.leaflet-card-pane { font-size: 14px; }
+.leaflet-card-pane a.leaflet-popup-close-button { position: absolute; z-index: 1; top: 3px; right: 3px; width: 44px; height: 44px; color: var(--text-muted); font-size: 22px; line-height: 44px; text-align: center; text-decoration: none; }
+.leaflet-card-pane .popup > :is(strong, .popup-title):first-child { padding-right: 34px; }
+#panel > .leaflet-card-pane .leaflet-popup-content { max-height: none; overflow: visible; }
+.has-card > :is(.view, .area-form), #panel:has(> .map-menu:not([hidden])) > :is(.view, .area-form, .leaflet-card-pane) { visibility: hidden; }
+/* So do the layers and the tools. */
+#panel > .map-menu { position: absolute; inset: var(--tabs, 107px) 0 var(--bars, 0px); z-index: 3; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
+#panel > .more-menu { grid-template-columns: 1fr 1fr; align-content: start; }
+#panel > .more-menu > .menu-head { display: flex; grid-column: 1 / -1; margin: 0; }
+#panel > .more-menu > :is(.hold-hint, .zoom-row) { grid-column: 1 / -1; }
+.left-hand .map-tools { right: auto; left: 10px; }
+.left-hand .map-menu { right: auto; left: 62px; }
+.settings label { display: grid; gap: 4px; margin-bottom: 10px; color: var(--text-muted); font-size: 12px; }
+.settings select { width: 100%; min-height: 40px; }
 #draw-bar { border-color: var(--link); }
 #measure-bar { border-color: #ffb000; }
 #measure-bar .sight { display: block; max-width: 460px; }
@@ -506,13 +530,13 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--box-bg); color: var(--text); border-radius: 0; }
 .leaflet-popup-content { margin: 10px 14px; font-size: 12px; line-height: 1.45; }
-.leaflet-container a { color: var(--link); }
+:is(.leaflet-container, .leaflet-card-pane) a { color: var(--link); }
 /* On an upright phone they are a card along the bottom edge: js/card.js. */
 .leaflet-card-pane { z-index: 1100; inset: auto 0 0; }
 .leaflet-card-pane .leaflet-popup { position: static; margin: 0; transform: none !important; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5); }
 .leaflet-card-pane .leaflet-popup.leaving, .leaflet-card-pane .leaflet-popup-tip-container { display: none; }
 .leaflet-card-pane .leaflet-popup-content-wrapper { padding: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; box-shadow: none; }
-.leaflet-card-pane .leaflet-popup-content { box-sizing: border-box; width: auto !important; max-height: 44dvh; margin: 0; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; white-space: normal !important; font-size: 14px; }
+.leaflet-card-pane .leaflet-popup-content { box-sizing: border-box; width: auto !important; max-height: min(44dvh, var(--card-room, 44dvh)); margin: 0; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; white-space: normal !important; font-size: 14px; }
 .leaflet-card-pane :is(.popup, .run, .departures, .note-form) { width: 100%; }
 .leaflet-card-pane .popup > .actions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); width: 100%; }
 .leaflet-card-pane .run-stops { max-height: 136px; }
@@ -615,21 +639,21 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   .bar-btn { padding: 9px 12px; }
   .map-tools button { width: 46px; height: 46px; }
   .zoom-row { display: flex; }
-  .leaflet-control-zoom { display: none; }
+  body:not(.with-zoom) .leaflet-control-zoom { display: none; }
   .credits-button { display: grid; place-items: center; width: 26px; height: 26px; margin: 0 8px 6px 0; padding: 0; background: var(--box-bg); border: 1px solid var(--border); border-radius: 50%; font: italic 700 13px/1 Georgia, serif; }
   .credits-folded .leaflet-control-attribution { display: none; }
   .switch, .layer-chip span { min-height: 38px; font-size: 13px; }
   /* The layers come up from below, so that what they change on the map above can be seen. */
-  .layer-menu { position: fixed; z-index: 1300; inset: auto 0 0; width: auto; max-width: none; max-height: 62dvh; padding-bottom: calc(env(safe-area-inset-bottom) + 12px); border-width: 1px 0 0; border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5); }
+  .layer-menu { position: fixed; z-index: 1300; inset: auto 0 0; width: auto; max-width: none; max-height: max(260px, var(--sheet, 55%)); padding-bottom: calc(env(safe-area-inset-bottom) + 12px); border-width: 1px 0 0; border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5); }
   .layer-menu .menu-head { font-size: 15px; }
   .layer-menu .btn { min-height: 42px; }
   .layer-menu select { min-height: 40px; }
-  .map-bars { bottom: calc(60px + var(--card, 0px)); }
   .legend i { width: 9px; }
   .days button { padding: 9px; }
   main { flex-direction: column; }
-  .map-wrap { flex: 1 1 45%; }
-  #panel { flex: 1 1 55%; border-left: 0; border-top: 1px solid var(--border); }
+  .map-wrap { flex: 1 1 0; }
+  /* --sheet: where it was put, see js/sheet.js. Never lower than its tabs. */
+  #panel { flex: 0 0 max(calc(107px + var(--bars, 0px)), var(--sheet, 55%)); border-left: 0; border-top: 1px solid var(--border); }
   .check { padding: 8px 0; }
   .fold { min-height: 42px; padding: 11px 0; }
   .show-all { padding: 8px 0; margin-top: 2px; }
@@ -784,7 +808,7 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .skip:not(:focus) { transform: translateY(-60px); }
 .leaflet-marker-icon:focus-visible { z-index: 9999 !important; outline: 3px solid #fff; outline-offset: 1px; box-shadow: 0 0 0 7px #1f5fc4; }
 .leaflet-popup-content:focus { outline: none; }
-#look-here { pointer-events: auto; padding: 9px 16px; }
+#look-here[aria-disabled="true"] svg { opacity: 0.4; }
 
 /* The first visit. */
 .welcome { margin-bottom: 12px; padding: 12px; border: 1px solid var(--link); background: var(--box-bg); }
@@ -923,14 +947,16 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   .grip::before { content: ''; position: absolute; top: 10px; left: 50%; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: #6d778a; }
   .grip span { display: none; }
   .panel-hidden #panel { display: flex; flex: none; }
-  .panel-hidden:not(.sheet-pulled) #panel > :not(.grip) { display: none; }
+  /* With the panel high up there is no room for a column of buttons. */
+  .map-low .map-tools { grid-auto-flow: column; }
+  .panel-hidden:not(.sheet-pulled) #panel > :not(.grip, .map-bars, .notice) { display: none; }
+  .panel-hidden:not(.sheet-pulled) #panel > .map-bars { max-height: 45dvh; }
+  .panel-hidden:not(.sheet-pulled) #panel > .notice { bottom: 100%; }
   .panel-hidden:not(.sheet-pulled) .grip { height: 48px; }
   .panel-hidden:not(.sheet-pulled) .grip::before { top: 7px; }
-  .way-back { color: var(--link); }
-  .way-back::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 3px; border: solid; border-width: 0 0 2px 2px; transform: rotate(45deg); }
   .panel-hidden:not(.sheet-pulled) .grip span { display: block; padding: 18px 12px 0; overflow: hidden; font-size: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   .tab-row { touch-action: none; }
-  .area-form { align-items: center; gap: 8px; padding: 0 10px 8px; }
+  .area-form { align-items: center; gap: 8px; padding: 8px 10px; }
   .area-form label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .area-form select { width: 100%; min-height: 40px; }
   /* Set once in a while, so the other tabs use its room for what they say. */
@@ -1101,7 +1127,7 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   .popup-links { gap: 0 16px; }
   .popup-links .link { min-height: 36px; }
   .popup .btn { min-height: 40px; }
-  .leaflet-container a.leaflet-popup-close-button { width: 40px; height: 40px; font-size: 22px; line-height: 40px; }
+  :is(.leaflet-container, .leaflet-card-pane) a.leaflet-popup-close-button { width: 40px; height: 40px; font-size: 22px; line-height: 40px; }
   .popup > :first-child { padding-right: 22px; }
   .fold-out > summary { padding: 11px 0; }
   /* Below 16 px an iPhone zooms the whole page in when a field is chosen. */

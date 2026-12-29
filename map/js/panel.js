@@ -35,6 +35,7 @@ import { renderStrip, skyIcon, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
+import { SETTINGS } from './settings.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
@@ -63,7 +64,7 @@ const STRIP_HOURS = 24;
 
 /** tab -> its sections, in order: [key, title, what it holds, where its heading has no fact to tell]. */
 export const LAYOUT = {
-  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
+  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['settings', 'Settings', 'panel, map and gestures'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
@@ -436,7 +437,7 @@ export function createPanel(app) {
       list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
         linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
         el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
-      !list.length && hint('Tap the map and choose “Save”.'),
+      !list.length && hint('Hold the map, or right-click it, and choose “Save”.'),
       finePrint('Notes stay in this browser unless you share them with a team.'),
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
@@ -585,6 +586,17 @@ export function createPanel(app) {
         chips(START_CITIES.map((city) => [city.name, () => app.startAt(city)])));
     }
     if (held) box.querySelector('h2').focus({ preventScroll: true });
+  }
+  /** Only what does something on this screen. */
+  function settings() {
+    const phone = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
+    const shown = Object.entries(SETTINGS).filter(([, one]) => phone || !one.phone);
+    const changed = Object.keys(app.settings.own).length;
+    bodies.settings(changed ? `${changed} changed` : calm('the usual ones'),
+      ...['Panel', 'Map'].map((group) => el('div', { class: 'settings' }, el('h3', {}, group), shown.filter(([, one]) => one.group === group).map(([key, { label, options }]) => el('label', {}, el('span', {}, label),
+        el('select', { 'data-setting': key, onchange: (e) => { app.settings.set(key, e.target.value); bodies.settings.body.querySelector(`[data-setting="${key}"]`)?.focus({ preventScroll: true }); } },
+          Object.entries(options).map(([value, words]) => el('option', { value, selected: app.settings.get(key) === value }, words))))))),
+      changed > 0 && el('div', { class: 'actions' }, button('Back to the usual settings', () => app.settings.reset())));
   }
   function about() {
     bodies.about('', el('p', {}, 'A free hobby project with open source code (MIT licence). Data comes from many open services, so check anything important at its source.'),
@@ -1197,7 +1209,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { nearby, glance, offline, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
+  const renderers = { nearby, glance, offline, settings, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });

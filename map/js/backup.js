@@ -3,15 +3,16 @@ import { ACTIVITIES, RADII_KM } from './config.js';
 import { cleanNote } from './log.js';
 import { decodeRoute, encodeRoute } from './route.js';
 import { MOST_ROUTES, openRoute, packRoute } from './saved-routes.js';
+import { cleanSettings } from './settings.js';
 import { packTrack, unpackTrack } from './tracks.js';
 import { validPoint } from './util.js';
 
 const APP = 'area-research-map';
 
-export const writeBackup = ({ saved, notes, route, tracks = [], home = null, keptCameras = [], myRoutes = [] }) => JSON.stringify({
+export const writeBackup = ({ saved, notes, route, tracks = [], home = null, keptCameras = [], myRoutes = [], settings = {} }) => JSON.stringify({
   app: APP, version: 1, time: new Date().toISOString(), saved, notes,
   route: route.points.length > 1 ? { name: route.name, path: encodeRoute(route.points) } : null,
-  tracks: tracks.map(packTrack), home, keptCameras, myRoutes: myRoutes.map(packRoute),
+  tracks: tracks.map(packTrack), home, keptCameras, myRoutes: myRoutes.map(packRoute), settings,
 }, null, 1);
 
 export function readBackup(text) {
@@ -31,6 +32,7 @@ export function readBackup(text) {
     notes: list(data.notes).map(cleanNote).filter(Boolean),
     route: { points: decodeRoute(String(data.route?.path || '')), name: typeof data.route?.name === 'string' ? data.route.name.slice(0, 80) : null },
     myRoutes: list(data.myRoutes).map(openRoute).filter(Boolean).slice(0, MOST_ROUTES),
+    settings: cleanSettings(data.settings),
     tracks: list(data.tracks).map(unpackTrack).filter(Boolean),
   };
 }

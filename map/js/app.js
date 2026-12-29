@@ -1,5 +1,5 @@
 // Ties state, sources, map layers and the panel together.
-import { createBackButton, createWayBack } from './back.js';
+import { createBackButton } from './back.js';
 import { createCard } from './card.js';
 import { fetchReserves } from './reserves.js';
 import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
@@ -22,7 +22,9 @@ import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer,
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
-import { createSheet } from './sheet.js';
+import { createGestures } from './gestures.js';
+import { createSettings } from './settings.js';
+import { HALF, TABS, createSheet } from './sheet.js';
 import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
@@ -277,11 +279,11 @@ const app = {
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
-    showMapOnPhone();
+    seeMap();
     roads.show(road.id);
   },
   showLight(light) {
-    showMapOnPhone(true);
+    seeMap();
     if (app.layers.has('flow')) lights.show(light.id);
     else lights.alone(light);
   },
@@ -305,7 +307,7 @@ const app = {
     const places = [app.teamwork.team.me, ...app.teamwork.team.people.values()].filter((person) => person.place).map(({ place }) => [place.lat, place.lon]);
     if (!places.length) return;
     setLayer('team', true);
-    showMapOnPhone();
+    seeMap();
     map.fitBounds(L.latLngBounds(places), { padding: [50, 50], maxZoom: 15 });
   },
   /** Where a teammate called for help. */
@@ -322,7 +324,7 @@ const app = {
   },
   showLine(points) {
     setLayer('team', true);
-    showMapOnPhone();
+    seeMap();
     map.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
   },
   saving: null,
@@ -366,7 +368,7 @@ const app = {
     chooseBasemap('saved');
     setLayer('curves', true);
     saveState();
-    showMapOnPhone();
+    seeMap();
     flash('This is the saved map. Other map modes are under Layers.');
   },
   async removePack(pack) {
@@ -381,7 +383,7 @@ const app = {
     flash('Deleted what you had viewed. Your saved areas, notes, route and tracks are still here.');
   },
   fitRoute() {
-    showMapOnPhone();
+    seeMap();
     routeLayer.fit();
   },
   async copySummary(text) {
@@ -487,7 +489,7 @@ const app = {
     if (!app.categories.has(place.category)) toggleCategory(place.category);
     if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
     setLayer('places', true);
-    showMapOnPhone(true);
+    seeMap();
     places.show(place.id);
   },
 };
@@ -555,7 +557,7 @@ function saveState() {
 
 // Going to a pin by keyboard must not move the map under it.
 L.Marker.mergeOptions({ autoPanOnFocus: false });
-const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
+const map = L.map('map', { tapHold: false, zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
 // The scale stacks above the credits, which can be several lines high on a phone.
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -794,8 +796,6 @@ function watchTerrain(layer) {
 }
 
 const POPUP_TOP = 8;
-L.Popup.prototype.options.autoPanPaddingTopLeft = [8, POPUP_TOP];
-L.Popup.prototype.options.autoPanPaddingBottomRight = [60, 8]; // beside the buttons on the map
 /** Popups grow upwards. Move the map when the top of one went over the edge. */
 function showWhole() {
   if (card.open) return card.settle();
@@ -815,7 +815,7 @@ function keepReading(redraw) {
 }
 
 function focus(point, animate = undefined) {
-  showMapOnPhone(true);
+  seeMap();
   map.setView(point, Math.max(map.getZoom(), 14), { animate });
 }
 
@@ -853,7 +853,14 @@ map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
   if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return addStop({ lat, lon: lng });
-  if (card.dismissed) return null;
+  // A tap on the empty map only closes what is open, unless it is set to open the spot.
+  return settings.get('spot') === 'tap' ? openSpot(event) : null;
+});
+/** Held down, or with the right button: what is at that spot. */
+map.on('contextmenu', openSpot);
+function openSpot(event) {
+  if (measure.active() || app.route.drawing) return null;
+  const { lat, lng } = event.latlng.wrap();
   const point = { lat, lon: lng };
   const found = el('div', { class: 'popup-found', 'aria-live': 'polite' });
   const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
@@ -861,7 +868,7 @@ map.on('click', (event) => {
   box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
     ...placeActions(...(app.route.points.length ? [] : [['start', 'Start a route here']]), ...(app.teamwork.team ? [['team', 'Point here for the team']] : []))));
   return box.openOn(map);
-});
+}
 
 // --- Loading ------------------------------------------------------------------------------------
 
@@ -1078,12 +1085,12 @@ function checkAlerts() {
 const FINLAND = [[59.4, 19.1], [70.1, 31.6]];
 function showFinland() {
   setLayer('warnings', true);
-  showMapOnPhone();
+  seeMap();
   map.fitBounds(FINLAND);
 }
 function showAlert(alert) {
   setLayer('warnings', true);
-  showMapOnPhone();
+  seeMap();
   if (alert.point) return map.setView(alert.point, Math.max(6, Math.min(map.getZoom(), 9)));
   const points = [alert.outline, ...alert.regions.map((id) => known?.get(id)?.geometry)].flatMap((shape) => shape?.coordinates.flat(2) || []).map(([lon, lat]) => [lat, lon]);
   map.fitBounds(points.length ? points : FINLAND);
@@ -1113,7 +1120,6 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   if (!validPoint(center.lat, center.lon)) return;
   if (app.loops.state !== 'idle') app.clearLoops();
   app.center = { lat: center.lat, lon: center.lon };
-  wayBack.moved();
   app.radius = radius;
   app.placeName = name;
   $('radius').value = String(radius / 1000);
@@ -1312,7 +1318,7 @@ function keepNotes() {
 
 /** A form on the map, for a new note at a point or for an existing one. */
 function editNote(note) {
-  showMapOnPhone();
+  seeMap();
   setLayer('notes', true);
   map.closePopup();
   const inTeam = Boolean(app.teamwork.team);
@@ -1383,7 +1389,7 @@ function exportNotes() {
   download('Notes.gpx', 'application/gpx+xml', notesToGpx(app.allNotes().map((note) => ({ ...note, title: NOTE_KINDS[note.kind].label }))));
 }
 function exportData() {
-  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list, myRoutes: app.myRoutes }));
+  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, settings: settings.own, tracks: recorder.list, myRoutes: app.myRoutes }));
 }
 /** Adds to what is here; nothing is overwritten, except notes that are newer in the file. */
 async function importData(file) {
@@ -1396,6 +1402,7 @@ async function importData(file) {
     const notes = data.notes.filter((note) => !app.notes.some((other) => other.id === note.id && other.at >= note.at));
     app.saved.push(...areas);
     keepSaved();
+    settings.take(data.settings);
     if (data.home && !app.home) { app.home = data.home; store.set('home', app.home); }
     app.keptCameras = [...new Set([...app.keptCameras, ...data.keptCameras])];
     store.set('keptCameras', app.keptCameras);
@@ -1639,7 +1646,7 @@ function showSurface(key) {
   const { ground } = app.route;
   ground.shown = key;
   routeLayer.mark(key ? ground.data.pieces[key] : [], key ? SURFACES[key].color : '');
-  if (key) { showMapOnPhone(); routeLayer.fit(); }
+  if (key) { seeMap(); routeLayer.fit(); }
   panel.render('underfoot');
 }
 const loadElevationSoon = debounce(() => loadElevation(), 900);
@@ -1676,7 +1683,7 @@ const follower = createFollower({
       if (on) {
         measure.set(false);
         if (app.route.drawing) setDrawing(false);
-        showMapOnPhone();
+        wholeMap();
         readyOffline();
       } else trailRequest?.abort();
       panel.render('route');
@@ -1706,7 +1713,7 @@ const ride = createRide({
       if (app.route.drawing) setDrawing(false);
       // After a reload the trip itself is not planned again.
       if (!app.trip.to) tripLayer.set(trip, trip.to, []);
-      showMapOnPhone();
+      wholeMap();
     },
     async another() {
       const { to } = ride.trip;
@@ -2006,7 +2013,7 @@ Object.assign(app, {
   },
   showStop(place) {
     follower.letGo();
-    showMapOnPhone();
+    seeMap();
     tripLayer.show(place);
   },
   /** Looks for parking near the end of the drive. app.trip.parking: {state, list, rough, partial, all, error}. */
@@ -2370,7 +2377,7 @@ Object.assign(app, {
     focus(notice);
     L.popup().setLatLng(notice).setContent(noticePopup(notice)).openOn(map);
   },
-  fitTrip() { showMapOnPhone(); tripLayer.fit(); },
+  fitTrip() { seeMap(); tripLayer.fit(); },
   clearTrip() {
     ride.stop();
     tripRequest?.abort();
@@ -2469,7 +2476,7 @@ const instruments = createInstruments({
   async copy(text) {
     try { await navigator.clipboard.writeText(text); flash('Copied.'); } catch { prompt('Copy this', text); }
   },
-  note({ lat, lon, fixes }) { showMapOnPhone(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon, fixes }); },
+  note({ lat, lon, fixes }) { seeMap(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon, fixes }); },
   addFix(note, place) {
     const next = { ...note, ...addFix(note, place) };
     putNote(next, note.shared, note.shared);
@@ -2597,7 +2604,7 @@ Object.assign(app, {
     keepInView = true;
     backToMe.hidden = true;
     recorder[how]();
-    if (recorder.active) showMapOnPhone();
+    if (recorder.active) wholeMap();
   },
   async showTrack(track) {
     app.track = track;
@@ -2643,16 +2650,16 @@ const measure = createMeasure({
     if (on) {
       app.route.drawing = false;
       setLayerMenu(false);
-      showMapOnPhone();
+      wholeMap();
     }
     drawRoute();
   },
 });
 
-/** After moving the map well away from the area: a button for researching what is in view instead. */
+/** The button for researching what is in view instead. It is always there, and dim when that would change nothing. */
 function offerSpot() {
   const middle = map.getCenter().wrap();
-  $('look-here').hidden = Boolean(card.open) || map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
+  $('look-here').setAttribute('aria-disabled', String(map.getZoom() < 8 || map.distance(middle, app.center) < app.radius / 4));
 }
 
 function setDrawing(on) {
@@ -2660,7 +2667,7 @@ function setDrawing(on) {
   app.route.drawing = on;
   map.closePopup();
   offerSpot();
-  if (on) showMapOnPhone();
+  if (on) wholeMap();
   drawRoute();
 }
 function undoPoint() {
@@ -2755,7 +2762,7 @@ function startCompare(dates = false) {
     compare.set(unlikeDate(scenes, first).id);
   } else compare.set(app.base === 'satellite' ? 'osm' : 'satellite');
   setLayerMenu(false);
-  return showMapOnPhone();
+  return wholeMap();
 }
 
 // --- Public posts: only when asked for ----------------------------------------------------------------
@@ -2926,7 +2933,7 @@ function features() {
   const flip = (key, label) => {
     const on = !app.layers.has(key);
     setLayer(key, on);
-    if (on) showMapOnPhone();
+    if (on) seeMap();
     flash(`${label}: ${on ? 'on' : 'off'}.`);
     if (on) tellReach(key);
   };
@@ -2990,13 +2997,17 @@ function openTab(name, showPanel = true) {
     $(tab.getAttribute('aria-controls')).hidden = !active;
   }
   store.tab.set('tab', name);
-  if (showPanel) setPanel(true);
+  if (inSheet()) { setLayerMenu(false); setMoreMenu(false); }
+  if (card.open && showPanel) map.closePopup(); // it is where the list belongs
+  if (showPanel) { setPanel(true); roomFor('panel'); }
   if (name === 'area') panel.render('offline');
   wake();
   if (teamTabOpen()) setUnread(0);
 }
 
 function setMoreMenu(open) {
+  if (open) placeMenus();
+  else if ($('more-menu').contains(document.activeElement)) $('more').focus({ preventScroll: true });
   $('more-menu').hidden = !open;
   $('more').setAttribute('aria-expanded', String(open));
   if (open) { setLayerMenu(false); $('directions').focus({ preventScroll: true }); }
@@ -3014,7 +3025,7 @@ function setLayerMenu(open) {
   // Closing it hides what has the focus, which then goes back to the button.
   if (!open && $('layer-menu').contains(document.activeElement)) $('layers').focus({ preventScroll: true });
   $('layer-menu').hidden = !open;
-  if (open) { updateSwitches(); offerBases(); }
+  if (open) { placeMenus(); updateSwitches(); offerBases(); }
   $('layers').setAttribute('aria-expanded', String(open));
   // On a phone it covers everything, so whoever uses a keyboard or a screen reader has to be taken along.
   if (open) $('layers-close').focus({ preventScroll: true });
@@ -3094,13 +3105,15 @@ function buildControls() {
   $('zoom-out').addEventListener('click', () => map.zoomOut());
   // A tap on the map beside an open menu closes the menu, and does nothing else.
   $('map').parentElement.addEventListener('click', (event) => {
-    if (!$('map').contains(event.target) || ($('layer-menu').hidden && $('more-menu').hidden)) return;
+    if (!$('map').contains(event.target) || inSheet() || ($('layer-menu').hidden && $('more-menu').hidden)) return;
     event.stopPropagation();
     setLayerMenu(false);
     setMoreMenu(false);
   }, true);
   $('compare-start').addEventListener('click', () => startCompare());
   $('layers-none').addEventListener('click', hideLayers);
+  $('settings').addEventListener('click', () => app.jump('area', 'settings'));
+  $('more-close').addEventListener('click', () => { setMoreMenu(false); $('more').focus(); });
   $('layers-close').addEventListener('click', () => { setLayerMenu(false); $('layers').focus(); });
   $('draw').addEventListener('click', () => {
     if (!app.route.drawing) openTab('plan', false);
@@ -3114,17 +3127,19 @@ function buildControls() {
     setDrawing(false);
     openTab('plan');
   });
-  createSheet({
+  sheet = createSheet({
     main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tab-row')], active: onPhone,
-    state: sheetState, set: setSheet, back: () => (wayBack.name ? goBack() : setSheet('half')), grow: () => map.invalidateSize({ pan: false }),
+    state: sheetState, manner: () => settings.get('sheet'), chosen: () => sheetShare, set: setSheet, back: () => setSheet('half', { keep: true }), grow: () => map.invalidateSize({ pan: false }),
+    over(px) { card.lift(px); lowMap(px); }, bars: barsHeight,
   });
   nameGrip();
   $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
   $('locate').addEventListener('click', () => app.locate());
   $('look-here').addEventListener('click', () => {
+    if ($('look-here').getAttribute('aria-disabled') === 'true') return flash(map.getZoom() < 8 ? 'Zoom in first.' : 'This is the area already. Move the map to another place first.');
     const { lat, lng } = map.getCenter().wrap();
-    setArea({ lat, lon: lng });
+    return setArea({ lat, lon: lng });
   });
   $('skip').addEventListener('click', (event) => {
     event.preventDefault();
@@ -3140,7 +3155,7 @@ function buildControls() {
   map.on('popupopen', ({ popup }) => { opened = popup; popup.getElement().classList.remove('leaving'); backChanged(); });
   // Its box stays for a moment while it fades.
   map.on('popupclose', ({ popup }) => { popup.getElement()?.classList.add('leaving'); backChanged(); });
-  map.getContainer().addEventListener('popupgrown', showWhole);
+  document.addEventListener('popupgrown', showWhole);
   document.addEventListener('click', ({ target }) => {
     const go = target.closest?.('[data-go]')?.dataset.go;
     if (!go || !opened) return;
@@ -3199,7 +3214,7 @@ function buildControls() {
   function browse() {
     const groups = Object.groupBy(features().filter((item) => item.group), (item) => item.group);
     const { Do, Tools, ...sections } = groups;
-    show(chips('Do', Do), chips('Tools', Tools), Object.entries(sections).map(([name, items]) => chips(name, items)), line('Layers and map modes', 'Layers', () => { show(); setLayerMenu(true); showMapOnPhone(); }));
+    show(chips('Do', Do), chips('Tools', Tools), Object.entries(sections).map(([name, items]) => chips(name, items)), line('Layers and map modes', 'Layers', () => { show(); setLayerMenu(true); seeMap(); }));
     results.scrollTop = 0;
     results.querySelector('button').focus();
   }
@@ -3281,49 +3296,94 @@ function buildControls() {
   });
 }
 
-/** From the bar: the worst alert of here, opened, and on a phone nothing else on the screen. */
+/** From the bar: the worst alert of here, opened, and in the panel. */
 function openAlertsNow() {
   const worst = app.watching.alerts.find((a) => a.here && a.level >= 1);
   if (worst) app.openAlerts.add(worst.id);
   app.jump('safety', 'hazards');
   panel.render('hazards');
-  if (onPhone.matches) setSheet('full');
   $('view-safety').scrollTop = 0;
 }
 
 /** The panel: 'half' beside the map, 'map' without it, and on a phone 'full' over the map. */
 const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'map' : document.body.classList.contains('panel-full') ? 'full' : 'half');
 const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
-/** While the panel is away the grip leads back to the list that brought up the map, or tells the weather. */
+/** While the panel is away its strip tells where this is and the weather. */
 function nameGrip(state = sheetState()) {
-  $('grip-text').replaceChildren(...(wayBack.name ? [el('b', { class: 'way-back' }, `Back to ${wayBack.name}`)]
-    : [el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather || ''}`]));
-  $('grip').setAttribute('aria-label', state !== 'map' ? GRIP[state] : wayBack.name ? $('grip-text').textContent : `${$('grip-text').textContent}. ${GRIP.map}`);
-}
-const wayBack = createWayBack($('panel'), {
-  map, state: sheetState,
-  sectionOf(element) {
-    const section = element.closest('.view section');
-    const tab = element.closest('.view').id.slice(5);
-    const [key, title] = LAYOUT[tab].find(([name]) => panel.bodies[name].section === section) || [];
-    return { section, name: key && title && title !== 'Now' ? title : tabs.find((one) => one.dataset.tab === tab).textContent };
-  },
-});
-/** To the list, and the map to where it was. */
-function goBack() {
-  map.closePopup();
-  setSheet(wayBack.state);
+  $('grip-text').replaceChildren(el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather || ''}`);
+  $('grip').setAttribute('aria-label', state !== 'map' ? GRIP[state] : `${$('grip-text').textContent}. ${GRIP.map}`);
 }
 const backChanged = createBackButton(() => {
   if (!$('layer-menu').hidden) return () => setLayerMenu(false);
   if (!$('more-menu').hidden) return () => setMoreMenu(false);
-  if (!onPhone.matches) return null;
-  if (wayBack.name) return goBack;
+  if (!anyPhone.matches) return null;
   if (document.querySelector('.leaflet-popup:not(.leaving)')) return () => map.closePopup();
   return sheetState() === 'full' ? () => setSheet('half') : null;
 }, matchMedia('(pointer: coarse)').matches ? globalThis.CloseWatcher : null);
-function setSheet(state, { still = false } = {}) {
-  lowered = null;
+let sheet = null; // only its stop() is needed here
+let sheetShare = store.get('sheet', HALF);
+if (!(sheetShare > 0 && sheetShare < 1)) sheetShare = HALF;
+const LEAST_MAP = 150; // px of the map in which something can be shown
+const CARD_ROOM = 130; // px below the tabs that a card needs to be read there
+const mapWrap = document.querySelector('.map-wrap');
+function shareSheet(share) {
+  sheetShare = share;
+  document.body.style.setProperty('--sheet', `${(share * 100).toFixed(2)}%`);
+}
+shareSheet(sheetShare);
+/** covered: px of it under the panel while that is pulled. */
+const lowMap = (covered = 0) => document.body.classList.toggle('map-low', onPhone.matches && mapWrap.clientHeight - covered < 230);
+new ResizeObserver(() => { if (!document.body.classList.contains('sheet-pulled')) lowMap(); }).observe(mapWrap);
+/** Is there a panel with enough room for what opens in it: a tapped pin, the layers, the tools. */
+const inSheet = () => (sideways.matches && sheetState() !== 'map') || onPhone.matches && (sheetState() === 'full' || (sheetState() === 'half' && sheetShare * mapWrap.parentElement.clientHeight >= TABS + CARD_ROOM + barsHeight()));
+// The rain timeline, legends, radio and what is being drawn, measured or followed: along the bottom of the panel, so that nothing lies on the map.
+// Only beside a panel that is put away on a wide screen they have no other place.
+const dock = $('dock');
+const settings = createSettings(() => {
+  map.closePopup();
+  applySettings();
+  panel.render('settings');
+});
+app.settings = settings;
+function applySettings() {
+  placeDock();
+  const touch = matchMedia('(pointer: coarse)').matches;
+  map.options.zoomSnap = touch && settings.get('zoom') === 'exact' ? 0 : 1;
+  const left = settings.get('hand') === 'left';
+  document.body.classList.toggle('left-hand', left);
+  // Beside the buttons on the map.
+  Object.assign(L.Popup.prototype.options, { autoPanPaddingTopLeft: [left ? 66 : 8, POPUP_TOP], autoPanPaddingBottomRight: [left ? 8 : 66, 8] });
+  document.body.classList.toggle('with-zoom', settings.get('zoomButtons') === 'on');
+}
+const barsHeight = () => (dock.parentElement === $('panel') ? dock.offsetHeight : 0);
+new ResizeObserver(() => document.body.style.setProperty('--bars', `${barsHeight()}px`)).observe(dock);
+function placeDock() {
+  const home = settings.get('bars') === 'map' || (!onPhone.matches && sheetState() === 'map') ? mapWrap : $('panel');
+  if (dock.parentElement !== home) home.append(dock, $('notice'));
+}
+const menuPlaces = ['layer-menu', 'more-menu'].map((id) => { const mark = document.createComment(id); $(id).before(mark); return [$(id), mark]; });
+/** The menus open in the panel, at the height it has. Without room there they are boxes over the map. */
+function placeMenus() {
+  for (const [menu, mark] of menuPlaces) {
+    if (inSheet() === (menu.parentElement === $('panel'))) continue;
+    if (inSheet()) $('panel').append(menu);
+    else mark.after(menu);
+  }
+}
+/** The height of the panel is the user's own. It changes by itself only when what was asked for could not be seen at all.
+ * Makes room in the panel, or on the map, when it was put too low or too high for what is opened now. */
+function roomFor(what) {
+  if (!onPhone.matches || sheetState() !== 'half') return;
+  const whole = mapWrap.parentElement.clientHeight;
+  const height = sheetShare * whole;
+  const inTabs = height - TABS - barsHeight(); // what is left for the list
+  const wanted = what === 'panel' ? height + (inTabs < 40 ? CARD_ROOM - inTabs : 0) : Math.min(height, whole - LEAST_MAP);
+  if (wanted !== height) setSheet('half', { share: wanted / whole, keep: true, still: true });
+}
+/** still: the map must not move. keep: the card on the map stays open above the panel. share: how much of the height it takes, when put there by hand. */
+function setSheet(state, { still = false, keep = false, share } = {}) {
+  sheet?.stop();
+  if (share) { shareSheet(share); store.set('sheet', share); }
   const before = sheetState();
   document.body.classList.toggle('panel-hidden', state === 'map');
   document.body.classList.toggle('panel-full', state === 'full');
@@ -3331,12 +3391,13 @@ function setSheet(state, { still = false } = {}) {
   $('panel-toggle').setAttribute('aria-expanded', String(state !== 'map'));
   $('panel-toggle').textContent = state === 'map' ? 'Show panel' : 'Hide panel';
   // Behind a full sheet nobody sees the map.
+  placeDock();
+  card.place();
+  placeMenus();
   if (state !== 'full') map.invalidateSize({ pan: !still });
   if (state === before) return;
   if (before === 'map') {
-    if (card.open) map.closePopup();
-    const last = wayBack.arrive();
-    if (last?.view) map.setView(...last.view, { animate: false });
+    if (card.open && !keep) map.closePopup();
     nameGrip(state);
     wake();
   }
@@ -3346,27 +3407,33 @@ function setSheet(state, { still = false } = {}) {
 const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
 /** The panel is a sheet over the map: upright phones. On its side it stands beside the map. As in style.css. */
 const onPhone = matchMedia('(max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px)');
-function showMapOnPhone(keepView = false) {
-  lowered = null;
-  if (!onPhone.matches || sheetState() === 'map') return;
-  wayBack.leave(keepView);
-  setPanel(false);
+const SIDEWAYS = '(min-width: 560px) and (max-width: 960px) and (max-height: 480px)';
+const sideways = matchMedia(SIDEWAYS);
+const anyPhone = matchMedia(`${onPhone.media}, ${SIDEWAYS}`);
+/** Something is shown on the map next: enough of it has to be in sight. The panel moves only if it covers too much. */
+function seeMap() {
+  if (!onPhone.matches) return;
+  if (sheetState() === 'full') setSheet('half', { keep: true });
+  roomFor('map');
 }
-onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
-let lowered = null; // how high the panel was before a card took its place
+/** For drawing, measuring, comparing and following. */
+function wholeMap() {
+  if (onPhone.matches && settings.get('modes') === 'map') setSheet('map');
+  else seeMap();
+}
+onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); placeDock(); placeMenus(); });
+sideways.addEventListener('change', placeMenus);
+applySettings();
+createGestures(map, () => settings.get('gestures') === 'on' && !app.route.drawing && !measure.active(), openSpot);
+/** Where the tabs end: what opens in the panel begins there. */
+const tabRow = document.querySelector('.tab-row');
+new ResizeObserver(() => document.body.style.setProperty('--tabs', `${tabRow.offsetTop + tabRow.offsetHeight}px`)).observe(tabRow);
 const card = createCard(map, {
-  active: onPhone,
-  shown() {
-    offerSpot();
-    const height = sheetState();
-    if (height === 'map') return;
-    setSheet('map', { still: true });
-    lowered = height;
-  },
-  gone() {
-    if (lowered) setSheet(lowered, { still: true });
-    offerSpot();
-  },
+  active: { get matches() { return anyPhone.matches && settings.get('pins') === 'panel'; }, addEventListener: (...rest) => anyPhone.addEventListener(...rest) }, panel: $('panel'),
+  // Once it is in the panel it stays there, however low that is pulled.
+  room: () => inSheet() || (sheetState() === 'half' && $('panel').classList.contains('has-card')),
+  shown() { setLayerMenu(false); setMoreMenu(false); backChanged(); },
+  gone() { backChanged(); },
 });
 
 // --- Start ----------------------------------------------------------------------------------------
