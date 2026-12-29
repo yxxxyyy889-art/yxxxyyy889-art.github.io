@@ -154,6 +154,17 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 
 .brief { margin-bottom: 10px; border-top: 1px solid var(--border-inner); }
 #sections-roads > section:first-of-type .brief { margin: -8px 0 0; border-top: 0; }
+.brief > .road-strip { margin: 8px 0; }
+.next-rides { display: flex; gap: 6px; padding: 0 0 8px; overflow-x: auto; overscroll-behavior-x: contain; border-bottom: 1px solid var(--border-inner); scrollbar-width: none; }
+.brief > .next-rides:first-child { padding-top: 8px; }
+.road-strip { scrollbar-width: none; }
+.camera-strip.road-strip .thumb { flex-basis: 124px; }
+.camera-strip.road-strip .thumb span:not(.dim) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.7em; white-space: normal; }
+.next-rides button { flex: 0 0 auto; display: grid; gap: 3px; max-width: 150px; padding: 6px 8px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text); font: inherit; font-size: 12px; text-align: left; }
+.next-rides button:hover { border-color: var(--link); }
+.next-rides button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next-rides .line { display: inline-block; min-width: 30px; margin-right: 3px; padding: 2px 5px; }
+.next-rides b { font-size: 14px; }
 .brief-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: baseline; width: 100%; padding: 8px 2px; background: none; border: 0; border-bottom: 1px solid var(--border-inner); color: var(--text); font: inherit; text-align: left; }
 .brief-row .link { padding: 4px 0; }
 /* The Area tab: the weather, whether it is good for the activity, then the other facts two by two. */
@@ -221,7 +232,7 @@ div.happening:hover { background: none; }
 section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 /* On a phone the weather speaks for itself. The heading is there for screen readers and the keyboard. */
 @media (pointer: coarse) {
-  section:has(.now) > :has(> .fold[aria-expanded="true"]):not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  section:is(:has(.now), :has(> div > .brief)):not(#sections-area *) > :has(> .fold[aria-expanded="true"]):not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .now span { color: var(--text-muted); }
 .soon { margin: 6px 0; }

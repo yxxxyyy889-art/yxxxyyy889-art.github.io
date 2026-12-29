@@ -14,6 +14,8 @@ import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { createHappeningsSection } from './happenings-panel.js';
 import { calm } from './folds.js';
+import { shortReading } from './camera.js';
+import { cameraImage } from './sources.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
@@ -23,7 +25,7 @@ import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
-import { departureTime, groupRides, lateness, leavesIn, nextRide, trackOf } from './transit.js';
+import { departureTime, groupRides, lateness, leavesIn, nextRide, nextRides, trackOf } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
 const FAIR_AIR = 40; // the European index; up to here the air is good or fair
@@ -75,6 +77,35 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   };
 
   /** What needs a look, a line each, and in one line everything that is as it should be. Each is the way to its section. */
+  /** The nearest cameras as a row of small pictures, the kept ones first. The row lives on between redraws, so the pictures do not flicker. */
+  let cameraRow = null;
+  function camerasNow() {
+    const { state, data } = app.sources.cameras;
+    const all = state === 'ready' ? near(data) : [];
+    if (!all.length) return null;
+    const kept = app.keptCameras.flatMap((id) => all.filter((camera) => camera.id === id));
+    const some = [...kept, ...all.filter((camera) => !kept.includes(camera))].slice(0, 10);
+    const stations = app.sources.stations.data || [];
+    const words = some.map((camera) => shortReading(camera, stations));
+    const key = [Math.floor(Date.now() / 600000), ...some.map((camera, i) => `${camera.id} ${kept.includes(camera)} ${words[i]}`)].join('|');
+    if (cameraRow?.dataset.key !== key) {
+      cameraRow?.querySelectorAll('img').forEach((img) => inView.unobserve(img));
+      cameraRow = el('div', { class: 'camera-strip road-strip', role: 'group', 'aria-label': 'Nearest road cameras', 'data-key': key }, some.map((camera, i) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera, undefined, 0, all) },
+        el('img', { 'data-src': cameraImage(camera.presets[0], true), alt: '' }), el('span', {}, `${kept.includes(camera) ? '★ ' : ''}${camera.name}`), el('span', { class: 'dim' }, words[i] || formatDistance(camera.distance)))));
+      cameraRow.querySelectorAll('img').forEach((img) => inView.observe(img));
+    }
+    return cameraRow;
+  }
+  /** A picture is read once it is swiped into view: those of the city of Oulu come in full size only. */
+  const inView = new IntersectionObserver((seen) => seen.forEach(({ isIntersecting, target }) => {
+    if (!isIntersecting) return;
+    target.src = target.dataset.src;
+    inView.unobserve(target);
+  }), { rootMargin: '0px 30px' });
+  const rideRow = (rides) => el('div', { class: 'next-rides', role: 'group', 'aria-label': 'Next departures' }, rides.map((d) => el('button', { type: 'button', 'data-ride': `${d.line}|${d.to}`, onclick: () => app.showHere('departure', d) },
+    el('span', {}, el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode), ' ', el('b', {}, leavesIn(d))),
+    el('span', { class: 'to' }, d.to || d.mode), el('span', { class: 'dim' }, `${d.stop}, ${formatDistance(d.distance)}`))));
+
   function roadsnow() {
     const { roadcond: roads, traffic: notices, signs: screens, flow: counters, departures: rides } = app.sources;
     const line = (label, section, source, read) => {
@@ -86,6 +117,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         el('span', {}, said.level >= 0 && dot(old ? 'var(--text-muted)' : Object.values(CONDITIONS)[said.level].color), said.text, old && el('span', { class: 'warn' }, ` (old: read ${formatTime(old)})`))) };
     };
     const local = hasSection('roadcond', app.center, app.radius);
+    const fresh = rides.state === 'ready' && !rides.oldFrom && !rides.failing;
+    const soon = fresh ? nextRides(groupRides(rides.data.list)) : [];
     const lines = [
       ...(local ? [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now()) || { text: 'No road forecast here' }),
         line('Closures', 'traffic', notices, (data) => {
@@ -96,16 +129,23 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         line('Speed', 'flow', counters, (data) => speedText(near(data)))] : []),
       hasOulu(app.center) && line('City lights', 'flow', app.sources.lights, (data) => lightsText(near(data || [])) || { text: 'No recent answer from the lights' }),
       hasOulu(app.center) && line('Paths', 'traffic', notices, (data) => (data.cityFailed ? { text: 'The city’s notices did not load' } : pathsText(sortNotices(near(data), Date.now()), formatDistance))),
-      line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
+      soon.length === 0 && line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = nextRide(groupRides(coming));
         return { text: next ? `${inTime(next)}: ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
       }),
       feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))].filter(Boolean);
     const quiet = lines.filter((one) => one.quiet);
     const together = quiet.length > 1;
-    bodies.roadsnow('', el('div', { class: 'brief' }, lines.filter((one) => !together || !one.quiet).map((one) => one.node()),
+    const cams = camerasNow();
+    const { body } = bodies.roadsnow;
+    const held = body.contains(document.activeElement) && document.activeElement;
+    const swiped = ['.road-strip', '.next-rides'].map((one) => [one, body.querySelector(one)?.scrollLeft || 0]);
+    const first = lines[0]?.label === 'Driving' && !(together && lines[0].quiet) ? lines.shift().node() : null;
+    bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 && rideRow(soon), lines.filter((one) => !together || !one.quiet).map((one) => one.node()),
       together && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'All fine'),
         el('span', {}, dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })])))));
+    for (const [one, left] of swiped) if (left && body.querySelector(one)) body.querySelector(one).scrollLeft = left;
+    if (held && !body.contains(document.activeElement)) (held.isConnected ? held : held.dataset.ride && body.querySelector(`[data-ride="${CSS.escape(held.dataset.ride)}"]`))?.focus?.({ preventScroll: true });
   }
 
   /** What the screens beside the main roads say. The same words on many signs are one row. */

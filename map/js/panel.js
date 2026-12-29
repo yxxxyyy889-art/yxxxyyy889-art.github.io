@@ -1181,7 +1181,7 @@ export function createPanel(app) {
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
-    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
+    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
     protected: ['drone'], places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];

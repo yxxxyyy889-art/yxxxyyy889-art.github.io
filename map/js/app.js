@@ -500,8 +500,7 @@ const cameraViewer = createCameraViewer({
   keep({ id }) {
     app.keptCameras = app.keptCameras.includes(id) ? app.keptCameras.filter((other) => other !== id) : [id, ...app.keptCameras];
     if (!store.set('keptCameras', app.keptCameras)) flash('This browser does not allow saving.');
-    panel.render('glance');
-    panel.render('cameras');
+    panel.render('glance', 'cameras', 'roadsnow');
   },
   showOnMap: (camera) => app.showHere('cameras', camera),
 });

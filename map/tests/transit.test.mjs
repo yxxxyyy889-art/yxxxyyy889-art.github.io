@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { departureTime, groupRides, lateness, leavesIn, nextRide, normalizeDepartures, normalizeRun, normalizeStops } from '../js/transit.js';
+import { departureTime, groupRides, lateness, leavesIn, nextRide, nextRides, normalizeDepartures, normalizeRun, normalizeStops } from '../js/transit.js';
 
 const place = { name: 'Haltia', stopId: 'fi-hsl_1', lat: 60.294, lon: 24.557, tz: 'Europe/Helsinki', scheduledDeparture: '2026-12-28T16:46:00Z', departure: '2026-12-28T16:49:00Z', pickupType: 'NORMAL' };
 const trip = { place, mode: 'BUS', routeShortName: '245', headsign: 'Espoon keskus', realTime: true, cancelled: false };
@@ -55,4 +55,12 @@ test('one row for each line and direction, from its nearest stop', () => {
   assert.equal(nextRide([], now), undefined);
   assert.equal(rides[2].cancelled, true, 'a line with only cancelled ones is still told');
   assert.deepEqual([0.5, 59.9, 60].map((minutes) => leavesIn(at('1', minutes), now)), ['now', '59 min', '20:00']);
+});
+
+test('the next departures are those one can still walk to, one for each line', () => {
+  const now = 1e12;
+  const at = (line, minutes, distance = 300) => ({ line, to: 'x', time: now + minutes * 60000, distance, later: [] });
+  const list = nextRides([{ ...at('1', 1), later: [at('1', 9)] }, at('2', 5), { ...at('3', 6), cancelled: true }, at('4', 2, 3000)], now);
+  assert.deepEqual(list.map((d) => [d.line, (d.time - now) / 60000]), [['2', 5], ['1', 9]]);
+  assert.equal(nextRides([at('1', 9), at('2', 10)], now, 1).length, 1);
 });

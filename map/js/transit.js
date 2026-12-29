@@ -87,6 +87,9 @@ export function nextRide(rides, now = Date.now()) {
   const all = rides.flatMap((d) => [d, ...d.later]).filter((d) => !d.cancelled).sort((a, b) => a.time - b.time);
   return all.find((d) => d.time - now >= (d.distance / WALK) * 60000) || all[0];
 }
+/** The next departure of each line that somebody can still walk to, the first one first. rides: from groupRides */
+export const nextRides = (rides, now = Date.now(), most = 8) => rides.map((d) => nextRide([d], now)).filter(Boolean)
+  .filter((d) => d.time - now >= (d.distance / WALK) * 60000).sort((a, b) => a.time - b.time).slice(0, most);
 /** "now", "3 min" or, from an hour on, the time by the clock. */
 export function leavesIn(d, now = Date.now()) {
   const minutes = Math.floor((d.time - now) / 60000);
