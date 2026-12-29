@@ -195,7 +195,7 @@ const ON_DEMAND = {
   // The days that were read before stay, so that the month keeps their numbers.
   events: { tab: 'news', fetch: async (signal) => {
     const before = app.sources.events.data?.items || [];
-    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day);
+    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day, app.calendar.until);
     const ids = new Set(found.items.map(({ id }) => id));
     return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))] };
   } },
@@ -226,7 +226,7 @@ const app = {
   zoneError: null,
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
-  calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
+  calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
   happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
@@ -1202,22 +1202,22 @@ function happeningsNear() {
 }
 /** The pins are what the list shows. */
 function drawHappenings() {
-  const { day, kind } = app.calendar;
+  const { day, until, kind } = app.calendar;
   const wanted = happeningsNear().filter((item) => item.lat !== undefined && (!kind || item.kind === kind));
-  events.set(day ? onDay(wanted, day) : wanted);
+  events.set(day ? onDay(wanted, day, until) : wanted);
 }
 /** The next one worth a trip, in the coming two weeks, for the overview. */
 function nextHappening() {
   const [first, ...others] = comingNear([...app.calendars.flatMap(({ items }) => items), ...app.sources.happenings.data.items], app.center, 50000).filter((item) => !isLong(item) && !item.cancelled && item.start < Date.now() + 14 * 86400000);
   return first && `${first.name}, ${whenText(first)}${others.length ? `, and ${others.length} more in two weeks` : ''}`;
 }
-/** change: {month, day, kind, reach}. Asks again only where the answer depends on it. */
+/** change: {month, day, until, kind, reach}. Asks again only where the answer depends on it. */
 function chooseCalendar(change) {
   const before = { ...app.calendar };
-  Object.assign(app.calendar, change);
+  Object.assign(app.calendar, 'day' in change && { until: null }, change);
   if (change.reach) store.set('reach', change.reach);
-  const { day, month, reach } = app.calendar;
-  if (day !== before.day && hasSource('events', app.center, app.radius)) load('events');
+  const { day, until, month, reach } = app.calendar;
+  if ((day !== before.day || until !== before.until) && hasSource('events', app.center, app.radius)) load('events');
   if (app.ticketKey && (month !== before.month || reach !== before.reach)) load('tickets');
   drawHappenings();
   panel.render('events');
@@ -1235,9 +1235,9 @@ function setTicketKey(key) {
 }
 function showHappening(item) {
   if (!app.happeningsNear().some(({ id }) => id === item.id)) return;
-  const { day, kind } = app.calendar;
+  const { day, until, kind } = app.calendar;
   // Found by a search, it may be hidden by what is chosen in the calendar.
-  if ((kind && kind !== item.kind) || (day && (item.first > day || item.last < day))) chooseCalendar({ day: null, kind: '' });
+  if ((kind && kind !== item.kind) || (day && (item.first > (until || day) || item.last < day))) chooseCalendar({ day: null, kind: '' });
   app.showMoving('events', item);
 }
 function keepHappening(item) {

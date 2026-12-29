@@ -525,7 +525,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const wait = pending('news');
     if (wait) return bodies.news('', wait);
     const { place, articles: found, finland, error, linksError, waiting } = app.sources.news.data;
-    const story = (a) => row(outside(a.url, a.title), [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.language && a.language !== 'English' && a.language, a.shares > 1 && `shared by ${a.shares}`].filter(Boolean).join(', '));
+    const story = (a) => row(el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.language && a.language !== 'English' && a.language, a.shares > 1 && `shared by ${a.shares}`].filter(Boolean).join(', '));
     const local = new Set(found.map((a) => a.url));
     const wider = byWeight((finland || []).filter((a) => !local.has(a.url)));
     const again = button('Try again', () => app.load('news'));

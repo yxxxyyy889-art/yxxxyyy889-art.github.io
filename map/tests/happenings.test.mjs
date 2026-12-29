@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { addDays, addMonths, cityCalendars, comingNear, countByDay, fromCity, geohash, isLong, monthWeeks, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from '../js/happenings.js';
-import { whenText } from '../js/happenings-panel.js';
+import { addDays, addMonths, cityCalendars, comingNear, countByDay, fromCity, geohash, isLong, monthWeeks, normalizeTickets, onDay, weekendFrom, readCalendarFile, readHappenings, ticketUrl } from '../js/happenings.js';
+import { whenParts, whenText } from '../js/happenings-panel.js';
 import { calendarFile } from '../js/trip-plan.js';
 
 const OULU = { lat: 65.012, lon: 25.468 };
@@ -76,4 +76,27 @@ test('Ticketmaster: the question and the answer', () => {
 test('city calendars near an area', () => {
   assert.deepEqual(cityCalendars(OULU).map(({ name }) => name), ['Oulu']);
   assert.deepEqual(cityCalendars({ lat: 60.17, lon: 24.94 }).map(({ name }) => name), ['Helsinki', 'Kerava']);
+});
+
+test('the coming weekend, or what is left of it', () => {
+  assert.deepEqual(weekendFrom('2026-12-29'), { day: '2027-01-02', until: '2027-01-03' });
+  assert.deepEqual(weekendFrom('2027-01-02'), { day: '2027-01-02', until: '2027-01-03' });
+  assert.deepEqual(weekendFrom('2027-01-03'), { day: '2027-01-03', until: '2027-01-03' });
+  const items = [['A', '2027-01-01', '2027-01-02'], ['B', '2027-01-03', '2027-01-03'], ['C', '2027-01-04', '2027-01-04']].map(([name, first, last]) => ({ name, first, last, start: 0 }));
+  assert.deepEqual(onDay(items, '2027-01-02', '2027-01-03').map(({ name }) => name), ['A', 'B']);
+  assert.deepEqual(onDay(items, '2027-01-02', null).map(({ name }) => name), ['A']);
+});
+
+test('in a list the day or the time stands in front', () => {
+  const at = (day, clock) => new Date(`${day}T${clock}`).getTime();
+  const time = at('2026-12-29', '18:30');
+  const timed = (first, from, to) => ({ first, last: first, start: at(first, from), end: to && at(first, to), allDay: false });
+  assert.deepEqual(whenParts(timed('2026-12-29', '19:30', '22:00'), time), { top: 'Today', big: '19:30', rest: 'Until 22:00' });
+  assert.deepEqual(whenParts(timed('2026-12-29', '18:00', '20:00'), time), { top: '', big: 'Now', rest: 'Until 20:00' });
+  assert.deepEqual(whenParts(timed('2026-12-31', '18:00', null), time), { top: 'Thu', big: '31 Dec', rest: '18:00' });
+  const days = (first, last) => ({ first, last, start: at(first, '00:00'), allDay: true });
+  assert.deepEqual(whenParts(days('2027-01-15', '2027-01-16'), time), { top: 'Fri', big: '15 Jan', rest: 'Until 16 Jan' });
+  assert.deepEqual(whenParts(days('2027-01-15', '2027-01-17'), time, '2027-01-16'), { top: 'Since', big: '15 Jan', rest: 'Until 17 Jan' });
+  assert.deepEqual(whenParts(days('2026-12-29', '2026-12-29'), time), { top: 'Today', big: '29 Dec', rest: '' });
+  assert.deepEqual(whenParts(days('2026-12-28', '2026-12-30'), time), { top: '', big: 'Now', rest: 'Until 30 Dec' });
 });
