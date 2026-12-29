@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flightFactors, hasAloft, isIcing, nextFlight, normalizeAloft, withAloft } from '../js/aloft.js';
+import { flightFactors, hasAloft, isIcing, nextFlight, normalizeAloft, whyNot, withAloft } from '../js/aloft.js';
 import { assessHour } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 
@@ -33,6 +33,13 @@ test('air higher up: the longest good time, else a marginal one, else none', () 
   assert.equal(nextFlight(day(20, null, 20), limits).level, 1);
   assert.equal(nextFlight(day(20, 30), limits), null);
   assert.deepEqual([[60.2, 24.5], [48.8, 2.3], [65, 40]].map(([lat, lon]) => hasAloft({ lat, lon })), [true, false, false]);
+});
+
+test('why an hour is less than good, in words', () => {
+  assert.equal(whyNot([]), '');
+  assert.equal(whyNot(['dark', 'visibility 2.6 km']), 'Dark, visibility 2.6 km');
+  assert.equal(whyNot(['no gusts data', 'dark', 'no visibility data']), 'Dark, not known: gusts, visibility');
+  assert.equal(whyNot(['no gusts data']), 'Not known: gusts');
 });
 
 test('each thing that decides about flying, and the worst of them is the level of the hour', () => {

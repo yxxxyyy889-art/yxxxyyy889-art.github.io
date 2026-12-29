@@ -1,6 +1,6 @@
 // "Weather for flying" on the Drone tab: can one fly now, when is better, and what the air is like higher up.
 import { ACTIVITIES } from './config.js';
-import { flightFactors, hasAloft, isIcing, nextFlight } from './aloft.js';
+import { flightFactors, hasAloft, isIcing, nextFlight, whyNot } from './aloft.js';
 import { LEVELS, assessHour, describeLimits } from './conditions.js';
 import { localText } from './sources.js';
 import { compassPoint, el, formatTemp, finePrint } from './util.js';
@@ -51,12 +51,13 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const swiped = strip()?.scrollLeft;
     bodies.flying(`${LEVELS[assessHour(hours[0], limits).level].toLowerCase()} now`,
       el('p', { class: `verdict fly-verdict fit-${level}` }, `${LEVELS[level]} for flying ${isNow ? 'now' : clock(hour.t)}`),
+      level > 0 && el('p', { class: 'fly-why' }, `${whyNot(reasons)}.`),
+      next ? better && next.from !== hour.t && el('p', { class: 'flight-next' }, `Longest ${next.level ? 'marginal' : 'good'} time within ${Math.round(hours.length / 24)} days: `, linkButton(`${clock(next.from)} to ${clock(next.to, next.from)}`, () => pick(next.from)))
+        : el('p', {}, `Poor all through the next ${hours.length} hours.`),
       flightRules(),
+      el('div', { class: 'strip fly-hours', role: 'group', 'aria-label': 'Hours to choose from, with the wind higher up' }, el('ol', {}, shown.map(cell))),
       el('ul', { class: 'factors' }, flightFactors(hour, limits).map((one) => el('li', { class: one.level ? `is-${one.level}` : null },
         el('span', { class: 'dim' }, one.name), el('b', {}, one.value), one.level !== null && el('i', { class: `fit-${one.level}`, role: 'img', 'aria-label': LEVELS[one.level] }, MARKS[one.level])))),
-      next ? better && next.from !== hour.t && el('p', { class: 'flight-next' }, `Longest ${next.level ? 'marginal' : 'good'} time in the next ${Math.round(hours.length / 24)} days: ${clock(next.from)} to ${clock(next.to, next.from)}. `, linkButton('Look at it', () => pick(next.from)))
-        : el('p', {}, `Poor all through the next ${hours.length} hours.`),
-      el('div', { class: 'strip fly-hours', role: 'group', 'aria-label': 'Hours to choose from, with the wind higher up' }, el('ol', {}, shown.map(cell))),
       el('details', { class: 'fold-out', open: byHeight, ontoggle: (event) => { byHeight = event.target.open; } }, el('summary', {}, 'Wind by height'), el('div', { class: 'hours' }, el('table', {}, el('caption', { class: 'unseen' }, 'Wind and temperature by height above the ground'),
         el('thead', {}, el('tr', {}, ['Height', 'Wind', 'From', 'Temp'].map((name) => el('th', { scope: 'col' }, name)))),
         el('tbody', {}, levels.toReversed().map((one) => row(`${one.height} m`, one.wind, one.from, one.temp, isIcing(one))),

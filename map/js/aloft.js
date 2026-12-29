@@ -70,6 +70,13 @@ export function flightFactors(hour, limits) {
   ].map(([name, value, only]) => ({ name, value: value || 'Not known', level: value ? assessHour(hour, only).level : null }));
 }
 
+/** Why an hour is less than good, in words, the worst first; what is not known at the end. '' when nothing is wrong. */
+export function whyNot(reasons) {
+  const unknown = reasons.map((one) => one.match(/^no (.+) data$/)?.[1]).filter(Boolean);
+  const text = [...reasons.filter((one) => !/^no .+ data$/.test(one)), unknown.length > 0 && `not known: ${unknown.join(', ')}`].filter(Boolean).join(', ');
+  return text.replace(/^./, (c) => c.toUpperCase());
+}
+
 /** The next run of hours that are good, or else marginal, for flying: {level, from, to} in ms, or null. */
 export function nextFlight(hours, limits) {
   const levels = hours.map((hour) => assessHour(hour, limits).level);
