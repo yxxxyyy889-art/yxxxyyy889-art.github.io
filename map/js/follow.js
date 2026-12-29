@@ -125,7 +125,7 @@ export function whatIsLeft(total, at, samples, speed, factor = 1) {
   return { metres, up, hours: travelHours(metres, up, speed) * factor };
 }
 
-function beep() {
+export function beep() {
   try {
     const audio = new AudioContext();
     const tone = audio.createOscillator();
@@ -138,6 +138,13 @@ function beep() {
     tone.stop(audio.currentTime + 0.45);
     tone.onended = () => audio.close();
   } catch { /* No sound here; the bar changes as well. */ }
+}
+
+export function speakAloud(text) {
+  if (!globalThis.speechSynthesis) return;
+  const words = new SpeechSynthesisUtterance(text);
+  words.lang = 'en';
+  speechSynthesis.speak(words);
 }
 
 /**
@@ -298,12 +305,7 @@ export function createFollower({ bar, layer, hooks }) {
     early.hidden = !home.hidden;
   }
 
-  function speak(text) {
-    if (!voice || !globalThis.speechSynthesis) return;
-    const words = new SpeechSynthesisUtterance(text);
-    words.lang = 'en';
-    speechSynthesis.speak(words);
-  }
+  const speak = (text) => { if (voice) speakAloud(text); };
   /** Shows the next turn, and says it once when it is close. */
   function drawTurn(turns, speed) {
     const next = !arrived && found && !found.off && turns.find((turn) => turn.at > found.at - 8);

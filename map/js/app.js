@@ -38,6 +38,7 @@ import { createPathfinder } from './paths.js';
 import { coordinates, createReport } from './report.js';
 import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
+import { createRide } from './ride.js';
 import { TRAVEL, fetchTrips, joinTrips, turnsOnRoute } from './directions.js';
 import { createInstruments } from './instruments.js';
 import { paintSavedTile } from './saved-map.js';
@@ -1238,6 +1239,7 @@ const follower = createFollower({
     },
     changed(on) {
       offerSpot();
+      if (on) ride.stop();
       document.body.classList.toggle('following', on);
       if (on) {
         measure.set(false);
@@ -1256,6 +1258,35 @@ const follower = createFollower({
 });
 map.on('dragstart', follower.letGo);
 app.follower = follower;
+
+const ride = createRide({
+  bar: $('ride-bar'),
+  layer: createFollowLayer(map),
+  hooks: {
+    changed(on, trip) {
+      document.body.classList.toggle('following', on);
+      offerSpot();
+      panel.render('directions');
+      if (!on) return;
+      follower.stop();
+      document.body.classList.add('following');
+      measure.set(false);
+      if (app.route.drawing) setDrawing(false);
+      // After a reload the trip itself is not planned again.
+      if (!app.trip.to) tripLayer.set(trip, trip.to, []);
+      showMapOnPhone();
+    },
+    async another() {
+      const { to } = ride.trip;
+      again = true;
+      try { await app.planTrip({ to, via: [], from: 'me', when: null, mode: 'transit' }); } finally { again = false; }
+      if (app.trip.list.length) app.goAlong(); else flash(app.trip.error || 'No other trip found.');
+    },
+  },
+});
+let again = false; // the ride itself asks for a new trip
+map.on('dragstart', ride.letGo);
+app.ride = ride;
 
 let turnCache = {};
 /** The turns of a planned trip come with it; those of a drawn route are where its paths meet. */
@@ -1578,7 +1609,13 @@ Object.assign(app, {
     }
     panel.render('directions');
   },
+  /** Goes with the shown trip by bus or train. */
+  goAlong() {
+    const { list, picked, to } = app.trip;
+    ride.start({ legs: list[picked].legs, mode: list[picked].mode, goal: to.name, to });
+  },
   async planTrip(changes) {
+    if (!again) ride.stop();
     tripRequest?.abort();
     if (app.ahead) { clearAhead(); panel.render('along'); }
     stopRequest?.abort();
@@ -1700,6 +1737,7 @@ Object.assign(app, {
   },
   fitTrip() { showMapOnPhone(); tripLayer.fit(); },
   clearTrip() {
+    ride.stop();
     tripRequest?.abort();
     stopRequest?.abort();
     driveRequest?.abort();
@@ -1958,7 +1996,7 @@ const measure = createMeasure({
 /** After moving the map well away from the area: a button for researching what is in view instead. */
 function offerSpot() {
   const middle = map.getCenter().wrap();
-  $('look-here').hidden = map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active;
+  $('look-here').hidden = map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
 }
 
 function setDrawing(on) {
@@ -2246,6 +2284,7 @@ function features() {
     { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else if (app.route.points.length > 1) app.jump('plan', 'along'); else { app.directionsTo(null); flash('First choose where you are going, or draw a route.'); } } },
     { label: app.car ? 'Back to the car' : 'Remember where the car is', where: 'Plan tab', words: 'missa auto on parkissa pysakointi parkkipaikka parked car find my car', run: () => { if (app.car) app.backToCar(); else { app.directionsTo(null); app.carIsHere(); } } },
     { label: 'Parking at the destination', where: 'Plan tab', words: 'pysakointi parkkipaikka parkki parkkihalli park the car', run: () => { if (!app.trip.to) { app.directionsTo(null); return flash('First choose where you are going.'); } app.jump('plan', 'directions'); if (app.trip.mode === 'car' && app.trip.state === 'ready') app.findParking(); else flash('Choose Drive first.'); } },
+    { label: 'Guide me on a bus or train trip', where: 'Plan tab', words: 'get off alert milloin jaan pois pysakki bussi juna opastus halytys follow transit trip', run: () => { app.directionsTo(null); if (app.trip.mode === 'transit' && app.trip.list?.length) app.goAlong(); else flash('Choose where to go and Bus or train, then press Guide me.'); } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
@@ -2579,6 +2618,7 @@ if (shared.route.length) {
   setStops(app.route.stops, app.route.name, true, null, app.route.guide);
 }
 follower.resume();
+ride.resume();
 recorder.resume();
 panel.render('tracks', 'loops');
 

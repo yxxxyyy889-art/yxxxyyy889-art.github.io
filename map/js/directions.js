@@ -3,7 +3,7 @@ import { bearing } from './measure.js';
 import { decodeRoute, routeLength } from './route.js';
 import { HIRE_FORMS, RENTAL_REACH, checkHires, fetchRentals, hireKind, realHires, rentalsFor } from './rentals.js';
 import { askTransit, departureTime, modeOf } from './transit.js';
-import { distance } from './util.js';
+import { distance, safeUrl } from './util.js';
 
 /** `hours`: longer trips than this are not looked for. `google`: the same way of travelling in Google Maps. */
 export const TRAVEL = {
@@ -62,11 +62,15 @@ function crossingsOf(steps, points) {
   const crossings = [];
   let index = 0;
   steps.forEach((step, i) => {
-    if (i) crossings.push({ index: Math.min(index, points.length - 1), name: step.streetName });
+    if (i) crossings.push({ index: Math.min(index, points.length - 1), name: /^\d{1,2}$/.test(step.streetName) ? '' : step.streetName }); // a platform is no street
     index += Math.max(0, step.polyline.length - 1);
   });
   return crossings;
 }
+
+const stopOf = (stop, i) => ({ id: stop.stopId || '', name: stop.name, lat: stop.lat, lon: stop.lon, time: Date.parse(i ? stop.arrival || stop.departure : stop.departure || stop.arrival), track: stop.track || '' });
+/** What the operator says about the line: diversions, extra services, strikes. */
+const noticesOf = (alerts = []) => [...new Map(alerts.filter((alert) => alert.headerText).map((alert) => [alert.headerText, { title: alert.headerText, more: alert.descriptionText || '', url: safeUrl(alert.url) }])).values()].slice(0, 3);
 
 export function normalizeTrips(data, mode) {
   return [...(data.direct || []), ...(data.itineraries || [])].map((trip) => {
@@ -78,6 +82,7 @@ export function normalizeTrips(data, mode) {
       return {
         ride, ...(hire && { hire }), mode: hire ? hire.name : ride ? modeOf(leg.mode)[0] : { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive' }[leg.mode], line: ride ? leg.routeShortName || leg.displayName || '' : '', to: leg.headsign || '',
         from: { name: leg.from.name, track: leg.from.track || '' }, until: { name: leg.to.name, track: leg.to.track || '' }, zone: leg.from.tz,
+        ...(ride && { id: leg.tripId || '', stops: [leg.from, ...(leg.intermediateStops || []), leg.to].map(stopOf), notices: noticesOf(leg.alerts) }),
         start, end, late: ride && leg.realTime ? Math.round((start - Date.parse(leg.scheduledStartTime)) / 60000) : null, cancelled: Boolean(leg.cancelled),
         metres: leg.distance ?? routeLength(points), points, turns: ride || !leg.steps ? [] : turnsAlong(points, crossingsOf(leg.steps, points), leg.mode === 'CAR' ? 60 : 25),
       };

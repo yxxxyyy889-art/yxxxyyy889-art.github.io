@@ -30,8 +30,9 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
     const track = part.from.track && `, track ${part.from.track}`;
     return el('li', {},
       el('b', {}, legName(part)), el('span', { class: 'dim' }, part.ride
-        ? `${legTimes(part)}${part.cancelled || part.late !== null ? ` (${lateness(part)})` : ''}: ${part.from.name}${track || ''} to ${part.until.name}`
-        : `${formatDistance(part.metres)}, ${formatHours((part.end - part.start) / 3600000)}`));
+        ? `${legTimes(part)}${part.cancelled || part.late !== null ? ` (${lateness(part)})` : ''}: ${part.from.name}${track || ''} to ${part.until.name}${part.stops?.length > 1 ? `, ${part.stops.length - 1} ${part.stops.length === 2 ? 'stop' : 'stops'}` : ''}`
+        : `${formatDistance(part.metres)}, ${formatHours((part.end - part.start) / 3600000)}`),
+      ...(part.notices || []).map((notice) => el('span', { class: 'dim' }, notice.url ? link(notice.url, notice.title) : notice.title)));
   }
   const turns = (part) => part.turns.length > 0 && el('details', { class: 'turns' }, el('summary', {}, `${part.turns.length} ${part.turns.length === 1 ? 'turn' : 'turns'}`),
     el('ol', {}, part.turns.map((turn) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.focus(turn) }, `${turnArrow(turn)} ${turnText(turn)}`), el('span', { class: 'dim' }, `at ${formatDistance(turn.at)}`)))));
@@ -142,6 +143,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
           el('div', { class: 'actions' },
             ['foot', 'bike'].includes(mode) && button('Follow', () => app.followTrip(), { class: 'btn main' }),
             ['foot', 'bike'].includes(mode) && button('Use as my route', () => app.useTrip()),
+            ['transit', 'hire'].includes(mode) && !app.ride?.active && button('Guide me', () => app.goAlong(), { class: 'btn main' }),
             button('Show on the map', () => app.fitTrip()),
             button('Point the way', () => app.look(to))),
           onThisDrive()),
