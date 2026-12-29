@@ -10,7 +10,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
-import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds } from './facts.js';
+import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds, apartPlaces } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText, wetWord } from './brief.js';
@@ -443,7 +443,7 @@ export function createPanel(app) {
     const nearest = () => {
       if (found.state === 'error') return line('Nearest places', 'did not load', 'places');
       if (found.state !== 'ready') return swipe('Nearest', [el('span', { class: 'dim' }, 'loading…')]);
-      const chosen = near(app.allPlaces()).filter(app.isWanted);
+      const chosen = near(app.allPlaces()).filter(app.isChosen);
       if (!chosen.length) return app.filters.size ? line('Nearest places', 'None passes the filters', 'places') : null;
       const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).slice(0, NEAREST_KINDS).map(({ place }) => place);
       return swipe('Nearest', [...first.map((p) => chip(`${placeKind(p)} ${formatDistance(p.distance)}`, () => app.showPlace(p), { title: p.name || null })),
@@ -847,18 +847,18 @@ export function createPanel(app) {
       el('span', { class: 'ride-in' }, el('b', {}, formatDistance(p.distance))));
   }
 
-  /** The kinds that suit the activity, the everyday ones and those that are on, to swipe through. The rest is one press away. */
+  /** The kinds that suit the activity, the everyday ones and the chosen ones, to swipe through. A press shows only that kind. The rest is one press away. */
   function kindChips() {
-    const { waiting } = app.sources.places.data;
+    const { waiting, osmError } = app.sources.places.data;
     const { services } = app.sources;
     const totals = Object.groupBy(near(app.allPlaces()), (p) => p.category);
     const allKinds = Object.keys(PLACE_CATEGORIES);
     const more = opened.has('kinds');
     const suits = ACTIVITIES[app.activity].places;
-    const offered = more ? allKinds : [...new Set([...EVERYDAY, ...suits, ...app.categories])].filter((key) => allKinds.includes(key));
+    const offered = more ? allKinds : [...new Set([...EVERYDAY, ...suits, ...app.categories, app.kind])].filter((key) => allKinds.includes(key));
     // Services are only counted once they have been asked for.
     const isCounted = (key) => !isService(key) || (key === 'charging' && app.officialCharging() ? app.sources.charging : services).state === 'ready';
-    const none = waiting ? [] : offered.filter((key) => isCounted(key) && !totals[key]?.length && !app.categories.has(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    const none = waiting || osmError || app.kind ? [] : offered.filter((key) => isCounted(key) && !totals[key]?.length).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
     // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
     const chip = (id, label, change, props) => el('button', { type: 'button', class: 'chip', 'data-chip': id, ...props, onclick: () => {
       change();
@@ -867,7 +867,9 @@ export function createPanel(app) {
     // A filter is chosen further down, but holds here too: so it is seen here and can be taken off.
     const filters = [...app.filters].map((key) => chip(`on-${key}`, `${FILTERS[key].label} ✕`, () => app.toggleFilter(key), { 'aria-pressed': 'true', title: 'Take this filter off' }));
     const group = (keys, label, ...rest) => el('div', { class: more ? 'chips' : 'chips kind-chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label), keys === offered || keys[0] === offered[0] ? filters : null,
-      keys.filter((key) => !isCounted(key) || totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [(!more && SHORT_KINDS[key]) || PLACE_CATEGORIES[key].label, isCounted(key) && el('span', { class: 'dim' }, ` ${howMany(key, totals[key]?.length || 0)}`)].filter(Boolean), () => { justAsked = app.categories.has(key) ? null : key; app.toggleCategory(key); }, { 'aria-pressed': String(app.categories.has(key)) })), rest);
+      keys.filter((key) => !isCounted(key) || totals[key]?.length || key === app.kind).map((key) => chip(key,
+        [(!more && SHORT_KINDS[key]) || PLACE_CATEGORIES[key].label, isCounted(key) && el('span', { class: 'dim' }, ` ${howMany(key, totals[key]?.length || 0)}`), key === app.kind && ' ✕'].filter(Boolean),
+        () => { opened.delete('kinds'); app.lookFor(key); }, { 'aria-pressed': String(key === app.kind), title: key === app.kind ? 'Back to all kinds' : null })), ...rest);
     const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', () => { opened[more ? 'delete' : 'add']('kinds'); nearby(); }, { 'aria-expanded': String(more) });
     return { none, chips: more ? [group(offered.filter((key) => !isService(key)), 'Outdoors'), group(offered.filter(isService), 'Everyday', turner)] : [group(offered, null, turner)] };
   }
@@ -875,44 +877,61 @@ export function createPanel(app) {
   const mapButton = (n) => button(app.layers.has('places') ? 'Hide from the map' : `Show ${n > 1 ? `all ${n}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) });
   /** Of shops and other services only the nearest are read. */
   const howMany = (key, n) => `${n}${isService(key) && n >= SERVICE_CAP ? '+' : ''}`;
-  let justAsked = null; // the kind that was turned on last, whose nearest one comes first
-  /** One line for each chosen kind: the nearest one, and the way to all of that kind. */
+  const readAgain = (what, error, source) => el('p', { class: 'error' }, `${what} did not load (${error}). `, button('Try again', () => app.load(source)));
+  /** One line for each chosen kind: the nearest one, and the way to all of that kind. Or the places of the one kind somebody looks for. */
   function nearby() {
     const wait = pending('places');
     if (wait) return bodies.nearby('', wait);
     const { waiting, osmError } = app.sources.places.data;
+    const { services } = app.sources;
+    const { kind } = app;
     const local = Date.now() + app.localOffset();
-    const found = nearestOfKinds(near(app.allPlaces()).filter(app.isWanted), local);
-    const has = new Set(found.map(({ place }) => place.category));
-    const far = (app.sources.services.data?.beyond || []).filter((p) => app.categories.has(p.category) && !has.has(p.category) && !(p.category === 'charging' && app.officialCharging()));
-    const rowOf = (p, show, more, all) => el('div', { class: 'near-row' }, placeRow(p, show, local, more), all);
-    // Only said of what was asked for and answered.
-    const missing = waiting || osmError || app.filters.size ? [] : [...app.categories].filter((key) => !has.has(key) && !isService(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    const wanted = near(app.allPlaces()).filter(app.isWanted);
+    const has = new Set(wanted.map((place) => place.category));
+    const far = (services.data?.beyond || []).filter((p) => app.kinds().has(p.category) && !has.has(p.category) && !(p.category === 'charging' && app.officialCharging()));
+    const farRow = (p) => placeRow(p, app.showBeyond, local, 'none nearer');
     const { chips, none } = kindChips();
     const swiped = bodies.nearby.body.querySelector('.kind-chips')?.scrollLeft || 0;
-    const asked = [...app.categories].filter((key) => isService(key) && !has.has(key));
     const focused = bodies.nearby.body.contains(document.activeElement) && document.activeElement.dataset.chip;
-    bodies.nearby('', chips, asked.length > 0 && app.sources.services.state === 'loading' && hint('Looking for shops and services…'), [...found.map(({ place, count, nearer }) => ({ of: place.category, node: rowOf(place, app.showPlace, nearer > 0 && `${nearer} nearer ${nearer === 1 ? 'one' : 'ones'} closed or private`, count > 1 && el('button', {
-      type: 'button', class: 'near-all', 'aria-label': `List all ${count}: ${PLACE_CATEGORIES[place.category].label.toLowerCase()}`, onclick: () => { listed = place.category;
-        places();
-        // Straight to the list, past the switches.
-        folds.open('places');
-        showFold('places');
-        const list = bodies.places.body.querySelector('[data-chip="listed"]');
-        list?.scrollIntoView({ block: 'start' });
-        list?.focus({ preventScroll: true });
-      },
-    }, `All ${howMany(place.category, count)}`)) })),
-    ...far.map((p) => ({ of: p.category, node: rowOf(p, app.showBeyond, 'none nearer') }))].sort((a, b) => (b.of === justAsked) - (a.of === justAsked)).map(({ node }) => node),
-    !found.length && !far.length && app.sources.services.state !== 'loading' && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose what to look for.'),
-    missing.length + none.length > 0 && hint(`None mapped here: ${[...missing, ...none].join(', ')}.`),
-      found.length > 0 && el('div', { class: 'actions' }, mapButton(near(app.allPlaces()).filter(app.isWanted).length)));
+    const isAsking = [...app.kinds()].some((key) => isService(key) && !has.has(key)) && services.state === 'loading';
+    const onTheMap = wanted.length > 0 && el('div', { class: 'actions' }, mapButton(wanted.length), kind && button('Open now and other filters', () => app.jump('places', 'places')));
+    if (kind) {
+      const what = PLACE_CATEGORIES[kind].label;
+      const failed = isService(kind) ? services.state === 'error' && [what, services.error, 'services'] : osmError && ['OpenStreetMap', osmError, 'places'];
+      bodies.nearby('', chips, shortList('nearby', apartPlaces(wanted), ({ place, beside }) => el('li', {}, placeRow(place, app.showPlace, local, beside > 0 && `${beside} more beside it`)), { limit: 6 }),
+        failed && readAgain(...failed),
+        !wanted.length && (isAsking || (waiting && !isService(kind)) ? hint(`Looking for ${what.toLowerCase()}…`)
+          : far.length ? far.map(farRow) : !failed && hint(app.filters.size ? 'None passes the filters.' : `${what}: none mapped within ${formatDistance(app.radius)}.`)),
+        onTheMap);
+    } else {
+      bodies.nearby('', chips, isAsking && hint('Looking for shops and services…'),
+        nearestOfKinds(wanted, local).map(({ place, count, nearer }) => el('div', { class: 'near-row' },
+          placeRow(place, app.showPlace, local, nearer > 0 && `${nearer} nearer ${nearer === 1 ? 'one' : 'ones'} closed or private`),
+          count > 1 && el('button', { type: 'button', class: 'near-all', 'aria-label': `All ${count}: ${PLACE_CATEGORIES[place.category].label.toLowerCase()}`, onclick: () => {
+            app.lookFor(place.category);
+            document.getElementById('view-places').scrollTop = 0;
+            bodies.nearby.body.querySelector(`[data-chip="${place.category}"]`)?.focus({ preventScroll: true });
+          } }, `All ${howMany(place.category, count)}`))),
+        far.map((p) => el('div', { class: 'near-row' }, farRow(p))),
+        !wanted.length && !far.length && services.state !== 'loading' && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose what to look for.'),
+        none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
+        onTheMap);
+    }
     const strip = bodies.nearby.body.querySelector('.kind-chips');
-    if (strip) strip.scrollLeft = swiped;
+    if (strip) {
+      strip.scrollLeft = swiped;
+      // One that was chosen elsewhere can be out of sight.
+      const chosen = kind && strip.querySelector(`[data-chip="${kind}"]`);
+      if (chosen) {
+        const [box, room] = [chosen.getBoundingClientRect(), strip.getBoundingClientRect()];
+        if (box.left < room.left || box.right > room.right) strip.scrollLeft += box.left - room.left - 40;
+      }
+    }
     if (focused) bodies.nearby.body.querySelector(`[data-chip="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   let listed = null; // the one kind that the list shows, or all chosen ones
+  let choosing = false; // are the kinds for the list shown
   function places() {
     nearby();
     const wait = pending('places');
@@ -920,7 +939,7 @@ export function createPanel(app) {
     const { truncated, waiting, osmError, lipasError, saved: savedAt } = app.sources.places.data;
     const { services } = app.sources;
     const inside = near(app.allPlaces());
-    const ofKinds = inside.filter((p) => app.categories.has(p.category));
+    const ofKinds = inside.filter((p) => app.kinds().has(p.category));
     const chosen = ofKinds.filter(app.isWanted);
     const totals = Object.groupBy(inside, (p) => p.category);
     const counts = Object.groupBy(chosen, (p) => p.category);
@@ -948,9 +967,12 @@ export function createPanel(app) {
       change();
       bodies.places.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
     } }, label);
-    const beyond = (services.data?.beyond || []).filter((p) => app.categories.has(p.category) && isMapped(p.category));
-    const nothingFar = services.data?.beyond && !services.data.saved ? [...app.categories].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
+    const beyond = (services.data?.beyond || []).filter((p) => app.kinds().has(p.category) && isMapped(p.category));
+    const nothingFar = services.data?.beyond && !services.data.saved ? [...app.kinds()].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
+      app.kind ? el('p', { class: 'dim' }, `Only ${PLACE_CATEGORIES[app.kind].label.toLowerCase()} now. `, linkButton('Show all chosen kinds', () => app.lookFor(null)))
+        : el('details', { class: 'fold-out', open: choosing, ontoggle: (event) => { choosing = event.target.open; } }, el('summary', {}, `Kinds in this list: ${app.categories.size}`),
+          el('div', { class: 'chips', role: 'group', 'aria-label': 'Kinds in this list' }, Object.entries(PLACE_CATEGORIES).map(([key, { label }]) => chip(`choose-${key}`, label, () => app.toggleCategory(key), { 'aria-pressed': String(app.categories.has(key)) })))),
       chosen.length > 0 && el('div', { class: 'actions' }, mapButton(chosen.length)),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
         Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
@@ -961,16 +983,16 @@ export function createPanel(app) {
         day !== null && `Hidden: known to be closed ${comingWeekday(day, local).ahead > 1 ? 'on ' : ''}${comingWeekday(day, local).name}, or out of season. Those that do not tell their hours stay.`,
         silent.length > 0 && `Also hidden: ${silent.map(([what, n]) => `${n} that say nothing about ${what}`).join(' and ')}.`].filter(Boolean).join(' ')),
       (waiting || services.state === 'loading') && hint('Some places are still loading…'),
-      services.state === 'error' && [...app.categories].some(isService) && el('p', {}, `Shops and other services did not load (${services.error}). `, button('Try again', () => app.load('services'))),
+      services.state === 'error' && [...app.kinds()].some(isService) && el('p', {}, `Shops and other services did not load (${services.error}). `, button('Try again', () => app.load('services'))),
       services.data?.saved && hint(`Shops and other services did not load now, so they are from ${formatTime(services.data.saved)}.`),
-      ...Object.entries(services.data ? reachOf(services.data.places, app.center) : {}).filter(([key]) => app.categories.has(key) && isMapped(key)).map(([key, metres]) => hint(`${PLACE_CATEGORIES[key].label}: only the nearest ${SERVICE_CAP}, up to ${formatDistance(metres)} away.`)),
+      ...Object.entries(services.data ? reachOf(services.data.places, app.center) : {}).filter(([key]) => app.kinds().has(key) && isMapped(key)).map(([key, metres]) => hint(`${PLACE_CATEGORIES[key].label}: only the nearest ${SERVICE_CAP}, up to ${formatDistance(metres)} away.`)),
       osmError && el('p', {}, `OpenStreetMap did not answer (${osmError}), so only Finland’s register of outdoor facilities is shown. `, button('Try again', () => app.load('places'))),
       lipasError && hint(`Finland’s register of outdoor facilities did not answer (${lipasError}), so some places may be missing.`),
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       inList.length
         ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => el('li', {}, placeRow(p, app.showPlace, local)), { limit: listed ? 8 : 5 })]
-        : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.categories].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
+        : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.kinds()].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
       beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => el('li', {}, placeRow(p, app.showBeyond, local))))],
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
   }
@@ -1148,7 +1170,7 @@ export function createPanel(app) {
     const all = app.allPlaces();
     const kinds = [...app.categories, ...app.filters].join();
     if (onRoute.points !== points || onRoute.all !== all || onRoute.kinds !== kinds) {
-      const items = (all || []).filter(app.isWanted).map((p) => ({ ...p, name: placeName(p) }));
+      const items = (all || []).filter(app.isChosen).map((p) => ({ ...p, name: placeName(p) }));
       onRoute = { points, all, kinds, found: points.length > 1 ? alongRoute(points, items, ROUTE_REACH) : [] };
     }
     return onRoute.found;
@@ -1287,7 +1309,6 @@ export function createPanel(app) {
     gather,
     unfold: (key) => { folds.open(key); nones.bring(key); const tab = tabOf(key); if (tab) showNones(tab); showFold(key); if (key === 'loops') { loops(); renderers.route(); } app.woken(); },
     isOpen: (key) => !folds.isFolded(key),
-    listKind(key) { listed = key; },
     /** For the printed report. */
     tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),

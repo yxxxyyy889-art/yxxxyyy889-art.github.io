@@ -1,10 +1,9 @@
 // Direct answers in the search box: "weather tomorrow", "bussi 21", "apteekki auki", "sähkön hinta".
 import { PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
 import { hasSource } from './coverage.js';
-import { stateNow } from './facts.js';
-import { direction, distance, formatDistance, within } from './util.js';
+import { apartPlaces, stateNow } from './facts.js';
+import { direction, formatDistance, within } from './util.js';
 
-const TOGETHER = 60; // m
 import { SERVICES } from './services.js';
 
 const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
@@ -142,7 +141,8 @@ export function createAnswers(app, facts) {
     const name = kind || PLACE_CATEGORIES[category].label;
     if (!list.length) return [{ title: name, text: all.length ? 'None known to be open now' : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
     // Several toilets of one building are one answer.
-    const apart = list.filter(({ place }, i) => place.name || !list.slice(0, i).some((other) => !other.place.name && other.place.kind === place.kind && distance(other.place, place) < TOGETHER));
+    const first = new Set(apartPlaces(list.map(({ place }) => place)).map(({ place }) => place));
+    const apart = list.filter(({ place }) => first.has(place));
     const shown = apart.slice(0, SHOWN);
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);

@@ -35,7 +35,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { SERVICES, fetchServices, isService } from './services.js';
+import { fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
 import { fetchNowcast } from './nowcast.js';
@@ -189,8 +189,8 @@ const ON_DEMAND = {
   security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: (signal, show) => fetchSecurity(signal, show) },
   protected: { tab: 'drone', fetch: (signal) => fetchReserves(app.center, app.radius, signal) },
   military: { tab: 'safety', wanted: () => tabOpen('drone'), fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
-  charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
-  services: { wanted: () => (tabOpen('area') && panel.isOpen('daily')) || [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
+  charging: { wanted: () => inFinland(app.center) && (app.kinds().has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
+  services: { wanted: () => (tabOpen('area') && panel.isOpen('daily')) || [...app.kinds()].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
   residents: { tab: 'area', fetch: (signal) => fetchPeople(app.center, app.radius, signal) },
   accidents: { tab: 'roads', fetch: (signal) => fetchAccidents(app.center, app.radius, signal) },
   heritage: { tab: 'places', fetch: (signal) => fetchHeritage(app.center, app.radius, signal) },
@@ -224,6 +224,7 @@ function storedRoute() {
   return { points, name, guide, stops: toStops(points, stops) };
 }
 let placeList = { all: [] };
+let placesWereOn = false; // were the places on the map before somebody looked for one kind
 const app = {
   ...readState(),
   sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL, ...ON_DEMAND }).map((key) => [key, { state: 'idle', data: null, error: null }])),
@@ -461,8 +462,7 @@ const app = {
   /** In Finland the operators' own list stands in for OpenStreetMap's charging stations, unless it fails. */
   officialCharging: () => inFinland(app.center) && app.sources.charging.state !== 'error',
   toggleCharging() {
-    toggleCategory('charging');
-    if (app.categories.has('charging')) setLayer('places', true);
+    app.lookFor('charging');
     panel.render('charging');
   },
   woken: () => wake(),
@@ -473,8 +473,20 @@ const app = {
     placesChanged();
     panel.render('charging');
   },
+  kind: null, // the one kind of place that somebody looks for now, instead of all chosen ones
+  kinds: () => (app.kind ? new Set([app.kind]) : app.categories),
+  /** Only this kind, in the list and on the map. The same once more, or null, brings back what was there before. */
+  lookFor(key) {
+    if (!app.kind) placesWereOn = app.layers.has('places');
+    app.kind = key === app.kind ? null : key;
+    if (app.layers.has('places') !== (app.kind ? true : placesWereOn)) setLayer('places', Boolean(app.kind) || placesWereOn);
+    saveState();
+    placesChanged();
+  },
   /** Is a place of the chosen kinds, and not taken away by a filter? */
-  isWanted: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
+  isChosen: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
+  /** The same for the kinds that show now. */
+  isWanted: (place) => app.kinds().has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
   toggleFilter(key) {
     if (!key) app.filters.clear();
     else switchFilter(app.filters, key);
@@ -482,15 +494,15 @@ const app = {
   },
   /** One kind of everyday service, on the map and in the list. */
   showServices(key) {
-    if (!app.categories.has(key)) toggleCategory(key);
-    setLayer('places', true);
-    panel.listKind(key);
-    app.jump('places', 'places');
+    if (app.kind !== key) app.lookFor(key);
+    app.openTab('places');
+    $('view-places').scrollTop = 0;
   },
   showPlace(place) {
     if (!app.layers.has('places')) return app.showBeyond(place); // only this one, not all of them
     // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
-    if (!app.categories.has(place.category)) toggleCategory(place.category);
+    if (app.kind && app.kind !== place.category) app.lookFor(null);
+    if (!app.kinds().has(place.category)) toggleCategory(place.category);
     if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
     setLayer('places', true);
     seeMap();
@@ -498,7 +510,13 @@ const app = {
   },
 };
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
-app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
+const sharedKinds = shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key));
+if (sharedKinds?.length === 1) {
+  [app.kind] = sharedKinds;
+  placesWereOn = app.layers.has('places');
+  app.layers.add('places');
+}
+app.categories = new Set(app.kind || !sharedKinds ? ACTIVITIES[app.activity].places : sharedKinds);
 const pages = createPages({
   home: () => (inSheet() ? $('panel') : null),
   changed() {
@@ -561,7 +579,9 @@ app.teamwork.invited(invitedTo);
 
 function saveState() {
   const state = {
-    c: `${app.center.lat.toFixed(4)},${app.center.lon.toFixed(4)}`, r: app.radius / 1000, a: app.activity, b: app.base, m: app.metric, l: [...app.layers].join(','),
+    c: `${app.center.lat.toFixed(4)},${app.center.lon.toFixed(4)}`, r: app.radius / 1000, a: app.activity, b: app.base, m: app.metric,
+    // Places that show only because somebody looks for one kind are not all wanted next time.
+    l: [...app.layers].filter((key) => key !== 'places' || !app.kind || placesWereOn).join(','),
   };
   store.set('state', state);
   history.replaceState(null, '', `#${Object.entries(state).map(([k, v]) => `${k}=${v}`).join('&')}`);
@@ -2956,7 +2976,7 @@ function shareLink({ route = true, notes = false, brief = false, plan = null } =
   }
   const extras = writeShare({
     view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
-    day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters],
+    day: panel.day, name: app.placeName, categories: app.kind ? [app.kind] : usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters],
     camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, compare: compare.link, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
   });
   // A saved area is only in this browser.
@@ -3086,6 +3106,7 @@ function setActivity(key) {
   app.activity = key;
   app.isNew = false;
   $('activity').value = key;
+  if (app.kind) app.lookFor(null);
   app.categories = new Set(ACTIVITIES[key].places);
   before.forEach((overlay) => setLayer(overlay, false));
   drawTrails();
@@ -3113,7 +3134,7 @@ function features() {
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
-    ...SERVICES.map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: 'Services', run: () => app.showServices(key) })),
+    ...Object.keys(PLACE_CATEGORIES).map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: isService(key) ? 'Services' : undefined, run: () => app.showServices(key) })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },

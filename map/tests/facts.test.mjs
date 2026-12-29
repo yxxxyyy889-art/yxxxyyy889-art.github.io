@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chosenDay, comingWeekday, isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons, stateOn, stateThen, switchFilter, kindFromTags } from '../js/facts.js';
+import { chosenDay, comingWeekday, isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons, stateOn, stateThen, switchFilter, kindFromTags, apartPlaces } from '../js/facts.js';
 import { placeName } from '../js/config.js';
 import { isTrial, roadName } from '../js/util.js';
 
@@ -134,4 +134,10 @@ test('a place that closes soon says so', () => {
   assert.deepEqual(openState('07:00-18:00', at('17:20')), { open: true, soon: true, text: 'Closes in 40 min, 18:00' });
   assert.equal(openState('07:00-18:00', at('17:10')).soon, undefined);
   assert.equal(stateThen({ hours: '07:00-18:00', lat: 48.8, lon: 2.3 }, at('17:20')).text, 'Closes 40 min after you get there, 18:00');
+});
+
+test('toilets of one building count as one, named places never do', () => {
+  const at = (lat, more = {}) => ({ lat, lon: 25.47, category: 'toilet', kind: 'Toilet', ...more });
+  const places = [at(65.012), at(65.0121), at(65.0122), at(65.02), at(65.012, { name: 'WC Tori' }), at(65.012, { category: 'water', kind: 'Drinking water' })];
+  assert.deepEqual(apartPlaces(places).map(({ place, beside }) => [places.indexOf(place), beside]), [[0, 2], [3, 0], [4, 0], [5, 0]]);
 });

@@ -28,6 +28,7 @@ export function describe(counts) {
 }
 
 const shared = new WeakMap(); // map -> its one cluster group
+const asked = new WeakMap(); // map -> the pin that is to open
 function clusterOf(map) {
   if (!shared.has(map)) {
     shared.set(map, L.markerClusterGroup({
@@ -63,14 +64,31 @@ export function createCrowd(kind) {
     addLayer(marker) { this.addLayers([marker]); return this; },
     removeLayer(marker) { this.removeLayers([marker]); return this; },
     clearLayers() { this.removeLayers(this.getLayers()); return this; },
-    /** Zooms until the pin stands by itself, and opens it. */
+    /**
+     * Goes to the pin, only as close as it takes for it to stand by itself, and opens it. The library's own zoomToShowLayer()
+     * goes to the counter instead, and waits for ever when the pin is then out of sight.
+     */
     open(marker, done) {
-      if (!this._map) return;
-      const all = clusterOf(this._map);
-      const act = () => all.zoomToShowLayer(marker, () => { done?.(); marker.openPopup(); });
-      // While counters are still splitting after a change of zoom, they forget what they are asked to show.
-      if (all._inZoomAnimation) all.once('animationend', act);
-      else act();
+      const map = this._map;
+      if (!map) return;
+      const all = clusterOf(map);
+      asked.set(map, marker); // the last one asked for wins
+      const show = () => { done?.(); marker.openPopup(); };
+      const arrive = () => {
+        if (asked.get(map) !== marker || !this.hasLayer(marker)) return;
+        // Counters are still splitting after the change of zoom.
+        if (all._inZoomAnimation) { all.once('animationend', arrive); return; }
+        if (map.hasLayer(marker)) { show(); return; }
+        // Pins on the very same spot never part: the counter spreads them out.
+        const holder = all.getVisibleParent(marker);
+        if (!holder || holder === marker) return;
+        all.once('spiderfied', show);
+        holder.spiderfy();
+      };
+      if (map.hasLayer(marker) && !all._inZoomAnimation && map.getBounds().contains(marker.getLatLng())) { show(); return; }
+      const alone = Math.min((marker.__parent?._zoom ?? -1) + 1, map.getMaxZoom());
+      map.once('moveend', arrive);
+      map.setView(marker.getLatLng(), Math.max(map.getZoom(), alone));
     },
   });
   return new Crowd();

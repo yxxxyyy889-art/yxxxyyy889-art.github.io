@@ -395,12 +395,12 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   function charging() {
     const source = app.sources.charging;
-    if (!inFinland(app.center)) return bodies.charging('', hint('What is free now is known in Finland only. ', button('Show charging stations on the map', () => app.toggleCharging(), { 'aria-pressed': String(app.categories.has('charging')) })));
+    if (!inFinland(app.center)) return bodies.charging('', hint('What is free now is known in Finland only. ', button('Show charging stations on the map', () => app.toggleCharging(), { 'aria-pressed': String(app.kind === 'charging') })));
     const wait = pending('charging');
     // Folded and never read: nothing to say about it yet.
     if (wait) return bodies.charging('', source.state === 'loading' ? hint('Reading all charging stations of Finland, about 2 MB the first time in a day…') : wait);
     const { sites, noStatus, read } = source.data;
-    const on = app.categories.has('charging');
+    const on = app.kind === 'charging' && app.layers.has('places');
     const found = sites.map((site) => toPlace(site, app.chargingPower)).filter(Boolean).map((place) => ({ ...place, distance: distance(app.center, place) }))
       .filter((place) => !app.onlyFree || place.live.open).sort((a, b) => a.distance - b.distance);
     const inside = found.filter((place) => place.distance <= app.radius);

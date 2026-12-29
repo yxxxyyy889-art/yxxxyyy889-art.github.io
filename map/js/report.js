@@ -69,7 +69,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
     },
     places() {
       const { osmError, lipasError, saved, waiting, truncated, airfields } = app.sources.places.data || {};
-      const found = within(app.allPlaces(), app.center, app.radius).filter(app.isWanted);
+      const found = within(app.allPlaces(), app.center, app.radius).filter(app.isChosen);
       const kinds = Object.entries(PLACE_CATEGORIES).filter(([key]) => app.categories.has(key)).map(([key, { label }]) => ({ label, items: found.filter((place) => place.category === key) })).filter(({ items }) => items.length);
       const fields = app.activity === 'drone' ? airfields || [] : [];
       return part('Nearest places', missing('places', 'Places'),

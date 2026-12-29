@@ -1,5 +1,5 @@
 // What OpenStreetMap's tags say about a place, in words, and whether it is open now.
-import { inFinland } from './util.js';
+import { distance, inFinland } from './util.js';
 
 const text = (value, longest = 80) => String(value ?? '').trim().slice(0, longest);
 const YES = ['yes', 'designated', 'permissive'];
@@ -275,4 +275,16 @@ export function nearestOfKinds(places, local) {
     const at = some.findIndex((place) => FILTERS.usable.test(place, local));
     return { place: some[Math.max(at, 0)], count: some.length, nearer: Math.max(at, 0) };
   }).sort((a, b) => a.place.distance - b.place.distance);
+}
+
+const TOGETHER = 60; // metres
+/** Several toilets without a name in one building count as one: [{place, beside}], where beside is how many more there are. places: nearest first. */
+export function apartPlaces(places) {
+  const found = [];
+  for (const place of places) {
+    const same = !place.name && found.find((one) => !one.place.name && one.place.kind === place.kind && one.place.category === place.category && distance(one.place, place) < TOGETHER);
+    if (same) same.beside += 1;
+    else found.push({ place, beside: 0 });
+  }
+  return found;
 }
