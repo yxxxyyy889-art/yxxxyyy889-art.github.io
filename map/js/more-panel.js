@@ -658,7 +658,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       app.scene.error && el('p', { class: 'error', role: 'alert' }, `Could not show it: ${app.scene.error}.`),
       scenes.length > 1 && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => (app.comparing ? app.stopCompare() : app.startCompare(true)) }, app.comparing ? 'Stop comparing' : 'Compare two dates')),
       el('p', { class: 'links' }, outside(browser, 'Zoom in on the Copernicus Browser')),
-      hint('Choose one to see it on the map (a few MB).'),
+      hint('Choose one to put it on the map (a few MB).'),
       finePrint('Satellite pictures show 10 m per pixel at best, and clouds may still cover your area. Copernicus Sentinel-2, brightened.'),
       el('h3', {}, 'Street photos'), street.length > 0 && el('div', { class: 'actions' }, onMap('street')),
       pending('street') || (street.length ? shortList('images', street, (s) => el('button', { type: 'button', class: 'thumb', title: s.credit, onclick: () => app.showMoving('street', s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }), el('span', {}, s.date), el('span', { class: 'dim' }, s.credit)), { limit: 2, kind: 'thumbs', id: 'street' }) : hint('No open street photos here.')),

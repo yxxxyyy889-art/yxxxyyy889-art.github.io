@@ -235,7 +235,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     const { to, via, adding, onFoot, mode, from, state, list = [], picked, error, saved, known } = app.trip;
     const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Where to?', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '', oninput: () => offered.replaceChildren(...[offers(input.value)].filter(Boolean)) });
     const offered = el('div', { class: 'offers' });
-    const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
+    const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); else input.focus(); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
       [['me', 'From me'], ['center', 'From centre']].map(([value, label]) => el('option', { value, selected: value === from }, label)));
     const at = el('input', { type: 'datetime-local', 'aria-label': 'Time', id: 'trip-time', value: time, hidden: when === 'now', onchange: () => { time = at.value; ask(); } });

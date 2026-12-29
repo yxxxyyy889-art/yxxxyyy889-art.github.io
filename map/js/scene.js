@@ -3,6 +3,7 @@
 import { boxAround, loadScript } from './util.js';
 
 const MAX_SIZE = 1400;
+const ROUGH = 260; // for a first look within a second or two
 const GRID = 20;
 const RAD = Math.PI / 180;
 
@@ -43,11 +44,23 @@ export function stretch(pixels) {
   });
 }
 
-/** -> {url, bounds} for a picture of the circle's box, or an error when there is nothing to see. */
-export async function drawScene({ visual, epsg }, center, radius, signal) {
+const opened = new Map(); // address -> the picture with its table of contents read
+async function openPicture(visual) {
   if (!globalThis.GeoTIFF) await loadScript('../vendor/geotiff/geotiff.js');
+  if (!opened.has(visual)) {
+    const tiff = globalThis.GeoTIFF.fromUrl(visual);
+    opened.set(visual, tiff);
+    tiff.catch(() => opened.delete(visual));
+  }
+  return opened.get(visual);
+}
+
+/** -> {url, bounds} for a picture of the circle's box, or an error when there is nothing to see. rough: a small one, for while the real one loads. */
+export async function drawScene({ visual, epsg }, center, radius, signal, rough = false) {
+  const tiff = await openPicture(visual);
+  if (signal?.aborted) throw signal.reason;
   const { west, south, east, north } = boxAround(center, radius);
-  const size = Math.min(MAX_SIZE, Math.round(2 * radius / 10));
+  const size = Math.min(rough ? ROUGH : MAX_SIZE, Math.round(2 * radius / 10));
   const [top, bottom] = [mercatorY(north), mercatorY(south)];
   // Where a coarse grid of the output lies in the picture; in between, straight lines are close enough.
   const cells = Math.ceil(size / GRID) + 1;
@@ -56,7 +69,6 @@ export async function drawScene({ visual, epsg }, center, radius, signal) {
     return toUtm({ lat: Math.atan(Math.sinh(top + (bottom - top) * y)) / RAD, lon: west + (east - west) * x }, epsg);
   });
 
-  const tiff = await globalThis.GeoTIFF.fromUrl(visual, {}, signal);
   const [left, down, right, up] = (await tiff.getImage()).getBoundingBox();
   const range = (key, low, high) => [Math.max(low, Math.min(...spots.map((s) => s[key]))), Math.min(high, Math.max(...spots.map((s) => s[key])))];
   const [x0, x1] = range('x', left, right);

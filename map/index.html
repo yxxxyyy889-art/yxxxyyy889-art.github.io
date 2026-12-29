@@ -186,6 +186,8 @@
         <button type="button" id="compare-start">Compare two maps</button>
         <button type="button" id="tools">Compass, light and other tools</button>
         <button type="button" id="settings">Settings</button>
+        <button type="button" id="full-screen" aria-pressed="false">Full screen</button>
+        <p id="full-hint" class="hint" role="status" hidden></p>
         <p class="hint hold-hint">Hold the map, or right-click it, to see what is at that spot.</p>
         <div class="zoom-row"><button type="button" id="zoom-out" aria-label="Zoom out">−</button><button type="button" id="zoom-in" aria-label="Zoom in">+</button></div>
       </div>
@@ -218,6 +220,7 @@
           <span id="radar-label"></span>
           <span id="radar-legend" class="legend"></span>
         </div>
+        <div id="scene-bar" class="map-bar" hidden></div>
         <div id="player" class="map-bar" hidden></div>
         <div id="compare-bar" class="map-bar" hidden></div>
         <div id="measure-bar" class="map-bar" hidden></div>

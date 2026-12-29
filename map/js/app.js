@@ -91,7 +91,7 @@ import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, f
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
+import { boxAround, calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -496,6 +496,15 @@ const app = {
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
 const cameraViewer = createCameraViewer({
+  home: () => (onPhone.matches && inSheet() ? $('panel') : null),
+  opened() {
+    if (!cameraViewer.inPage) return;
+    map.closePopup();
+    setLayerMenu(false);
+    setMoreMenu(false);
+    backChanged();
+  },
+  closed: () => backChanged(),
   share: () => openShare(),
   measured: (camera) => measuredAt(camera, app.sources.stations.data || []),
   short: (camera) => shortReading(camera, app.sources.stations.data || []),
@@ -660,7 +669,6 @@ const compare = createCompare({
       if (Object.hasOwn(BASEMAPS, key)) {
         clearScene();
         chooseBasemap(key);
-        panel.render('images', 'newsnow');
       } else toggleScene(app.sources.scenes.data.find((scene) => scene.id === key));
     },
     async picture(key) {
@@ -672,7 +680,7 @@ const compare = createCompare({
       return scenePicture(scene);
     },
     basemap: (key, pane) => createBasemap(key || app.base, app.mmlKey, pane),
-    changed: () => { wake(); panel.render('images', 'newsnow'); },
+    changed: () => { wake(); setScene(app.scene); },
   },
 });
 let basemap = null;
@@ -2728,27 +2736,64 @@ async function scenePicture(scene, signal) {
 function clearScene() {
   sceneRequest?.abort();
   sceneLayer.set(null);
-  app.scene = { id: null, loading: null, error: null };
+  setScene({});
 }
-async function toggleScene(scene) {
-  const wasShown = app.scene.id === scene.id;
-  clearScene();
-  if (!wasShown) {
-    const { signal } = sceneRequest = new AbortController();
-    app.scene.loading = scene.id;
-    panel.render('images', 'newsnow');
-    try {
-      const picture = await scenePicture(scene, signal);
-      if (signal.aborted) return;
-      sceneLayer.set(scene.id, picture);
-      app.scene = { id: scene.id, loading: null, error: null };
-    } catch (error) {
-      if (signal.aborted) return;
-      console.error('Showing the satellite picture failed', error);
-      app.scene = { id: null, loading: null, error: error.message };
-    }
-  }
+let sceneAsked = null; // the picture asked for last
+/** Says how it stands with the satellite picture: in the lists, and in a line along the bottom where nobody can miss it. */
+function setScene({ id = null, loading = null, error = null }) {
+  app.scene = { id, loading, error };
   panel.render('images', 'newsnow');
+  const bar = $('scene-bar');
+  bar.hidden = !(id || loading || error) || Boolean(app.comparing);
+  if (bar.hidden) return;
+  const name = `Satellite picture, ${sceneDate(sceneAsked)}`;
+  const button = (text, onclick) => el('button', { type: 'button', class: 'btn', onclick }, text);
+  const text = el('span', { class: 'scene-text', role: 'status' }, el('b', {}, name), el('span', { class: 'dim' }, error ? `Could not show it: ${error}.` : loading ? (id ? 'Getting sharper…' : 'Loading onto the map…') : `On the map, ${sceneAsked.cloud} % cloud`));
+  const actions = [error && button('Try again', () => showScene(sceneAsked)),
+    !loading && !error && (app.sources.scenes.data || []).length > 1 && button('Compare dates', () => startCompare(true)),
+    button(loading ? 'Cancel' : error ? 'Close' : 'Remove', clearScene)];
+  const focused = bar.contains(document.activeElement);
+  bar.replaceChildren(...[text, ...actions].filter(Boolean));
+  bar.classList.toggle('busy', Boolean(loading));
+  if (focused) bar.querySelector('button:last-child').focus({ preventScroll: true });
+}
+function toggleScene(scene) {
+  if (app.scene.id === scene.id || app.scene.loading === scene.id) clearScene();
+  else return showScene(scene);
+}
+/** A rough picture first, which takes a second or two, and then the sharp one in its place. */
+async function showScene(scene) {
+  clearScene();
+  const { signal } = sceneRequest = new AbortController();
+  const { center, radius } = app;
+  sceneAsked = scene;
+  setScene({ loading: scene.id });
+  seeMap();
+  const box = boxAround(center, radius);
+  const bounds = [[box.south, box.west], [box.north, box.east]];
+  if (!map.getBounds().intersects(bounds)) map.fitBounds(bounds);
+  let rough = null;
+  const forget = () => { if (rough) URL.revokeObjectURL(rough.url); rough = null; };
+  try {
+    if (!scenePictures.has(scene.id)) {
+      rough = await drawScene(scene, center, radius, signal, true);
+      if (signal.aborted) return forget();
+      sceneLayer.set(scene.id, rough);
+      setScene({ id: scene.id, loading: scene.id });
+    }
+    const picture = await scenePicture(scene, signal);
+    if (signal.aborted) return forget();
+    sceneLayer.set(scene.id, picture);
+    forget();
+    setScene({ id: scene.id });
+  } catch (error) {
+    forget();
+    if (signal.aborted) return;
+    console.error('Showing the satellite picture failed', error);
+    sceneLayer.set(null);
+    // Every failed request inside the library is told as one of these.
+    setScene({ error: /fetch|Request failed|Aggregate/i.test(`${error.name} ${error.message}`) ? 'could not reach the server' : error.message });
+  }
   compare.refresh();
 }
 
@@ -2959,6 +3004,7 @@ function features() {
     { label: 'Guide me on a bus or train trip', where: 'Plan tab', words: 'get off alert milloin jaan pois pysakki bussi juna opastus halytys follow transit trip', run: () => { app.directionsTo(null); if (app.trip.mode === 'transit' && app.trip.list?.length) app.goAlong(); else flash('Choose where to go and Bus or train, then press Guide me.'); } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
+    { label: 'Full screen', where: 'Tools', words: 'fullscreen koko näyttö kokoruutu maximize', run: () => { if (!fullScreen.toggle()) setMoreMenu(true); } },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
     { label: 'Compass', where: 'Tools', words: 'kompassi suunta ilmansuunta pohjoinen north heading bearing', run: () => app.openTools('compass') },
     { label: 'GPS position and height', where: 'Tools', words: 'gps sijainti koordinaatit coordinates altitude elevation korkeus nopeus speed accuracy tarkkuus', run: () => app.openTools('position') },
@@ -2998,6 +3044,7 @@ function openTab(name, showPanel = true) {
   }
   store.tab.set('tab', name);
   if (inSheet()) { setLayerMenu(false); setMoreMenu(false); }
+  if (cameraViewer.inPage && showPanel) cameraViewer.close();
   if (card.open && showPanel) map.closePopup(); // it is where the list belongs
   if (showPanel) { setPanel(true); roomFor('panel'); }
   if (name === 'area') panel.render('offline');
@@ -3100,7 +3147,7 @@ function buildControls() {
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
   $('more').addEventListener('click', () => setMoreMenu($('more-menu').hidden));
-  $('more-menu').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.zoom-row')) setMoreMenu(false); }, true);
+  $('more-menu').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.zoom-row, #full-screen')) setMoreMenu(false); }, true);
   $('zoom-in').addEventListener('click', () => map.zoomIn());
   $('zoom-out').addEventListener('click', () => map.zoomOut());
   // A tap on the map beside an open menu closes the menu, and does nothing else.
@@ -3150,6 +3197,7 @@ function buildControls() {
   $('sos').addEventListener('click', app.openEmergency);
   $('directions').addEventListener('click', () => app.directionsTo(null));
   $('model').addEventListener('click', () => app.openModel());
+  fullScreen.offer();
   $('tools').addEventListener('click', () => app.openTools());
   // The buttons in the popup of whatever is open on the map.
   map.on('popupopen', ({ popup }) => { opened = popup; popup.getElement().classList.remove('leaving'); backChanged(); });
@@ -3283,6 +3331,7 @@ function buildControls() {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       report.close();
+      if (cameraViewer.inPage && $('layer-menu').hidden && $('more-menu').hidden) cameraViewer.close();
       results.replaceChildren();
       setLayerMenu(false);
       if (!$('more-menu').hidden) { setMoreMenu(false); $('more').focus(); }
@@ -3317,6 +3366,7 @@ const backChanged = createBackButton(() => {
   if (!$('layer-menu').hidden) return () => setLayerMenu(false);
   if (!$('more-menu').hidden) return () => setMoreMenu(false);
   if (!anyPhone.matches) return null;
+  if (cameraViewer.inPage) return () => cameraViewer.close();
   if (document.querySelector('.leaflet-popup:not(.leaving)')) return () => map.closePopup();
   return sheetState() === 'full' ? () => setSheet('half') : null;
 }, matchMedia('(pointer: coarse)').matches ? globalThis.CloseWatcher : null);
@@ -3405,6 +3455,30 @@ function setSheet(state, { still = false, keep = false, share } = {}) {
   if (teamTabOpen()) setUnread(0);
 }
 const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
+/** Without the browser's own bars. iPhones allow it only for videos, and there the page has to be on the home screen instead. */
+const fullScreen = {
+  on: () => Boolean(document.fullscreenElement || document.webkitFullscreenElement),
+  /** False when the browser has no such thing; the menu then says what to do. */
+  toggle() {
+    const page = document.documentElement;
+    const enter = page.requestFullscreen || page.webkitRequestFullscreen;
+    if (!enter) { $('full-hint').hidden = false; return false; }
+    if (this.on()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else Promise.resolve(enter.call(page, { navigationUI: 'hide' })).catch(() => flash('The browser did not allow full screen.'));
+    return true;
+  },
+  offer() {
+    const button = $('full-screen');
+    // Opened from the home screen of an iPhone it fills the screen already.
+    button.hidden = !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen && Boolean(navigator.standalone);
+    $('full-hint').textContent = 'This browser cannot do it for a page. Choose Share and “Add to Home Screen”, then open the map from there: it fills the screen.';
+    button.addEventListener('click', () => { if (this.toggle()) setMoreMenu(false); });
+    for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, () => {
+      button.setAttribute('aria-pressed', String(this.on()));
+      button.textContent = this.on() ? 'Leave full screen' : 'Full screen';
+    });
+  },
+};
 /** The panel is a sheet over the map: upright phones. On its side it stands beside the map. As in style.css. */
 const onPhone = matchMedia('(max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px)');
 const SIDEWAYS = '(min-width: 560px) and (max-width: 960px) and (max-height: 480px)';
@@ -3421,7 +3495,7 @@ function wholeMap() {
   if (onPhone.matches && settings.get('modes') === 'map') setSheet('map');
   else seeMap();
 }
-onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); placeDock(); placeMenus(); });
+onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); placeDock(); placeMenus(); cameraViewer.settle(); });
 sideways.addEventListener('change', placeMenus);
 applySettings();
 createGestures(map, () => settings.get('gestures') === 'on' && !app.route.drawing && !measure.active(), openSpot);
@@ -3432,7 +3506,7 @@ const card = createCard(map, {
   active: { get matches() { return anyPhone.matches && settings.get('pins') === 'panel'; }, addEventListener: (...rest) => anyPhone.addEventListener(...rest) }, panel: $('panel'),
   // Once it is in the panel it stays there, however low that is pulled.
   room: () => inSheet() || (sheetState() === 'half' && $('panel').classList.contains('has-card')),
-  shown() { setLayerMenu(false); setMoreMenu(false); backChanged(); },
+  shown() { setLayerMenu(false); setMoreMenu(false); if (cameraViewer.inPage) cameraViewer.close(); backChanged(); },
   gone() { backChanged(); },
 });
 
