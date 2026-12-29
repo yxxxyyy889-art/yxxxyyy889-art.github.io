@@ -71,6 +71,7 @@ export const EVERYWHERE = [
   ['Oulu region', 'free parking spaces, street cameras, maintained walkways and cycleways'],
   ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
+  ['Germany and Austria', 'official weather warnings for the centre of the area'],
   ['Northern Europe', 'lightning'],
   ['Worldwide', 'forecast, air quality, places, directions, news, radio, satellite pictures, earthquakes, and departures and shared bikes where they are open data'],
 ];

@@ -15,6 +15,7 @@ export function alertCard(alert, { known, open, show, jump }) {
   const kind = KINDS[alert.kind] || KINDS.other;
   const names = regionNames(alert, known);
   const fact = (name, value) => value && el('p', {}, el('span', { class: 'dim' }, `${name}: `), value);
+  const abroad = alert.where === 'abroad' || Boolean(alert.country);
   const more = () => [
     // What to do comes first: somebody in a hurry may read no further.
     adviceOn(alert) && el('p', { class: 'advice' }, adviceOn(alert)),
@@ -25,13 +26,13 @@ export function alertCard(alert, { known, open, show, jump }) {
       kind.section && !(kind.section[1] === 'hazards') && el('button', { type: 'button', class: 'btn', onclick: () => jump(...kind.section) }, 'More data')),
     alert.also?.length > 0 && el('ul', { class: 'rows' }, alert.also.toSorted((a, b) => a.from - b.from).map((other) => el('li', {}, `Also ${when(other)}`, other.text && el('span', { class: 'dim' }, other.text)))),
     fact('Level', `${LEVELS[alert.level].name}: ${LEVELS[alert.level].about}`),
-    alert.grade > 0 && fact('Official grade', gradeText(alert.grade)),
+    alert.grade > 0 && fact('Official grade', alert.gradeWords || gradeText(alert.grade)),
     Number.isFinite(alert.chance) && fact('Chance', `${alert.chance} %`),
     names.length > 0 && fact('Areas', names.join(', ')),
     alert.sent && fact('Sent', formatTime(alert.sent)),
     fact('From', alert.url ? outside(alert.url, alert.source) : alert.source),
-    CUTS_POWER.includes(alert.kind) && alert.where !== 'abroad' && fact('Power cuts', outside(POWER_CUTS, 'map of all of Finland')),
-    el('p', { class: 'dim' }, 'News about it: ', newsLinks({ name: alert.where === 'abroad' ? alert.title : `${kind.fi || alert.title} ${names[0] || ''}`.trim(), country: alert.where === 'abroad' ? '' : 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)])),
+    CUTS_POWER.includes(alert.kind) && !abroad && fact('Power cuts', outside(POWER_CUTS, 'map of all of Finland')),
+    el('p', { class: 'dim' }, 'News about it: ', newsLinks({ name: abroad ? `${alert.title} ${alert.country || ''}`.trim() : `${kind.fi || alert.title} ${names[0] || ''}`.trim(), country: abroad ? '' : 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)])),
   ];
   const body = el('div', { class: 'alert-more' });
   const details = el('details', { class: `alert alert-${alert.level}`, 'data-id': alert.id },

@@ -23,7 +23,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
 
   /** Everything that matters now, the most serious first, however it was found out. */
   function hazards() {
-    const { ready, alerts, known, head, checked, unread } = app.watching;
+    const { ready, alerts, known, head, checked, unread, covered } = app.watching;
     const source = app.sources.warnings;
     const choose = el('select', { onchange: (e) => { store.set('alertSort', e.target.value); hazards(); } }, Object.entries(SORTS).map(([key, { label }]) => el('option', { value: key, selected: key === sortKey() }, label)));
     const [minor, main] = [alerts.filter((a) => a.level === 0), alerts.filter((a) => a.level > 0)];
@@ -46,14 +46,15 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       ready && known && days(),
       minor.length > 0 && [el('h3', {}, `Good to know (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
       checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
-      !isCovered(app.center) && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden and Norway only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
+      app.watching.spot?.country && el('p', { class: 'hint' }, `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
+      !covered && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead());
     if (focused) [...bodies.hazards.body.querySelectorAll('.alert')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
   }
   /** The next days at a glance, here and in the saved areas. */
   function days() {
     const { all, places } = app.watching;
-    const rows = [isCovered(app.center) && ['Here', null], ...places.filter(isCovered).slice(0, 6).map((area) => [area.route ? linkButton(area.name.replace(/^y/, 'Y'), () => (area.name === 'your trip' ? app.fitTrip() : app.fitRoute())) : linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
+    const rows = [app.watching.covered && ['Here', null], ...places.filter(isCovered).slice(0, 6).map((area) => [area.route ? linkButton(area.name.replace(/^y/, 'Y'), () => (area.name === 'your trip' ? app.fitTrip() : app.fitRoute())) : linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
       .map(([label, name]) => [label, dayLevels(all, name)]);
     if (!rows.length || (rows.length === 1 && !rows[0][1].some((d) => d.level))) return null;
     return el('table', { class: 'alert-days' },

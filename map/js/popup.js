@@ -33,7 +33,7 @@ export function createPopup(hooks) {
           button('Emergency: 112', () => { accept(); hooks.emergency(); }, { class: 'btn call' }),
           button('Details', () => { const alert = shown; accept(); hooks.details(alert); }),
           button('I have seen this', accept)),
-        el('p', { class: 'hint' }, 'Check the 112 Suomi app, Yle or local radio as well. Do not call 112 only to ask for information.'),
+        el('p', { class: 'hint' }, `Check ${next.country ? 'the warning app of the country' : 'the 112 Suomi app, Yle'} or local radio as well. Do not call 112 only to ask for information.`),
       ].filter(Boolean));
       if (navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.([400, 150, 400, 150, 400]);
       if (!dialog.open) dialog.showModal();

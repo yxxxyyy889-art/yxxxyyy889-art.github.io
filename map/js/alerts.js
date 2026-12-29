@@ -242,7 +242,7 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now(), onW
   };
   return alerts.flatMap((given) => {
     if (isOver(given, now)) return [];
-    const alert = onWater && given.grade ? { ...given, level: levelOf(given.kind, given.grade, true) } : given;
+    const alert = onWater && given.grade && !given.gradeWords ? { ...given, level: levelOf(given.kind, given.grade, true) } : given;
     // What concerns a saved area is shown however far it is.
     if (alert.onTrip) return [{ ...alert, here: false, distance: distance(center, alert.point), where: 'finland' }];
     const reaches = (far, limit) => far <= limit || alert.places;
@@ -402,17 +402,18 @@ export function headline(all, now = Date.now()) {
   const saved = sortAlerts(all.alerts.filter((a) => !a.here && a.places && a.level > 0))[0];
   return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.onTrip ? saved.title.toLowerCase() : saved.places[0], title: saved.title } : null };
 }
-function hereAndNow({ alerts, warnings, state, center }, now) {
+/** `spot`: {country, asked, loading, error} of js/spot-warnings.js, for the countries that answer for one place only. */
+function hereAndNow({ alerts, warnings, state, center, spot = {} }, now) {
   const covered = isCovered(center);
   const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here && !a.onTrip))[0];
-  const failed = covered && (state === 'error' || partsFor(center).some((key) => warnings?.parts[key]?.error));
+  const failed = Boolean(spot.asked && spot.error) || covered && (state === 'error' || partsFor(center).some((key) => warnings?.parts[key]?.error));
   const [first, ...rest] = here;
   if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${starts(first.from, now)}`}`, more: rest.length, failed };
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
   // Something read long ago says nothing about now.
-  if (!warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };
-  if (!covered) return { level: null, text: `This page has no official warnings for this country${worst ? `. Elsewhere: ${LEVELS[worst.level].name.toLowerCase()}, ${worst.title.toLowerCase()}` : ''}`, failed: false };
+  if ((spot.asked && spot.loading) || !warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };
+  if (!covered && !spot.country) return { level: null, text: `This page has no official warnings for this country${worst ? `. Elsewhere: ${LEVELS[worst.level].name.toLowerCase()}, ${worst.title.toLowerCase()}` : ''}`, failed: false };
   // On the Swedish border what is nearby says more than the rest of Finland.
   const finland = inFinland(center) && !partsFor(center).includes('sweden');
   const elsewhere = alerts.filter((a) => !a.here && !a.onTrip && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));
@@ -422,5 +423,5 @@ function hereAndNow({ alerts, warnings, state, center }, now) {
   // Small official warnings are not worth the bar, but it must not say that there are none.
   const small = alerts.filter((a) => a.here && a.official && a.level === 0 && a.grade > 0);
   const what = small.length ? `Nothing serious here (${[...new Set(small.map((a) => a.title.toLowerCase()))].slice(0, 2).join(', ')})` : 'No official warnings here';
-  return { level: null, text: top ? `${what}. ${finland ? 'Elsewhere in Finland' : 'Nearby'}: ${elsewhere.filter((a) => a.level === top).length} ${LEVELS[top].name.toLowerCase()}` : small.length ? what : `${what} or ${finland ? 'elsewhere in Finland' : 'nearby'}`, failed: false };
+  return { level: null, text: top ? `${what}. ${finland ? 'Elsewhere in Finland' : 'Nearby'}: ${elsewhere.filter((a) => a.level === top).length} ${LEVELS[top].name.toLowerCase()}` : small.length || spot.country ? what : `${what} or ${finland ? 'elsewhere in Finland' : 'nearby'}`, failed: false };
 }

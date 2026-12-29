@@ -13,6 +13,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
 | Weather, sea, wildfire and flood warnings | Finnish Meteorological Institute and the Flood Centre, from the map server behind FMI's warnings page | Finland |
 | Warnings in Norway and Sweden, with outlines | MET Norway (metalerts) and SMHI (ibww), both CC BY 4.0, read by `js/nordic.js` | Norway, Sweden |
+| Warnings in Germany and Austria, for the centre of the area (`js/spot-warnings.js`) | Deutscher Wetterdienst through [Bright Sky](https://brightsky.dev/), and GeoSphere Austria (CC BY 4.0). Both say themselves when a place is not theirs, and an answer that is not understood counts as not read | Germany, Austria |
 | Outlines of the warning areas | FMI, saved in `data/regions.json` by `tools/update-regions.mjs` (run it once a year) | Finland |
 | Disasters abroad | GDACS (UN and European Commission) | World |
 | Clouds, day and night | EUMETSAT, with the credit it asks for | Europe, Africa |
@@ -171,7 +172,9 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 | Shooting and noise notices | puolustusvoimat.fi | daily | Refused automated requests too. Now a link |
 | GPS disturbance by day | gpsjam.org CSV files | daily | Readable, but not from a web page. Now a link |
 | Military aircraft | adsb.lol `/v2/mil` | 1 min | 500 requests a day per address, and web pages may not read it (no CORS header, checked December 2026). Now a link to ADS-B Exchange |
-| Weather warnings (Europe) | `feeds.meteoalarm.org` | 30 min | Same idea, by country |
+| Weather warnings in Estonia | `www.ilmateenistus.ee/ilma_andmed/xml/hoiatus.php`, with English texts | 15 min | No CORS header (checked December 2026). Areas come by name, without outlines |
+| Weather warnings in Latvia | [data.gov.lv](https://data.gov.lv/dati/lv/dataset/hidrometeorologiskie-bridinajumi), CC0, with outlines | 15 min | No CORS header |
+| Weather warnings (rest of Europe, world) | `feeds.meteoalarm.org`, `severeweather.wmo.int` | 30 min | No CORS header. Meteoalarm's newer interface needs a personal key |
 | Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
 | Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |
 | Shapes of Oulu's maintained paths | Oulunliikenne | Once a winter | `tools/update-paths.mjs` does this by hand now |

@@ -1,4 +1,5 @@
 // Ties state, sources, map layers and the panel together.
+import { asksSpot, fetchSpotWarnings } from './spot-warnings.js';
 import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { SPORTS, fetchSports, isOn } from './sports.js';
@@ -140,6 +141,7 @@ const ON_DEMAND = {
   ice: { tab: 'weather', wide: true, fetch: fetchIce },
   levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
   rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },
+  spot: { alerts: true, every: 300 * SECOND, fetch: (signal) => fetchSpotWarnings(app.center, signal) },
   lightning: { tab: 'safety', alerts: true, every: 300 * SECOND, fetch: (signal) => fetchLightning(app.center, signal) },
   radiation: { tab: 'safety', alerts: true, every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
   quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
@@ -770,7 +772,7 @@ async function load(key, { quiet = false } = {}) {
 // --- Alerts --------------------------------------------------------------------------------------
 
 /** Every source that can say that something serious is going on, and what it is called when it fails. */
-const ALERT_NAMES = { warnings: 'official warnings', forecast: 'forecast', lightning: 'lightning', radiation: 'radiation', quakes: 'earthquakes', kp: 'solar storms', traffic: 'accidents' };
+const ALERT_NAMES = { warnings: 'official warnings', spot: 'official warnings here', forecast: 'forecast', lightning: 'lightning', radiation: 'radiation', quakes: 'earthquakes', kp: 'solar storms', traffic: 'accidents' };
 const ALERT_SOURCES = Object.keys(ALERT_NAMES);
 // An answer that was saved earlier may miss what has happened since, so it counts as not read.
 const ALERT_URLS = { forecast: /\/v1\/forecast|forecast::edited|locationforecast/, radiation: /external-radiation/, quakes: /earthquake\.usgs/, kp: /planetary-k-index/, traffic: /traffic-announcements/ };
@@ -810,21 +812,22 @@ function routePlaces() {
 const updateAlerts = debounce(() => {
   const data = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
   const official = data('warnings');
-  const covered = isCovered(app.center);
+  const spot = { ...data('spot'), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state), error: app.sources.spot.state === 'error' };
+  const covered = isCovered(app.center) || Boolean(spot.country);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
   const stopping = driveAlerts(app.trip?.drive?.view, isDriving()).map((alert) => ({ ...alert, act: { label: 'Find a way around', run: () => app.goAround(alert.notice) } }));
   // One that is on the way need not be told about twice.
   const onWay = new Set(stopping.map((alert) => `traffic|${alert.notice.id}`));
   // The open area may be a saved one: that one is "here".
   const places = [...routePlaces(), ...app.saved.filter((area) => distance(area, app.center) > 1000)];
-  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...(spot.alerts || []), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
   const alerts = joinAlerts(all);
   const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
-  const times = partsFor(app.center).map((key) => official?.parts[key]?.time);
+  const times = spot.country ? [app.sources.spot.time] : partsFor(app.center).map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {
-    ready: Boolean(official), places, all, alerts, known, covered, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
-    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known }),
+    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
+    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot }),
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
