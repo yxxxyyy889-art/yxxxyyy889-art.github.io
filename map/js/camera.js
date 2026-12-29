@@ -9,10 +9,11 @@ export function createCameraViewer(onShare) {
   const image = el('img', { alt: '' });
   const caption = el('p', { class: 'hint', 'aria-live': 'polite' });
   const slider = el('input', { type: 'range', min: '0', 'aria-label': 'Time of the image' });
+  const source = el('p', { class: 'hint' });
   const dialog = el('dialog', { class: 'camera' },
     el('div', { class: 'camera-head' }, title, el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => onShare() }, 'Share'), el('button', { type: 'button', class: 'btn', onclick: () => dialog.close() }, 'Close'))),
     views, image, slider, caption,
-    el('p', { class: 'hint' }, 'Images: Fintraffic / digitraffic.fi, CC BY 4.0'));
+    source);
   document.body.append(dialog);
 
   let request = null;
@@ -20,6 +21,7 @@ export function createCameraViewer(onShare) {
   let historyState = 'loading';
   let preset = null;
   let wanted = 0;
+  let own = null; // the views of a city's camera, which has no history
 
   image.addEventListener('error', () => { caption.textContent = 'This image could not be loaded.'; });
   dialog.addEventListener('close', () => request?.abort());
@@ -30,6 +32,7 @@ export function createCameraViewer(onShare) {
     const frame = frames[Number(slider.value)];
     image.src = frame ? frame.url : cameraImage(preset);
     if (frame) caption.textContent = `${formatTime(frame.time)} (${frames.length} images from the last 24 h)`;
+    else if (own) caption.textContent = `Latest image, from ${formatTime(own[preset].time)} or later. The city shares no earlier ones.`;
     else caption.textContent = { loading: 'Latest image. Loading earlier ones…', failed: 'Latest image. Earlier ones could not be loaded.', ready: 'Latest image. No earlier ones available.' }[historyState];
   }
 
@@ -60,11 +63,14 @@ export function createCameraViewer(onShare) {
     const { signal } = request;
     history = {};
     historyState = 'loading';
+    own = camera.views || null;
+    source.textContent = own ? 'Images: City of Oulu / Oulunliikenne, CC BY 4.0' : 'Images: Fintraffic / digitraffic.fi, CC BY 4.0';
     title.textContent = camera.name;
     image.alt = `Road camera ${camera.name}`;
-    views.replaceChildren(...camera.presets.map((id, i) => el('button', { type: 'button', class: 'chip', 'data-preset': id, onclick: () => selectView(id) }, `View ${i + 1}`)));
+    views.replaceChildren(...camera.presets.map((id, i) => el('button', { type: 'button', class: 'chip', 'data-preset': id, onclick: () => selectView(id) }, own?.[id].name || `View ${i + 1}`)));
     selectView(presetId);
     if (!dialog.open) dialog.showModal();
+    if (own) return;
 
     // Both are extras: the latest image is already on screen when they fail.
     fetchCameraViews(camera.id, signal).then((names) => {

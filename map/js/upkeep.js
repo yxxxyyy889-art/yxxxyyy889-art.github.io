@@ -1,9 +1,9 @@
 // When was this walkway or cycleway last ploughed, gritted or brushed? Known for the main ones in and around Oulu, whose
 // machines report where they work. What they did comes as numbers that are not explained anywhere, so only the time is told.
+import { askOulu, hasOulu } from './oulu.js';
 import { distance, fetchJson, nearestOnSegment } from './util.js';
 
 const HOUR = 3600000;
-const API = 'https://api.oulunliikenne.fi/proxy/graphql';
 const QUERY = 'query($b:GraphQLDateTime){maintenanceVehicleRouteEvents(routeType:NON_MOTORISED,begin:$b){measuredTime geometryId}}';
 /** The service gives the newest of so many. */
 const MOST = 9999;
@@ -11,7 +11,6 @@ export const PATH_HOURS = 72;
 /** The newest first: [hours, colour, words]. */
 export const PATH_AGES = [[6, '#5a1299', 'under 6 h'], [24, '#a44be6', 'under 24 h'], [PATH_HOURS, '#d3a2f7', 'under 3 days'], [Infinity, '#8a8f98', 'none in 3 days']];
 
-export const hasPaths = ({ lat, lon }) => lat > 64.6 && lat < 65.25 && lon > 24.6 && lon < 26.5;
 export const pathAge = ({ time }, now = Date.now()) => PATH_AGES.find(([hours]) => !Number.isFinite(hours) || (time && now - time < hours * HOUR));
 
 /** events: [{measuredTime, geometryId}], shapes: {id: [lat, lon, lat, lon...]} -> [{id, time or null, line, metres, distance}] within the radius, nearest first */
@@ -47,12 +46,10 @@ export function sumPaths(paths, now = Date.now()) {
 let shapes;
 /** Null outside the Oulu region. */
 export async function fetchPaths(center, radius, signal) {
-  if (!hasPaths(center)) return null;
+  if (!hasOulu(center)) return null;
   const begin = new Date(Date.now() - PATH_HOURS * HOUR).toISOString();
   shapes ??= fetchJson(new URL('../data/oulu-paths.json', import.meta.url).href).catch((error) => { shapes = null; throw error; });
-  const [known, { data }] = await Promise.all([shapes, fetchJson(`${API}?${new URLSearchParams({ query: QUERY, variables: JSON.stringify({ b: begin }) })}`, { signal })]);
-  const events = data?.maintenanceVehicleRouteEvents;
-  if (!events) throw new Error('the service gave no answer');
+  const [known, { maintenanceVehicleRouteEvents: events }] = await Promise.all([shapes, askOulu(QUERY, { signal, variables: { b: begin } })]);
   // After heavy snow the oldest are cut off, and "none in 3 days" would not be true.
   if (events.length >= MOST) throw new Error('too much work to list at once');
   return normalizePaths(events, known, center, radius);

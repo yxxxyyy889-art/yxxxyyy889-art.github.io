@@ -64,7 +64,8 @@ export function normalizeCameras(data) {
 }
 
 export const fetchCameras = async () => normalizeCameras(await roadJson('/weathercam/v1/stations'));
-export const cameraImage = (presetId, thumbnail) => `https://weathercam.digitraffic.fi/${encodeURIComponent(presetId)}.jpg${thumbnail ? '?thumbnail=true' : ''}`;
+/** A view of the city of Oulu has the camera in its id too, and comes in one size. */
+export const cameraImage = (presetId, thumbnail) => (presetId.includes('/') ? `https://d2gakb5f3pwfh0.cloudfront.net/images/cameras/${presetId.split('/').map(encodeURIComponent).join('/')}.jpg` : `https://weathercam.digitraffic.fi/${encodeURIComponent(presetId)}.jpg${thumbnail ? '?thumbnail=true' : ''}`);
 
 /** Names of the camera's views, by preset id. */
 export async function fetchCameraViews(stationId, signal) {

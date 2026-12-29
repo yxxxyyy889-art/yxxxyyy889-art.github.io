@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { hasPaths, normalizePaths, pathAge, sumPaths } from '../js/upkeep.js';
+import { hasOulu } from '../js/oulu.js';
+import { normalizePaths, pathAge, sumPaths } from '../js/upkeep.js';
 
 const NOW = Date.parse('2026-12-29T09:00:00Z');
 const OULU = { lat: 65.0121, lon: 25.4651 };
@@ -24,7 +25,7 @@ test('the saved shapes are in the region', () => {
   assert.ok(Object.keys(shapes).length > 1000);
   for (const flat of Object.values(shapes)) {
     assert.ok(flat.length >= 4 && flat.length % 2 === 0);
-    for (let i = 0; i < flat.length; i += 2) assert.ok(hasPaths({ lat: flat[i], lon: flat[i + 1] }));
+    for (let i = 0; i < flat.length; i += 2) assert.ok(hasOulu({ lat: flat[i], lon: flat[i + 1] }));
   }
-  assert.deepEqual([OULU, { lat: 60.2, lon: 24.9 }].map(hasPaths), [true, false]);
+  assert.deepEqual([OULU, { lat: 60.2, lon: 24.9 }].map(hasOulu), [true, false]);
 });

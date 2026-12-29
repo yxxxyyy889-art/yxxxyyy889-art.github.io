@@ -1,5 +1,6 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
-import { PATH_AGES, hasPaths, sumPaths } from './upkeep.js';
+import { hasOulu, spacesText } from './oulu.js';
+import { PATH_AGES, sumPaths } from './upkeep.js';
 import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
@@ -87,7 +88,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** The walkways and cycleways of Oulu. Nothing elsewhere. */
   function pathWork() {
-    if (!hasPaths(app.center)) return {};
+    if (!hasOulu(app.center)) return {};
     const title = el('h3', {}, 'Walkways and cycleways');
     const wait = pending('paths');
     const rest = el('h3', {}, 'Machines at work');
@@ -121,6 +122,23 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, () => app.showHere('departure', d)),
         el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`)), 4)
         : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source);
+  }
+
+  /** Only the garages of Oulu tell how full they are. */
+  function garages() {
+    const on = hasOulu(app.center);
+    bodies.garages.section.hidden = !on;
+    const jump = document.querySelector('[data-section="garages"]');
+    if (jump) jump.hidden = !on;
+    if (!on) return null;
+    const wait = pending('garages');
+    if (wait) return bodies.garages('', wait);
+    const inside = near(app.sources.garages.data);
+    const free = inside.reduce((sum, one) => sum + one.free, 0);
+    return bodies.garages(calm(inside.length ? `${free} in ${plural(inside.length, 'garage')}` : 'none here'),
+      inside.length ? list('garages', inside, (one) => row(linkButton(one.name, () => app.showHere('garage', one)), el('span', { class: one.free ? 'dim' : 'warn' }, `${spacesText(one)}, ${formatDistance(one.distance)} away`)), 6)
+        : hint('No garage inside the area tells how full it is.'),
+      hint('Counted by the garages, every 5 to 20 minutes. From ', outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), ' (CC BY 4.0).'));
   }
 
   function rentals() {
@@ -336,7 +354,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, sports, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], sports: ['sports', 'glance'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

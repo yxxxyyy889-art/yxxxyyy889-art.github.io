@@ -1,4 +1,5 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
+import { spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
 import { sportWords } from './sports.js';
 import { CONDITIONS } from './live.js';
@@ -444,6 +445,7 @@ export function rentalLink(one) {
   const href = one.links?.[system] || one.links?.web;
   return href ? link(href, one.brand ? `Open in ${one.brand}` : 'Open in the operator’s app') : null;
 }
+export const garagePopup = (garage) => popup(garage.name, upper(spacesText(garage)), 'Parking garage', 'City of Oulu / Oulunliikenne');
 export const sportPopup = (s) => popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities'));
 export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 

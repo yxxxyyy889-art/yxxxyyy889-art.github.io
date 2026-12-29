@@ -1,4 +1,5 @@
 // The Directions section of the Plan tab.
+import { spacesText } from './oulu.js';
 import { ACCESS, TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './directions.js';
 import { createDrivePanel, driveHeadline, worstNotice } from './drive-panel.js';
 import { ON_THE_WAY } from './on-the-way.js';
@@ -67,7 +68,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       el('div', { role: 'status' }, state === 'loading' && hint('Looking for parking…'), state === 'ready' && !list.length && el('p', {}, 'No public parking is mapped within 3 km.')),
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not look for parking: ${error}. `, button('Try again', () => app.findParking())),
       list.length > 0 && [
-        partial && hint('The map servers did not answer, so only parking that was already loaded is here.'),
+        partial && hint('The map servers did not answer, so there may be more parking than this.'),
         el('ul', { class: 'rows stops' }, shown.map((place) => {
           const name = place.name || (place.street ? 'Parking along the street' : 'Parking');
           const about = (place.facts || []).filter((fact) => !/^(Free$|Costs |Run by|Along the street)/.test(fact));
@@ -75,11 +76,12 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
             el('button', { type: 'button', class: 'link', onclick: () => app.showStop(place) }, name),
             button('Park here', () => app.parkAt(place), { 'aria-label': `Park here: ${name}` }),
             el('span', { class: 'dim' }, el('b', {}, `${rough ? 'about ' : ''}${formatHours(place.walk / 3600)}`), ` on foot, ${costOf(place).toLowerCase().replace('eur', '€')}`),
+            Number.isFinite(place.free) && el('span', { class: place.free ? '' : 'warn' }, `${place.free ? 'Now ' : ''}${place.free ? spacesText(place) : 'Full now'}`),
             about.length > 0 && el('span', { class: 'dim' }, about.join(', ')),
             place.warn && el('span', { class: 'warn' }, place.warn));
         })),
         list.length > shown.length && button(`Show all ${list.length}`, () => { parking.all = true; directions(); }),
-        hint('From OpenStreetMap. Nobody tells how full they are, and signs on the spot come first.'),
+        hint(list.some((place) => Number.isFinite(place.free)) ? 'From OpenStreetMap, and free spaces from Oulunliikenne where a garage counts them. Signs on the spot come first.' : 'From OpenStreetMap. Nobody tells how full they are, and signs on the spot come first.'),
       ]);
   }
   /** Where the car was left, when nothing else is being looked for. */

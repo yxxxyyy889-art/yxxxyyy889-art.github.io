@@ -1,4 +1,5 @@
 // Where to leave the car near a destination, from OpenStreetMap: what it costs, how long one may stay and how far the walk is.
+import { fetchGarages, withSpaces } from './oulu.js';
 import { PRIVATE_COFFEE, askMap } from './sources.js';
 import { normalizeFound, walksTo } from './on-the-way.js';
 import { boxAround, distance, fetchJson } from './util.js';
@@ -47,6 +48,8 @@ export function bestParking(list, size = SHOWN) {
 
 /** -> {list: [{...place, walk: seconds}], rough, partial}: `rough` when the walks are only guessed, `partial` when the servers did not answer. */
 export async function findParking(target, loaded = [], signal) {
+  // How full they are is known in Oulu only, and is not worth failing for.
+  const counted = fetchGarages(target, AbortSignal.any([signal, AbortSignal.timeout(8000)])).catch(() => null);
   let found = null;
   let problem;
   for (const ask of [
@@ -59,12 +62,15 @@ export async function findParking(target, loaded = [], signal) {
   if (partial) {
     found = loaded.filter((place) => place.category === 'parking' && !place.shut).map((place) => ({ ...place, cost: place.facts?.includes('Free') ? 'free' : place.facts?.some((fact) => fact.startsWith('Costs')) ? 'paid' : '', distance: distance(target, place) }))
       .filter((place) => place.distance <= REACH).sort((a, b) => a.distance - b.distance);
-    if (!found.length) throw problem;
   }
+  const garages = await counted;
+  if (garages) found = withSpaces(found, garages, target, REACH);
+  if (signal.aborted) throw signal.reason;
+  if (partial && !found.length) throw problem;
   const near = found.slice(0, ASKED);
   const free = found.find((place) => place.cost === 'free');
   if (free && !near.includes(free)) near.push(free);
   const walks = near.length ? await walksTo(target, near, signal).catch((error) => { if (signal.aborted) throw error; return null; }) : [];
-  const list = near.flatMap((place, i) => (walks && walks[i] === null ? [] : [{ ...place, walk: walks ? walks[i] : place.distance * BEND / PACE }])).sort((a, b) => a.walk - b.walk);
+  const list = near.flatMap((place, i) => (walks && walks[i] === null ? [] : [{ ...place, walk: walks ? walks[i] : place.distance * BEND / PACE }])).sort((a, b) => (a.free === 0) - (b.free === 0) || a.walk - b.walk);
   return { list, rough: !walks, partial };
 }
