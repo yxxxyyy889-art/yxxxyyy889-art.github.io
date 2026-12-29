@@ -54,6 +54,47 @@ export function joinRoute(lead, spot, { points, indexes = null, turns = null, na
   };
 }
 
+/** The place `at` metres along a route: {at, segment, lat, lon}. */
+export function spotAt(points, at) {
+  let start = 0;
+  for (let segment = 0; segment < points.length - 1; segment++) {
+    const [a, b] = [points[segment], points[segment + 1]];
+    const length = distance(a, b);
+    if (start + length >= at || segment === points.length - 2) {
+      const t = length ? Math.min(1, Math.max(0, (at - start) / length)) : 0;
+      return { at: start + length * t, segment, lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t };
+    }
+    start += length;
+  }
+}
+/** What is left of a route from `at` metres on. route and answer as in joinRoute(). */
+export function routeFrom(route, at) {
+  const spot = spotAt(route.points, at);
+  return joinRoute([{ lat: spot.lat, lon: spot.lon }], spot, route);
+}
+/** A side trip: leaves the route at `spot` along `way`, whose last point is the stop, and comes back the same way. */
+export function sideTrip({ points, indexes = [0, points.length - 1], turns = null, named = [] }, spot, way, name) {
+  const before = points.slice(0, spot.segment + 1);
+  const rest = points.slice(spot.segment + 1);
+  const exit = { lat: spot.lat, lon: spot.lon, fork: true };
+  const inner = way.slice(1, -1);
+  const stop = { lat: way.at(-1).lat, lon: way.at(-1).lon, fork: true };
+  const all = [...before, exit, ...inner, stop, ...inner.toReversed(), { ...exit }, ...rest];
+  const there = routeLength([exit, ...inner, stop]);
+  const added = all.length - points.length;
+  const moved = (one) => ({ ...one, at: one.at + 2 * there });
+  return {
+    points: all,
+    indexes: [...new Set([...indexes.map((i) => (i <= spot.segment ? i : i + added)), before.length + 1 + inner.length])].sort((a, b) => a - b),
+    turns: turns && [
+      ...turns.filter((turn) => turn.at < spot.at - JOIN),
+      ...turnsOnRoute(all).filter((turn) => turn.at >= spot.at - JOIN && turn.at <= spot.at + 2 * there + JOIN),
+      ...turns.filter((turn) => turn.at > spot.at + JOIN).map(moved),
+    ],
+    named: [...named.filter((one) => one.at <= spot.at), { name, at: spot.at + there }, ...named.filter((one) => one.at > spot.at).map(moved)],
+  };
+}
+
 /**
  * Whether there is still time. goal: 'end' of the route or back at its 'start'; times in ms, the rest in hours:
  * left to the end, back to the start the way you came, whole from the end to the start.

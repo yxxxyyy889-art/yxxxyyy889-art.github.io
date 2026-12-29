@@ -7,6 +7,7 @@ import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { FILTERS, isKnown, stateNow } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
+import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText } from './brief.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
@@ -682,15 +683,32 @@ export function createPanel(app) {
       ...app.allPlaces().filter(app.isWanted).map((p) => ({ ...p, label: kindOf(p), open: () => app.showPlace(p) })),
       ...(app.sources.cameras.data || []).map((c) => ({ ...c, label: 'Road camera', open: () => app.openCamera(c) })),
     ];
+    const active = app.follower.active;
+    const { ahead } = app;
+    const focused = document.activeElement?.dataset?.kind;
+    const { at } = app.follower;
+    const finder = stopFinder({
+      title: active ? 'Find ahead' : 'Find on the way', mode: app.pathMode(), found: ahead, find: app.findAhead, show: app.showStop, add: app.addAhead, redraw: along, offset: app.localOffset(), button, hint,
+      where: (place) => [el('b', {}, !active ? `at ${formatDistance(place.at)}` : place.at < at - 20 ? `${formatDistance(at - place.at)} behind you` : `in ${formatDistance(Math.max(0, place.at - at))}`), `, ${place.distance < 20 ? 'next to the route' : `${formatDistance(place.distance)} off the route`}`],
+      note: `${ahead?.adding ? 'Looking for the way there…' : 'Add makes a side trip there and back.'}${active || !(app.route.start > Date.now()) ? '' : ` Opening hours are for a start at ${formatTime(app.route.start)}.`}`,
+    });
+    // One list at a time: what was looked for, or else what is chosen in the Places tab.
+    if (ahead) {
+      bodies.along(ahead.state === 'ready' ? String(ahead.list.length) : '', finder);
+      if (focused) document.querySelector(`.on-way [data-kind="${focused}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     const found = alongRoute(points, items, ROUTE_REACH);
     const covered = points.every((p) => near([p]).length);
-    return bodies.along(String(found.length),
+    bodies.along(String(found.length),
+      finder, el('h3', {}, 'Chosen places and cameras'),
       !covered && el('div', {}, hint('Part of the route is outside the researched area, so places there are missing.'), el('p', {}, button('Move the area to the route', () => app.areaToRoute()))),
       pending('places'),
       found.length
         ? shortList('along', found, (item) => row(linkButton(item.name || item.label, item.open),
           `at ${formatDistance(item.at)}${item.name ? `, ${item.label}` : ''}, ${formatDistance(item.distance)} off the route`), { limit: 5 })
         : hint(`Nothing within ${ROUTE_REACH} m of the route.`));
+    if (focused) document.querySelector(`#sections-plan .on-way [data-kind="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   /** Plain text to send to the people coming along, line by line. */

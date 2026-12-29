@@ -143,6 +143,7 @@ function beep() {
 /**
  * layer: {set(place, done), show(place), clear()}. hooks: route() -> {points, samples, speed, turns, named}, next(at) -> {name, at} or null,
  * changed(active), say(message), newWay(kind, {place, at, behind, stop}) changes the route through carryOn(),
+ * finds() -> [[label, run]] to look for on the way ahead, moved(at),
  * snapshot() and restore(it) for taking that back, ready() -> words on what works without a connection.
  */
 export function createFollower({ bar, layer, hooks }) {
@@ -188,10 +189,11 @@ export function createFollower({ bar, layer, hooks }) {
   const revert = button('Undo', undo);
   const ready = el('span', { class: 'dim' });
   const early = button('Go back the way I came', () => newWay('home'));
+  const finds = el('div', { class: 'follow-row', role: 'group', 'aria-label': 'Find ahead' });
   const more = el('div', { class: 'follow-more', hidden: true },
     el('div', { class: 'follow-row' }, goal, clockTime, sunset),
     el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', el('label', { class: 'check' }, itself, 'Find a new way by itself')),
-    early, ready);
+    finds, early, ready);
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => openMore(more.hidden) }, 'More');
   bar.append(turning, main, facts, timing, state, el('div', { class: 'follow-row follow-ways' }, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
 
@@ -199,6 +201,7 @@ export function createFollower({ bar, layer, hooks }) {
     more.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     toggle.textContent = open ? 'Less' : 'More';
+    if (open) finds.replaceChildren('Find ahead', ...hooks.finds().map(([label, find]) => button(label, find)));
   }
   function setLimit() {
     const { set } = sunTimes(Date.now(), hooks.route().points[0]);
@@ -387,6 +390,7 @@ export function createFollower({ bar, layer, hooks }) {
       if (arrived && tracker.total - found.at > 5 * ARRIVED) arrived = false;
       if (auto && found.off && onAt !== null && now.time - strayed > AUTO_AFTER && Date.now() - tried > AUTO_AGAIN) newWay('back');
       store.tab.set('follow', String(Math.round(found.at)));
+      hooks.moved(found.at);
     } else layer.set(place, found ? routeUntil(hooks.route().points, found.at) : []);
     draw();
   }
@@ -443,6 +447,8 @@ export function createFollower({ bar, layer, hooks }) {
   return {
     get active() { return Boolean(unwatch); },
     get place() { return unwatch ? place : null; },
+    /** Metres from the start of the route, as far as known. */
+    get at() { return unwatch ? onAt || 0 : 0; },
     start,
     stop,
     newWay,

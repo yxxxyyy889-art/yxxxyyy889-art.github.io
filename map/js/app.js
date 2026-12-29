@@ -11,7 +11,7 @@ import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { FILTERS, passes } from './facts.js';
-import { addDetours, bestStops, findStops } from './on-the-way.js';
+import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
@@ -39,7 +39,7 @@ import { createLook } from './look.js';
 import { createModel } from './model.js';
 import { readHeights } from './terrain.js';
 import { createFollower, routeUntil } from './follow.js';
-import { bestOrder, joinRoute, rejoinSpot } from './reroute.js';
+import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
 import { createRecorder, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
@@ -1048,6 +1048,7 @@ const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points
 /** guide: what the trip knows that the route was made of: {turns, speed, mode, named: stops with names, changed: on the way}. */
 function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
   const points = flatten(stops);
+  clearAhead();
   Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' } });
   Object.values(journeyRequests).forEach((request) => request.abort());
   if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide } : null);
@@ -1170,6 +1171,13 @@ const follower = createFollower({
     newWay, backBy: () => panel.tripPlan.backBy(),
     snapshot: () => ({ stops: app.route.stops, name: app.route.name, guide: app.route.guide }),
     restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
+    finds: () => ON_THE_WAY[pathMode()].kinds.slice(0, 5).map((kind) => [SHORT[kind], () => { follower.openMore(false); app.jump('plan', 'along'); app.findAhead(kind); }]),
+    // How far it is to each, but not while somebody is using the list.
+    moved(at) {
+      if (!app.ahead || Math.abs(at - app.ahead.drawn) < 100 || document.activeElement?.closest?.('.on-way')) return;
+      app.ahead.drawn = at;
+      panel.render('along');
+    },
     changed(on) {
       offerSpot();
       document.body.classList.toggle('following', on);
@@ -1214,7 +1222,12 @@ async function wayBetween(from, to, mode) {
     return trip.legs[0].points;
   }
 }
-/** Changes the followed route on the move. kind: 'back' to it, straight to its 'end', a 'stop' on the way, or 'home' the way you came. */
+/** From the route to a stop beside it. Right next to it no path is needed. */
+const wayAside = async (spot, stop, mode) => {
+  const [from, to] = [spot, stop].map(({ lat, lon }) => ({ lat, lon }));
+  return distance(from, to) < 25 ? [from, to] : wayBetween(from, to, mode);
+};
+/** Changes the followed route on the move. kind: 'back' to it, straight to its 'end', a 'stop' on the way, a 'side' trip from the route and back, or 'home' the way you came. */
 async function newWay(kind, { place: here, at, behind, stop }) {
   const place = { lat: here.lat, lon: here.lon };
   const { points, stops, name, guide } = app.route;
@@ -1222,7 +1235,11 @@ async function newWay(kind, { place: here, at, behind, stop }) {
   const since = at || 0;
   const old = { points, indexes: stopIndexes(stops), turns: guide?.turns, named: guide?.named };
   let next;
-  if (kind === 'home') {
+  if (kind === 'side') {
+    const spot = spotAt(points, Math.max(since, stop.at));
+    const way = await wayAside(spot, stop, mode);
+    next = routeFrom(sideTrip({ ...old, turns: turnsNow() }, spot, way, stop.name), since);
+  } else if (kind === 'home') {
     const line = [...behind, ...(at === null ? [] : routeUntil(points, at))].reverse();
     const gap = distance(place, line[0]);
     const lead = gap < 40 ? [place] : (await wayBetween(place, line[0], mode).catch(() => [place, line[0]])).slice(0, -1);
@@ -1243,7 +1260,7 @@ async function newWay(kind, { place: here, at, behind, stop }) {
   const title = kind === 'home' ? 'Back to the start' : name;
   follower.carryOn(kind === 'home', () => setStops(toStops(next.points, next.indexes), title, true, null, { turns: next.turns, speed: guide?.speed, mode, named: next.named, changed: true }));
   panel.render('route');
-  if (kind === 'end' || kind === 'stop') readyOffline();
+  if (['end', 'stop', 'side'].includes(kind)) readyOffline();
 }
 /** Keeps the paths around the followed route, for new ways without a connection. */
 let trailRequest;
@@ -1285,6 +1302,13 @@ const whereAmI = () => new Promise((resolve, reject) => {
   navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
     () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true });
 });
+function clearAhead() {
+  if (!app.ahead) return;
+  stopRequest?.abort();
+  app.ahead = null;
+  tripLayer.offer([]);
+  document.body.classList.remove('has-finds');
+}
 Object.assign(app, {
   /** {to, mode, from: 'me' | 'center', when, start, state, list, picked, error, saved, found} */
   trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), when: null, state: 'idle' },
@@ -1317,6 +1341,7 @@ Object.assign(app, {
   },
   /** Looks for a kind of stop along the shown trip. app.trip.onWay: {kind, state, list, best, partial, rough, error}. */
   async findOnWay(kind) {
+    if (app.ahead) { clearAhead(); panel.render('along'); }
     stopRequest?.abort();
     const { signal } = stopRequest = new AbortController();
     const { trip } = app;
@@ -1338,7 +1363,64 @@ Object.assign(app, {
     }
     panel.render('directions');
   },
+  /** The same for the route: all of it, or what is ahead while it is followed. app.ahead: as onWay, and {from}. */
+  ahead: null,
+  pathMode,
+  async findAhead(kind) {
+    const again = app.ahead?.kind === kind && app.ahead.state === 'ready';
+    clearAhead();
+    // Pressed again: back to the list of what is chosen in the Places tab.
+    if (again) return panel.render('along');
+    stopRequest?.abort();
+    if (app.trip.onWay) { app.trip.onWay = null; panel.render('directions'); }
+    const { signal } = stopRequest = new AbortController();
+    const from = follower.at;
+    const found = app.ahead = { kind, state: 'loading', list: [], best: [], from, drawn: from };
+    panel.render('along');
+    try {
+      const mode = pathMode();
+      const points = from ? routeFrom({ points: app.route.points }, from).points : app.route.points;
+      const { places, partial } = await findStops(points, kind, mode, signal, app.allPlaces());
+      if (signal.aborted) return;
+      const speed = (app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED) / 3.6;
+      const list = passing(places, { from, start: Math.max(Date.now(), follower.active ? 0 : app.route.start || 0), speed }).sort((a, b) => a.at - b.at);
+      // On the way the next ones matter most, before it those from all along the route.
+      Object.assign(found, { state: 'ready', list, partial, best: follower.active ? list.slice(0, 8) : bestStops(list, routeLength(points), app.localOffset()) });
+      tripLayer.offer(list);
+      document.body.classList.toggle('has-finds', list.length > 0);
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(found, { state: 'error', error: error.message });
+    }
+    panel.render('along');
+  },
+  /** Adds a side trip to a place found along the route. */
+  async addAhead(place) {
+    if (follower.active) return follower.newWay('side', { stop: place });
+    const { points, stops, name, guide } = app.route;
+    const spot = spotAt(points, place.at);
+    app.ahead.adding = place.id;
+    panel.render('along');
+    try {
+      const way = await wayAside(spot, place, pathMode());
+      if (app.route.points !== points) return;
+      const next = sideTrip({ points, indexes: stopIndexes(stops), turns: turnsNow(), named: guide?.named }, spot, way, place.name);
+      const mode = pathMode();
+      // The way there can be long, such as around a lake, so this can always be taken back.
+      const { before: _, ...earlier } = app.routeBefore || {};
+      app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
+      store.set('routeBefore', app.routeBefore);
+      setStops(toStops(next.points, next.indexes), name, true, null, { speed: guide?.speed, mode, turns: next.turns, named: next.named, changed: true });
+      panel.render('route', 'along');
+      flash(`${place.name} is now on the route: ${formatDistance(routeLength(next.points) - routeLength(points))} longer.`);
+    } catch (error) {
+      if (app.ahead) app.ahead.adding = null;
+      panel.render('along');
+      flash(`No way there: ${error.message}.`);
+    }
+  },
   showStop(place) {
+    follower.letGo();
     showMapOnPhone();
     tripLayer.show(place);
   },
@@ -1358,6 +1440,7 @@ Object.assign(app, {
   },
   async planTrip(changes) {
     tripRequest?.abort();
+    if (app.ahead) { clearAhead(); panel.render('along'); }
     stopRequest?.abort();
     tripLayer.offer([]);
     const { signal } = tripRequest = new AbortController();
@@ -1429,10 +1512,10 @@ Object.assign(app, {
     if (follower.active) follower.routeChanged(); else follower.start();
   },
   restoreRoute() {
-    const { points, stops, name } = app.routeBefore;
-    app.routeBefore = null;
-    store.set('routeBefore', null);
-    setStops(toStops(points, stops), name);
+    const { points, stops, name, guide = null, before = null } = app.routeBefore;
+    app.routeBefore = before;
+    store.set('routeBefore', before);
+    setStops(toStops(points, stops), name, true, null, guide);
     routeLayer.fit();
   },
   look(thing = null, from = null) {
@@ -1946,7 +2029,7 @@ function features() {
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'Turn back in time', where: 'While following a route', words: 'time limit turnaround back by sunset aikaraja takaisin kaannos home before dark kotiin', run: () => { if (follower.active) follower.openMore(); else { app.jump('plan', 'route'); flash('Follow a route first. The limit is under More in its bar.'); } } },
-    { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else { app.directionsTo(null); flash('First choose where you are going.'); } } },
+    { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else if (app.route.points.length > 1) app.jump('plan', 'along'); else { app.directionsTo(null); flash('First choose where you are going, or draw a route.'); } } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
@@ -2118,6 +2201,7 @@ function buildControls() {
     else if (go === 'team') app.teamwork.point(point);
     else if (go === 'start') { setDrawing(true); setRoute([point]); }
     else if (go === 'directions') app.directionsTo(thing);
+    else if (app.ahead?.list.some((one) => distance(one, point) < 1)) app.addAhead({ ...app.ahead.list.find((one) => distance(one, point) < 1), name: thing.name });
     else if (app.trip.to) app.addVia(thing);
     else follower.newWay('stop', { stop: { lat, lon: lng, name: thing.name } });
   });

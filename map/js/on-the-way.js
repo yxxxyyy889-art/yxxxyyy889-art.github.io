@@ -15,6 +15,8 @@ export const ON_THE_WAY = {
   bike: { reach: 1500, kinds: ['food', 'grocery', 'water', 'toilet', 'gear', 'shelter', 'sleep'] },
   car: { reach: 3000, kinds: ['fuel', 'charging', 'food', 'grocery', 'toilet', 'sleep', 'swim'] },
 };
+/** Names short enough for a row of buttons. */
+export const SHORT = { food: 'Food', grocery: 'Shop', water: 'Water', toilet: 'Toilet', shelter: 'Shelter', fire: 'Fire spot', sleep: 'Bed', gear: 'Bike shop', fuel: 'Fuel', charging: 'Charging', swim: 'Beach' };
 const STRETCHES = 8; // equal parts of the trip, so that the stops do not all come from the town it starts in
 const PER_STRETCH = 8;
 const ASKED = 24; // detours looked up at a time
@@ -138,6 +140,9 @@ export async function addDetours(trip, spots, places, signal) {
     return { places: parted.map((place) => ({ ...place, detour: 2 * 1.3 * place.distance / SPEED[trip.mode], arrival: timeAt(place.at) })), rough: true };
   }
 }
+
+/** For a drawn route, which goes its own way: when you pass each place, at `speed` metres a second from `from` metres on. */
+export const passing = (places, { from = 0, start, speed }) => places.map((place) => ({ ...place, at: place.at + from, detour: 2 * place.distance / speed, arrival: start + place.at / speed * 1000 }));
 
 /** The few to show first, in the order you pass them: open by then if possible, and with a short detour. */
 export function bestStops(places, total, offset, size = SHOWN) {

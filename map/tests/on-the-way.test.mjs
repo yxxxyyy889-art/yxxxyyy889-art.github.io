@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { PLACE_CATEGORIES } from '../js/config.js';
-import { ON_THE_WAY, addDetours, bestStops, boxesAlong, findStops, normalizeFound, spread, stopsQuery, stopsSql } from '../js/on-the-way.js';
+import { ON_THE_WAY, SHORT, addDetours, bestStops, boxesAlong, findStops, normalizeFound, spread, stopsQuery, stopsSql } from '../js/on-the-way.js';
 import { routeLength } from '../js/route.js';
 
 const realFetch = globalThis.fetch;
@@ -13,7 +13,7 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 
 test('every offered kind exists and can be asked from both servers', () => {
   for (const { kinds, reach } of Object.values(ON_THE_WAY)) for (const kind of kinds) {
-    assert.ok(PLACE_CATEGORIES[kind], kind);
+    assert.ok(PLACE_CATEGORIES[kind] && SHORT[kind], kind);
     assert.match(stopsSql(points, kind, reach), /AND \(\(tags->>'[a-z_]+' IN \('/);
     assert.match(stopsQuery(points, kind, reach), /nwr\["[a-z_]+"~"\^\(/);
   }

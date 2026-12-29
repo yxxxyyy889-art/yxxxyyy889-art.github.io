@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { googleLink, joinTrips } from '../js/directions.js';
-import { bestOrder, clockValue, joinRoute, limitText, nextTime, rejoinSpot, timeLimit } from '../js/reroute.js';
+import { bestOrder, clockValue, joinRoute, limitText, nextTime, rejoinSpot, timeLimit, routeFrom, sideTrip, spotAt } from '../js/reroute.js';
 import { routeLength } from '../js/route.js';
 import { distance } from '../js/util.js';
 
@@ -81,4 +81,27 @@ test('trips with stops become one', () => {
   const ride = joinTrips(parts.map((points) => trip(points, 'transit')), [{ name: 'Shop' }]);
   assert.deepEqual(ride.legs.map((leg) => leg.stop || null), ['Shop', null]);
   assert.match(decodeURIComponent(googleLink(at(0, 0), 'foot', null, [at(0, 0), at(0, 0)])), /waypoints=60\.00000,24\.00000\|60/);
+});
+
+test('a side trip leaves the route, comes back the same way and keeps what comes after it', () => {
+  const points = [0, 1, 2, 3].map((i) => ({ lat: 60 + i / 100, lon: 25 })); // three times 1112 m
+  const step = routeLength(points) / 3;
+  const spot = spotAt(points, step * 1.5);
+  assert.deepEqual([spot.segment, Math.round(spot.lat * 1000)], [1, 60015]);
+  const way = [spot, { lat: 60.015, lon: 25.005 }, { lat: 60.015, lon: 25.01 }];
+  const there = routeLength(way);
+  const route = { points, indexes: [0, 2, 3], turns: [{ at: 100, angle: 90 }, { at: step * 2.5, angle: -90 }], named: [{ name: 'Before', at: step }, { name: 'After', at: step * 2 }] };
+  const next = sideTrip(route, spot, way, 'Spring');
+  assert.ok(Math.abs(routeLength(next.points) - routeLength(points) - 2 * there) < 0.01);
+  assert.deepEqual(next.points.map((p) => p.lon), [25, 25, 25, 25.005, 25.01, 25.005, 25, 25, 25]);
+  assert.deepEqual(next.indexes, [0, 4, 7, 8]);
+  assert.deepEqual(next.named.map((one) => [one.name, Math.round(one.at)]), [['Before', Math.round(step)], ['Spring', Math.round(step * 1.5 + there)], ['After', Math.round(step * 2 + 2 * there)]]);
+  // Off to the right, back at the stop, and on to the right again.
+  assert.deepEqual(next.turns.map((turn) => [Math.round(turn.at), turn.angle]), [[100, 90], [Math.round(step * 1.5), 90], [Math.round(step * 1.5 + there), next.turns[2].angle], [Math.round(step * 1.5 + 2 * there), 90], [Math.round(step * 2.5 + 2 * there), -90]]);
+  assert.equal(Math.abs(next.turns[2].angle), 180);
+  // The same from where somebody is already.
+  const rest = routeFrom(next, step * 0.5);
+  assert.ok(Math.abs(routeLength(rest.points) - (routeLength(next.points) - step * 0.5)) < 0.01);
+  assert.deepEqual(rest.named.map((one) => Math.round(one.at)), [0.5, 1, 1.5].map((n, i) => Math.round(step * n + [0, there, 2 * there][i])));
+  assert.equal(rest.turns.length, 4);
 });

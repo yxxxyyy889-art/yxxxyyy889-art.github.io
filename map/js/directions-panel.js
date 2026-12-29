@@ -1,9 +1,8 @@
 // The Directions section of the Plan tab.
 import { TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './directions.js';
-import { PLACE_CATEGORIES } from './config.js';
-import { stateThen } from './facts.js';
 import { ON_THE_WAY } from './on-the-way.js';
 import { formatHours } from './route.js';
+import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
 import { el, formatDistance } from './util.js';
 
@@ -25,35 +24,14 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
     el('ol', {}, part.turns.map((turn) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.focus(turn) }, `${turnArrow(turn)} ${turnText(turn)}`), el('span', { class: 'dim' }, `at ${formatDistance(turn.at)}`)))));
 
   /** What there is of a kind along the trip, with the time each stop adds. */
-  function onTheWay() {
+  const onTheWay = () => {
     const { onWay, mode } = app.trip;
-    const { kinds, reach } = ON_THE_WAY[mode];
-    const { kind, state, error, list = [], best = [], partial, rough } = onWay || {};
-    const label = kind && PLACE_CATEGORIES[kind].label;
-    const shown = onWay?.all ? list : best;
-    return el('div', { class: 'on-way' },
-      el('h3', {}, 'On the way'),
-      el('div', { class: 'chips', role: 'group', 'aria-label': 'Find on the way' }, kinds.map((key) => el('button', { type: 'button', class: 'chip', 'data-kind': key, 'aria-pressed': String(key === kind), onclick() { app.findOnWay(key); } }, PLACE_CATEGORIES[key].label))),
-      el('div', { role: 'status' },
-        state === 'loading' && hint(`Looking for ${label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())} along the way…`),
-        state === 'ready' && !list.length && el('p', {}, `${label}: none found within ${formatDistance(reach)} of the way.`)),
-      state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not look for stops: ${error}. `, button('Try again', () => app.findOnWay(kind))),
-      list.length > 0 && [
-        partial && hint('The map servers did not answer, so only places in the area you have open are here.'),
-        el('ul', { class: 'rows stops' }, shown.map((place) => {
-          const name = place.name || PLACE_CATEGORIES[kind].one;
-          const then = stateThen(place, place.arrival + app.localOffset());
-          return el('li', { class: 'split' },
-            el('button', { type: 'button', class: 'link', onclick: () => app.showStop(place) }, name),
-            button('Add', () => app.addVia({ ...place, name }), { 'aria-label': `Add ${name} as a stop` }),
-            el('span', { class: 'dim' }, el('b', {}, place.detour < 60 ? 'No real detour' : `${rough ? 'about ' : ''}+${formatHours(place.detour / 3600)}`), `, ${place.at < 50 ? 'at the start' : `after ${formatDistance(place.at)}`}${place.kind && place.name ? `, ${place.kind.toLowerCase()}` : ''}`),
-            place.warn && el('span', { class: 'warn' }, place.warn),
-            then && el('span', { class: then.open ? 'open' : then.open === false ? 'warn' : 'dim' }, then.text));
-        })),
-        list.length > best.length && button(onWay.all ? 'Show fewer' : `Show all ${list.length}`, () => { onWay.all = !onWay.all; directions(); }),
-        hint(`In the order you pass them, up to ${formatDistance(reach)} off the way. ${rough ? 'The trip planner did not answer, so the extra time is a guess from the distance.' : 'The extra time is for the way there and back on it, not for the stop itself.'}`),
-      ]);
-  }
+    return stopFinder({
+      title: 'On the way', mode, found: onWay, find: app.findOnWay, show: app.showStop, add: app.addVia, redraw: directions, offset: app.localOffset(), button, hint,
+      where: (place) => [el('b', {}, place.detour < 60 ? 'No real detour' : `${onWay.rough ? 'about ' : ''}+${formatHours(place.detour / 3600)}`), `, ${place.at < 50 ? 'at the start' : `after ${formatDistance(place.at)}`}`],
+      note: onWay?.rough ? 'The trip planner did not answer, so the extra time is a guess from the distance.' : 'The extra time is for the way there and back on it, not for the stop itself.',
+    });
+  };
 
   function directions() {
     const focused = document.activeElement?.dataset?.kind;
