@@ -1,6 +1,8 @@
 // The Directions section of the Plan tab.
 import { spacesText } from './oulu.js';
 import { ACCESS, TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './directions.js';
+import { routeRiskText } from './accidents.js';
+import { hasSource } from './coverage.js';
 import { createDrivePanel, driveHeadline, worstNotice } from './drive-panel.js';
 import { ON_THE_WAY } from './on-the-way.js';
 import { REMIND, ridesOf } from './home.js';
@@ -8,6 +10,7 @@ import { bestParking } from './parking.js';
 import { rentalLink } from './layers.js';
 import { stationText } from './rentals.js';
 import { formatHours } from './route.js';
+import { createWayFacts, oldPlacesText } from './way-facts.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
 import { el, formatDistance, formatTime } from './util.js';
@@ -15,7 +18,7 @@ import { el, formatDistance, formatTime } from './util.js';
 const link = (href, words, props = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...props }, words);
 const FEW = 3; // trips to choose from at first
 
-export function createDirectionsPanel({ app, bodies, button, hint }) {
+export function createDirectionsPanel({ app, bodies, button, hint, outside }) {
   let when = 'now';
   let time = '';
   let more = false; // the seldom used buttons of the trip
@@ -124,6 +127,25 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
     const { to, via, mode, from } = app.trip;
     return link(googleLink(to, mode, from === 'center' ? app.center : null, via), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps', { class: main ? 'btn main' : 'btn' });
   };
+  const facts = createWayFacts(app, { button, hint, outside, id: 'trip-past' });
+  /** What happened on this way and what is old there, read when somebody opens it. */
+  function besideWay(trip) {
+    if (!['foot', 'bike', 'car'].includes(trip.mode) || !trip.legs.some(({ points }) => points.some((point) => hasSource('accidents', point)))) return null;
+    const part = (key, title, short, content) => {
+      const { state, data, error } = app.trip.beside[key];
+      const open = app.besideOpen.has(key);
+      return el('details', { class: 'turns', open, ontoggle: ({ currentTarget }) => { if (currentTarget.open !== app.besideOpen.has(key)) app.openBeside(key, currentTarget.open); } },
+        el('summary', { 'data-kind': `beside-${key}` }, title, state === 'ready' && `: ${short(data)}`),
+        state === 'loading' && hint('Loading…'),
+        state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not load this: ${error}. `, button('Try again', () => app.loadBeside(key))),
+        state === 'ready' && el('div', {}, content(data)));
+    };
+    return [
+      part('risks', 'Accidents on the way', ({ accidents }) => routeRiskText(accidents, trip.mode), (data) => facts.accidentsOn(data, trip.mode, directions)),
+      part('past', 'Old places on the way', oldPlacesText, (data) => facts.oldPlacesOn(data, directions)),
+    ];
+  }
+
   /** The chosen trip opens in its own row: what to press first, then the steps. */
   function details(trip) {
     const { to, mode } = app.trip;
@@ -150,7 +172,8 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       legs ? el('details', { class: 'steps', open: steps, ontoggle: ({ currentTarget }) => { steps = currentTarget.open; } },
         el('summary', {}, `${trip.legs.length} ${trip.legs.length === 1 ? 'step' : 'steps'}${notices ? `, ${notices} ${notices === 1 ? 'notice' : 'notices'}` : ''}`),
         el('ul', { class: 'rows' }, trip.legs.flatMap((part) => [leg(part), part.stop && el('li', {}, el('b', {}, `Stop: ${part.stop}`))]).filter(Boolean)))
-        : turns(trip.legs[0]));
+        : turns(trip.legs[0]),
+      ...(besideWay(trip) || []));
   }
 
   function directions() {
@@ -199,7 +222,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       ],
       state === 'loading' && hint(from === 'me' && !app.trip.start ? 'Finding where you are…' : 'Looking for the way…'),
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `${error} `, button('Try again', () => app.planTrip({}))),
-      state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? (app.trip.access === 'walk' ? 'No bus or train found for this time.' : 'No bus or train found this way. Try walking to the stop.') : mode === 'hire' ? 'No shared bike or scooter that can be taken now gets you there within an hour. Many city bikes are away for the winter.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most this page asks for. Try another way of travelling.`),
+      state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? (app.trip.access === 'walk' ? 'No bus or train found for this time.' : 'No bus or train found this way. Try walking to the stop.') : mode === 'hire' ? 'No shared bike or scooter that can be taken now gets you there within an hour. Many city bikes are away for the winter.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most the trip planner answers for. ${mode === 'car' ? 'Add a stop on the way' : 'Try another way of travelling'}.`),
       state === 'ready' && list.length > 0 && [
         el('ul', { class: 'rows trips' }, few.map((trip) => [trip, list.indexOf(trip)]).map(([trip, i]) => el('li', { class: `split${i === picked ? ' picked' : ''}` },
           el('span', {}, el('b', {}, formatHours(trip.seconds / 3600)), mode === 'transit'

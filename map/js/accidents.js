@@ -1,5 +1,5 @@
 // Road accidents with injuries that the police know of, from Statistics Finland, and the places where they repeat.
-import { itemsOnRoute } from './route.js';
+import { boxesAlong, itemsOnRoute } from './route.js';
 import { boxAround, STATISTICS } from './people.js';
 import { distance, fetchJson, validPoint } from './util.js';
 
@@ -55,10 +55,11 @@ export function repeatedPlaces(accidents, least = 3) {
   }).sort((x, y) => y.count + y.bad * 2 - x.count - x.bad * 2 || x.distance - y.distance);
 }
 
-async function askYears(box, signal) {
+/** where: what of the map to ask for, as the server wants it */
+async function askYears(where, signal) {
   const missing = [];
   let problem;
-  const years = await Promise.all(YEARS.map((year) => fetchJson(`${STATISTICS}tieliikenne:tieliikenne_${year}&bbox=${box}`, { signal, timeout: 30000 }).catch((error) => {
+  const years = await Promise.all(YEARS.map((year) => fetchJson(`${STATISTICS}tieliikenne:tieliikenne_${year}&${where}`, { signal, timeout: 30000 }).catch((error) => {
     if (signal?.aborted) throw error;
     missing.push(year);
     problem = error;
@@ -71,7 +72,7 @@ async function askYears(box, signal) {
 /** {accidents, reach, missing: [years that did not load]} */
 export async function fetchAccidents(center, radius, signal) {
   const reach = Math.min(radius, ACCIDENT_REACH);
-  const { years, missing } = await askYears(boxAround(center, reach), signal);
+  const { years, missing } = await askYears(`bbox=${boxAround(center, reach)}`, signal);
   return { accidents: normalizeAccidents(years, center, reach), reach, missing };
 }
 
@@ -81,10 +82,8 @@ export const accidentsOnRoute = (points, accidents, reach = ON_ROUTE) => itemsOn
 
 /** {accidents, missing} on a route */
 export async function fetchRouteAccidents(points, signal) {
-  const [lats, lons] = [points.map((p) => p.lat), points.map((p) => p.lon)];
-  const edge = (pick, list) => list.reduce((a, b) => pick(a, b));
-  const box = `${[edge(Math.min, lons) - 0.002, edge(Math.min, lats) - 0.001, edge(Math.max, lons) + 0.002, edge(Math.max, lats) + 0.001].map((n) => n.toFixed(4)).join()},EPSG:4326`;
-  const { years, missing } = await askYears(box, signal);
+  const boxes = boxesAlong(points, 2 * ON_ROUTE).map((box) => `BBOX(geom,${[box.west, box.south, box.east, box.north].map((n) => n.toFixed(4)).join()},'EPSG:4326')`);
+  const { years, missing } = await askYears(`CQL_FILTER=${encodeURIComponent(boxes.join(' OR '))}`, signal);
   return { accidents: accidentsOnRoute(points, normalizeAccidents(years, points[0], Infinity)), missing };
 }
 

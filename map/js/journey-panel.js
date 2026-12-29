@@ -1,6 +1,6 @@
 // The Plan tab's sections about the way itself: what is underfoot, where accidents happened, what is old there, and the weather when you get there.
-import { BESIDE_ROUTE, HERITAGE, heritageText, ofHeritage } from './heritage.js';
-import { ACCIDENT_KINDS, harmText, ofAccidents, ownKind, repeatedPlaces, routeRiskText, YEARS } from './accidents.js';
+import { routeRiskText } from './accidents.js';
+import { createWayFacts, oldPlacesText } from './way-facts.js';
 import { hasSource } from './coverage.js';
 import { calm } from './folds.js';
 import { ACTIVITIES, DEFAULT_SPEED } from './config.js';
@@ -60,64 +60,25 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
       hint('From OpenStreetMap, so it can be out of date. It does not know about snow, ice or mud. Choose a surface to see it on the map.'));
   }
 
-  // --- Accidents on the way ---
+  // --- Accidents and history on the way ---
 
-  const MOST = 5;
-  let allPlaces = false;
+  const facts = createWayFacts(app, { button, hint, outside, id: 'route-past' });
   function risks() {
     const { points } = app.route;
     if (points.length > 1 && !points.some((point) => hasSource('accidents', point))) return bodies.risks(calm('only in Finland'), hint('Road accidents are known only in Finland.'));
     const wait = waiting(app.route.risks, () => app.loadJourney('risks'));
     if (wait) return bodies.risks('', wait);
-    const { accidents, missing } = app.route.risks.data;
+    const { data } = app.route.risks;
     const mode = app.pathMode();
-    const kind = ownKind(mode);
-    const own = ofAccidents(accidents, kind);
-    const years = YEARS.filter((year) => !missing.includes(year));
-    // Few accidents with walkers or cyclists are known, so two in one place already tell something.
-    const places = kind ? repeatedPlaces(own, 2) : repeatedPlaces(accidents);
-    const shown = app.layers.has('accidents');
-    return bodies.risks(calm(routeRiskText(accidents, mode)),
-      missing.length > 0 && el('p', { class: 'warning' }, `Not read now: ${missing.join(', ')}.`),
-      el('p', {}, accidents.length
-        ? `${accidents.length} ${accidents.length === 1 ? 'accident' : 'accidents'} with injuries on this route in ${years[0]}–${years.at(-1)}${kind ? `, ${own.length || 'none'} of them ${ACCIDENT_KINDS[kind].label.toLowerCase()}` : ''}. ${harmText(accidents)}`
-        : `The police know of no accidents with injuries on this route in ${years[0]}–${years.at(-1)}.`),
-      accidents.length > 0 && el('div', { class: 'actions' }, button(shown ? 'Hide accidents from the map' : 'Show accidents on the map', () => app.toggleLayer('accidents'), { 'aria-pressed': String(shown) })),
-      places.length > 0 && el('h3', {}, kind ? `More than one ${ACCIDENT_KINDS[kind].label.toLowerCase()}` : 'Where they repeat'),
-      places.length > 0 && el('ul', { class: 'rows' }, places.slice(0, allPlaces ? places.length : MOST).map((place) => el('li', {},
-        el('button', { type: 'button', class: 'link', onclick: () => app.showHere('accidents', place) }, place.at < 500 ? `${formatDistance(place.at)} from the start` : `After ${formatDistance(place.at)}`),
-        el('span', { class: 'dim' }, [`${place.count} accidents`, place.bad > 0 && `${place.bad} with death or serious injury`].filter(Boolean).join(', '))))),
-      places.length > MOST && el('button', { type: 'button', class: 'link', onclick: () => { allPlaces = !allPlaces; risks(); } }, allPlaces ? 'Show fewer' : `Show all ${places.length}`),
-      hint('Busy roads have more accidents because more people pass. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
+    return bodies.risks(calm(routeRiskText(data.accidents, mode)), ...facts.accidentsOn(data, mode, risks));
   }
-
-  // --- History on the way ---
-
-  let [oldKind, allOld] = ['', false];
   function past() {
     const { points } = app.route;
     if (points.length > 1 && !points.some((point) => hasSource('heritage', point))) return bodies.past(calm('only in Finland'), hint('Old places are known only in Finland.'));
     const wait = waiting(app.route.past, () => app.loadJourney('past'));
     if (wait) return bodies.past('', wait);
-    const { sites, more } = app.route.past.data;
-    const count = (kind) => ofHeritage(sites, kind).length;
-    if (oldKind && !count(oldKind)) oldKind = '';
-    const chosen = ofHeritage(sites, oldKind);
-    const shown = app.layers.has('heritage');
-    const picker = el('select', { 'aria-label': 'Which kinds of old places on the way', onchange: () => { oldKind = picker.value; past(); bodies.past.body.querySelector('select')?.focus({ preventScroll: true }); } },
-      el('option', { value: '' }, `All kinds (${sites.length})`),
-      Object.entries(HERITAGE).filter(([kind]) => count(kind)).map(([kind, { label }]) => el('option', { value: kind }, `${label} (${count(kind)})`)));
-    picker.value = oldKind;
-    return bodies.past(calm(sites.length ? `${sites.length}${more ? ' or more' : ''} old ${sites.length === 1 ? 'place' : 'places'}` : 'none known'),
-      sites.length ? el('div', { class: 'actions' }, picker.options.length > 2 && picker, button(shown ? 'Hide old places from the map' : 'Show old places on the map', () => app.toggleLayer('heritage'), { 'aria-pressed': String(shown) }))
-        : hint(`No ancient sites or protected buildings are registered within ${BESIDE_ROUTE} m of this route.`),
-      sites.length > 0 && el('ul', { class: 'rows' }, chosen.slice(0, allOld ? chosen.length : MOST).map((site) => el('li', {},
-        el('button', { type: 'button', class: 'link', onclick: () => app.showHere('heritage', site) }, site.name),
-        el('span', { class: 'dim' }, `at ${formatDistance(site.at)}, ${heritageText(site)}, ${site.distance < 20 ? 'on the route' : `${formatDistance(site.distance)} off the route`}`)))),
-      chosen.length > MOST && el('button', { type: 'button', class: 'link', onclick: () => { allOld = !allOld; past(); } }, allOld ? 'Show fewer' : `Show all ${chosen.length}`),
-      more && hint('The route is long, so some places are missing.'),
-      sites.some((site) => site.ancient) && hint('Ancient sites are protected by law: look, but do not dig, move stones or use a metal detector. Many are hard to see on the ground, and some are in private yards.'),
-      hint('Source: ', outside('https://www.museovirasto.fi/en/', 'Finnish Heritage Agency'), ' (CC BY 4.0).'));
+    const { data } = app.route.past;
+    return bodies.past(calm(oldPlacesText(data)), ...facts.oldPlacesOn(data, past));
   }
 
   // --- Weather on the way ---

@@ -512,7 +512,7 @@ sports.layer.options.attribution = '<a href="https://hri.fi/data/en/dataset/paak
 const accidents = createMovingLayer('accident', (a) => (a.walk ? 'P' : a.bike ? 'B' : a.moped ? 'M' : 'C'), (a) => `${HARM_TEXT[a.harm]}: ${a.who}`, accidentPopup, true);
 /** Those in the area and those on the route, which can reach outside it. */
 function drawAccidents() {
-  const all = [...(app.route.risks.data?.accidents || []), ...(app.sources.accidents.data?.accidents || [])];
+  const all = [...(app.route.risks.data?.accidents || []), ...(app.trip.beside.risks.data?.accidents || []), ...(app.sources.accidents.data?.accidents || [])];
   accidents.set(ofAccidents([...new Map(all.map((one) => [one.id, one])).values()], app.accidentKind));
 }
 accidents.layer.options.attribution = 'Road accidents: <a href="https://stat.fi/org/avoindata/paikkatietoaineistot/tieliikenneonnettomuudet_en.html">Statistics Finland</a> (CC BY 4.0)';
@@ -520,7 +520,7 @@ const heritage = createMovingLayer('heritage', (s) => HERITAGE[s.kind].badge, (s
 heritage.layer.options.attribution = 'Ancient sites and buildings: <a href="https://www.museovirasto.fi/en/">Finnish Heritage Agency</a> (CC BY 4.0)';
 /** Those in the area and those on the route. */
 function drawHeritage() {
-  const all = [...(app.route.past.data?.sites || []), ...(app.sources.heritage.data?.sites || [])];
+  const all = [...(app.route.past.data?.sites || []), ...(app.trip.beside.past.data?.sites || []), ...(app.sources.heritage.data?.sites || [])];
   heritage.set(ofHeritage([...new Map(all.map((one) => [one.id, one])).values()], app.heritageKind));
 }
 rentals.layer.options.attribution = stops.layer.options.attribution;
@@ -635,8 +635,8 @@ function setLayer(key, on) {
   if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (key === 'warnings') panel.render('hazards');
-  if (key === 'accidents') panel.render('risks');
-  if (key === 'heritage') panel.render('past');
+  if (key === 'accidents') panel.render('risks', 'directions');
+  if (key === 'heritage') panel.render('past', 'directions');
   if (key === 'reserves') panel.render('heritage');
   if (key === 'chart') {
     panel.render('boating');
@@ -1617,7 +1617,11 @@ async function readyOffline() {
 /** Trips without stops in between. */
 async function tripsBetween(from, to, trip, when, signal) {
   try {
-    return await fetchTrips(from, to, trip.mode, { ...when, access: trip.access }, signal);
+    const found = await fetchTrips(from, to, trip.mode, { ...when, access: trip.access }, signal);
+    if (found.length || trip.mode !== 'car') return found;
+    const { longDrive } = await import('./long-drive.js');
+    const long = await longDrive(from, to, when, signal);
+    return long ? [long] : [];
   } catch (error) {
     // Without the planner, a short way can still be found along the paths themselves.
     if (signal.aborted || !['foot', 'bike'].includes(trip.mode)) throw error;
@@ -1632,6 +1636,7 @@ async function tripsBetween(from, to, trip, when, signal) {
 
 // --- Directions -----------------------------------------------------------------------------------
 
+const nothingBeside = () => ({ risks: { state: 'idle' }, past: { state: 'idle' } });
 const MAX_VIA = 6; // few enough to try every order
 const tripLayer = createTripLayer(map, (place) => placePopup(place, { center: app.center, offset: app.localOffset(), arrival: place.arrival }));
 let tripRequest;
@@ -1667,7 +1672,7 @@ function clearAhead() {
 }
 Object.assign(app, {
   /** {to, mode, from: 'me' | 'center', when, start, state, list, picked, error, saved, found} */
-  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle' },
+  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle', list: [], picked: 0, beside: nothingBeside() },
   routeBefore: store.get('routeBefore', null),
   directionsTo(place) {
     app.jump('plan', 'directions');
@@ -1915,6 +1920,7 @@ Object.assign(app, {
     driveRequest?.abort();
     store.set('tripFrom', trip.from);
     store.set('tripAccess', trip.access);
+    app.newBeside();
     tripLayer.set(null, trip.to, trip.via);
     document.body.classList.toggle('has-trip', Boolean(trip.to));
     panel.render('directions');
@@ -1953,8 +1959,38 @@ Object.assign(app, {
       panel.render('directions');
     }
   },
+  /** What happened and what is old beside the shown trip. app.trip.beside: {risks, past}, each {state, data, error}. */
+  besideOpen: new Set(),
+  openBeside(key, open) {
+    app.besideOpen[open ? 'add' : 'delete'](key);
+    if (open && app.trip.beside[key].state === 'idle') app.loadBeside(key);
+  },
+  async loadBeside(key) {
+    const { beside, list, picked } = app.trip;
+    const show = (state) => {
+      if (app.trip.beside !== beside) return; // another trip by now
+      beside[key] = state;
+      if (key === 'risks') drawAccidents(); else drawHeritage();
+      panel.render('directions');
+    };
+    show({ state: 'loading' });
+    try {
+      const points = list[picked].legs.flatMap((leg) => leg.points);
+      show({ state: 'ready', data: await (key === 'risks' ? fetchRouteAccidents : fetchRouteHeritage)(points, AbortSignal.timeout(60000)) });
+    } catch (error) {
+      show({ state: 'error', error: error.message });
+    }
+  },
+  /** For the trip that shows now, if any: only what somebody has open is read. */
+  newBeside() {
+    app.trip.beside = nothingBeside();
+    drawAccidents();
+    drawHeritage();
+    if (['foot', 'bike', 'car'].includes(app.trip.list[app.trip.picked]?.mode)) for (const key of app.besideOpen) app.loadBeside(key);
+  },
   pickTrip(index) {
     app.trip.picked = index;
+    app.newBeside();
     tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
     creditPaths(true);
     app.checkDrive();
@@ -2033,6 +2069,7 @@ Object.assign(app, {
     parkRequest?.abort();
     Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
+    app.newBeside();
     panel.render('directions');
     updateAlerts();
   },
