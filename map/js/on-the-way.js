@@ -3,6 +3,7 @@
 import { PLACE_CATEGORIES } from './config.js';
 import { TRAVEL } from './directions.js';
 import { stateNow } from './facts.js';
+import { savedStops } from './packs.js';
 import { alongRoute, routeLength, sampleRoute, simplifyRoute } from './route.js';
 import { isService, normalizeServices } from './services.js';
 import { PRIVATE_COFFEE, askMap, normalizePlaces } from './sources.js';
@@ -49,28 +50,29 @@ export function boxesAlong(points, reach) {
   });
 }
 
-export function stopsSql(points, kind, reach) {
+const conditions = (kind) => tagsOf(kind).map((tags) => `(${Object.entries(tags).map(([key, values]) => `tags->>'${key}' IN (${values.map((value) => `'${value}'`).join(',')})`).join(' AND ')})`).join(' OR ');
+/** The nearest of each kind on every stretch of the way. */
+export function stopsSql(points, kinds, reach) {
   const line = lineOf(points).map((p) => `${p.lon.toFixed(5)} ${p.lat.toFixed(5)}`).join(',');
-  const wanted = tagsOf(kind).map((tags) => `(${Object.entries(tags).map(([key, values]) => `tags->>'${key}' IN (${values.map((value) => `'${value}'`).join(',')})`).join(' AND ')})`).join(' OR ');
+  const kindOf = `CASE ${kinds.map((kind) => `WHEN ${conditions(kind)} THEN '${kind}'`).join(' ')} END`;
   // Plain boxes along the way: with a computed corridor the database often picks a plan that takes minutes.
   const boxes = boxesAlong(points, reach).map((box) => `geom && ST_MakeEnvelope(${[box.west, box.south, box.east, box.north].map((n) => n.toFixed(4)).join(',')},4326)`).join(' OR ');
-  return `WITH way AS (SELECT ST_GeomFromText('LINESTRING(${line})', 4326) AS line), found AS MATERIALIZED (SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS spot FROM postpass_pointpolygon WHERE (${boxes}) AND (${wanted}))
-    SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY least(${STRETCHES - 1}, floor(at * ${STRETCHES})) ORDER BY away) AS place FROM (
-      SELECT osm_type AS type, osm_id AS id, tags, round(ST_X(spot)::numeric, 6) AS lon, round(ST_Y(spot)::numeric, 6) AS lat,
+  return `WITH way AS (SELECT ST_GeomFromText('LINESTRING(${line})', 4326) AS line), found AS MATERIALIZED (SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS spot FROM postpass_pointpolygon WHERE (${boxes}) AND (${kinds.map(conditions).join(' OR ')}))
+    SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind, least(${STRETCHES - 1}, floor(at * ${STRETCHES})) ORDER BY away) AS place FROM (
+      SELECT ${kindOf} AS kind, osm_type AS type, osm_id AS id, tags, round(ST_X(spot)::numeric, 6) AS lon, round(ST_Y(spot)::numeric, 6) AS lat,
         ST_LineLocatePoint(line, spot) AS at, ST_Distance(spot::geography, line::geography) AS away
       FROM found CROSS JOIN way) AS near WHERE away <= ${reach}) AS ranked
     WHERE place <= ${PER_STRETCH * 2}`;
 }
-export function stopsQuery(points, kind, reach) {
+export function stopsQuery(points, kinds, reach) {
   const around = `(around:${reach},${lineOf(points).map((p) => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`).join(',')})`;
-  return `[out:json][timeout:30];(${tagsOf(kind).map((tags) => `nwr${Object.entries(tags).map(([key, values]) => `["${key}"~"^(${values.join('|')})$"]`).join('')}${around};`).join('')});out center tags 600;`;
+  return `[out:json][timeout:30];(${kinds.flatMap(tagsOf).map((tags) => `nwr${Object.entries(tags).map(([key, values]) => `["${key}"~"^(${values.join('|')})$"]`).join('')}${around};`).join('')});out center tags ${kinds.length > 1 ? 3000 : 600};`;
 }
 
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
-export function normalizeFound(rows, kind) {
-  const places = isService(kind) ? normalizeServices(rows)
-    : normalizePlaces({ elements: rows.map((row) => ({ ...row, type: TYPES[row.type] || row.type, ...(row.lat && { lat: Number(row.lat), lon: Number(row.lon) }) })) }).places;
-  return places.filter((place) => place.category === kind);
+export function normalizeFound(rows, kinds) {
+  const outdoors = () => normalizePlaces({ elements: rows.map((row) => ({ ...row, type: TYPES[row.type] || row.type, ...(row.lat && { lat: Number(row.lat), lon: Number(row.lon) }) })) }).places;
+  return [...(kinds.some(isService) ? normalizeServices(rows) : []), ...(kinds.every(isService) ? [] : outdoors())].filter((place) => kinds.includes(place.category));
 }
 
 /** Up to `size` of them from all along the trip: the best of each stretch, then the second best and so on. Best first. */
@@ -83,24 +85,45 @@ export function spread(list, total, size, order) {
   }).sort((a, b) => a.turn - b.turn).slice(0, size).map(({ item }) => item);
 }
 
-/** The places of a kind near the line, those out of use left out: [{...place, at, distance}]. */
-export async function findStops(points, kind, mode, signal, loaded = []) {
-  const { reach } = ON_THE_WAY[mode];
+/** From two servers in turn. */
+async function askStops(points, kinds, reach, signal, patience) {
   let problem;
   for (const ask of [
-    () => askMap(stopsSql(points, kind, reach), AbortSignal.any([signal, AbortSignal.timeout(PATIENCE)].filter(Boolean))),
-    async () => (await fetchJson(PRIVATE_COFFEE, { method: 'POST', body: new URLSearchParams({ data: stopsQuery(points, kind, reach) }), signal, timeout: 40000 })).elements,
+    () => askMap(stopsSql(points, kinds, reach), AbortSignal.any([signal, AbortSignal.timeout(patience)].filter(Boolean))),
+    async () => (await fetchJson(PRIVATE_COFFEE, { method: 'POST', body: new URLSearchParams({ data: stopsQuery(points, kinds, reach) }), signal, timeout: 40000 })).elements,
   ]) {
     try {
-      return { places: near(points, normalizeFound(await ask(), kind), reach, mode) };
+      return normalizeFound(await ask(), kinds);
     } catch (error) {
       if (signal?.aborted) throw error;
       problem = error;
     }
   }
-  const places = near(points, loaded.filter((place) => place.category === kind), reach, mode);
-  if (!places.length) throw problem;
-  return { places, partial: true };
+  throw problem;
+}
+/** Every kind that can be looked for on foot or by bike, to be kept with a route. */
+const KEPT = [...new Set([...ON_THE_WAY.foot.kinds, ...ON_THE_WAY.bike.kinds])];
+export const stopsToKeep = (points, signal) => askStops(points, KEPT, ON_THE_WAY.bike.reach, signal, 30000);
+
+/**
+ * The places of a kind near the line, those out of use left out: {places: [{...place, at, distance}]}, with
+ * `saved` (ms) when they were kept with this route, or `partial` when they are only what happens to be known.
+ */
+export async function findStops(points, kind, mode, signal, loaded = []) {
+  const { reach } = ON_THE_WAY[mode];
+  const of = (places) => near(points, places.filter((place) => place.category === kind), reach, mode);
+  const kept = mode !== 'car' && KEPT.includes(kind) ? await savedStops(points).catch(() => null) : null;
+  // Kept with the route: an answer at once, which matters most where the connection is weak.
+  if (kept?.whole && kept.fresh) return { places: of(kept.places), saved: kept.time };
+  try {
+    return { places: near(points, await askStops(points, [kind], reach, signal, PATIENCE), reach, mode) };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    if (kept?.whole) return { places: of(kept.places), saved: kept.time };
+    const places = of([...new Map([...(kept?.places || []), ...loaded].map((place) => [place.id, place])).values()]);
+    if (!places.length) throw error;
+    return { places, partial: true };
+  }
 }
 function near(points, places, reach, mode) {
   const usable = places.filter((place) => !place.shut && !(mode === 'car' && place.warn?.includes('Not for cars')));

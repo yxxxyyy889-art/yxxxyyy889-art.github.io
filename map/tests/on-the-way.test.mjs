@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { PLACE_CATEGORIES } from '../js/config.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, boxesAlong, findStops, normalizeFound, spread, stopsQuery, stopsSql } from '../js/on-the-way.js';
+import { saveTrail } from '../js/packs.js';
 import { routeLength } from '../js/route.js';
 
 const realFetch = globalThis.fetch;
@@ -14,8 +15,8 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 test('every offered kind exists and can be asked from both servers', () => {
   for (const { kinds, reach } of Object.values(ON_THE_WAY)) for (const kind of kinds) {
     assert.ok(PLACE_CATEGORIES[kind] && SHORT[kind], kind);
-    assert.match(stopsSql(points, kind, reach), /AND \(\(tags->>'[a-z_]+' IN \('/);
-    assert.match(stopsQuery(points, kind, reach), /nwr\["[a-z_]+"~"\^\(/);
+    assert.match(stopsSql(points, [kind], reach), /AND \(\(tags->>'[a-z_]+' IN \('/);
+    assert.match(stopsQuery(points, [kind], reach), /nwr\["[a-z_]+"~"\^\(/);
   }
 });
 
@@ -28,8 +29,8 @@ test('the boxes cover everything near a winding way', () => {
 });
 
 test('reads services and outdoor places from either server', () => {
-  assert.deepEqual(normalizeFound([{ type: 'N', id: 1, lat: '60.1', lon: '24.9', tags: { amenity: 'fuel', name: 'Neste' } }], 'fuel').map((p) => [p.name, p.kind]), [['Neste', 'Fuel station']]);
-  assert.deepEqual(normalizeFound([{ type: 'W', id: 2, lat: '60.1', lon: '24.9', tags: { amenity: 'toilets' } }, { type: 'way', id: 3, center: { lat: 60.2, lon: 24.9 }, tags: { amenity: 'toilets' } }], 'toilet').map((p) => [p.id, p.lat]), [['way/2', 60.1], ['way/3', 60.2]]);
+  assert.deepEqual(normalizeFound([{ type: 'N', id: 1, lat: '60.1', lon: '24.9', tags: { amenity: 'fuel', name: 'Neste' } }], ['fuel']).map((p) => [p.name, p.kind]), [['Neste', 'Fuel station']]);
+  assert.deepEqual(normalizeFound([{ type: 'W', id: 2, lat: '60.1', lon: '24.9', tags: { amenity: 'toilets' } }, { type: 'way', id: 3, center: { lat: 60.2, lon: 24.9 }, tags: { amenity: 'toilets' } }], ['toilet']).map((p) => [p.id, p.lat]), [['way/2', 60.1], ['way/3', 60.2]]);
 });
 
 test('takes stops from all along the trip, not only from where there are most', () => {
@@ -75,4 +76,41 @@ test('the second server, then what is already loaded; closed for good is left ou
   const found = await findStops(points, 'fuel', 'car', undefined, [at(60.5, { id: 'here' }), at(60.5, { category: 'food' })]);
   assert.deepEqual([found.partial, found.places.map((p) => p.id)], [true, ['here']]);
   await assert.rejects(findStops(points, 'fuel', 'car'), /503/);
+});
+
+test('several kinds in one question, each with its own nearest places', () => {
+  const sql = stopsSql(points, ['water', 'food'], 1500);
+  assert.match(sql, /PARTITION BY kind/);
+  assert.match(sql, /THEN 'water'/);
+  assert.match(sql, /THEN 'food'/);
+  const query = stopsQuery(points, ['water', 'food'], 1500);
+  assert.match(query, /drinking_water/);
+  assert.match(query, /restaurant/);
+  assert.match(query, /out center tags 3000/);
+});
+
+test('what was kept for a route is found when no server answers, also after a small change of the route', async (t) => {
+  const files = new Map();
+  const memory = new Map();
+  globalThis.caches = { open: async () => ({ put: async (url, file) => files.set(url, file), match: async (url) => files.get(url)?.clone(), keys: async () => [], delete: async () => true }) };
+  globalThis.localStorage = { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value), removeItem: (key) => memory.delete(key) };
+  t.after(() => { delete globalThis.caches; delete globalThis.localStorage; });
+  const walk = Array.from({ length: 6 }, (_, i) => ({ lat: 60 + i / 200, lon: 24.9 }));
+  const water = { id: 'node/1', category: 'water', name: 'Spring', lat: 60.01, lon: 24.901 };
+  const ways = [{ p: '', t: '' }];
+  assert.deepEqual(await saveTrail(walk, async () => ways, async () => [water]), { ways: true, stops: true });
+  globalThis.fetch = async () => { throw new TypeError('offline'); };
+
+  const found = await findStops(walk, 'water', 'foot');
+  assert.equal(found.places.length, 1);
+  assert.ok(found.saved && !found.partial);
+  // Kept for this route, so "none" is an answer here too.
+  assert.deepEqual((await findStops(walk, 'toilet', 'foot')).places, []);
+
+  const down = async () => { throw new TypeError('offline'); };
+  const aside = [...walk.slice(0, 3), water, ...walk.slice(2)];
+  assert.deepEqual(await saveTrail(aside, down, down), { ways: true, stops: true });
+  const elsewhere = walk.map(({ lat, lon }) => ({ lat, lon: lon + 0.1 }));
+  await assert.rejects(saveTrail(elsewhere, down, down));
+  await assert.rejects(findStops(elsewhere, 'water', 'foot'));
 });

@@ -2,17 +2,17 @@
 import { PLACE_CATEGORIES } from './config.js';
 import { stateThen } from './facts.js';
 import { ON_THE_WAY, SHORT } from './on-the-way.js';
-import { el, formatDistance } from './util.js';
+import { el, formatDistance, formatTime } from './util.js';
 
 const nameOf = (place) => place.name || PLACE_CATEGORIES[place.category].one;
 
 /**
- * found: null or {kind, state, list, best, all, partial, error}. find(kind), show(place), add(place), redraw().
+ * found: null or {kind, state, list, best, all, partial, saved, error}. find(kind), show(place), add(place), redraw().
  * where(place) -> the words after its name. note: what the numbers mean.
  */
 export function stopFinder({ title, mode, found, find, show, add, redraw, where, note, offset, button, hint }) {
   const { kinds, reach } = ON_THE_WAY[mode];
-  const { kind, state, error, list = [], best = [], partial } = found || {};
+  const { kind, state, error, list = [], best = [], partial, saved } = found || {};
   const label = kind && PLACE_CATEGORIES[kind].label;
   const shown = found?.all ? list : best;
   return el('div', { class: 'on-way' },
@@ -22,8 +22,9 @@ export function stopFinder({ title, mode, found, find, show, add, redraw, where,
       state === 'loading' && hint(`Looking for ${label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}…`),
       state === 'ready' && !list.length && el('p', {}, `${label}: none found within ${formatDistance(reach)} of the way.`)),
     state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not look for stops: ${error}. `, button('Try again', () => find(kind))),
+    saved && state === 'ready' && hint(`From what this browser keeps for the route, read ${formatTime(saved)}.`),
     list.length > 0 && [
-      partial && hint('The map servers did not answer, so only places in the area you have open are here.'),
+      partial && hint('The map servers did not answer, so only places that were already loaded or saved are here.'),
       el('ul', { class: 'rows stops' }, shown.map((place) => {
         const then = stateThen(place, place.arrival + offset);
         return el('li', { class: 'split' },

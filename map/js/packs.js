@@ -3,7 +3,7 @@
 import { PLACE_CATEGORIES } from './config.js';
 import { GROUND_KEYS } from './journey.js';
 import { WAY_KEYS } from './paths.js';
-import { decodeRoute, routeLength, sampleRoute, simplifyRoute } from './route.js';
+import { alongRoute, decodeRoute, routeLength, sampleRoute, simplifyRoute } from './route.js';
 import { terrainUrls } from './terrain.js';
 import { boxAround, direction, distance, formatDistance, store, widen } from './util.js';
 
@@ -104,6 +104,7 @@ export async function savePack({ route = null, ...area }, { ask, extras, progres
     throw error instanceof TypeError ? new Error('could not reach the server') : error;
   }
   const others = packs().filter((other) => (pack.line || other.line ? JSON.stringify(other.line) !== JSON.stringify(pack.line) : distance(other, pack) > 500 || other.radius > pack.radius));
+  if (content.stops) pack.stops = true;
   if (!store.set('packs', [{ ...pack, bytes }, ...others])) throw new Error('this browser does not allow storage');
   await tidy();
   return pack;
@@ -168,7 +169,7 @@ function unpack(content) {
     // The small ones last, so that a clearing is not under its forest.
     cover: shapes(content.cover || []).sort((a, b) => size(b) - size(a)), buildings: createLineIndex(content.buildings || [], 1e5, () => null),
     ways: createLineIndex(content.ways, 1e6, tagsOfWay), lines: createLineIndex(content.lines, 1e5, ({ k }) => ({ kind: k })), water: shapes([...content.sea, ...content.water]),
-    names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas, rescue: content.rescue, services: content.services, route: content.route,
+    names: content.names.map(({ n, k, lat, lon }) => ({ name: n, kind: k, lat: Number(lat), lon: Number(lon) })), places: content.places, lipas: content.lipas, rescue: content.rescue, services: content.services, stops: content.stops, route: content.route,
   };
 }
 const opened = new Map(); // id -> Promise
@@ -202,23 +203,52 @@ export async function searchSaved(query, limit = 6) {
 }
 
 /**
- * The paths around a route that is being followed, so that new ways are found when the connection drops.
- * Only the last route is kept. Returns whether they are there.
+ * The paths around a route that is being followed and the stops along it, so that both are found when the connection
+ * drops. Only the last route is kept. getStops() -> places. Returns {ways, stops}: what is there.
  */
-export async function saveTrail(points, ask, signal) {
-  if (typeof caches === 'undefined' || routeLength(points) > MAX_ROUTE) return false;
+export async function saveTrail(points, ask, getStops, signal) {
+  if (typeof caches === 'undefined' || routeLength(points) > MAX_ROUTE) return { ways: false, stops: false };
   const line = lineOf(points);
   const key = JSON.stringify(line);
-  if (packs().some((pack) => (pack.line ? JSON.stringify(pack.line) === key : holds(packBox(pack), boxOf(line))))) return true;
+  const same = packs().filter((pack) => (pack.line ? JSON.stringify(pack.line) === key : holds(packBox(pack), boxOf(line))));
   const last = store.get('trail', null);
-  if (last?.key === key && Date.now() - last.time < FRESH) return true;
+  const kept = last?.key === key && Date.now() - last.time < FRESH;
+  const have = { ways: same.length > 0 || (kept && last.ways !== false), stops: same.some((pack) => pack.stops) || (kept && Boolean(last.stops)) };
+  if (have.ways && have.stops) return have;
   const box = widen(boxOf(line), ROUTE_REACH);
-  const ways = await ask(waysSql(box, line), signal);
-  if (signal?.aborted) return false;
-  const file = new Blob([JSON.stringify({ ways, lines: [], sea: [], water: [], names: [] })], { type: 'application/json' });
+  const [ways, stops] = await Promise.allSettled([same.length ? [] : ask(waysSql(box, line), signal), getStops(line, signal)]);
+  if (signal?.aborted) return { ways: false, stops: false };
+  const found = { ways: ways.status === 'fulfilled', stops: stops.status === 'fulfilled' };
+  // An older copy of the paths is better than none.
+  if (!found.ways && have.ways) return have;
+  // The route changed out there, such as by a stop: what was kept still holds where it runs as before.
+  if (!found.ways && !found.stops) {
+    if (last && follows(points, JSON.parse(last.key))) return { ways: last.ways !== false, stops: Boolean(last.stops) };
+    throw ways.reason;
+  }
+  const file = new Blob([JSON.stringify({ ways: ways.value || [], stops: stops.value, lines: [], sea: [], water: [], names: [] })], { type: 'application/json' });
   await (await caches.open(CACHE)).put(fileOf(TRAIL), new Response(file));
   opened.delete(TRAIL);
-  return store.set('trail', { key, box, time: Date.now() });
+  return store.set('trail', { key, box, time: Date.now(), ways: ways.value?.length > 0, stops: found.stops }) ? found : { ways: false, stops: false };
+}
+/** Does the way stay close to the line that something was saved along? */
+const follows = (points, line) => sampleRoute(points, 40).every((point) => alongRoute(line, [point], 250).length);
+/**
+ * Places kept for use without a connection near these points: {places, time, fresh, whole}, or null. whole: they
+ * were kept for this very route, so what is not there does not exist as far as the map knows.
+ */
+export async function savedStops(points) {
+  if (points.length < 2) return null;
+  const trail = store.get('trail', null);
+  const routes = [...(trail?.stops ? [{ id: TRAIL, line: JSON.parse(trail.key), time: trail.time }] : []), ...packs().filter((pack) => pack.line && pack.stops)].sort((a, b) => b.time - a.time);
+  for (const { id, line, time } of routes) {
+    const content = follows(points, line) && await openPack(id).catch(() => null);
+    if (content?.stops) return { places: content.stops, time, fresh: Date.now() - time < FRESH, whole: true };
+  }
+  const box = boxOf(points);
+  const contents = await Promise.all(packs().filter((pack) => meets(packBox(pack), box)).map((pack) => openPack(pack.id).catch(() => null)));
+  const places = contents.flatMap((content) => [content?.stops, content?.places?.places, content?.services?.places, content?.lipas].flatMap((list) => list || []));
+  return places.length ? { places, time: null, fresh: false, whole: false } : null;
 }
 /** Whatever saved paths there are in the box, which may have gaps. For when nothing else answers. Null when there are none. */
 export async function savedWaysNear(box) {

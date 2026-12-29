@@ -11,7 +11,7 @@ import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
 import { FILTERS, passes } from './facts.js';
-import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing } from './on-the-way.js';
+import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
@@ -200,7 +200,7 @@ const app = {
     app.saving = { done: 0, total: 1, stop: () => control.abort(new Error('stopped')) };
     try {
       const pack = await savePack({ ...area, activity: app.activity }, {
-        signal, ask: askMap, extras: { places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal), rescue: () => fetchRescue(center, radius, signal), services: () => fetchServices(center, radius, signal) },
+        signal, ask: askMap, extras: { places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal), rescue: () => fetchRescue(center, radius, signal), services: () => fetchServices(center, radius, signal), ...(area.line && { stops: () => stopsToKeep(area.line, signal) }) },
         progress(done, total) { Object.assign(app.saving, { done, total }); panel.saving(); },
       });
       app.saving = null;
@@ -1189,7 +1189,10 @@ const follower = createFollower({
       } else trailRequest?.abort();
       panel.render('route');
     },
-    ready: () => (app.trailSaved ? `Without a connection, new ways are found within ${ROUTE_REACH / 1000} km of the route.` : 'New ways need a connection here.'),
+    ready: () => {
+      const { ways, stops: kept } = app.trailSaved || {};
+      return `${ways ? `Without a connection, new ways are found within ${ROUTE_REACH / 1000} km of the route` : 'New ways need a connection here'}${kept ? ways ? ', and so are places ahead.' : ', but places ahead do not.' : '.'}`;
+    },
     say: flash,
   },
 });
@@ -1267,8 +1270,8 @@ let trailRequest;
 async function readyOffline() {
   trailRequest?.abort();
   const { signal } = trailRequest = new AbortController();
-  app.trailSaved = false;
-  const ready = await saveTrail(app.route.points, askMap, signal).catch(() => false);
+  app.trailSaved = null;
+  const ready = await saveTrail(app.route.points, askMap, stopsToKeep, signal).catch(() => null);
   if (signal.aborted) return;
   app.trailSaved = ready;
   follower.redraw();
@@ -1351,11 +1354,11 @@ Object.assign(app, {
     panel.render('directions');
     try {
       const { points } = shown.legs[0];
-      const { places, partial } = await findStops(points, kind, shown.mode, signal, app.allPlaces());
+      const { places, partial, saved } = await findStops(points, kind, shown.mode, signal, app.allPlaces());
       const { places: list, rough } = places.length ? await addDetours(shown, [trip.start, ...trip.via, trip.to], places, signal) : { places };
       if (signal.aborted) return;
       list.sort((a, b) => a.at - b.at);
-      Object.assign(onWay, { state: 'ready', list, partial, rough, best: bestStops(list, routeLength(points), app.localOffset()) });
+      Object.assign(onWay, { state: 'ready', list, partial, saved, rough, best: bestStops(list, routeLength(points), app.localOffset()) });
       tripLayer.offer(list);
     } catch (error) {
       if (signal.aborted) return;
@@ -1380,12 +1383,12 @@ Object.assign(app, {
     try {
       const mode = pathMode();
       const points = from ? routeFrom({ points: app.route.points }, from).points : app.route.points;
-      const { places, partial } = await findStops(points, kind, mode, signal, app.allPlaces());
+      const { places, partial, saved } = await findStops(points, kind, mode, signal, app.allPlaces());
       if (signal.aborted) return;
       const speed = (app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED) / 3.6;
       const list = passing(places, { from, start: Math.max(Date.now(), follower.active ? 0 : app.route.start || 0), speed }).sort((a, b) => a.at - b.at);
       // On the way the next ones matter most, before it those from all along the route.
-      Object.assign(found, { state: 'ready', list, partial, best: follower.active ? list.slice(0, 8) : bestStops(list, routeLength(points), app.localOffset()) });
+      Object.assign(found, { state: 'ready', list, partial, saved, best: follower.active ? list.slice(0, 8) : bestStops(list, routeLength(points), app.localOffset()) });
       tripLayer.offer(list);
       document.body.classList.toggle('has-finds', list.length > 0);
     } catch (error) {
