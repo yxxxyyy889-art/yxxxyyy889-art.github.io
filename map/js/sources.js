@@ -616,22 +616,61 @@ export const fetchImagery = async () => normalizeImagery(await fetchJson(new URL
 
 // --- Place search -----------------------------------------------------------------------------
 
-async function searchNominatim(query) {
-  const params = new URLSearchParams({ format: 'jsonv2', limit: 5, q: query });
-  const results = await fetchJson(`https://nominatim.openstreetmap.org/search?${params}`, { timeout: 12000 });
-  return results.map((r) => ({ lat: Number(r.lat), lon: Number(r.lon), name: text(r.display_name) }));
+const NEARBY = 0.3; // degrees of latitude to each side in which a place is preferred: about 33 km
+const MOST_FOUND = 6;
+/** title, then what and where it is. name joins the title and the town, for lists that have room for one line. */
+function namedPlace(point, title, kind, town, country, center) {
+  const where = [...new Set([town, !(center && inFinland(center) && country === 'Finland') && country])].filter((part) => part && part !== title);
+  return { lat: point.lat, lon: point.lon, name: [title, town !== title && town].filter(Boolean).join(', '), title, kind, about: [kind, ...where].filter(Boolean).join(', ') };
 }
-export const normalizePhoton = (data) => data.features.flatMap((feature) => {
+const countries = new Intl.DisplayNames(['en'], { type: 'region' });
+/** In English like the page: the services answer in the languages of the country, such as "Suomi / Finland". */
+const countryOf = (code, name) => (/^[a-z]{2}$/i.test(code || '') ? countries.of(code.toUpperCase()) : text(name));
+const ROADS = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|road)(_link)?$/;
+/** What it is, from the key and value of its OpenStreetMap tag. */
+function kindOf(key, value, wider) {
+  if (key === 'highway' && ROADS.test(value)) return 'street';
+  if (key === 'shop') return value === 'yes' ? 'shop' : `${text(value).replaceAll('_', ' ')} shop`;
+  return text(['administrative', 'yes'].includes(value) ? wider || key : value).replaceAll('_', ' ');
+}
+/** The same street or stop can come in several pieces, and a city also as its municipality, suburb and district. */
+const PARTS = new Set(['suburb', 'city district', 'municipality', 'county', 'state']);
+const withoutTwins = (places) => places.filter((place, i) => !places.some((other, j) => other !== place && other.title === place.title
+  && ((j < i && other.about === place.about && distance(place, other) < 2000) || (PARTS.has(place.kind) && ['city', 'town'].includes(other.kind) && distance(place, other) < 10000))))
+  .slice(0, MOST_FOUND).map(({ kind, ...place }) => place);
+export const normalizeNominatim = (results, center) => withoutTwins(results.flatMap((r) => {
+  const point = { lat: Number(r.lat), lon: Number(r.lon) };
+  const a = r.address || {};
+  const title = text(r.name) || [a.road, a.house_number].filter(Boolean).join(' ') || text(r.display_name).split(',')[0];
+  const kind = r.name ? kindOf(r.category, r.type, r.addresstype) : '';
+  // A village can lie in a town of the same name, so the wider names come after the narrow ones.
+  const town = [a.city, a.town, a.village, a.municipality, a.county].map((name) => text(name)).find((name) => name && name !== title) || '';
+  return validPoint(point.lat, point.lon) && title ? [namedPlace(point, title, kind, town, countryOf(a.country_code, a.country), center)] : [];
+}));
+/** Only roughly where the area is, as the service needs no more than that to prefer what is near. */
+async function searchNominatim(query, center) {
+  const params = new URLSearchParams({ format: 'jsonv2', addressdetails: 1, limit: 10, q: query });
+  if (center) {
+    const [lat, lon] = [center.lat, center.lon].map((degree) => Math.round(degree * 10) / 10);
+    const wide = NEARBY / Math.max(0.1, Math.cos(lat * Math.PI / 180));
+    params.set('viewbox', [lon - wide, lat + NEARBY, lon + wide, lat - NEARBY].map((degree) => degree.toFixed(2)).join());
+  }
+  return normalizeNominatim(await fetchJson(`https://nominatim.openstreetmap.org/search?${params}`, { timeout: 12000 }), center);
+}
+export const normalizePhoton = (data, center) => withoutTwins(data.features.flatMap((feature) => {
   const point = pointOf(feature);
-  const { name, street, city, state, country } = feature.properties;
-  const parts = [...new Set([name || street, city, state, country].filter(Boolean))];
-  return point && parts.length ? [{ ...point, name: parts.join(', ') }] : [];
-});
-const searchPhoton = async (query) => normalizePhoton(await fetchJson(`https://photon.komoot.io/api/?${new URLSearchParams({ q: query, limit: 5 })}`, { timeout: 12000 }));
-/** The world's place names, or those of the saved areas when no search service can be reached. */
-export async function searchPlace(query) {
+  const { name, street, housenumber, city, state, country, countrycode, osm_key: key, osm_value: value } = feature.properties;
+  const title = text(name) || [street, housenumber].filter(Boolean).map((part) => text(part)).join(' ') || text(city);
+  return point && title ? [namedPlace(point, title, name && value ? kindOf(key, value) : '', text(city) || text(state), countryOf(countrycode, country), center)] : [];
+}));
+const searchPhoton = async (query, center) => normalizePhoton(await fetchJson(`https://photon.komoot.io/api/?${new URLSearchParams({ q: query, limit: 10, ...(center && { lat: center.lat.toFixed(1), lon: center.lon.toFixed(1) }) })}`, { timeout: 12000 }), center);
+/** [{lat, lon, name, title, about}], those near the center before others that fit as well. The world's place names, or those of the saved areas when no search service can be reached. */
+export async function searchPlace(query, center = null) {
   try {
-    const found = await firstOf([() => searchNominatim(query), () => searchPhoton(query)]);
+    const attempts = [() => searchNominatim(query, center), () => searchPhoton(query, center)];
+    // Both can fail for a moment. The first allows one question per second.
+    if (navigator.onLine !== false) attempts.push(() => new Promise((resolve) => { setTimeout(resolve, 1500); }).then(() => searchNominatim(query, center)));
+    const found = await firstOf(attempts);
     return found.length ? found : await searchSaved(query);
   } catch (error) {
     const saved = await searchSaved(query);

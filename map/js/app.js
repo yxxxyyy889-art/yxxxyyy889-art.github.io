@@ -2061,7 +2061,7 @@ Object.assign(app, {
     Object.assign(app.trip, { found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
-      const found = await searchPlace(text);
+      const found = await searchPlace(text, app.center);
       Object.assign(app.trip, found.length ? { found, state: 'idle' } : { state: 'error', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
     } catch (error) {
       Object.assign(app.trip, { state: 'error', error: `The search did not work: ${error.message}.` });
@@ -3192,8 +3192,8 @@ function buildControls() {
   async function searchEverywhere(query) {
     show(say('Searching…'));
     try {
-      const found = await searchPlace(query);
-      if (found.length) results.replaceChildren(...found.map((place) => el('button', { type: 'button', onclick: () => choose(place) }, place.name)));
+      const found = await searchPlace(query, app.center);
+      if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => choose(place))));
       else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
     } catch (error) {
       show(say(`The search did not work: ${error.message}.`));
