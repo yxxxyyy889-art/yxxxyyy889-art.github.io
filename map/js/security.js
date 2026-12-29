@@ -1,8 +1,9 @@
 // Security around Finland: what the news says, and the military areas on the map. News matches are found by
 // words, so they are leads to read, never confirmed alerts. That is why they stay out of the alert levels.
+import { askGdelt, fetchFinland, joinStories } from './headlines.js';
 import { normalizeNews } from './media.js';
 import { askMap } from './sources.js';
-import { boxAround, distance, fetchJson, inFinland, store, validPoint } from './util.js';
+import { boxAround, distance, inFinland, store, validPoint } from './util.js';
 
 /** Topic -> words to look for in headlines, in English, Finnish and Swedish. The first match counts. */
 export const TOPICS = {
@@ -17,9 +18,10 @@ export const topicOf = (title) => Object.keys(TOPICS).find((key) => TOPICS[key].
 const FINLAND = /finland|finnish|finska|suom|helsin|lapland|lappi|åland|ahvenanmaa/i;
 
 /** Headlines about security, most relevant first. The same story from several papers counts once. */
-export function normalizeSecurity(data, now = Date.now()) {
+export const normalizeSecurity = (data, now) => pickSecurity(normalizeNews(data), now);
+export function pickSecurity(articles, now = Date.now()) {
   const told = new Set();
-  return normalizeNews(data).flatMap((article) => {
+  return articles.flatMap((article) => {
     const topic = topicOf(article.title);
     const gist = article.title.toLowerCase().split(/\s[-–|]\s/)[0].replace(/[^\p{L}\p{N} ]/gu, '').split(' ').slice(0, 7).join(' ');
     if (!topic || told.has(gist)) return [];
@@ -30,13 +32,20 @@ export function normalizeSecurity(data, now = Date.now()) {
 }
 
 const QUERY = '(Finland OR Finnish OR "Baltic Sea") (airspace OR drones OR "GPS jamming" OR sabotage OR "undersea cable" OR "military exercise" OR "border guard" OR "defence forces" OR "air force")';
-/** {articles, saved?}: `saved` is when it was read, if the news service does not answer now. */
-export async function fetchSecurity(signal) {
-  const query = new URLSearchParams({ query: QUERY, mode: 'artlist', format: 'json', maxrecords: 100, timespan: '3d', sort: 'datedesc' });
+/** {articles, partial?, saved?}: `partial` when one of the two sources failed, `saved` is when it was read, if neither answers now. */
+export async function fetchSecurity(signal, early = () => {}) {
+  const show = (partial, ...lists) => ({ articles: pickSecurity(joinStories(...lists).filter((story) => Date.now() - story.time < 3 * 86400000)), partial });
   try {
-    const articles = normalizeSecurity(await fetchJson(`https://api.gdeltproject.org/api/v2/doc/doc?${query}`, { signal, fresh: true, timeout: 25000 }));
+    let shared = [];
+    const [search, links] = await Promise.allSettled([
+      askGdelt({ query: QUERY, maxrecords: 100, timespan: '3d' }, signal, { fresh: true, timeout: 25000 }).then(normalizeNews),
+      // What people share is there long before the search answers.
+      fetchFinland(signal).then((stories) => { shared = stories; early(show(true, shared)); return stories; }),
+    ]);
+    if (signal?.aborted || (search.reason && links.reason)) throw search.reason || signal.reason;
+    const { articles } = show(false, search.value || [], shared);
     store.set('security', { articles: articles.slice(0, 60), time: Date.now() });
-    return { articles };
+    return { articles, partial: Boolean(search.reason || links.reason) };
   } catch (error) {
     const kept = store.get('security', null);
     if (signal?.aborted || !kept) throw error;

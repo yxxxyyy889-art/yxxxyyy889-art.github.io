@@ -20,7 +20,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Fires seen from space | NASA GIBS (VIIRS). Also shows factories and flares | World |
 | Fire danger today | EFFIS, Copernicus | Europe |
 | Wind and temperature grid | Open-Meteo | World |
-| Security news | GDELT, matched by words in `js/security.js`. Leads to read, never counted as alerts | World |
+| Security news | The same two sources as News, matched by words in `js/security.js`. Leads to read, never counted as alerts | World |
 | Military areas | OpenStreetMap (Postpass) | World |
 | Defibrillators, hospitals, pharmacies, rescue points | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Lightning, last 6 h | Finnish Meteorological Institute | Northern Europe |
@@ -49,7 +49,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Weather on the way | The same three forecast sources, read at up to five places on the route, and every start in the next three days compared | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
 | Place search and names | Nominatim, then Photon | World |
-| News | GDELT, with links to news searches | World |
+| News | GDELT, one question every 5.5 s and asked again once when it refuses, joined with stories that public Mastodon posts tagged with the municipality link to (in Finland also `#suomi`, `#finland`, `#uutiset` and `#yle`). Only links to the news sites and authorities listed in `js/headlines.js` count, never the words of the posts. Links to news searches | World |
 | Public posts, on request | Mastodon | World |
 | Events | Linked Events | Helsinki region |
 | Articles | Wikipedia, then Wikidata | World |

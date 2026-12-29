@@ -1,4 +1,5 @@
 // What people write, broadcast and photograph about a place: articles, news, radio, pictures.
+import { askGdelt, fetchFinland, fetchLinks, joinStories } from './headlines.js';
 import { boxAround, distance, fetchJson, inFinland, safeUrl, validPoint } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
@@ -53,16 +54,19 @@ export async function fetchNews(center, signal, guess, show = () => {}) {
     if (signal?.aborted || !guess) throw error;
     return { name: guess, country: inFinland(center) ? 'fi' : '' };
   });
-  const result = { place, articles: [], error: null, waiting: true };
+  const isFinnish = place.country === 'fi';
+  const result = { place, articles: [], finland: isFinnish ? [] : null, error: null, waiting: true };
+  const add = (stories) => { result.articles = joinStories(result.articles, stories); show({ ...result }); };
   // The name and the search links are useful at once; the feed can take a while.
   show({ ...result });
-  const query = new URLSearchParams({ query: `"${place.name.replaceAll('"', '')}"`, mode: 'artlist', format: 'json', maxrecords: 40, timespan: '7d', sort: 'datedesc' });
-  try {
-    result.articles = normalizeNews(await fetchJson(`https://api.gdeltproject.org/api/v2/doc/doc?${query}`, { signal, timeout: 20000 }));
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    result.error = error.message;
-  }
+  const [search, links] = await Promise.allSettled([
+    askGdelt({ query: `"${place.name.replaceAll('"', '')}"`, maxrecords: 40, timespan: '7d' }, signal).then((data) => add(normalizeNews(data))),
+    fetchLinks([tagOf(place.name)], signal).then(add),
+    isFinnish && fetchFinland(signal).then((stories) => { result.finland = stories; show({ ...result }); }),
+  ]);
+  if (signal?.aborted) throw signal.reason;
+  result.error = search.reason?.message || null;
+  result.linksError = links.reason?.message || null;
   return { ...result, waiting: false };
 }
 

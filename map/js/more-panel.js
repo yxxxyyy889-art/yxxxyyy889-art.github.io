@@ -5,6 +5,7 @@ import { calm } from './folds.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
 import { closuresText, drivingText, poorTimes, sortNotices, speedText } from './roads-now.js';
+import { byWeight } from './headlines.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
@@ -204,11 +205,11 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   function events() {
-    if (!hasEvents(app.center)) return bodies.events('', hint('Events are listed for Helsinki and its neighbours only.'));
+    if (!hasEvents(app.center)) return bodies.events(calm('not listed here'), hint('Events are listed for Helsinki and its neighbours only.'));
     const wait = pending('events');
     if (wait) return bodies.events('', wait);
     const found = app.sources.events.data.filter((e) => (e.end || e.start) > Date.now());
-    return bodies.events(String(found.length), found.length > 0 && el('div', { class: 'actions' }, onMap('events')),
+    return bodies.events(found.length ? String(found.length) : calm('none in the next days'), found.length > 0 && el('div', { class: 'actions' }, onMap('events')),
       found.length ? list('events', found, (e) => row(linkButton(e.name, () => app.showMoving('events', e)), [e.start < Date.now() ? `on now, until ${formatClock(e.end)}` : formatTime(e.start), e.place, e.free && 'free'].filter(Boolean).join(', ')), 4) : hint('Nothing listed here in the next days.'),
       hint('One-day events from the cities’ shared ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' list (CC BY 4.0).'));
   }
@@ -227,14 +228,20 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   function news() {
     const wait = pending('news');
     if (wait) return bodies.news('', wait);
-    const { place, articles: found, error, waiting } = app.sources.news.data;
+    const { place, articles: found, finland, error, linksError, waiting } = app.sources.news.data;
+    const story = (a) => row(outside(a.url, a.title), [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.language && a.language !== 'English' && a.language, a.shares > 1 && `shared by ${a.shares}`].filter(Boolean).join(', '));
+    const local = new Set(found.map((a) => a.url));
+    const wider = byWeight((finland || []).filter((a) => !local.has(a.url)));
+    const again = button('Try again', () => app.load('news'));
     return bodies.news(place.name,
-      waiting && hint('Looking for news…'),
-      error && el('p', {}, `The news feed did not answer: ${error}. `, button('Try again', () => app.load('news'))),
-      found.length > 0 && list('news', found, (a) => row(outside(a.url, a.title), `${a.site}${Number.isFinite(a.time) ? `, ${formatAgo(a.time)}` : ''}${a.language && a.language !== 'English' ? `, ${a.language}` : ''}`), 8),
-      !found.length && !error && !waiting && hint(`Nothing about ${place.name} in the last seven days.`),
+      waiting && hint('Looking for more news…'),
+      error && linksError ? el('p', {}, `The news did not load: ${error}. `, again)
+        : (error || linksError) && el('p', { class: 'hint' }, 'One of the two news sources did not answer, so some stories may be missing. ', again),
+      found.length > 0 && list('news', found, story, 5),
+      !found.length && !error && !linksError && !waiting && hint(`Nothing about ${place.name} in the last seven days.`),
+      wider.length > 0 && [el('h3', {}, 'In Finland, the most shared first'), list('news', wider, story, 5, 'finland')],
       el('p', { class: 'links' }, 'Search in: ', newsLinks(place).map(([name, url]) => outside(url, name))),
-      hint('News that mention the municipality, found by the GDELT project. The map does not check them.'));
+      hint('From a search of news sites (GDELT) and from links to known news sites in public Mastodon posts. The map does not check them.'));
   }
 
   function posts() {

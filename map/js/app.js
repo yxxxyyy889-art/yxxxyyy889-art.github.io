@@ -121,7 +121,7 @@ const ON_DEMAND = {
   radiation: { tab: 'safety', alerts: true, every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
   quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
   prices: { tab: 'safety', every: 1800 * SECOND, fetch: async (signal) => (inFinland(app.center) ? fetchPrices(signal) : []) },
-  security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: fetchSecurity },
+  security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: (signal, show) => fetchSecurity(signal, show) },
   military: { tab: 'safety', fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
   charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
   services: { wanted: () => [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },

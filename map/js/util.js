@@ -107,7 +107,9 @@ export const formatClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '
 export function formatAgo(ms) {
   const minutes = Math.round((Date.now() - ms) / 60000);
   if (minutes < 1) return 'just now';
-  return minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
 }
 
 export function debounce(fn, ms) {
