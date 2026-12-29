@@ -136,7 +136,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     return bodies.lightning(String(strokes.length),
       el('ul', { class: 'rows' },
         row(`Last one ${formatAgo(strokes[0].time)}`, `${formatDistance(strokes[0].distance)} ${direction(app.center, strokes[0])}`),
-        row(linkButton(`Closest one ${formatDistance(closest.distance)} ${direction(app.center, closest)}`, () => app.focus(closest)), formatTime(closest.time)),
+        row(linkButton(`Closest one ${formatDistance(closest.distance)} ${direction(app.center, closest)}`, () => app.showHere('stroke', closest)), formatTime(closest.time)),
         row(`${hour.length} in the last hour`, `${strokes.length} in ${LIGHTNING.hours} hours, ${strokes.filter((s) => !s.cloud).length} of them down to the ground`)),
       el('div', { class: 'actions' }, onMap('lightning')),
       hint('Within 100 km, updated every 5 minutes. If you hear thunder, you are close enough to be struck: go into a building or a car.'));
@@ -153,7 +153,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const usual = level === 'usual';
     return bodies.radiation(usual ? calm(`usual, ${first.dose.toFixed(2)} µSv/h`) : level,
       usual && el('p', {}, `${first.dose.toFixed(2)} µSv/h in ${first.name}, ${formatDistance(first.distance)} away, at ${formatClock(first.time)}. That is usual.`),
-      shortList('radiation', all, (s) => row(linkButton(s.name, () => app.focus(s)), el('span', {}, `${s.dose.toFixed(2)} µSv/h`), `${formatDistance(s.distance)}, ${formatTime(s.time)}`), { limit: usual ? 0 : 3 }),
+      shortList('radiation', all, (s) => row(linkButton(s.name, () => app.showHere('radiation', s)), el('span', {}, `${s.dose.toFixed(2)} µSv/h`), `${formatDistance(s.distance)}, ${formatTime(s.time)}`), { limit: usual ? 0 : 3 }),
       el('div', { class: 'actions' }, onMap('radiation')),
       hint(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual. Rain and snow can lift it for a while. A station reports itself at ${DOSE.alarm}, which is not dangerous. Staying indoors is advised from ${DOSE.avoid} and needed from ${DOSE.shelter}. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
   }

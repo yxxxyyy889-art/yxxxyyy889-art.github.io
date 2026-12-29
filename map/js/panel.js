@@ -506,7 +506,7 @@ export function createPanel(app) {
     return bodies.measured(calm(first ? `${formatTemp(first.air)}, ${formatDistance(first.distance)} away${Date.now() - new Date(first.time) > 2 * 3600000 ? `, ${formatTime(first.time)}` : ''}` : 'none near'), waiting,
       !shown.length && hint('No weather station within 100 km. These cover Finland only.'),
       shown.length > 0 && !inside.length && hint('None inside the area. The nearest one is:'),
-      shortList('measured', shown, (s) => row(linkButton(s.name, () => app.focus(s)),
+      shortList('measured', shown, (s) => row(linkButton(s.name, () => app.showHere('station', s)),
         el('span', {}, [`air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `road ${formatTemp(s.road)}`, Number.isFinite(s.wind) && `wind ${formatWind(s.wind)}`, Number.isFinite(s.snow) && `snow ${s.snow.toFixed(0)} cm`].filter(Boolean).join(', ')),
         `${s.fmi ? 'Weather station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`)));
   }
@@ -533,7 +533,7 @@ export function createPanel(app) {
     const inside = sortNotices(near(app.sources.traffic.data), Date.now());
     if (!inside.length) return bodies.traffic(calm(inFinland(app.center) ? 'none here' : 'not shown here'), hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length),
-      shortList('traffic', inside, (n) => row(linkButton(n.notice?.name || n.title || n.type, () => app.focus(n)),
+      shortList('traffic', inside, (n) => row(linkButton(n.notice?.name || n.title || n.type, () => app.showHere('traffic', n)),
         n.now?.words && el('span', n.now.finnish ? { lang: 'fi' } : {}, n.now.words.replace(/^./, (c) => c.toUpperCase())),
         [n.notice?.type || n.type, formatDistance(n.distance), !n.now && 'not now', new Date(n.start) > new Date() && `from ${dayOf(n.start)}`, n.end && `until ${dayOf(n.end)}`].filter(Boolean).join(', '))));
   }
@@ -659,7 +659,7 @@ export function createPanel(app) {
       app.activity !== 'drone' && el('p', {}, button('Check weather for drone flying', () => app.setActivity('drone'))),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
-        ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.focus(a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))
+        ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))
         : hint('None mapped in OpenStreetMap.')),
       el('h3', {}, 'Drone zones'),
       app.zones.length

@@ -504,7 +504,9 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .cluster-stop { border-color: #ffffff; }
 .pin-rental { background: #5fd9c4; }
 .cluster-rental { border-color: #5fd9c4; }
-.departures { min-width: 220px; }
+.departures, .run { min-width: 220px; }
+.run { display: grid; gap: 3px; justify-items: start; }
+.run-stops { width: 100%; max-height: 116px; margin: 0; padding: 3px 0; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--border-inner); list-style: none; }
 .share-bar { display: flex; gap: 2px; height: 14px; margin: 4px 0 6px; }
 .share-bar i { flex: 1 1 0; min-width: 3px; }
 .share-bar i:first-child { border-radius: 4px 0 0 4px; }

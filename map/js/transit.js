@@ -1,5 +1,6 @@
 // Public transport stops and departures from Transitous, which gathers the open timetables of the world.
 // Its rules: open source, not commercial, contact details on the page, and a link to its sources.
+import { decodeRoute } from './route.js';
 import { boxAround, distance, fetchJson } from './util.js';
 
 const API = 'https://api.transitous.org/api';
@@ -27,7 +28,7 @@ export function normalizeDepartures(data, center) {
     return [{
       line: trip.routeShortName || trip.displayName || '', mode: modeOf(trip.mode)[0], to: trip.headsign || trip.tripTo?.name || '', time, zone: place.tz,
       late: trip.realTime ? Math.round((time - planned) / 60000) : null, cancelled: Boolean(trip.cancelled || place.cancelled || trip.tripCancelled),
-      stop: place.name, stopId: place.stopId, track, lat: place.lat, lon: place.lon, distance: center ? distance(center, place) : null,
+      id: trip.tripId || '', stop: place.name, stopId: place.stopId, track, lat: place.lat, lon: place.lon, distance: center ? distance(center, place) : null,
     }];
   });
 }
@@ -65,3 +66,25 @@ export function lateness({ late, cancelled }) {
   if (late === null) return 'timetable';
   return Math.abs(late) < 1 ? 'on time' : `${Math.abs(late)} min ${late > 0 ? 'late' : 'early'}`;
 }
+
+/**
+ * Where a departure goes after its stop: {stops, line, notices, bikes, wheelchair, url}. The first of the stops is the one it was
+ * looked up at. Trips that go on under another number are one.
+ */
+export function normalizeRun({ legs = [] }, departure) {
+  const all = legs.flatMap((leg, i) => [...(i ? [] : [leg.from]), ...(leg.intermediateStops || []), leg.to]).map((stop) => {
+    const planned = Date.parse(stop.scheduledDeparture || stop.scheduledArrival);
+    const time = Date.parse(stop.arrival || stop.departure || stop.scheduledArrival || stop.scheduledDeparture);
+    return { name: stop.name, id: stop.stopId, lat: stop.lat, lon: stop.lon, time, planned, zone: stop.tz, cancelled: Boolean(stop.cancelled) };
+  });
+  // A round trip comes by twice, so of the same stops the one at the time of the departure.
+  const here = all.map((stop, i) => ({ i, off: stop.id === departure.stopId ? Math.abs(stop.time - departure.time) : Infinity })).reduce((a, b) => (b.off < a.off ? b : a), { i: 0, off: Infinity }).i;
+  const line = legs.flatMap((leg) => (leg.legGeometry?.points ? decodeRoute(leg.legGeometry.points, 10 ** (leg.legGeometry.precision ?? 5)) : []));
+  const [first] = legs;
+  const notices = new Map(legs.flatMap((leg) => leg.alerts || []).filter((alert) => alert.headerText).map((alert) => [alert.headerText, { title: alert.headerText, url: alert.url || '' }]));
+  return {
+    stops: all.slice(here), line: line.length > 1 ? line : all.map(({ lat, lon }) => ({ lat, lon })), notices: [...notices.values()],
+    bikes: legs.length > 0 && legs.every((leg) => leg.bikesAllowed === true), wheelchair: legs.length > 0 && legs.every((leg) => leg.wheelchairAccessible === 'ACCESSIBLE'), url: first?.routeUrl || '', agency: first?.agencyName || '',
+  };
+}
+export const fetchRun = async (departure) => normalizeRun(await askTransit('v5/trip', { tripId: departure.id }), departure);

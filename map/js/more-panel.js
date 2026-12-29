@@ -2,7 +2,7 @@
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { calm } from './folds.js';
-import { describeIce, flowColor } from './layers.js';
+import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
 import { closuresText, drivingText, poorTimes, sortNotices, speedText } from './roads-now.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
@@ -36,7 +36,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const inside = near(app.sources.flow.data).sort((a, b) => a.free - b.free);
     const slow = inside.filter(isSlow).length;
     return bodies.flow(slow ? `${slow} of ${inside.length} slow` : calm(inside.length ? 'normal' : 'not measured here'),
-      inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.focus(s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
+      inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.showHere('flow', s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
         : hint('No traffic counters in this area. These cover main roads in Finland only.'));
   }
 
@@ -87,7 +87,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.maintenance('', wait);
     const inside = near(app.sources.maintenance.data).sort((a, b) => new Date(b.time) - new Date(a.time));
     return bodies.maintenance(calm(inside.length ? `${inside.length} in the last hour` : nothing()),
-      inside.length ? list('maintenance', inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.focus(m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
+      inside.length ? list('maintenance', inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.showHere('maintenance', m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
         : hint('No ploughs, gritters or other machines reported here in the last hour. This covers state roads and some towns in Finland.'));
   }
 
@@ -97,7 +97,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const { list: coming, reach } = app.sources.departures.data;
     const source = el('p', { class: 'hint' }, 'Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     return bodies.departures(coming.length ? `within ${formatDistance(reach)}` : '',
-      coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, () => app.focus(d)),
+      coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, () => app.showHere('departure', d)),
         el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`)), 4)
         : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source);
   }
@@ -167,7 +167,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       model && el('p', {}, dot(airStep(model.index).color), `${airStep(model.index).label} now, index ${model.index.toFixed(0)}. ${later ? `${airStep(model.worst.index).label} around ${model.worst.time.slice(11, 16)}.` : 'No worse in the next 24 hours.'}`),
       model && amounts.length > 0 && hint(`In the air: ${amounts.join(', ')} µg/m³.`),
       model?.pollen.length > 0 && el('p', {}, `Pollen in the air: ${model.pollen.map((p) => `${p.name} ${p.amount < 1 ? 'under 1' : p.amount.toFixed(0)}`).join(', ')} grains/m³`),
-      station && el('p', {}, 'Measured: ', linkButton(station.name, () => app.focus(station)), ` ${STATION_AIR[station.index - 1].toLowerCase()} on the Finnish index, ${formatDistance(station.distance)} away, ${formatAgo(station.time)}`),
+      station && el('p', {}, 'Measured: ', linkButton(station.name, () => app.showHere('air', station)), ` ${STATION_AIR[station.index - 1].toLowerCase()} on the Finnish index, ${formatDistance(station.distance)} away, ${formatAgo(station.time)}`),
       !model && hint('The model for this exact place did not answer.'),
       hint('Model: ', outside('https://open-meteo.com/', 'Open-Meteo'), ' with CAMS data, on the European index where 0 is best.', station ? ' Station: Finnish Meteorological Institute.' : ''));
   }
@@ -177,10 +177,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const spots = near(app.sources.ice.data || [], 100000);
     const show = (kind, words) => {
       const found = spots.filter((s) => s[kind] != null).slice(0, 3);
-      return found.length > 0 && el('ul', { class: 'rows' }, found.map((s) => row(linkButton(s.name, () => app.focus(s)), el('span', {}, words(s)), `${formatDistance(s.distance)}, ${formatDay(s.time)}`)));
+      return found.length > 0 && el('ul', { class: 'rows' }, found.map((s) => row(linkButton(s.name, () => app.showHere('lake', s)), el('span', {}, words(s)), `${formatDistance(s.distance)}, ${formatDay(s.time)}`)));
     };
     const levels = app.sources.levels.data || [];
-    const moved = ({ change, days }) => (change === 0 ? `level unchanged in ${days} days` : `${Math.abs(change)} cm ${change > 0 ? 'up' : 'down'} in ${days} days`);
     const [ice] = spots.filter((s) => s.ice != null);
     const summary = ice ? `${describeIce(ice.ice)}, ${formatDistance(ice.distance)} away` : levels.length ? plural(levels.length, 'level gauge') : 'none measured near';
     return bodies.lakes(waitIce || waitLevels ? '' : ON_WATER.includes(app.activity) ? summary : calm(summary), el('div', { class: 'actions' }, onMap('ice')),
@@ -189,7 +188,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         spots.some((s) => s.ice) && el('p', { class: 'warning' }, 'One spot per lake, about every ten days. Ice is weaker near currents, shores and bridges, so measure it yourself before you step on it.'),
         show('water', (s) => `surface water ${formatTemp(s.water)}`),
       ],
-      el('h3', {}, 'Water level'), waitLevels || (levels.length ? list('lakes', levels, (l) => row(linkButton(l.name, () => app.focus(l)), el('span', {}, moved(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`), 2, 'levels') : hint('No level gauges in this area. These cover Finland only.')),
+      el('h3', {}, 'Water level'), waitLevels || (levels.length ? list('lakes', levels, (l) => row(linkButton(l.name, () => app.showHere('lake', l)), el('span', {}, describeLevel(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`), 2, 'levels') : hint('No level gauges in this area. These cover Finland only.')),
       hint('Source: ', outside('https://www.syke.fi/en-US/Open_information', 'Finnish Environment Institute (Syke)'), ', CC BY 4.0.'));
   }
 
@@ -199,8 +198,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const inside = near(app.sources.sea.data, 100000).slice(0, 3);
     const water = inside.find((s) => Number.isFinite(s.water));
     const summary = water ? `water ${formatTemp(water.water)}, ${formatDistance(water.distance)} away` : inside.length ? plural(inside.length, 'gauge') : 'none within 100 km';
-    return bodies.sea(inside.length && ON_WATER.includes(app.activity) ? summary : calm(summary), inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.focus(s)),
-      el('span', {}, [Number.isFinite(s.water) && `water ${formatTemp(s.water)}`, Number.isFinite(s.level) && `level ${s.level > 0 ? '+' : ''}${s.level} cm from average`, Number.isFinite(s.waves) && `waves ${s.waves.toFixed(1)} m`].filter(Boolean).join(', ')),
+    return bodies.sea(inside.length && ON_WATER.includes(app.activity) ? summary : calm(summary), inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.showHere('sea', s)),
+      el('span', {}, seaWords(s).join(', ')),
       `${formatDistance(s.distance)}, ${formatTime(s.time)}`))) : hint('No tide gauge or wave buoy within 100 km. These cover the Finnish coast.'));
   }
 

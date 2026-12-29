@@ -3,7 +3,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -22,7 +22,7 @@ import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
-import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
 import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
@@ -287,6 +287,24 @@ const app = {
   async copyText(text, done = 'Copied.') {
     try { await navigator.clipboard.writeText(text); flash(done); } catch { prompt('Copy this', text); }
   },
+  /** What a row of a list is about, in a popup of its own at its place. No layer is switched on for it. */
+  showHere(kind, item) {
+    const box = L.popup();
+    let way = null;
+    const run = {
+      drawn(found) { if (!box.isOpen()) return; way = found; runLayer.set(way); box.update(); },
+      // All of the line leaves no room for the list, so a short word at its end takes over.
+      whole() {
+        map.closePopup(box);
+        runLayer.set(way);
+        runLayer.fit();
+        L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
+      },
+    };
+    const contents = { departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item) };
+    focus(item);
+    box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
+  },
   /** A place outside the area, which has no pin. */
   showBeyond(place) {
     focus(place);
@@ -420,8 +438,9 @@ const flow = createLabelLayer(map, 'speed');
 const ice = createLabelLayer(map, 'ice', 56);
 const roads = createRoadLayer(map);
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
-const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures), true);
+const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures, (d) => app.showHere('departure', d)), true);
 stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Transitous</a>';
+const runLayer = createRunLayer(map);
 const rentals = createMovingLayer('rental', (r) => (r.kind === 'scooter' ? 'Sc' : r.kind === 'moped' ? 'Mo' : 'Bi'), (r) => r.name, rentalPopup, true);
 rentals.layer.options.attribution = stops.layer.options.attribution;
 const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
@@ -2509,7 +2528,7 @@ function buildControls() {
     const { lat, lng } = opened.getLatLng().wrap();
     const point = { lat, lon: lng };
     const content = target.closest('.popup');
-    const thing = { id: 'chosen', kind: 'place', ...point, name: content.querySelector('strong').textContent };
+    const thing = { id: 'chosen', kind: 'place', ...point, name: content.dataset.name || content.querySelector('strong').textContent };
     if (go === 'share') return sharePlace(thing, content.dataset.kind);
     map.closePopup();
     if (go === 'look') app.look(thing);
