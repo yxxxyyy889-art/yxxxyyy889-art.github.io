@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons } from '../js/facts.js';
+import { chosenDay, comingWeekday, isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons, stateOn, switchFilter } from '../js/facts.js';
 
 const at = (text) => Date.parse(`${text}Z`); // 2026-12-28 is a Monday
 
@@ -84,4 +84,36 @@ test('the nearest usable place of each kind', () => {
   const list = [place('toilet', 10, { shut: true }), place('toilet', 20), place('fire', 30), place('toilet', 40), place('hut', 50, { shut: true }), place('hut', 60, { shut: true })];
   assert.deepEqual(nearestOfKinds(list, noon).map(({ place: p, count, nearer }) => [p.category, p.distance, count, nearer]), [['toilet', 20, 3, 1], ['fire', 30, 1, 0], ['hut', 50, 2, 0]]);
   assert.deepEqual(nearestOfKinds([], noon), []);
+});
+
+test('the hours on a coming weekday', () => {
+  const tuesday = Date.parse('2026-12-29T15:00Z');
+  const oulu = { lat: 65.01, lon: 25.47 };
+  const place = (hours, more) => ({ ...oulu, hours, ...more });
+  assert.deepEqual([1, 2, 5, 0].map((day) => [comingWeekday(day, tuesday).name, comingWeekday(day, tuesday).ahead]), [['today', 0], ['tomorrow', 1], ['Saturday', 4], ['Monday', 6]]);
+  const flea = place('Mo-Fr 11:00-19:00; Sa-Su 10:00-19:00');
+  assert.deepEqual(stateOn(flea, 5, tuesday), { open: true, text: 'Saturday 10:00–19:00' });
+  assert.deepEqual(stateOn(flea, 1, tuesday), { open: true, text: 'Today 11:00–19:00' });
+  assert.deepEqual(stateOn(flea, 4, tuesday), { open: null, text: 'Friday is a public holiday: check the hours' }, 'New Year');
+  assert.deepEqual(stateOn(place('Mo-Fr 10:00-12:00,13:00-17:00'), 5, tuesday), { open: false, text: 'Saturday closed' });
+  assert.equal(stateOn(place('Mo-Fr 10:00-12:00,13:00-17:00'), 2, tuesday).text, 'Tomorrow 10:00–12:00, 13:00–17:00');
+  assert.equal(stateOn(place('24/7'), 5, tuesday).text, 'Saturday all day');
+  assert.equal(stateOn(place(''), 5, tuesday), null);
+  assert.equal(stateOn(place('', { seasons: 'summer' }), 5, tuesday).open, false);
+});
+
+test('a day filter hides what is closed then, and goes with no other about time', () => {
+  const filters = new Set(['usable', 'free']);
+  switchFilter(filters, 'sat');
+  assert.deepEqual([...filters], ['free', 'sat']);
+  assert.equal(chosenDay(filters), 5);
+  switchFilter(filters, 'sun');
+  assert.deepEqual([...filters], ['free', 'sun']);
+  switchFilter(filters, 'sun');
+  switchFilter(filters, 'usable');
+  assert.deepEqual([...filters], ['free', 'usable']);
+  assert.equal(chosenDay(filters), null);
+  const at = Date.parse('2026-12-29T15:00Z');
+  const shops = [{ hours: 'Mo-Fr 10:00-18:00' }, { hours: 'Sa 10:00-15:00' }, { hours: '' }, { hours: 'Sa 10:00-15:00', shut: true }].map((one) => ({ lat: 65, lon: 25, ...one }));
+  assert.deepEqual(shops.map((one) => passes(one, new Set(['sat']), at)), [false, true, true, false]);
 });

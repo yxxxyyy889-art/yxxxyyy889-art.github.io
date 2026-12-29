@@ -24,7 +24,7 @@ import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
-import { FILTERS, passes } from './facts.js';
+import { FILTERS, passes, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
@@ -426,8 +426,15 @@ const app = {
   isWanted: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
   toggleFilter(key) {
     if (!key) app.filters.clear();
-    else app.filters[app.filters.has(key) ? 'delete' : 'add'](key);
+    else switchFilter(app.filters, key);
     placesChanged();
+  },
+  /** One kind of everyday service, on the map and in the list. */
+  showServices(key) {
+    if (!app.categories.has(key)) toggleCategory(key);
+    setLayer('places', true);
+    panel.listKind(key);
+    app.jump('places', 'places');
   },
   showPlace(place) {
     // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
@@ -2761,7 +2768,7 @@ function features() {
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
-    ...SERVICES.map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: 'Services', run: () => { if (!app.categories.has(key)) toggleCategory(key); setLayer('places', true); app.jump('places', 'places'); } })),
+    ...SERVICES.map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: 'Services', run: () => app.showServices(key) })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },

@@ -191,6 +191,7 @@ export const PLACE_CATEGORIES = {
   fuel: { label: 'Fuel', one: 'Fuel station', badge: 'Fu', match: [], service: { amenity: { fuel: 'Fuel station' } } },
   charging: { label: 'EV charging', one: 'EV charging', badge: 'Ev', match: [], service: { amenity: { charging_station: 'Charging station' } } },
   sleep: { label: 'Places to stay', one: 'Place to stay', badge: 'Be', match: [], service: { tourism: { hotel: 'Hotel', hostel: 'Hostel', guest_house: 'Guest house', chalet: 'Cottage', apartment: 'Holiday flat' } } },
+  market: { label: 'Markets and second-hand', one: 'Market or second-hand shop', badge: 'Ma', match: [], service: { amenity: { marketplace: 'Market place' }, shop: { second_hand: 'Second-hand shop', charity: 'Charity shop', antiques: 'Antiques', farm: 'Farm shop' } } },
   gear: { label: 'Sports and bike shops', one: 'Sports or bike shop', badge: 'Ge', match: [], service: { shop: { sports: 'Sports shop', outdoor: 'Outdoor shop', bicycle: 'Bike shop' } } },
   cash: { label: 'Cash and post', one: 'Cash or post', badge: '€', match: [], service: { amenity: { atm: 'Cash machine', bank: 'Bank', post_office: 'Post office', parcel_locker: 'Parcel locker' } } },
   library: { label: 'Libraries', one: 'Library', badge: 'Li', match: [], service: { amenity: { library: 'Library' } } },
@@ -278,6 +279,7 @@ export const PLACE_WORDS = {
   shelter: 'laavu kota autiotupa tupa lean-to cabin', fire: 'nuotiopaikka tulentekopaikka tulipaikka grilli grillikatos campfire bbq', view: 'näköala näkötorni lintutorni tower', peak: 'huippu mäki vuori hill summit',
   nature: 'luonnonsuojelualue puisto kansallispuisto reserve', camp: 'leirintä telttailu tent', swim: 'uimaranta uimapaikka uinti', boat: 'veneluiska vene boat ramp', ski: 'hiihto latu laskettelu', bike: 'pyörä bicycle',
   model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'kuntosali frisbee urheilu playground', fishing: 'kalastus kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
+  market: 'tori kauppatori kauppahalli markkinat market hall flea market farmers market second hand kirppis kirpputori kirpputorit kierratyskeskus thrift vintage used antiikki antique tilamyymala farm lahiruoka',
   grocery: 'ruokakauppa kauppa supermarket market kioski leipomo grocery groceries shop store', food: 'kahvila ravintola ruoka lounas pikaruoka baari pub cafe coffee eat lunch', fuel: 'bensa bensiini diesel huoltoasema tankkaus petrol gas station', charging: 'sähköauto lataus latauspiste latausasema charger electric car',
   sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', school: 'koulu koulut päiväkoti päiväkodit tarha esikoulu lukio kindergarten nursery preschool', health: 'apteekki lääkäri terveysasema terveyskeskus sairaala hammaslääkäri doctor pharmacy hospital dentist', play: 'leikkipaikka leikkipuisto playpark', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
 };

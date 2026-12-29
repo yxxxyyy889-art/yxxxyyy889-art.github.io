@@ -96,12 +96,44 @@ export const stateThen = (place, local) => {
   return state && { ...state, text: state.text.replace(/^(Open|Closed) now/, '$1 when you get there').replace('holiday today', 'holiday then') };
 };
 
+const LONG_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** The next of a weekday (0 is Monday), today included: {date, name: 'today', 'tomorrow' or 'Saturday'}. */
+export function comingWeekday(weekday, local) {
+  const today = new Date(Math.floor(local / DAY_MS) * DAY_MS);
+  const ahead = (weekday - (today.getUTCDay() + 6) % 7 + 7) % 7;
+  return { ahead, date: new Date(today.getTime() + ahead * DAY_MS), name: ['today', 'tomorrow'][ahead] || LONG_DAYS[weekday] };
+}
+/** The hours of a place on the next of a weekday: {open, text}, or null when nothing is known. open: null for a public holiday nobody tells about. */
+export function stateOn(place, weekday, local) {
+  const { date, name } = comingWeekday(weekday, local);
+  const seasons = readSeasons(place.seasons, date.getUTCMonth() + 1);
+  if (seasons?.off) return { open: false, text: seasons.text };
+  const known = readHours(place.hours, inFinland(place) ? isHoliday : () => false);
+  if (!known) return null;
+  const day = name.replace(/^./, (c) => c.toUpperCase());
+  if (known.unsure(date)) return { open: null, text: `${day} is a public holiday: check the hours` };
+  const spans = known.on(date);
+  const at = (minutes) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  return { open: spans.length > 0, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}` };
+}
+
 /** Ways to narrow the places down. Few places tell their hours, so the first one takes away what is known to be closed. */
 export const FILTERS = {
   usable: { label: 'Hide closed', test: (place, local) => !place.shut && stateNow(place, local)?.open !== false },
   free: { label: 'Free', test: (place) => Boolean(place.facts?.includes('Free')), missing: 'the price' },
   wheelchair: { label: 'Wheelchair access', test: (place) => Boolean(place.facts?.includes('Wheelchair access')), missing: 'wheelchair access' },
+  // One at a time, and not with the first one, which is about now.
+  ...Object.fromEntries(LONG_DAYS.map((name, weekday) => [name.slice(0, 3).toLowerCase(), { label: `Open on ${name}`, weekday, test: (place, local) => !place.shut && stateOn(place, weekday, local)?.open !== false }])),
 };
+/** Turns one on or off, and off what does not go with it. */
+export function switchFilter(filters, key) {
+  if (filters.delete(key)) return;
+  const aboutTime = (one) => one === 'usable' || FILTERS[one].weekday !== undefined;
+  if (aboutTime(key)) for (const one of [...filters]) if (aboutTime(one)) filters.delete(one);
+  filters.add(key);
+}
+/** The weekday that was chosen, or null. */
+export const chosenDay = (filters) => [...filters].map((key) => FILTERS[key].weekday).find((weekday) => weekday !== undefined) ?? null;
 export const passes = (place, filters, local) => [...filters].every((key) => FILTERS[key].test(place, local));
 /** Does the map say anything about it? */
 export const isKnown = (place, key) => (place.facts || []).some((fact) => (key === 'free' ? /^(Free$|Costs )/ : /wheelchair/i).test(fact));
@@ -164,11 +196,8 @@ export function isHoliday(date) {
   return [-2, 0, 1, 39, 49].includes((Date.UTC(year, month - 1, day) - easter) / DAY_MS);
 }
 
-/**
- * `local`: milliseconds as if the clock at the place were UTC. -> {open, text} or null.
- * holidays: is a day a public holiday there? Without it, rules for those ("PH off") are left out.
- */
-export function openState(hours, local, holidays = () => false) {
+/** The rules of the notation, or null. -> the spans in minutes that hold on a date, whose UTC parts are the local ones. */
+function readHours(hours, holidays) {
   const value = String(hours || '').trim().replace(/;\s*$/, '');
   if (!value) return null;
   const rules = [];
@@ -183,14 +212,24 @@ export function openState(hours, local, holidays = () => false) {
     if (!only) rules.push(rule);
   }
   if (!rules.length) return null;
+  // The last rule for a day is the one that holds.
+  const on = (date) => ((holidays(date) && special.findLast((r) => r.inSeason(date))) || rules.findLast((r) => r.inSeason(date) && r.days.includes((date.getUTCDay() + 6) % 7)))?.spans || [];
+  // Many hours do not say what holds on a public holiday, and then nobody can tell.
+  return { on, unsure: (date) => holidays(date) && !special.length };
+}
+
+/**
+ * `local`: milliseconds as if the clock at the place were UTC. -> {open, text} or null.
+ * holidays: is a day a public holiday there? Without it, rules for those ("PH off") are left out.
+ */
+export function openState(hours, local, holidays = () => false) {
+  const known = readHours(hours, holidays);
+  if (!known) return null;
   const midnight = Math.floor(local / DAY_MS) * DAY_MS;
   const spans = [];
   for (let i = -1; i <= 7; i++) {
     const date = new Date(midnight + i * DAY_MS);
-    const day = (date.getUTCDay() + 6) % 7;
-    // The last rule for a day is the one that holds.
-    const rule = (holidays(date) && special.findLast((r) => r.inSeason(date))) || rules.findLast((r) => r.inSeason(date) && r.days.includes(day));
-    for (const [from, to] of rule?.spans || []) spans.push([date.getTime() + from * 60000, date.getTime() + to * 60000]);
+    for (const [from, to] of known.on(date)) spans.push([date.getTime() + from * 60000, date.getTime() + to * 60000]);
   }
   spans.sort((a, b) => a[0] - b[0]);
   const joined = [];
@@ -207,8 +246,7 @@ export function openState(hours, local, holidays = () => false) {
   };
   const now = joined.find(([from, to]) => local >= from && local < to);
   if (now && now[1] - local > 6 * DAY_MS) return { open: true, text: 'Open all the time' };
-  // Many hours do not say what holds on a public holiday, and then nobody can tell.
-  if (holidays(new Date(local)) && !special.length) return { open: null, text: 'Public holiday today: check the hours' };
+  if (known.unsure(new Date(local))) return { open: null, text: 'Public holiday today: check the hours' };
   if (now) return { open: true, text: `Open now, closes ${at(now[1])}` };
   const next = joined.find(([from]) => from > local);
   return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };

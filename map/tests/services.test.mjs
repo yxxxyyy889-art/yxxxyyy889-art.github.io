@@ -53,3 +53,13 @@ test('what is kept for later comes back as it was', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(places.map(slim))).map(whole), places);
   assert.ok(JSON.stringify(slim(places[0])).length < JSON.stringify(places[0]).length * 0.65);
 });
+
+test('markets: a hall is told apart from a square, and a square is not "open all the time"', () => {
+  const rows = [
+    { amenity: 'marketplace', name: 'Kauppahalli', opening_hours: 'Mo-Fr 08:00-18:00' }, { amenity: 'marketplace', name: 'Suupantori', opening_hours: '24/7' },
+    { amenity: 'marketplace', name: 'Tori', building: 'yes' }, { shop: 'second_hand', name: 'Jättikirppis' },
+  ].map((tags, id) => ({ type: 'N', id, lat: 65, lon: 25.5, tags }));
+  const found = normalizeServices(rows);
+  assert.deepEqual(found.map((place) => [place.category, place.kind, place.hours]), [['market', 'Market hall', 'Mo-Fr 08:00-18:00'], ['market', 'Market place', ''], ['market', 'Market hall', ''], ['market', 'Second-hand shop', '']]);
+  assert.equal(rows[1].tags.opening_hours, '24/7', 'the answer itself is left as it was');
+});

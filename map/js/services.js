@@ -17,7 +17,7 @@ const KEPT_LENGTH = 450000; // characters: the browser keeps about 5 million for
 /** What a kept answer can hold. An older one knows nothing of kinds that came later. */
 const KINDS = SERVICES.join();
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
-const KEYS = ['shop', 'amenity', 'tourism', 'leisure', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status',
+const KEYS = ['shop', 'amenity', 'tourism', 'leisure', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'building', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status',
   'socket:type2', 'socket:type2_cable', 'socket:type2_combo', 'socket:chademo', 'socket:type2:output', 'socket:type2_cable:output', 'socket:type2_combo:output', 'socket:chademo:output', 'charging_station:output'];
 
 const quoted = (words) => words.map((word) => `'${word}'`).join(',');
@@ -43,9 +43,11 @@ const text = (value) => String(value ?? '').trim().slice(0, 120);
 export function normalizeServices(rows) {
   const seen = new Set();
   return rows.flatMap((row) => {
-    const tags = row.tags || {};
+    const tags = { ...row.tags };
     const lat = Number(row.lat ?? row.center?.lat);
     const lon = Number(row.lon ?? row.center?.lon);
+    // A square is always open, but that says nothing about the stalls on it.
+    if (tags.amenity === 'marketplace' && tags.opening_hours === '24/7') delete tags.opening_hours;
     const osm = `${TYPES[row.type] || row.type}/${row.id}`;
     const [category, , kind] = each((name, key) => [name, key, PLACE_CATEGORIES[name].service[key][tags[key]]]).find(([, , word]) => word) || [];
     if (!category || !validPoint(lat, lon) || seen.has(osm)) return [];
@@ -54,7 +56,7 @@ export function normalizeServices(rows) {
     const name = own || text(tags.brand || tags.operator);
     // The same thing can also be one of the outdoor places, so the id is not the same.
     return [{
-      id: `service/${osm}`, lat, lon, category, service: true, kind, name, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), url: `https://www.openstreetmap.org/${osm}`,
+      id: `service/${osm}`, lat, lon, category, service: true, kind: kind === 'Market place' && (tags.building || /halli\b|\bhall\b/i.test(own)) ? 'Market hall' : kind, name, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), url: `https://www.openstreetmap.org/${osm}`,
       ...readFacts({ ...tags, operator: tags.operator === name ? undefined : tags.operator }, category),
     }];
   });

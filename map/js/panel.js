@@ -10,7 +10,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } 
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
-import { FILTERS, isKnown, stateNow, nearestOfKinds } from './facts.js';
+import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText } from './brief.js';
@@ -667,11 +667,19 @@ export function createPanel(app) {
     const chosen = ofKinds.filter(app.isWanted);
     const totals = Object.groupBy(inside, (p) => p.category);
     const counts = Object.groupBy(chosen, (p) => p.category);
-    if (!counts[listed]) listed = null;
-    const inList = listed ? counts[listed] : chosen;
+    // One that was asked for stays chosen until its answer comes.
+    if (!counts[listed] && !(isService(listed) && services.state === 'loading')) listed = null;
+    const inList = (listed ? counts[listed] : chosen) || [];
     const picker = el('select', { 'aria-label': 'Which kinds to list', 'data-chip': 'listed', onchange: () => { listed = picker.value || null; places(); bodies.places.body.querySelector('[data-chip="listed"]')?.focus({ preventScroll: true }); } },
       el('option', { value: '' }, `All chosen kinds (${chosen.length})`), Object.entries(counts).sort(([a], [b]) => PLACE_CATEGORIES[a].label.localeCompare(PLACE_CATEGORIES[b].label)).map(([key, some]) => el('option', { value: key, selected: key === listed }, `${PLACE_CATEGORIES[key].label} (${some.length})`)));
     const local = Date.now() + app.localOffset();
+    const day = chosenDay(app.filters);
+    const dayPicker = el('select', { 'aria-label': 'Open on a day', 'data-chip': 'day', onchange: () => {
+      app.toggleFilter(dayPicker.value || Object.keys(FILTERS).find((key) => FILTERS[key].weekday === day));
+      bodies.places.body.querySelector('[data-chip="day"]')?.focus({ preventScroll: true });
+    } }, el('option', { value: '' }, 'Open on any day'),
+    Object.entries(FILTERS).filter(([, { weekday }]) => weekday !== undefined).map(([key, { weekday }]) => ({ key, weekday, ...comingWeekday(weekday, local) })).sort((a, b) => a.ahead - b.ahead)
+      .map(({ key, weekday, ahead, name }) => el('option', { value: key, selected: weekday === day }, `Open ${ahead > 1 ? 'on ' : ''}${name}`)));
     // The kinds that suit the activity and those that are on. The rest is one press away.
     const allKinds = Object.keys(PLACE_CATEGORIES);
     const usual = allKinds.filter((key) => ACTIVITIES[app.activity].places.includes(key) || EVERYDAY.includes(key) || app.categories.has(key));
@@ -699,10 +707,12 @@ export function createPanel(app) {
       more ? [kindChips(offered.filter((key) => !isService(key)), 'Outdoors'), kindChips(offered.filter(isService), 'Everyday', turner)] : kindChips(offered, null, turner),
       none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
-        Object.entries(FILTERS).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
+        Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
+        dayPicker,
         app.filters.size > 0 && linkButton('Clear', () => app.toggleFilter(null))),
       app.filters.size > 0 && hint([
         app.filters.has('usable') && 'Hidden: known to be closed now, out of season, broken or private. Most places do not tell their hours, and stay.',
+        day !== null && `Hidden: known to be closed ${comingWeekday(day, local).ahead > 1 ? 'on ' : ''}${comingWeekday(day, local).name}, or out of season. Those that do not tell their hours stay.`,
         silent.length > 0 && `Also hidden: ${silent.map(([what, n]) => `${n} that say nothing about ${what}`).join(' and ')}.`].filter(Boolean).join(' ')),
       (waiting || services.state === 'loading') && hint('Some places are still loading…'),
       services.state === 'error' && [...app.categories].some(isService) && el('p', {}, `Shops and other services did not load (${services.error}). `, button('Try again', () => app.load('services'))),
@@ -712,7 +722,7 @@ export function createPanel(app) {
       lipasError && hint(`Finland’s register of outdoor facilities did not answer (${lipasError}), so some places may be missing.`),
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
-      chosen.length
+      inList.length
         ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
           `${p.name ? `${p.offer || kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: listed ? 8 : 5 })]
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.categories].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
@@ -720,10 +730,11 @@ export function createPanel(app) {
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
   }
 
-  /** Only what a list needs: a warning, or when it closes. */
+  /** Only what a list needs: a warning, or when it closes. With a day chosen, the hours of that day. */
   function placeState(place, local) {
-    const state = stateNow(place, local);
-    if (place.live && place.live.open !== null) return el('span', { class: place.live.open ? 'open' : 'warn' }, place.live.text);
+    const day = chosenDay(app.filters);
+    const state = day === null ? stateNow(place, local) : stateOn(place, day, local) || (place.service ? { open: null, text: 'Hours not known' } : null);
+    if (day === null && place.live && place.live.open !== null) return el('span', { class: place.live.open ? 'open' : 'warn' }, place.live.text);
     const text = [place.warn, state && (place.service || state.text !== 'Open all the time') && state.text].filter(Boolean).join('. ');
     return text && el('span', { class: place.warn || state.open === false ? 'warn' : state.open ? 'open' : 'dim' }, text);
   }
@@ -982,6 +993,7 @@ export function createPanel(app) {
     sectionAt, saving,
     unfold: (key) => { folds.open(key); showFold(key); app.woken(); },
     isOpen: (key) => !folds.isFolded(key),
+    listKind(key) { listed = key; },
     /** For the printed report. */
     tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
