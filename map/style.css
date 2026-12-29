@@ -853,22 +853,40 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 /* On the way nobody means to drag the route. */
 .following .route-handle { display: none; }
 /* Then the bar is what the panel is for: all its buttons are in sight. */
-.following #panel > .map-bars { max-height: calc(100% - var(--tabs, 107px)); }
+.following #panel > .map-bars { flex: 0 1 auto; max-height: calc(100% - var(--tabs, 107px)); }
 #follow-bar, #ride-bar { border-color: #2f80ff; max-width: 560px; }
 #follow-bar.off-route, #ride-bar.off-route { border-color: #facc15; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ride-facts { flex-basis: 100%; }
 .ride-facts:empty { display: none; }
-.follow-turn { flex-basis: 100%; font-size: calc(19px * var(--size, 1)); }
-.follow-turn:empty { display: none; }
+/* For a glance on the move: which way, how far, then onto what. */
+.follow-head { flex-basis: 100%; display: grid; gap: 4px; }
+.follow-turn { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; align-items: center; }
+.follow-turn[hidden] { display: none; }
+.follow-arrow { grid-row: 1 / 3; min-width: 40px; font-weight: 700; font-size: calc(40px * var(--size, 1)); line-height: 1; text-align: center; }
+.follow-far { font-size: calc(26px * var(--size, 1)); line-height: 1.15; font-variant-numeric: tabular-nums; }
+.follow-words { font-size: calc(16px * var(--size, 1)); line-height: 1.25; }
+.ride-title { font-size: calc(20px * var(--size, 1)); line-height: 1.25; }
+.follow-foot { flex-basis: 100%; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+#dock .follow-foot .btn { min-height: 50px; padding-inline: 4px; font-size: calc(14px * var(--size, 1)); font-weight: 700; }
+.follow-foot .btn[aria-pressed="true"] { background: var(--on-bg); border-color: var(--link); color: var(--strong); }
+/* While more is open, what matters now stays above it and the buttons below. */
+.map-bar:has(> .follow-more:not([hidden])) { padding-block: 0; }
+.map-bar:has(> .follow-more:not([hidden])) > :is(.follow-head, .follow-foot) { position: sticky; z-index: 1; padding-block: 7px; background: var(--box-bg); }
+.map-bar:has(> .follow-more:not([hidden])) > .follow-head { top: 0; }
+.map-bar:has(> .follow-more:not([hidden])) > .follow-foot { bottom: 0; }
+.map-bar:has(> .follow-more:not([hidden])) .follow-turn:not([hidden]) ~ .follow-main { display: none; }
+#locate.away { background: var(--link); border-color: var(--link); color: var(--on-link); }
 .follow-main { font-size: calc(17px * var(--size, 1)); font-variant-numeric: tabular-nums; }
 .follow-state:empty, .follow-facts:empty { display: none; }
 .follow-state { flex-basis: 100%; }
-.off-route .follow-state { order: -1; font-size: calc(19px * var(--size, 1)); font-weight: bold; }
-.off-route .follow-main { font-size: calc(14px * var(--size, 1)); }
+.off-route .follow-state { order: -1; font-size: calc(20px * var(--size, 1)); line-height: 1.25; font-weight: bold; }
+/* What is left along the route says nothing when you are not on it. */
+.off-route :is(.follow-main, .follow-facts) { display: none; }
 .follow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .follow-row select, .follow-row input[type="time"] { min-height: 34px; padding: 4px 6px; background: var(--field-bg); border: 1px solid var(--border); color: var(--text); }
 .follow-ways { flex-basis: 100%; }
+#dock .follow-ways .btn { flex: 1 1 40%; min-height: 50px; font-size: calc(14px * var(--size, 1)); }
 .follow-ways:not(:has(> :not([hidden]))) { display: none; }
 .follow-more { flex-basis: 100%; display: grid; gap: 6px; justify-items: start; padding: 6px 0; border: solid var(--border); border-width: 1px 0; }
 .follow-more[hidden] { display: none; }
@@ -1243,7 +1261,11 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   #panel :is(.trip-to, .trip-options, .modes) { margin-block: 0 6px; }
   .modes .chip { min-height: 34px; }
   #follow-bar, #ride-bar { gap: 3px 10px; padding-block: 6px; }
-  .follow-turn { font-size: calc(17px * var(--size, 1)); }
+  .follow-arrow { font-size: calc(32px * var(--size, 1)); }
+  .follow-far { font-size: calc(20px * var(--size, 1)); }
+  .follow-words { font-size: calc(14px * var(--size, 1)); }
+  .off-route .follow-state, .ride-title { font-size: calc(16px * var(--size, 1)); }
+  #dock :is(.follow-foot, .follow-ways) .btn { min-height: 44px; }
   #panel > .share > p:not([class]) { display: none; }
   #panel > .camera .camera-head { gap: 6px; margin-bottom: 4px; }
   #panel > .camera .camera-head .btn { padding-inline: 8px; }

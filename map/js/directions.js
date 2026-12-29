@@ -3,7 +3,7 @@ import { bearing } from './measure.js';
 import { decodeRoute, routeLength } from './route.js';
 import { HIRE_FORMS, RENTAL_REACH, checkHires, fetchRentals, hireKind, realHires, rentalsFor } from './rentals.js';
 import { askTransit, departureTime, modeOf } from './transit.js';
-import { distance, safeUrl } from './util.js';
+import { distance, formatDistance, safeUrl } from './util.js';
 
 /** `hours`: longer trips than this are not looked for. `google`: the same way of travelling in Google Maps. */
 export const TRAVEL = {
@@ -54,6 +54,8 @@ export function turnText({ angle, name }) {
   const what = size > 160 ? 'Turn back' : size > 120 ? `Turn sharply ${side}` : size > 55 ? `Turn ${side}` : `Bear ${side}`;
   return name ? `${what} onto ${name}` : what;
 }
+/** How far it is to a turn, for reading at a glance. */
+export const turnIn = (metres) => (metres > 15 ? formatDistance(metres).replace(' ', '\u00a0') : 'Now');
 export const turnArrow = ({ angle }) => (Math.abs(angle) > 160 ? '↶' : Math.abs(angle) > 55 ? (angle < 0 ? '←' : '→') : (angle < 0 ? '↖' : '↗'));
 
 const line = ({ points, precision }) => decodeRoute(points, 10 ** precision);

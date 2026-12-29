@@ -1737,7 +1737,7 @@ const follower = createFollower({
   hooks: {
     route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED, turns: turnsNow(), named: app.route.guide?.named || [] }),
     next: (at) => [...(app.route.guide?.named || []), ...panel.placesOnRoute()].filter((item) => item.at > at + 30).sort((a, b) => a.at - b.at)[0] || null,
-    newWay, backBy: () => panel.tripPlan.backBy(),
+    stopped, newWay, backBy: () => panel.tripPlan.backBy(),
     snapshot: () => ({ stops: app.route.stops, name: app.route.name, guide: app.route.guide }),
     restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
     finds: () => ON_THE_WAY[pathMode()].kinds.slice(0, 5).map((kind) => [SHORT[kind], () => findOnRoute(kind)]),
@@ -1759,6 +1759,7 @@ const follower = createFollower({
       offerSpot();
       if (on) ride.stop();
       document.body.classList.toggle('following', on);
+      tellLocate();
       routeLayer.guide(on);
       if (on) {
         measure.set(false);
@@ -1784,6 +1785,7 @@ const ride = createRide({
   hooks: {
     changed(on, trip) {
       document.body.classList.toggle('following', on);
+      tellLocate();
       offerSpot();
       panel.render('directions');
       if (!on) return;
@@ -1795,6 +1797,7 @@ const ride = createRide({
       if (!app.trip.to) tripLayer.set(trip, trip.to, []);
       wholeMap();
     },
+    stopped,
     async another() {
       const { to } = ride.trip;
       again = true;
@@ -2669,8 +2672,9 @@ const meLayer = createFollowLayer(map);
 let keepInView = true;
 let lastPlace = null;
 const recordButton = el('button', { type: 'button', class: 'btn', onclick: () => app.record('start') }, 'Record track');
-$('follow-bar').lastChild.before(recordButton);
-const backToMe = el('button', { type: 'button', class: 'btn', hidden: true, onclick: () => { keepInView = true; backToMe.hidden = true; if (lastPlace) meLayer.show(lastPlace); } }, 'Centre on me');
+$('follow-bar').querySelector('.follow-more').prepend(recordButton);
+/** The one that moves the map with you now, if any. */
+const guiding = () => [follower, ride].find((one) => one.active) || (recorder.active ? recorder : null);
 
 const recorder = createRecorder({
   bar: $('track-bar'),
@@ -2688,6 +2692,7 @@ const recorder = createRecorder({
     },
     changed(track) {
       recordButton.hidden = recorder.active;
+      tellLocate();
       if (!recorder.active) { meLayer.clear(); lastPlace = null; }
       if (track) app.showTrack(track);
       else panel.render('tracks');
@@ -2695,15 +2700,24 @@ const recorder = createRecorder({
     say: flash,
   },
 });
-map.on('dragstart', () => { keepInView = false; backToMe.hidden = follower.active; });
-$('track-bar').lastChild.before(backToMe);
+map.on('dragstart', () => { keepInView = false; tellLocate(); });
+Object.assign(recorder, {
+  recentre() { keepInView = true; if (lastPlace) meLayer.show(lastPlace); },
+});
+/** While something follows you, the button for your location brings the map back to you, and is lit when the map is elsewhere. */
+function tellLocate() {
+  const on = guiding();
+  const button = $('locate');
+  button.classList.toggle('away', Boolean(on) && (on === recorder ? !keepInView : on.away));
+  button.ariaLabel = button.title = on ? 'Centre on me' : 'My location';
+}
 
 Object.assign(app, {
   recorder,
   track: null,
   record(how) {
     keepInView = true;
-    backToMe.hidden = true;
+    tellLocate();
     recorder[how]();
     if (recorder.active) wholeMap();
   },
@@ -3040,10 +3054,14 @@ function setNotice(key, message) {
   $('notice').replaceChildren(...Object.values(notices).filter(Boolean).map((said) => el('p', {}, ...[said].flat())));
 }
 let flashTimer;
+/** Stop is easy to hit on the move, so it can be taken back. */
+function stopped(carryOn) {
+  flash(['Stopped. ', el('button', { type: 'button', class: 'btn', onclick() { setNotice('flash', null); carryOn(); } }, 'Carry on')]);
+}
 function flash(message) {
   clearTimeout(flashTimer);
   setNotice('flash', message);
-  flashTimer = setTimeout(() => setNotice('flash', null), Math.max(5000, message.length * 70));
+  flashTimer = setTimeout(() => setNotice('flash', null), Array.isArray(message) ? 9000 : Math.max(5000, message.length * 70));
 }
 
 function toggleCategory(key) {
@@ -3292,7 +3310,12 @@ function buildControls() {
   nameGrip();
   $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
-  $('locate').addEventListener('click', () => app.locate());
+  $('locate').addEventListener('click', () => {
+    const on = guiding();
+    if (!on) return app.locate();
+    on.recentre();
+    tellLocate();
+  });
   $('look-here').addEventListener('click', () => {
     if ($('look-here').getAttribute('aria-disabled') === 'true') return flash(map.getZoom() < 8 ? 'Zoom in first.' : 'This is the area already. Move the map to another place first.');
     const { lat, lng } = map.getCenter().wrap();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeTrips, turnText, turnsAlong, turnsOnRoute } from '../js/directions.js';
+import { normalizeTrips, turnIn, turnText, turnsAlong, turnsOnRoute } from '../js/directions.js';
 import { bearingOf, createCompass, headingOf, heightFrom, pitchOf, tiltOf, project, slopeTo, turnTo, vectorOf, viewOf, viewTowards } from '../js/heading.js';
 import { declination } from '../js/magnetism.js';
 import { howToTurn, isHidden, pointTowards, skylineOf } from '../js/look.js';
@@ -101,4 +101,7 @@ test('tools: a heading flat in the hand and upright, the tilt of a slope, and he
   close(heightFrom(bottom, top).away, 20, 0.01);
   close(heightFrom(5, 40, { metres: 10 }).height, 7.5, 0.1);
   assert.ok(Number.isNaN(heightFrom(5, 40).height));
+});
+test('how far it is to a turn, at a glance', () => {
+  assert.deepEqual([turnIn(-4), turnIn(15), turnIn(118), turnIn(2300)], ['Now', 'Now', '120\u00a0m', '2.3\u00a0km']);
 });
