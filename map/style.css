@@ -563,6 +563,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .leaflet-card-pane :is(.popup, .run, .departures, .note-form) { width: 100%; }
 .leaflet-card-pane .popup > .actions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); width: 100%; }
 .leaflet-card-pane .run-stops { max-height: 136px; }
+.leaflet-card-pane :is(.departures, .run) { width: 100%; }
 .leaflet-card-pane .leaflet-popup-close-button { top: 3px; right: 3px; }
 .popup { display: grid; gap: 3px; justify-items: start; }
 .checks { margin: 0 0 8px; padding-left: 18px; font-weight: 600; }

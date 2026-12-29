@@ -160,6 +160,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Route maths and GPX: `js/route.js`
 - What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
 - The camera view, the tools and the 3D view are read a few seconds after the start, or at once for whoever opens them earlier (`later()` in `js/app.js`). A module that only they need gets no `modulepreload` in `index.html`.
+- Names of towns and villages in the search box: `js/towns.js` with `data/towns.json`, from OpenStreetMap (ODbL). `node map/tools/update-towns.mjs` makes the file anew. The web search (Nominatim) is asked only on Enter or a tap, as its rules forbid asking while somebody types.
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
 - Refresh the list of happenings, a few times a year: `node map/tools/update-happenings.mjs`. Add what it does not know to `BY_HAND` in it.
 - Add new walkways and cycleways of Oulu: `node map/tools/update-paths.mjs` (once a winter is enough)

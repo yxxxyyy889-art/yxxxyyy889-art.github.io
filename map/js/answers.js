@@ -143,7 +143,10 @@ export function createAnswers(app, facts) {
     if (!list.length) return [{ title: name, text: all.length ? 'None known to be open now' : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
     // Several toilets of one building are one answer.
     const apart = list.filter(({ place }, i) => place.name || !list.slice(0, i).some((other) => !other.place.name && other.place.kind === place.kind && distance(other.place, place) < TOGETHER));
-    return apart.slice(0, SHOWN).map(({ place, state }) => ({
+    const shown = apart.slice(0, SHOWN);
+    // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
+    const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
+    return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(({ place, state }) => ({
       title: `${place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind, note: state?.text, open: state?.open, place, run: () => app.showPlace(place),
     }));
   }

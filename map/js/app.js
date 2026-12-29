@@ -14,6 +14,7 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
+import { findTowns, loadTowns } from './towns.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
@@ -945,6 +946,9 @@ let settled = false;
 /** The sources that the question in the search box needs. */
 let asked = new Set();
 let answerAgain = () => {};
+let towns = [];
+/** Read when somebody goes to a search box, so that it knows the names by the time they are typed. */
+const readTowns = () => { if (!towns.length) loadTowns().then((list) => { towns = list; answerAgain(); }, () => { /* The search on the web still finds them. */ }); };
 
 const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.contains('panel-hidden');
 /** Loads what somebody is looking at and is not there yet, or has become old. */
@@ -1915,8 +1919,11 @@ Object.assign(app, {
   targetsLike(text) {
     const mine = [...app.saved.map((place) => ({ ...place, kind: 'Saved area' })), ...app.targets.map((place) => ({ ...place, kind: 'Lately' }))].map(({ lat, lon, name, kind }) => ({ name, kind, where: { lat, lon }, distance: distance(app.center, { lat, lon }) }));
     const seen = new Set();
-    return findThings(text, [...mine, ...thingsHere().filter(({ name, where }) => name && where)], 12).filter(({ name }) => !seen.has(name) && seen.add(name)).slice(0, 5)
+    readTowns();
+    const near = findThings(text, [...mine, ...thingsHere().filter(({ name, where }) => name && where)], 12).filter(({ name }) => !seen.has(name) && seen.add(name))
       .map(({ name, kind, where, distance: away }) => ({ place: { lat: where.lat, lon: where.lon, name }, about: `${kind}, ${formatDistance(away)}` }));
+    const far = findTowns(towns, text, 2).filter(({ name, exact, weight }) => (exact || (weight >= 2 && near.length < 5) || !near.length) && !seen.has(name)).map((town) => ({ place: { lat: town.lat, lon: town.lon, name: town.name }, about: `${town.about}, ${formatDistance(distance(app.center, town))}`, exact: town.exact }));
+    return [...far.filter(({ exact }) => exact), ...near.slice(0, 5), ...far.filter(({ exact }) => !exact)];
   },
   /** From the search field: the destination, or a stop when one is being added. */
   chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
@@ -2095,7 +2102,7 @@ Object.assign(app, {
   },
   goHome() {
     app.jump('plan', 'directions');
-    if (!app.home) { app.directionsTo(null); return flash('Set your home first: press the button when you are there, or tap it on the map.'); }
+    if (!app.home) { app.directionsTo(null); return flash('Set your home first: press “My home is here” when you are there, or hold your finger on it on the map and choose More.'); }
     app.planTrip({ to: { ...app.home, home: true }, via: [], adding: false, from: 'me', when: null, mode: store.get('homeMode', 'transit') });
   },
   /** Where the car was left: {lat, lon, name, time}. Only in this browser. */
@@ -2122,6 +2129,8 @@ Object.assign(app, {
   async findTarget(text) {
     const spot = parseCoordinates(text);
     if (spot) return app.chooseTarget({ ...spot, name: text });
+    const [town] = findTowns(towns, text, 1);
+    if (town?.exact) return app.chooseTarget({ lat: town.lat, lon: town.lon, name: town.name });
     Object.assign(app.trip, { found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
@@ -3014,6 +3023,7 @@ function features() {
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
     { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },
+    { label: 'Save this area', where: 'Area tab', aka: ['save'], words: 'tallenna alue bookmark favourite favorite suosikki kirjanmerkki', run: () => saveHere() },
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print naapurusto asuminen neighbourhood report', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
@@ -3266,6 +3276,7 @@ function buildControls() {
   };
   const chips = (title, items) => items.length > 0 && el('div', { class: 'result-group' }, el('h3', {}, title), el('div', { class: 'chips' }, items.map((item) => el('button', { type: 'button', class: 'chip', 'aria-pressed': item.on === undefined ? null : String(item.on), onclick: () => run(item) }, item.label))));
   const show = (...lines) => results.replaceChildren(...lines.flat().filter(Boolean));
+  const townLine = (town) => line(town.name, `${town.about}, ${formatDistance(distance(app.center, town))}`, () => choose(town));
   const say = (text) => el('p', { role: 'status' }, text);
 
   /** One tap to the areas somebody keeps, and to keep this one. */
@@ -3274,11 +3285,7 @@ function buildControls() {
     const mine = [app.home && { label: 'Take me home', run: () => app.goHome() }, app.home && { label: 'Area around home', run: () => setArea(app.home, app.radius, 'Home') }, ...app.saved.slice(0, 6).map((saved) => ({ label: saved.name, run: () => openSaved(saved) }))].filter(Boolean);
     if (app.saved.some(isHere)) return mine;
     return [...mine, { label: 'Save this area',
-      run() {
-        if (app.placeName) { saveArea(app.placeName); return flash(`Saved as “${app.placeName}”. It is here in the search box and under Saved areas.`); }
-        app.jump('area', 'saved');
-        return document.getElementById('save-name')?.focus();
-      } }];
+      run: saveHere }];
   }
   /** Everything the page does, by tab. Layers and map modes have their own menu. */
   function browse() {
@@ -3300,6 +3307,7 @@ function buildControls() {
       const ask = (list) => list.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
       return show(chips('My places', myPlaces()), chips('Nearby', ask(NEARBY)), chips('Ask', ask(QUESTIONS)), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
     }
+    readTowns();
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
     const answered = answers(query);
     asked = new Set(answered?.needs);
@@ -3311,15 +3319,19 @@ function buildControls() {
     const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id))
       // Several toilets of one building are one answer.
       .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
+    const named = findTowns(towns, query, answered ? 1 : 3).filter((town) => town.exact || !answered);
+    // A small one far away is less likely than what is around here.
+    const placeOf = (town) => (town.exact ? 0 : town.weight >= 2 ? 1 : 2);
+    const townsWhere = (order) => named.filter((town) => placeOf(town) === order).map(townLine);
     const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
     // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
     // with the word in the middle of another.
-    return show(direct, found.filter(([rank]) => rank < 3).map(([, node]) => node), thingsWhere(false), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
+    return show(direct, townsWhere(0), found.filter(([rank]) => rank < 3).map(([, node]) => node), townsWhere(1), thingsWhere(false), townsWhere(2).slice(0, 2), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
   };
   /** New data for the question that is still in the box. Not while somebody is choosing from the list, or it would move under them. */
   answerAgain = () => { if (results.childElementCount && document.activeElement === $('query')) suggest(); };
   $('query').addEventListener('input', suggest);
-  $('query').addEventListener('focus', suggest);
+  $('query').addEventListener('focus', () => { suggest(); readTowns(); });
   // The box keeps the focus after a choice, so the next tap in it is no new focus.
   $('query').addEventListener('click', () => { if (!results.childElementCount) suggest(); });
   $('search').addEventListener('keydown', (event) => {
@@ -3337,12 +3349,16 @@ function buildControls() {
     if (point) return choose(point);
     // The answer is there already: Enter only puts the keyboard of a phone away.
     if (answers(query)) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
+    const [town] = findTowns(towns, query, 1);
+    if (town?.exact) return choose(town);
     await searchEverywhere(query);
   });
   async function searchEverywhere(query) {
     show(say('Searching…'));
     try {
       const found = await searchPlace(query, app.center);
+      // One answer needs no choice.
+      if (found.length === 1) return choose(found[0]);
       if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => choose(place))));
       else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
     } catch (error) {
@@ -3354,6 +3370,8 @@ function buildControls() {
   document.addEventListener('click', (event) => { if (!event.composedPath().includes($('search'))) results.replaceChildren(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      // The browser would empty the box as well, which would open the list again.
+      if (event.target === $('query') && results.childElementCount) event.preventDefault();
       report.close();
       if ($('layer-menu').hidden && $('more-menu').hidden) pages.close();
       results.replaceChildren();
@@ -3367,6 +3385,13 @@ function buildControls() {
       $('query').focus();
     }
   });
+}
+
+/** Under its own name where it has one. Otherwise somebody has to give it one. */
+function saveHere() {
+  if (app.placeName) { saveArea(app.placeName); return flash(`Saved as “${app.placeName}”. It is in the search box and under Saved areas.`); }
+  app.jump('area', 'saved');
+  return document.getElementById('save-name')?.focus();
 }
 
 /** From the bar: the worst alert of here, opened, and in the panel. */
