@@ -1227,6 +1227,7 @@ function showSurface(key) {
 }
 const loadElevationSoon = debounce(() => loadElevation(), 900);
 
+const findOnRoute = (kind) => { follower.openMore(false); app.jump('plan', 'along'); app.findAhead(kind); };
 const follower = createFollower({
   bar: $('follow-bar'),
   layer: createFollowLayer(map),
@@ -1236,7 +1237,8 @@ const follower = createFollower({
     newWay, backBy: () => panel.tripPlan.backBy(),
     snapshot: () => ({ stops: app.route.stops, name: app.route.name, guide: app.route.guide }),
     restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
-    finds: () => ON_THE_WAY[pathMode()].kinds.slice(0, 5).map((kind) => [SHORT[kind], () => { follower.openMore(false); app.jump('plan', 'along'); app.findAhead(kind); }]),
+    finds: () => ON_THE_WAY[pathMode()].kinds.slice(0, 5).map((kind) => [SHORT[kind], () => findOnRoute(kind)]),
+    shelter: () => (ON_THE_WAY[pathMode()].kinds.includes('shelter') ? () => findOnRoute('shelter') : null),
     // How far it is to each, but not while somebody is using the list.
     moved(at) {
       if (!app.ahead || Math.abs(at - app.ahead.drawn) < 100 || document.activeElement?.closest?.('.on-way')) return;

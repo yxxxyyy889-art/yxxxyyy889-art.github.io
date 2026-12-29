@@ -36,6 +36,9 @@ export const isFresh = (nowcast, now) => Boolean(nowcast) && Math.abs(now - nowc
 
 const strength = (rate) => (rate >= HEAVY ? 'heavy' : rate >= MODERATE ? 'moderate' : 'light');
 
+/** Light rain, heavy snow and so on. */
+export const rainWord = (rate, temp) => `${strength(rate)} ${wetWord([{ temp }])}`;
+
 /** When it starts or stops, by the clock, so that the words stay true while they are on the screen. Null when nothing is known. */
 export function soonText(steps, temp, clock) {
   if (steps.length < 4) return null;
@@ -45,7 +48,7 @@ export function soonText(steps, temp, clock) {
   if (first < 0) return `dry until at least ${until}`;
   const end = steps.findIndex((_, i) => i > first && steps.slice(i, i + DRY_STEPS).every((step) => !isWet(step)));
   const spell = steps.slice(first, end < 0 ? undefined : end);
-  const word = `${strength(Math.max(...spell.map((step) => step.rate)))} ${wetWord([{ temp }])}`;
+  const word = rainWord(Math.max(...spell.map((step) => step.rate)), temp);
   if (first === 0) return end < 0 ? `${word} until at least ${until}` : `${word} until about ${clock(steps[end].t)}`;
   return `${word} from about ${clock(steps[first].t)}${end < 0 ? '' : ` to ${clock(steps[end].t)}`}`;
 }

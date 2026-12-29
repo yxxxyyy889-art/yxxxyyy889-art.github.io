@@ -536,7 +536,9 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .follow-ways:not(:has(> :not([hidden]))) { display: none; }
 .follow-more { flex-basis: 100%; display: grid; gap: 6px; justify-items: start; padding: 6px 0; border: solid var(--border); border-width: 1px 0; }
 .follow-more[hidden] { display: none; }
-.follow-limit { flex-basis: 100%; }
+.follow-limit, .follow-rain { flex-basis: 100%; }
+.follow-rain:empty { display: none; }
+.follow-rain { color: #9cc4ff; }
 .follow-limit:empty { display: none; }
 .follow-limit[data-state="now"], .follow-limit[data-state="late"] { font-weight: bold; color: #facc15; }
 /* A pin can only become a stop when there is a way to stop on. */

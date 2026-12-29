@@ -3,6 +3,7 @@ import { bearing } from './measure.js';
 import { turnArrow, turnText } from './directions.js';
 import { clockValue, limitText, nextTime, timeLimit } from './reroute.js';
 import { climb, formatHours, routeLength, simplifyRoute, travelHours } from './route.js';
+import { rainAlong, rainWords, createRainWatch, spotsAhead } from './rain-ahead.js';
 import { sunTimes } from './sun.js';
 import { direction, distance, el, formatClock, formatDistance, nearestOnSegment, store } from './util.js';
 import { watchPosition } from './position.js';
@@ -150,6 +151,7 @@ export function speakAloud(text) {
 /**
  * layer: {set(place, done), show(place), clear()}. hooks: route() -> {points, samples, speed, turns, named}, next(at) -> {name, at} or null,
  * changed(active), say(message), newWay(kind, {place, at, behind, stop}) changes the route through carryOn(),
+ * shelter() -> run() that looks for a shelter ahead, or null,
  * finds() -> [[label, run]] to look for on the way ahead, moved(at),
  * snapshot() and restore(it) for taking that back, ready() -> words on what works without a connection.
  */
@@ -181,6 +183,9 @@ export function createFollower({ bar, layer, hooks }) {
   const main = el('b', { class: 'follow-main' });
   const facts = el('span', { class: 'follow-facts' });
   const timing = el('span', { class: 'follow-limit', role: 'status' });
+  const raining = el('span', { class: 'follow-rain', role: 'status' });
+  const shelter = el('button', { type: 'button', class: 'btn', hidden: true, onclick: () => hooks.shelter()?.() }, 'Shelter ahead');
+  const dry = el('span', { class: 'dim' });
   const state = el('span', { class: 'follow-state', role: 'status' });
   const centre = el('button', { type: 'button', class: 'btn', onclick: () => { centred = true; draw(); } }, 'Centre on me');
   const mute = el('input', { type: 'checkbox', checked: sound, onchange: () => { sound = mute.checked; store.set('followSound', sound); } });
@@ -200,9 +205,9 @@ export function createFollower({ bar, layer, hooks }) {
   const more = el('div', { class: 'follow-more', hidden: true },
     el('div', { class: 'follow-row' }, goal, clockTime, sunset),
     el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', el('label', { class: 'check' }, itself, 'Find a new way by itself')),
-    finds, early, ready);
+    finds, early, dry, ready);
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => openMore(more.hidden) }, 'More');
-  bar.append(turning, main, facts, timing, state, el('div', { class: 'follow-row follow-ways' }, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
+  bar.append(turning, main, facts, raining, timing, state, el('div', { class: 'follow-row follow-ways' }, shelter, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
 
   function openMore(open = true) {
     more.hidden = !open;
@@ -315,6 +320,26 @@ export function createFollower({ bar, layer, hooks }) {
     speak(`${next.at - found.at > 15 ? `In ${Math.round((next.at - found.at) / 10) * 10} metres, ` : ''}${turnText(next)}`);
   }
 
+  let ahead = null; // {at, left} for the rain
+  let rainTold = false;
+  const rain = createRainWatch({ plan: (now) => (ahead ? spots(now) : []), changed: () => draw() });
+  const spots = (now) => { const { points } = hooks.route(); return spotsAhead(now, ahead.at, ahead.left, (metres) => routeUntil(points, metres).at(-1)); };
+  /** Rain or snow on the rest of the way. It is said once, gently: nobody is in danger from it. */
+  function drawRain(left) {
+    ahead = arrived || !found ? null : { at: found.at, left };
+    const now = Date.now();
+    const list = ahead ? spots(now).map((spot) => ({ ...spot, nowcast: rain.at(spot, now) })) : [];
+    const { text, wet, soon, now: begun } = rainWords(rainAlong(list, now, now + Math.max(left.hours * HOUR, HOUR / 4)), list[0]?.nowcast?.temp, formatClock, now);
+    const words = wet ? text.replace(/^./, (c) => c.toUpperCase()) : '';
+    if (raining.textContent !== words) raining.textContent = words;
+    shelter.hidden = !wet || !hooks.shelter();
+    dry.textContent = !ahead || wet ? '' : text ? `On the way it stays ${text}.` : rain.state === 'error' ? 'The rain of the next hour could not be read.' : rain.state === 'ready' ? 'No radar tells about rain in the next hour here.' : '';
+    // Whoever is in the rain already knows it.
+    if (soon && !rainTold && !begun) { navigator.vibrate?.(200); speak(words); }
+    if (text) rainTold = soon;
+    rain.tick(now);
+  }
+
   const say = (text) => { if (state.textContent !== text) state.textContent = text; };
 
   function draw() {
@@ -334,7 +359,8 @@ export function createFollower({ bar, layer, hooks }) {
       main.textContent = formatDistance(tracker.total);
       facts.textContent = '';
       timing.textContent = '';
-      home.hidden = true;
+      raining.textContent = dry.textContent = '';
+      home.hidden = shelter.hidden = true;
       say((!lost && vague) || 'Finding where you are…');
       return;
     }
@@ -352,6 +378,7 @@ export function createFollower({ bar, layer, hooks }) {
       next && `${next.name} in ${formatDistance(next.at - found.at)}`,
     ].filter(Boolean).join(' · ');
     drawLimit(left, points, samples, speed, pace.factor(speed));
+    drawRain(left);
     if (busy) say('Looking for a new way…');
     else if (lost) say(`No position since ${formatClock(place.time)}. It only updates while this page is on screen.`);
     else if (vague) say(vague);
@@ -442,6 +469,9 @@ export function createFollower({ bar, layer, hooks }) {
     if (!unwatch) return;
     unwatch();
     unwatch = null;
+    rain.stop();
+    ahead = null;
+    rainTold = false;
     layer.clear();
     hooks.changed(false);
   }

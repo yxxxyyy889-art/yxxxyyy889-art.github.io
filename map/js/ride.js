@@ -2,7 +2,9 @@
 import { keepAwake } from './awake.js';
 import { turnArrow, turnText } from './directions.js';
 import { beep, speakAloud } from './follow.js';
+import { rainWord } from './nowcast.js';
 import { watchPosition } from './position.js';
+import { createRainWatch, firstWet, outdoors } from './rain-ahead.js';
 import { formatHours } from './route.js';
 import { askTransit, departureTime, lateness } from './transit.js';
 import { el, distance, formatDistance, nearestOnSegment, store } from './util.js';
@@ -175,6 +177,7 @@ export function createRide({ bar, layer, hooks }) {
   const heard = el('span', { class: 'sr-only', role: 'status' }); // for screen readers, which would read out every metre of the title
   const facts = el('span', { class: 'ride-facts' });
   const turning = el('span', { class: 'ride-facts' });
+  const raining = el('span', { class: 'follow-rain', role: 'status' });
   const state = el('span', { class: 'follow-state', role: 'status' });
   const another = button('Another way from here', async () => {
     busy = true; draw();
@@ -185,11 +188,24 @@ export function createRide({ bar, layer, hooks }) {
   const centre = button('Centre on me', () => { centred = true; draw(); });
   const mute = el('input', { type: 'checkbox', checked: sound, onchange: () => { sound = mute.checked; store.set('followSound', sound); if (sound) beep(); } });
   const speaks = el('input', { type: 'checkbox', checked: voice, onchange: () => { voice = speaks.checked; store.set('followVoice', voice); if (voice) speakAloud('Voice on.'); else globalThis.speechSynthesis?.cancel(); } });
-  bar.append(title, heard, facts, turning, state, el('div', { class: 'follow-row' }, another, skip, centre,
+  bar.append(title, heard, facts, turning, raining, state, el('div', { class: 'follow-row' }, another, skip, centre,
     el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', button('Stop', stop)));
 
   const put = (node, words) => { if (node.textContent !== words) node.textContent = words; };
   const tell = (words) => { if (voice) speakAloud(words); };
+
+  const outside = (now) => outdoors(trip.legs, guide.index).filter((one) => one.end > now).map((one) => ({ ...one, t: Math.max(one.t, now) }));
+  const rain = createRainWatch({ plan: (now) => (trip ? outside(now) : []), changed: () => draw() });
+  let rainTold = false;
+  /** Rain or snow only matters while walking and waiting. */
+  function drawRain(step, now) {
+    const wet = step.phase === 'done' ? null : firstWet(outside(now).map((one) => ({ ...one, nowcast: rain.at(one, now) })), now);
+    const words = wet && rainWord(wet.rate, wet.place.nowcast.temp).replace(/^./, (c) => c.toUpperCase());
+    put(raining, !wet ? '' : wet.start <= now + 5 * MINUTE ? `${words} outside now` : `${words} when you are outside at ${departureTime({ time: wet.start, zone: trip.legs[0].zone })}${wet.place.name ? `, ${wet.place.name}` : ''}`);
+    if (wet && !rainTold && wet.start > now + 5 * MINUTE) { navigator.vibrate?.(200); tell(raining.textContent); }
+    if (wet) rainTold = true;
+    rain.tick(now);
+  }
 
   function draw() {
     if (!trip) return;
@@ -218,6 +234,7 @@ export function createRide({ bar, layer, hooks }) {
       put(heard, words);
       told = key;
     }
+    drawRain(step, now);
     store.tab.set('ride', JSON.stringify({ ...trip, index: guide.index }));
     if (place) {
       layer.set(place, []);
@@ -267,6 +284,8 @@ export function createRide({ bar, layer, hooks }) {
     clearInterval(timer);
     unwatch?.();
     awake.stop();
+    rain.stop();
+    rainTold = false;
     globalThis.speechSynthesis?.cancel();
     unwatch = trip = guide = null;
     store.tab.set('ride', null);
