@@ -880,12 +880,16 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 
 /* Compass and other tools */
 .instruments { width: min(480px, calc(100vw - 16px)); }
-.instruments .choices { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.instruments[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: min(640px, calc(100dvh - 16px)); overflow: hidden; }
+/* The tools stay where the thumb is, at the same place whichever is open. */
+.tool-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding-top: 10px; }
+.tool-tabs .btn { min-height: 48px; padding: 4px 2px; }
 .instruments .btn { min-height: 40px; }
 .instruments .btn[aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--link-hover); }
-.instrument { display: grid; gap: 8px; }
+.instrument, .readings { display: grid; gap: 10px; align-content: start; }
+.instrument { grid-auto-rows: max-content; overflow-y: auto; }
 .instrument p { margin: 0; }
-.dial { display: block; width: min(300px, 72vw); margin: 0 auto; }
+.dial { display: block; width: min(300px, 72vw, 40dvh); margin: 0 auto; }
 .dial .rim { fill: #12151b; stroke: #6b7a90; stroke-width: 1.5; }
 .dial .tick { stroke: #6b7a90; stroke-width: 1; fill: none; }
 .dial .big { stroke: #dfe5ee; stroke-width: 2; }
@@ -897,6 +901,7 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .dial .aim { fill: #8bb8ff; stroke: #14171d; }
 .dial .bubble { fill: #8bb8ff; stroke: #14171d; }
 .instrument .reading { font-size: 34px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.instrument .small-reading { font-size: 22px; padding: 8px 0; user-select: all; }
 .instrument .way { font-size: 15px; text-align: center; min-height: 1.4em; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
 .field select { min-width: 0; width: 100%; }
@@ -918,14 +923,14 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .facts-list + .hint { margin-top: 10px; }
 .facts-list dt { color: var(--text-muted); }
 .facts-list dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
-.sight { position: relative; height: 34dvh; background: #0e1014; overflow: hidden; }
+.sight { position: relative; height: 26dvh; background: #0e1014; overflow: hidden; }
 .sight video { width: 100%; height: 100%; object-fit: cover; }
 .sight i::before, .sight i::after { content: ''; position: absolute; top: 50%; left: 50%; width: 64px; height: 2px; margin: -1px 0 0 -32px; background: #fff; outline: 1px solid #000; }
 .sight i::after { transform: rotate(90deg); }
 .sizes { display: flex; flex-wrap: wrap; gap: 12px; }
 .sizes input { width: 80px; min-height: 36px; padding: 4px 8px; background: var(--field-bg); border: 1px solid var(--border); color: var(--text); border-radius: 0; }
-.signals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.signals .btn { min-height: 64px; font-size: 16px; font-weight: 700; }
+.signals { display: grid; gap: 8px; }
+.signals .btn { min-height: 76px; font-size: 16px; font-weight: 700; }
 .white { position: fixed; inset: 0; z-index: 5; display: grid; place-items: end center; padding: 24px; background: #fff; }
 .white[hidden] { display: none; }
 .white.dark { background: #000; }
@@ -1049,4 +1054,13 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   .has-picture .camera-head { flex-direction: column-reverse; gap: 6px; }
   .has-picture .camera-side { overflow-y: auto; }
   .has-picture .camera-steps .btn { min-width: 84px; }
+  .instruments { width: 100vw; max-width: 100vw; }
+  .instruments[open] { height: 100dvh; max-height: 100dvh; padding: 8px 10px; }
+  .instruments .camera-head { margin-bottom: 4px; }
+  .instrument:has(> .readings) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; }
+  .dial { width: min(100%, calc(100dvh - 130px)); }
+  .sight { height: calc(100dvh - 130px); }
+  .signals { grid-template-columns: repeat(3, 1fr); }
+  .tool-tabs { padding-top: 6px; }
+  .tool-tabs .btn { min-height: 42px; }
 }
