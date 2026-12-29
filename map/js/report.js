@@ -7,7 +7,7 @@ import { describeIce } from './layers.js';
 import { climb, routeLength } from './route.js';
 import { drawQr } from './qr.js';
 import { toUtm } from './scene.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, inFinland, store, within, wholeDegrees } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatTemp, formatMoment, inFinland, store, within, wholeDegrees } from './util.js';
 
 const PAGE_WIDTH = 703; // A4 with 12 mm margins, in CSS pixels
 const PARTS = { weather: 'Weather', places: 'Places', articles: 'Wikipedia', traffic: 'Traffic', route: 'Route', notes: 'Notes' };
@@ -60,7 +60,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
       return part('Nearest places', missing('places', 'Places'),
         osmError && el('p', {}, 'This list is incomplete: OpenStreetMap did not answer, so it holds only Finland’s register of outdoor facilities.'),
         lipasError && el('p', {}, 'Some places may be missing: Finland’s register of outdoor facilities did not answer.'),
-        saved && el('p', {}, `Places from OpenStreetMap are from ${formatTime(saved)}.`),
+        saved && el('p', {}, `Places from OpenStreetMap are from ${formatMoment(saved)}.`),
         app.filters.size > 0 && el('p', {}, `Only places that pass these filters: ${[...app.filters].map((key) => FILTERS[key].label.toLowerCase()).join(', ')}.`),
         waiting && el('p', {}, 'Some places are still loading…'),
         truncated && el('p', {}, 'There are more places than could be loaded, so some are missing.'),
@@ -75,7 +75,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
     },
     traffic() {
       const found = within(app.sources.traffic.data || [], app.center, app.radius).slice(0, 6);
-      return part('Traffic notices', missing('traffic', 'Traffic notices'), found.length > 0 && list(found.map((n) => `${n.notice?.name || n.title || n.type}${n.notice?.effects.length ? `: ${n.notice.effects.join(', ')}` : ''}${n.end ? `, until ${formatTime(n.end)}` : ''}`)));
+      return part('Traffic notices', missing('traffic', 'Traffic notices'), found.length > 0 && list(found.map((n) => `${n.notice?.name || n.title || n.type}${n.notice?.effects.length ? `: ${n.notice.effects.join(', ')}` : ''}${n.end ? `, until ${formatMoment(n.end)}` : ''}`)));
     },
     route() {
       const { points, name, elevation } = app.route;
@@ -92,7 +92,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
 
   function draw() {
     if (!isOpen) return;
-    page.head.replaceChildren(el('div', {}, el('h1', {}, app.placeName || 'Area report'), el('p', {}, `${ACTIVITIES[app.activity].label}, within ${app.radius / 1000} km of ${coordinates(app.center)}`), el('p', {}, `Made ${formatTime(Date.now())}. Conditions change, so check them again before you go.`)), code);
+    page.head.replaceChildren(el('div', {}, el('h1', {}, app.placeName || 'Area report'), el('p', {}, `${ACTIVITIES[app.activity].label}, within ${app.radius / 1000} km of ${coordinates(app.center)}`), el('p', {}, `Made ${formatMoment(Date.now())}. Conditions change, so check them again before you go.`)), code);
     page.body.replaceChildren(...Object.keys(PARTS).filter((key) => chosen.has(key)).map((key) => parts[key]()).filter(Boolean),
       el('p', { class: 'small' }, 'Sources: © OpenStreetMap contributors, LIPAS (University of Jyväskylä), Finnish Meteorological Institute, Fintraffic / digitraffic.fi, Finnish Environment Institute (Syke), Open-Meteo, MET Norway, Mapterhorn, Wikipedia.'));
   }

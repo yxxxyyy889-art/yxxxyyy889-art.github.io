@@ -70,7 +70,6 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const articles = state === 'ready' ? (newest ? data.articles.toSorted((a, b) => b.time - a.time) : data.articles) : [];
     const areas = app.sources.military;
     bodies.security('',
-      el('ul', { class: 'links' }, securityLinks(app.center).map(([href, label]) => el('li', {}, outside(href, label)))),
       el('h3', {}, 'In the news, last 3 days'),
       state === 'error' ? el('p', { class: 'error' }, `The news did not load: ${error}. `, button('Try again', () => app.load('security'))) : state !== 'ready' && hint('Loading…'),
       state === 'ready' && data.partial && hint('Only a part of the sources has answered so far.'),
@@ -83,7 +82,9 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       areas.state === 'error' ? el('p', { class: 'error' }, `Did not load: ${areas.error}. `, button('Try again', () => app.load('military'))) : areas.state !== 'ready' ? hint('Loading…')
         : areas.data.length ? [...shortList('security', areas.data, (a) => row(linkButton(a.name, () => app.showMoving('military', a)), [a.what !== a.name && a.what, `${a.km2} km²`, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')), { limit: 4, id: 'military' }), el('div', { class: 'actions' }, onMap('military'))]
           : hint('None on OpenStreetMap in this area.'),
-      hint('From OpenStreetMap, so some can be missing. Shooting times are in the Defence Forces’ notices above.'));
+      hint('From OpenStreetMap, so some can be missing. Shooting times are in the Defence Forces’ notices below.'),
+      el('h3', {}, 'Look closer'),
+      el('ul', { class: 'links' }, securityLinks(app.center).map(([href, label]) => el('li', {}, outside(href, label)))));
   }
 
   function rescue() {

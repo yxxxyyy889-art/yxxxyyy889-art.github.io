@@ -4,7 +4,7 @@ import { plainText } from './media.js';
 import { isCovered, normalizeNorway, normalizeSweden, partsFor } from './nordic.js';
 import { decodeRoute, routeLength, sampleRoute } from './route.js';
 import { findHazards } from './safety.js';
-import { distance, fetchJson, formatClock, inFinland, safeUrl, store, validPoint } from './util.js';
+import { comingDay, distance, fetchJson, formatClock, formatComing, inFinland, safeUrl, store, validPoint } from './util.js';
 import { distanceToOutline } from './zones.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -352,17 +352,13 @@ export function joinAlerts(alerts) {
   });
 }
 
-/** "Wed 30.12. 22:00" */
-function day(ms, now = Date.now()) {
-  const date = new Date(ms);
-  // Words take less thinking than dates.
-  const word = [['yesterday', -1], ['today', 0], ['tomorrow', 1]].find(([, days]) => { const other = new Date(now); other.setDate(other.getDate() + days); return other.toDateString() === date.toDateString(); })?.[0];
-  return word ? `${word} ${formatClock(ms)}` : `${date.toLocaleDateString('en-GB', { weekday: 'short' })} ${date.getDate()}.${date.getMonth() + 1}. ${formatClock(ms)}`;
-}
+// Midnight is easy to take for the wrong day, so what holds for whole days names the days alone.
+const starts = (ms, now) => (formatClock(ms) === '00:00' ? comingDay(ms, now) : formatComing(ms, now));
+const ends = (ms, now) => (['23:59', '00:00'].includes(formatClock(ms)) ? `the end of ${comingDay(ms - 60000, now)}` : formatComing(ms, now));
 export function when(alert, now = Date.now()) {
-  if (alert.past) return now - alert.from < 90 * 60000 ? `${Math.max(1, Math.round((now - alert.from) / 60000))} min ago` : day(alert.from, now);
-  if (alert.from > now) return alert.until ? `${day(alert.from, now)} to ${day(alert.until, now)}` : `from ${day(alert.from, now)}`;
-  return alert.until ? `now until ${day(alert.until, now)}` : 'now';
+  if (alert.past) return now - alert.from < 90 * 60000 ? `${Math.max(1, Math.round((now - alert.from) / 60000))} min ago` : formatComing(alert.from, now);
+  if (alert.from > now) return alert.until ? `${starts(alert.from, now)} to ${ends(alert.until, now)}` : `from ${starts(alert.from, now)}`;
+  return alert.until ? `now until ${ends(alert.until, now)}` : 'now';
 }
 /** Names of the regions: counties and sea areas first, as they say more than single towns. */
 export function regionNames(alert, known) {
@@ -412,7 +408,7 @@ function hereAndNow({ alerts, warnings, state, center }, now) {
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here && !a.onTrip))[0];
   const failed = covered && (state === 'error' || partsFor(center).some((key) => warnings?.parts[key]?.error));
   const [first, ...rest] = here;
-  if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${day(first.from, now)}`}`, more: rest.length, failed };
+  if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${starts(first.from, now)}`}`, more: rest.length, failed };
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
   // Something read long ago says nothing about now.
   if (!warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };

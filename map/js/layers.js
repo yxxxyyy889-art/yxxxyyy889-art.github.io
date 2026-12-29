@@ -13,7 +13,7 @@ import { paintCurves } from './contours.js';
 import { stationText } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
-import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
+import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
 
 const MAX_ZOOM = 20;
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
@@ -182,7 +182,7 @@ export function createCameraLayer(onOpen) {
 export function trafficPopup(n) {
   const now = n.notice && noticeNow(n.notice, Date.now());
   return popup(n.notice?.name || n.title || n.type, now?.words && el('span', now.finnish ? { lang: 'fi' } : {}, upper(now.words)), n.notice?.type || n.type, n.notice && !now && new Date(n.start) <= new Date() && 'Not in force right now',
-    new Date(n.start) > new Date() && `Starts ${formatTime(n.start)}`, n.end && `Until ${formatTime(n.end)}`, el('span', { class: 'dim', lang: 'fi' }, [n.title, n.where].filter(Boolean).join(' ')), link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
+    new Date(n.start) > new Date() && `Starts ${formatComing(n.start)}`, n.end && `Until ${formatComing(n.end)}`, el('span', { class: 'dim', lang: 'fi' }, [n.title, n.where].filter(Boolean).join(' ')), link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
 }
 export function createTrafficLayer() {
   const group = cluster('traffic');
@@ -325,7 +325,7 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
 export const noticePopup = (n) => plain(`${n.type}: ${n.name}`, [...n.effects, ...n.other].join(', '), n.title, link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
 export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
 export const shipPopup = (s) => plain(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
-export const eventPopup = (e) => popup(e.name, `${formatTime(e.start)}${e.end ? ` to ${formatClock(e.end)}` : ''}`, e.place, e.free && 'Free entry', link(e.url, 'More about it'));
+export const eventPopup = (e) => popup(e.name, `${formatComing(e.start)}${e.end ? ` to ${formatClock(e.end)}` : ''}`, e.place, e.free && 'Free entry', link(e.url, 'More about it'));
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
 export const rescuePopup = (r) => popup(r.name || r.what, r.name && r.name !== r.what && r.what, r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
 

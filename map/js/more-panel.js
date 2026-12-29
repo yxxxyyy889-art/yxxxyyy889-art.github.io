@@ -9,7 +9,7 @@ import { byWeight } from './headlines.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
-import { distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland } from './util.js';
+import { distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing } from './util.js';
 
 const FAIR_AIR = 40; // the European index; up to here the air is good or fair
 /** Activities for which the state of lakes and the sea is a main thing. */
@@ -210,7 +210,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.events('', wait);
     const found = app.sources.events.data.filter((e) => (e.end || e.start) > Date.now());
     return bodies.events(found.length ? String(found.length) : calm('none in the next days'), found.length > 0 && el('div', { class: 'actions' }, onMap('events')),
-      found.length ? list('events', found, (e) => row(linkButton(e.name, () => app.showMoving('events', e)), [e.start < Date.now() ? `on now, until ${formatClock(e.end)}` : formatTime(e.start), e.place, e.free && 'free'].filter(Boolean).join(', ')), 4) : hint('Nothing listed here in the next days.'),
+      found.length ? list('events', found, (e) => row(linkButton(e.name, () => app.showMoving('events', e)), [e.start < Date.now() ? `on now, until ${formatClock(e.end)}` : formatComing(e.start), e.place, e.free && 'free'].filter(Boolean).join(', ')), 4) : hint('Nothing listed here in the next days.'),
       hint('One-day events from the cities’ shared ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' list (CC BY 4.0).'));
   }
 

@@ -28,7 +28,7 @@ import { alongRoute, climb, formatHours, routeLength, travelHours } from './rout
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
-import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees } from './util.js';
+import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -173,7 +173,7 @@ export function createPanel(app) {
 
   function dayName(date, hours) {
     const index = (Date.parse(date) - Date.parse(hours[0].time.slice(0, 10))) / 86400000;
-    return ['Today', 'Tomorrow'][index] || new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' });
+    return ['Today', 'Tomorrow'][index] || new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
   }
 
   function bestText(hours, all) {
@@ -849,7 +849,7 @@ export function createPanel(app) {
       lines.push(best ? `Best time: ${best}` : 'No good hours in this period');
       const day = sunTimes(selectedDay ? Date.parse(`${selectedDay}T12:00Z`) - offset : Date.now(), app.center);
       lines.push(day.always ? (day.always === 'up' ? 'The sun does not set' : 'The sun does not rise') : `Sun up ${clock(localText(day.rise, offset))}–${clock(localText(day.set, offset))}`);
-      lines.push(`Forecast: ${source.name}, ${formatTime(Date.now())}`);
+      lines.push(`Forecast: ${source.name}, ${formatMoment(Date.now())}`);
     }
     return lines;
   }

@@ -94,15 +94,33 @@ export const formatTemp = (t) => (Number.isFinite(t) ? `${(Math.round(t * 10) / 
 export const wholeDegrees = (t) => (Number.isFinite(t) ? String(Math.round(t) + 0) : '–');
 export const formatWind = (w) => (Number.isFinite(w) ? `${w.toFixed(1)} m/s` : '–');
 
-export function formatTime(value) {
+export const formatClock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const calendarDay = (date, now, options) => date.toLocaleDateString('en-GB', { ...options, day: 'numeric', month: 'short', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric' }).replace(',', '');
+/** "yesterday", "today", "tomorrow", or null. */
+const dayWord = (date, now) => ['yesterday', 'today', 'tomorrow'].find((_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + i - 1).toDateString() === date.toDateString()) || null;
+
+/** "05:02" today, "yesterday 14:05", else "28 Dec 14:05". For the screen: a text that is kept or sent needs formatMoment. */
+export function formatTime(value, now = Date.now()) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'unknown time';
-  const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
-  return date.toLocaleString([], { year, day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const word = dayWord(date, new Date(now));
+  return `${word === 'today' ? '' : `${word || calendarDay(date, new Date(now))} `}${formatClock(date)}`;
 }
+/** The weekday tells enough about the coming weeks, so the year is there only for what is months away. */
+export function comingDay(value, now = Date.now()) {
+  const date = new Date(value);
+  const isClose = Math.abs(date - now) < 60 * 86400000;
+  return dayWord(date, new Date(now)) || calendarDay(date, isClose ? date : new Date(now), { weekday: 'short' });
+}
+/** "today 18:00" or "Fri 1 Jan 22:00": for what is ahead. */
+export function formatComing(value, now = Date.now()) {
+  const date = new Date(value);
+  return `${comingDay(date, now)} ${formatClock(date)}`;
+}
+/** "29 Dec 2026 05:02", which still tells the day when it is read later. */
+export const formatMoment = (value) => `${new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} ${formatClock(value)}`;
 
 export const formatDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
-export const formatClock = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 export function formatAgo(ms) {
   const minutes = Math.round((Date.now() - ms) / 60000);

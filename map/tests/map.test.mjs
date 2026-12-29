@@ -1,13 +1,14 @@
 // Run with: node --test map/tests/*.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { when } from '../js/alerts.js';
 import { addKp, assessHour, groundNote, windChill, bestWindow, kpNeeded, summarizeDays } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
 import { radarTimes } from '../js/radar.js';
 import { sunTimes } from '../js/sun.js';
-import { distance, parseCoordinates, within } from '../js/util.js';
+import { distance, parseCoordinates, within, formatTime, formatComing, formatMoment } from '../js/util.js';
 import { distanceToOutline, insideZone, parseZones, zonesInArea } from '../js/zones.js';
 
 const point = (lon, lat) => ({ type: 'Point', coordinates: [lon, lat, 0] });
@@ -257,4 +258,17 @@ test('radar times are past five-minute marks, ten minutes apart', () => {
   const times = radarTimes(Date.parse('2026-12-28T14:23:10Z')).map((t) => new Date(t).toISOString().slice(11, 16));
   assert.equal(times.length, 13);
   assert.deepEqual([times[0], times[11], times[12]], ['12:15', '14:05', '14:15']);
+});
+
+test('times: one clock, words for the days close by, and the whole date in what is kept', () => {
+  const now = new Date(2026, 11, 31, 12).getTime();
+  const at = (...parts) => new Date(...parts).getTime();
+  assert.deepEqual([at(2026, 11, 31, 5, 2), at(2026, 11, 30, 23, 59), at(2027, 0, 1, 0, 5), at(2026, 11, 28, 14, 5), at(2027, 0, 5, 9), 'x'].map((ms) => formatTime(ms, now)),
+    ['05:02', 'yesterday 23:59', 'tomorrow 00:05', '28 Dec 14:05', '5 Jan 2027 09:00', 'unknown time']);
+  assert.deepEqual([at(2026, 11, 31, 18), at(2026, 11, 28, 22)].map((ms) => formatComing(ms, now)), ['today 18:00', 'Mon 28 Dec 22:00']);
+  assert.deepEqual([at(2027, 0, 5, 9), at(2027, 5, 1, 9)].map((ms) => formatComing(ms, now)), ['Tue 5 Jan 09:00', 'Tue 1 Jun 2027 09:00']);
+  const alert = (from, until) => when({ from, until }, now);
+  assert.deepEqual([alert(at(2027, 0, 1), at(2027, 0, 2, 23, 59)), alert(at(2026, 11, 31), at(2027, 0, 1)), alert(at(2027, 0, 3), null), alert(at(2026, 11, 31, 18), at(2027, 0, 1, 6))],
+    ['tomorrow to the end of Sat 2 Jan', 'now until the end of today', 'from Sun 3 Jan', 'today 18:00 to tomorrow 06:00']);
+  assert.equal(formatMoment(at(2026, 11, 9, 5, 2)), '9 Dec 2026 05:02');
 });
