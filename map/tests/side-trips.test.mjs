@@ -51,3 +51,28 @@ test('one question for several boxes', () => {
   assert.equal(pathsQuery(boxes).match(/way\[highway\]/g).length, 2);
   assert.equal(pathsSql(boxes[0]).match(/ST_MakeEnvelope/g).length, 1);
 });
+
+test('on from the place where that is shorter, but never past a stop, a spur or against a one-way street', async () => {
+  // A path that leaves the route at 600, passes the kiosk 250 m to the north, and comes back at 1200.
+  const [out, back] = [at(0, 600), at(0, 1200)];
+  const loop = [path(at(0, 0), out, back, at(0, 2000)), path(out, at(250, 850)), path(at(250, 850), back)];
+  const kiosk = { id: 'kiosk', ...at(250, 850), at: 850, distance: 250 };
+  const find = async (points, list, keep, mode = 'foot') => (await measureSides(points, [kiosk], mode, async () => ({ ways: list }), keep))[0].side;
+  const side = await find(route, loop);
+  assert.ok(side.back && Math.abs(side.at - 600) < 20 && Math.abs(side.back.at - 1200) < 20, JSON.stringify([side.at, side.back?.at]));
+  assert.ok(Math.abs(side.added - (side.metres + side.back.metres - (side.back.at - side.at))) < 5);
+  assert.ok(side.added < 2 * side.metres - 50);
+  assert.equal((await find(route, loop, [900])).back, null);
+  assert.ok((await find(route, loop, [1500])).back);
+
+  // The same piece of the route, now with a spur to a viewpoint in it.
+  const view = at(-300, 900);
+  const spur = [path(at(0, 0), out, at(0, 900), back, at(0, 2000)), path(at(0, 900), view), ...loop.slice(1)];
+  const scenic = await find([at(0, 0), at(0, 900), view, at(0, 900), at(0, 2000)], spur);
+  assert.ok(!scenic.back || scenic.at >= 890 + 600 || scenic.back.at <= 910, JSON.stringify([scenic.at, scenic.back?.at]));
+
+  // By bike only the way out is allowed on the first path, so back is along the second one.
+  const oneway = [loop[0], { tags: { highway: 'residential', oneway: 'yes' }, line: loop[1].line }, { tags: { highway: 'residential' }, line: loop[2].line }];
+  const ride = await find(route, oneway, [], 'bike');
+  assert.ok(ride.back && Math.abs(ride.at - 600) < 20);
+});

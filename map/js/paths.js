@@ -35,11 +35,13 @@ export function costOf(tags, mode) {
 export function buildNetwork(ways, mode) {
   const nodes = [];
   const links = [];
+  // The same links backwards. On foot they do not differ.
+  const into = mode === 'foot' ? links : [];
   const segments = [];
   const ids = new Map();
   const idOf = (point) => {
     const key = `${point.lat.toFixed(6)},${point.lon.toFixed(6)}`;
-    if (!ids.has(key)) { ids.set(key, nodes.length); nodes.push(point); links.push([]); }
+    if (!ids.has(key)) { ids.set(key, nodes.length); nodes.push(point); links.push([]); if (into !== links) into.push([]); }
     return ids.get(key);
   };
   for (const { tags, line } of ways) {
@@ -48,8 +50,12 @@ export function buildNetwork(ways, mode) {
     for (let i = 1; i < line.length; i++) {
       const [a, b] = [idOf(line[i - 1]), idOf(line[i])];
       const metres = distance(line[i - 1], line[i]);
-      if (forward) links[a].push([b, metres * forward]);
-      if (back) links[b].push([a, metres * back]);
+      if (forward) links[a].push([b, metres * forward, metres]);
+      if (back) links[b].push([a, metres * back, metres]);
+      if (into !== links) {
+        if (forward) into[b].push([a, metres * forward, metres]);
+        if (back) into[a].push([b, metres * back, metres]);
+      }
       segments.push({ a, b, metres, forward, back });
     }
   }
@@ -57,7 +63,7 @@ export function buildNetwork(ways, mode) {
   const group = nodes.map((_, i) => i);
   const root = (i) => { while (group[i] !== i) i = group[i] = group[group[i]]; return i; };
   segments.forEach(({ a, b }) => { group[root(a)] = root(b); });
-  return { nodes, links, segments, root };
+  return { nodes, links, into, segments, root };
 }
 
 /** The closest spot on each connected set of paths within reach. */
@@ -110,14 +116,13 @@ export function findWay(network, from, to) {
   const shared = [...starts].filter(([key]) => ends.has(key)).map(([key, start]) => ({ start, end: ends.get(key) }))
     .sort((a, b) => a.start.away + a.end.away - b.start.away - b.end.away);
   for (const { start, end } of shared) {
-    const found = search(network, [start], end);
-    if (found) return found.way;
+    const way = search(network, start, end);
+    if (way) return way;
   }
   return null;
 }
 
-/** From whichever of the starts is the easiest: {way, start}, or null. */
-function search({ nodes, links }, starts, end) {
+function search({ nodes, links }, start, end) {
   const spot = ({ lat, lon }) => ({ lat, lon });
   const cost = new Map();
   const before = new Map();
@@ -130,54 +135,111 @@ function search({ nodes, links }, starts, end) {
     before.set(id, parent);
     queue.push([total + guess(id), id]);
   };
+  const { segment: s } = start;
   const { segment: e } = end;
+  if (s === e && (end.t >= start.t ? s.forward : s.back)) return [spot(start), spot(end)];
+  if (s.forward) reach(s.b, s.metres * (1 - start.t) * s.forward, -1);
+  if (s.back) reach(s.a, s.metres * start.t * s.back, -1);
   let finish = { total: Infinity, id: -1 };
-  const offer = (found) => { if (found.total < finish.total) finish = found; };
-  // Nodes that come right after a start point back to it: -1 for the first start, -2 for the second.
-  starts.forEach((start, i) => {
-    const { segment: s, t } = start;
-    const along = s === e && (end.t >= t ? s.forward : s.back);
-    if (along) offer({ total: s.metres * Math.abs(end.t - t) * along, id: -1 - i, direct: true });
-    if (s.forward) reach(s.b, s.metres * (1 - t) * s.forward, -1 - i);
-    if (s.back) reach(s.a, s.metres * t * s.back, -1 - i);
-  });
   for (let next = queue.pop(); next; next = queue.pop()) {
     const [estimate, id] = next;
     if (estimate >= finish.total) break;
     if (done.has(id)) continue;
     done.add(id);
     const total = cost.get(id);
-    if (id === e.a && e.forward) offer({ total: total + e.metres * end.t * e.forward, id });
-    if (id === e.b && e.back) offer({ total: total + e.metres * (1 - end.t) * e.back, id });
+    if (id === e.a && e.forward) finish = [finish, { total: total + e.metres * end.t * e.forward, id }].sort((a, b) => a.total - b.total)[0];
+    if (id === e.b && e.back) finish = [finish, { total: total + e.metres * (1 - end.t) * e.back, id }].sort((a, b) => a.total - b.total)[0];
     for (const [other, step] of links[id]) if (!done.has(other)) reach(other, total + step, id);
   }
-  if (finish.total === Infinity) return null;
+  if (finish.id < 0) return null;
   const way = [spot(end)];
-  let { id } = finish;
-  for (; id >= 0; id = before.get(id)) way.push(links[id].length > 2 ? { ...nodes[id], fork: true } : nodes[id]);
-  const start = starts[-1 - id];
+  for (let id = finish.id; id !== -1; id = before.get(id)) way.push(links[id].length > 2 ? { ...nodes[id], fork: true } : nodes[id]);
   way.push(spot(start));
-  return { way: way.reverse(), start };
+  return way.reverse();
 }
 
 const ON_ROUTE = 25; // how far a path may run from the line of the route and still be the same
+// When to go on from a place instead of back the same way: what it must save, and what a metre of the route left out counts for.
+const THROUGH = { save: 50, share: 0.8, bend: 2, missed: 0.25 };
+
+/** The easiest way between one spot and every node: {cost, metres, before}. `to`: towards the spot, for one-way streets. */
+function reachAll({ links, into }, { segment, t }, to, inside) {
+  const [cost, metres, before, done] = [new Map(), new Map(), new Map(), new Set()];
+  const queue = createQueue();
+  const reach = (id, total, length, parent) => {
+    if (total >= (cost.get(id) ?? Infinity) || !inside(id)) return;
+    cost.set(id, total);
+    metres.set(id, length);
+    before.set(id, parent);
+    queue.push([total, id]);
+  };
+  const [ahead, astern] = to ? [segment.back, segment.forward] : [segment.forward, segment.back];
+  const [first, last] = [segment.metres * t, segment.metres * (1 - t)];
+  if (ahead) reach(segment.b, last * ahead, last, -1);
+  if (astern) reach(segment.a, first * astern, first, -1);
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    const [total, id] = next;
+    if (done.has(id)) continue;
+    done.add(id);
+    for (const [other, step, length] of (to ? into : links)[id]) if (!done.has(other)) reach(other, total + step, metres.get(id) + length, id);
+  }
+  return { cost, metres, before };
+}
+/** From there on to a spot on the paths: {cost, metres, via}, where via -1 is straight along the same piece. Null when it cannot be reached. */
+function leadTo({ cost, metres }, origin, { segment: s, t }, to) {
+  const [up, down] = to ? [s.back, s.forward] : [s.forward, s.back];
+  const ways = [];
+  if (up && cost.has(s.a)) ways.push({ cost: cost.get(s.a) + s.metres * t * up, metres: metres.get(s.a) + s.metres * t, via: s.a });
+  if (down && cost.has(s.b)) ways.push({ cost: cost.get(s.b) + s.metres * (1 - t) * down, metres: metres.get(s.b) + s.metres * (1 - t), via: s.b });
+  const along = s === origin.segment && (t >= origin.t ? up : down);
+  if (along) { const length = s.metres * Math.abs(t - origin.t); ways.push({ cost: length * along, metres: length, via: -1 }); }
+  return ways.reduce((best, one) => (!best || one.cost < best.cost ? one : best), null);
+}
+
 /**
- * The shortest side trip from a route to a place. line: spots of the route close to the place, [{lat, lon, at}].
- * Gives {at: where to leave the route, way: from there to the place, metres, off: how much of it has no path}, or null.
+ * The best side trip from a route to a place. line: spots of the route close to the place, [{lat, lon, at}] in order.
+ * keep: metres along the route that must not be left out; inside(node id): where to look.
+ * Gives {at: where to leave the route, way: from there to the place, metres, off: how much of it has no path, added:
+ * how much longer the route gets, back: null, or {at, way, metres} when it is shorter to go on from the place than to
+ * return the same way}. Null when there is no path.
  */
-export function findSide(network, line, place) {
-  const starts = new Map();
-  for (const { lat, lon, at } of line) for (const [key, start] of nearby(network, { lat, lon }, ON_ROUTE)) {
-    if (!starts.has(key)) starts.set(key, []);
-    starts.get(key).push({ ...start, at, from: { lat, lon } });
+export function findSide(network, line, place, keep = [], inside = () => true) {
+  const { nodes, links } = network;
+  const spots = new Map();
+  for (const { lat, lon, at } of line) for (const [key, near] of nearby(network, { lat, lon }, ON_ROUTE)) {
+    if (!spots.has(key)) spots.set(key, []);
+    spots.get(key).push({ ...near, at, from: { lat, lon } });
   }
-  for (const [key, end] of [...nearby(network, place)].sort(([, a], [, b]) => a.away - b.away)) {
-    const found = starts.has(key) && search(network, starts.get(key), end);
-    if (!found) continue;
-    const way = [found.start.from, ...found.way, { lat: place.lat, lon: place.lon }];
-    return { at: found.start.at, way, metres: routeLength(way), off: end.away };
+  const [origin] = [...nearby(network, place)].filter(([key]) => spots.has(key)).map(([key, near]) => ({ ...near, key })).sort((a, b) => a.away - b.away);
+  if (!origin) return null;
+  const trees = { go: reachAll(network, origin, true, inside) };
+  // On foot every way can be walked back.
+  trees.back = links === network.into ? trees.go : reachAll(network, origin, false, inside);
+  const known = spots.get(origin.key).map((spot) => ({ ...spot, go: leadTo(trees.go, origin, spot, true), back: leadTo(trees.back, origin, spot, false) }));
+  const exits = known.filter((spot) => spot.go);
+  if (!exits.length) return null;
+  /** From the place to the spot of the route. */
+  const trace = ({ from, lat, lon, ...spot }, sense) => {
+    const way = [from, { lat, lon }];
+    for (let id = spot[sense].via; id >= 0; id = trees[sense].before.get(id)) way.push(links[id].length > 2 ? { ...nodes[id], fork: true } : nodes[id]);
+    return [...way, { lat: origin.lat, lon: origin.lon }, { lat: place.lat, lon: place.lon }].reverse();
+  };
+  const exit = exits.reduce((best, one) => (one.go.cost < best.go.cost ? one : best));
+  const total = (spot, sense) => spot[sense].metres + spot.away + origin.away;
+  let [leave, join, added] = [exit, null, 2 * total(exit, 'go')];
+  let limit = Math.min(added - THROUGH.save, added * THROUGH.share);
+  for (const a of exits) for (const b of known) {
+    if (!b.back || b.at <= a.at) continue;
+    const skipped = b.at - a.at;
+    const longer = total(a, 'go') + total(b, 'back') - skipped;
+    // Never a shortcut, and only a piece that runs straight on: a loop or a spur is there for a reason.
+    const score = longer + THROUGH.missed * skipped;
+    if (longer < 0 || score >= limit || skipped > THROUGH.bend * distance(a.from, b.from) + ON_ROUTE || keep.some((at) => at > a.at && at < b.at)) continue;
+    [leave, join, added, limit] = [a, b, longer, score];
   }
-  return null;
+  const way = trace(leave, 'go').reverse();
+  const back = join && trace(join, 'back');
+  return { at: leave.at, way, metres: routeLength(way), off: origin.away, added, back: back && { at: join.at, way: back, metres: routeLength(back) } };
 }
 
 // --- Loading the paths -------------------------------------------------------------------------------

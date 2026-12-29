@@ -32,10 +32,11 @@ function spotsOf(points) {
 
 /**
  * places: [{...place, at, distance}]; getWays(boxes) -> {ways, reach}: paths and roads, which are only whole within
- * `reach` metres of the route. Adds `side`: {at, way, metres, off}, or null when no path leads there. Places right
+ * `reach` metres of the route. keep: metres along the route of stops that must stay on it. Adds `side`, see findSide(),
+ * or null when no path leads there. Places right
  * beside the route, and those that the ways do not cover, stay without it.
  */
-export async function measureSides(points, places, mode, getWays) {
+export async function measureSides(points, places, mode, getWays, keep = []) {
   const boxes = new Map(places.filter((place) => place.distance > BESIDE).map((place) => [place, boxBeside(points, place)]));
   if (!boxes.size) return places;
   const { ways, reach = Infinity } = await getWays([...boxes.values()]);
@@ -45,7 +46,7 @@ export async function measureSides(points, places, mode, getWays) {
     const box = boxes.get(place);
     if (!box) return place;
     const near = (id) => inside(box, network.nodes[id]);
-    const side = findSide({ ...network, segments: network.segments.filter(({ a, b }) => near(a) || near(b)) }, spots.filter((spot) => inside(box, spot)), place);
+    const side = findSide({ ...network, segments: network.segments.filter(({ a, b }) => near(a) || near(b)) }, spots.filter((spot) => inside(box, spot)), place, keep, near);
     return side || place.distance + ROOM <= reach ? { ...place, side } : place;
   });
 }

@@ -105,3 +105,19 @@ test('a side trip leaves the route, comes back the same way and keeps what comes
   assert.deepEqual(rest.named.map((one) => Math.round(one.at)), [0.5, 1, 1.5].map((n, i) => Math.round(step * n + [0, there, 2 * there][i])));
   assert.equal(rest.turns.length, 4);
 });
+
+test('on from a stop to a later spot of the route: what lies between is left out', () => {
+  const points = [at(0, 0), at(1000, 0), at(2000, 0), at(3000, 0), at(4000, 0)];
+  const [spot, end] = [spotAt(points, 1500), spotAt(points, 2500)];
+  const hut = at(2000, 400);
+  const next = sideTrip({ points, indexes: [0, 2, 3, 4], turns: [{ at: 2000, angle: 90 }, { at: 3000, angle: 90 }], named: [{ name: 'Later', at: 3000 }] }, spot, [spot, hut], 'Hut', { spot: end, way: [hut, end] });
+  const shift = routeLength(next.points) - routeLength(points);
+  near(shift, 2 * Math.hypot(500, 400) - 1000, 5);
+  assert.deepEqual(next.indexes, [0, 3, 5, 6]);
+  assert.deepEqual(next.points.length, 7);
+  assert.equal(next.named[0].name, 'Hut');
+  near(next.named[1].at, 3000 + shift);
+  // Off the route, on at the hut, back on it, and the old turn further on. The one left out is gone.
+  assert.equal(next.turns.length, 4);
+  near(next.turns.at(-1).at, 3000 + shift);
+});

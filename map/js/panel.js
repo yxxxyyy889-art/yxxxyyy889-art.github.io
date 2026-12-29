@@ -681,6 +681,10 @@ export function createPanel(app) {
   function besides({ distance: away, side, detour }) {
     if (away <= BESIDE) return 'next to the route';
     if (!side) return `${formatDistance(away)} off the route${side === null ? ' in a straight line, no short path found' : ''}`;
+    if (side.back) {
+      const skipped = side.back.at - side.at;
+      return `${side.added < 20 ? 'no longer' : `${formatDistance(side.added)} longer (+${formatHours(detour / 3600)})`}, and on from there${skipped >= 50 ? `, skipping ${formatDistance(skipped)} of the route` : ''}`;
+    }
     // Close, yet far by path: across a railway or a fence, or the path is missing from the map.
     if (side.metres > away * 4) return `${formatDistance(away)} off the route, but ${formatDistance(side.metres)} each way by path`;
     return `${formatDistance(side.metres)} each way (+${formatHours(detour / 3600)})${side.off > 60 ? `, ${side.off > side.metres * 0.8 ? 'without a path' : `the last ${formatDistance(side.off)} without a path`}` : ''}`;
@@ -699,7 +703,7 @@ export function createPanel(app) {
     const finder = stopFinder({
       title: active ? 'Find ahead' : 'Find on the way', mode: app.pathMode(), found: ahead, find: app.findAhead, show: app.showStop, add: app.addAhead, redraw: along, offset: app.localOffset(), button, hint,
       where: (place) => [el('b', {}, !active ? `at ${formatDistance(place.at)}` : place.at < at - 20 ? `${formatDistance(at - place.at)} behind you` : `in ${formatDistance(Math.max(0, place.at - at))}`), `, ${besides(place)}`],
-      note: `${ahead?.adding ? 'Looking for the way there…' : 'Add makes a side trip there and back.'}${active || !(app.route.start > Date.now()) ? '' : ` Opening hours are for a start at ${formatTime(app.route.start)}.`}`,
+      note: `${ahead?.adding ? 'Looking for the way there…' : 'Add makes a side trip there and back, or on from there where that is shorter.'}${active || !(app.route.start > Date.now()) ? '' : ` Opening hours are for a start at ${formatTime(app.route.start)}.`}`,
     });
     // One list at a time: what was looked for, or else what is chosen in the Places tab.
     if (ahead) {

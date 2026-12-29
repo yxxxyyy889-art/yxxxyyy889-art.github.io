@@ -72,26 +72,33 @@ export function routeFrom(route, at) {
   const spot = spotAt(route.points, at);
   return joinRoute([{ lat: spot.lat, lon: spot.lon }], spot, route);
 }
-/** A side trip: leaves the route at `spot` along `way`, whose last point is the stop, and comes back the same way. */
-export function sideTrip({ points, indexes = [0, points.length - 1], turns = null, named = [] }, spot, way, name) {
+/**
+ * A side trip: leaves the route at `spot` along `way`, whose last point is the stop, and comes back the same way. Or
+ * back: {spot, way}: goes on from the stop along another way to a later spot, and the route in between is left out.
+ */
+export function sideTrip({ points, indexes = [0, points.length - 1], turns = null, named = [] }, spot, way, name, back = null) {
+  const end = back?.spot || spot;
   const before = points.slice(0, spot.segment + 1);
-  const rest = points.slice(spot.segment + 1);
+  const rest = points.slice(end.segment + 1);
   const exit = { lat: spot.lat, lon: spot.lon, fork: true };
   const inner = way.slice(1, -1);
   const stop = { lat: way.at(-1).lat, lon: way.at(-1).lon, fork: true };
-  const all = [...before, exit, ...inner, stop, ...inner.toReversed(), { ...exit }, ...rest];
+  const entry = { lat: end.lat, lon: end.lon, fork: true };
+  const onward = back ? back.way.slice(1, -1) : inner.toReversed();
+  const all = [...before, exit, ...inner, stop, ...onward, entry, ...rest];
   const there = routeLength([exit, ...inner, stop]);
   const added = all.length - points.length;
-  const moved = (one) => ({ ...one, at: one.at + 2 * there });
+  const whole = there + routeLength([stop, ...onward, entry]);
+  const moved = (one) => ({ ...one, at: one.at + whole - (end.at - spot.at) });
   return {
     points: all,
-    indexes: [...new Set([...indexes.map((i) => (i <= spot.segment ? i : i + added)), before.length + 1 + inner.length])].sort((a, b) => a - b),
+    indexes: [...new Set([...indexes.flatMap((i) => (i <= spot.segment ? i : i > end.segment ? i + added : [])), before.length + 1 + inner.length])].sort((a, b) => a - b),
     turns: turns && [
       ...turns.filter((turn) => turn.at < spot.at - JOIN),
-      ...turnsOnRoute(all).filter((turn) => turn.at >= spot.at - JOIN && turn.at <= spot.at + 2 * there + JOIN),
-      ...turns.filter((turn) => turn.at > spot.at + JOIN).map(moved),
+      ...turnsOnRoute(all).filter((turn) => turn.at >= spot.at - JOIN && turn.at <= spot.at + whole + JOIN),
+      ...turns.filter((turn) => turn.at > end.at + JOIN).map(moved),
     ],
-    named: [...named.filter((one) => one.at <= spot.at), { name, at: spot.at + there }, ...named.filter((one) => one.at > spot.at).map(moved)],
+    named: [...named.filter((one) => one.at <= spot.at), { name, at: spot.at + there }, ...named.filter((one) => one.at > end.at).map(moved)],
   };
 }
 

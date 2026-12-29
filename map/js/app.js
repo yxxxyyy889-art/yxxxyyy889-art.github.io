@@ -1226,6 +1226,8 @@ async function wayBetween(from, to, mode) {
     return trip.legs[0].points;
   }
 }
+/** How to go on from a stop that was measured, when not back the same way. */
+const onFrom = (points, side) => side?.back && { spot: spotAt(points, side.back.at), way: side.back.way };
 /** From the route to a stop beside it. Right next to it no path is needed. */
 const wayAside = async (spot, stop, mode) => {
   const [from, to] = [spot, stop].map(({ lat, lon }) => ({ lat, lon }));
@@ -1242,8 +1244,9 @@ async function newWay(kind, { place: here, at, behind, stop }) {
   if (kind === 'side') {
     const spot = spotAt(points, Math.max(since, stop.at));
     // The measured way starts where it was best to leave the route, which may be behind you by now.
-    const way = (stop.at >= since && stop.side?.way) || await wayAside(spot, stop, mode);
-    next = routeFrom(sideTrip({ ...old, turns: turnsNow() }, spot, way, stop.name), since);
+    const side = stop.at >= since ? stop.side : null;
+    const way = side?.way || await wayAside(spot, stop, mode);
+    next = routeFrom(sideTrip({ ...old, turns: turnsNow() }, spot, way, stop.name, onFrom(points, side)), since);
   } else if (kind === 'home') {
     const line = [...behind, ...(at === null ? [] : routeUntil(points, at))].reverse();
     const gap = distance(place, line[0]);
@@ -1389,7 +1392,7 @@ Object.assign(app, {
       if (signal.aborted) return;
       const speed = (app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED) / 3.6;
       const pass = (some) => passing(some, { from, start: Math.max(Date.now(), follower.active ? 0 : app.route.start || 0), speed }).sort((a, b) => a.at - b.at);
-      const measuring = mode === 'car' ? null : measureSides(points, places, mode, (boxes) => fetchWaysBeside(points, boxes, signal)).then(pass, () => null);
+      const measuring = mode === 'car' ? null : measureSides(points, places, mode, (boxes) => fetchWaysBeside(points, boxes, signal), (app.route.guide?.named || []).map((stop) => stop.at - (from || 0))).then(pass, () => null);
       // Worth a moment, but not a long wait: the list comes without the distances then, and gets them later.
       const measured = await Promise.race([measuring, new Promise((resolve) => { setTimeout(resolve, 2000); })]);
       if (signal.aborted) return;
@@ -1421,7 +1424,7 @@ Object.assign(app, {
     try {
       const way = place.side?.way || await wayAside(spot, place, pathMode());
       if (app.route.points !== points) return;
-      const next = sideTrip({ points, indexes: stopIndexes(stops), turns: turnsNow(), named: guide?.named }, spot, way, place.name);
+      const next = sideTrip({ points, indexes: stopIndexes(stops), turns: turnsNow(), named: guide?.named }, spot, way, place.name, onFrom(points, place.side));
       const mode = pathMode();
       // The way there can be long, such as around a lake, so this can always be taken back.
       const { before: _, ...earlier } = app.routeBefore || {};
