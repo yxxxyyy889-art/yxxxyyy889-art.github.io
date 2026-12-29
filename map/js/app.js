@@ -3185,6 +3185,7 @@ function openTab(name, showPanel = true) {
   if (card.open && showPanel) map.closePopup(); // it is where the list belongs
   if (showPanel) { setPanel(true); roomFor('panel'); }
   if (name === 'area') panel.render('offline');
+  panel.gather(name);
   wake();
   if (teamTabOpen()) setUnread(0);
 }

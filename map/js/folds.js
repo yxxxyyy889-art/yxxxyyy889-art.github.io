@@ -10,6 +10,9 @@ const WATCHED = ['lightning', 'radiation', 'quakes', 'roadcond', 'signs', 'flow'
 /** The heading of a section where the answer is all there is to it. */
 export const calm = (text) => ({ calm: text });
 
+/** The same where there is nothing in this area. Such a section gives up its row, see js/nones.js. */
+export const none = (text) => ({ calm: text, none: true });
+
 /** saved: {closed, opened}, what somebody chose on earlier visits. keep(saved) stores it. */
 export function createFolds(saved, keep) {
   const closed = new Set(saved.closed);

@@ -14,7 +14,7 @@ import { SPORTS, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { createHappeningsSection, whenParts } from './happenings-panel.js';
-import { calm } from './folds.js';
+import { calm, none } from './folds.js';
 import { shortReading } from './camera.js';
 import { cameraImage } from './sources.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
@@ -66,7 +66,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const busy = city ? near(app.sources.lights.data || []).filter((one) => one.level > 0).length : 0;
     const unread = city && !app.sources.lights.data;
     const said = [slow > 0 && `${slow} of ${inside.length} slow`, busy > 0 && `${busy} busy ${busy === 1 ? 'light' : 'lights'}`].filter(Boolean).join(', ');
-    return bodies.flow(said || (unread ? (app.sources.lights.state === 'error' ? 'city streets did not load' : '') : calm(inside.length || city ? 'normal' : 'not measured here')), city && el('h3', {}, 'Main roads'),
+    return bodies.flow(said || (unread ? (app.sources.lights.state === 'error' ? 'city streets did not load' : '') : inside.length || city ? calm('normal') : none('not measured here')), city && el('h3', {}, 'Main roads'),
       inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.showHere('flow', s))), `${speedsText(s.speeds)}, ${s.free} % of the speed on a clear road, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
         : hint('No traffic counters in this area. These cover main roads in Finland only.'), ...streets, el('div', { class: 'actions' }, onMap('flow')));
   }
@@ -177,7 +177,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const limits = limitsOn(inside);
     const air = airOn(inside);
     const on = (n) => `${n} ${n === 1 ? 'sign' : 'signs'}`;
-    return bodies.signs(warn ? `${on(warn)} ${warn === 1 ? 'warns' : 'warn'}` : calm(inside.length ? 'nothing special' : 'none here'), inside.length ? [
+    return bodies.signs(warn ? `${on(warn)} ${warn === 1 ? 'warns' : 'warn'}` : inside.length ? calm('nothing special') : none('none here'), inside.length ? [
       said.length > 0 && list('signs', said, ({ words, level, foreign, signs: [first, ...others] }) => row(
         el('span', {}, level > 0 && dot(Object.values(CONDITIONS)[level].color), el('span', foreign ? { lang: 'fi' } : {}, linkButton(words, () => app.showMoving('signs', first)))),
         `${others.length ? `${on(others.length + 1)}, the nearest ` : ''}${formatDistance(first.distance)} away${first.road ? ` on road ${first.road}` : ''}${first.since ? `, since ${formatTime(first.since)}` : ''}`), 6),
@@ -224,7 +224,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.maintenance('', wait, pathWork().body);
     const inside = near(app.sources.maintenance.data).sort((a, b) => new Date(b.time) - new Date(a.time));
     const { text, body } = pathWork();
-    return bodies.maintenance(calm(text || (inside.length ? `${inside.length} in the last hour` : nothing())),
+    return bodies.maintenance(text || inside.length ? calm(text || `${inside.length} in the last hour`) : none(nothing()),
       body, inside.length ? list('maintenance', inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.showHere('maintenance', m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
         : hint('No ploughs, gritters or other machines reported here in the last hour. This covers state roads and some towns in Finland.'));
   }
@@ -304,7 +304,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.garages('', wait);
     const inside = near(app.sources.garages.data);
     const free = inside.reduce((sum, one) => sum + one.free, 0);
-    return bodies.garages(calm(inside.length ? `${free} in ${plural(inside.length, 'garage')}` : 'none here'),
+    return bodies.garages(inside.length ? calm(`${free} in ${plural(inside.length, 'garage')}`) : none('none here'),
       inside.length ? list('garages', inside, (one) => row(linkButton(one.name, () => app.showHere('garage', one)), el('span', { class: one.free ? 'dim' : 'warn' }, `${spacesText(one)}, ${formatDistance(one.distance)} away`)), 6)
         : hint('No garage inside the area tells how full it is.'),
       finePrint('Counted by the garages, every 5 to 20 minutes. From ', outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), ' (CC BY 4.0).'));
@@ -320,7 +320,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const rows = [
       ...byName(found.vehicles).map(({ name, count, nearest: one }) => row(linkButton(name, () => app.showMoving('rentals', one)), `${count} free, nearest ${formatDistance(one.distance)} away`)),
       ...stations.map((one) => row(linkButton(one.name, () => app.showMoving('rentals', one)), `${stationText(one)}, ${formatDistance(one.distance)}`))];
-    return bodies.rentals(calm(nearest ? `nearest ${formatDistance(nearest.distance)} away` : `none within ${formatDistance(reach)}`),
+    return bodies.rentals(nearest ? calm(`nearest ${formatDistance(nearest.distance)} away`) : none(`none within ${formatDistance(reach)}`),
       rows.length ? [list('rentals', rows, (one) => one, 5), el('div', { class: 'actions' }, onMap('rentals'))]
         : hint(found.stations.length || found.stored ? 'The bikes here seem to be put away for now, as city bikes in Finland are in winter.' : `No shared bikes or scooters found within ${formatDistance(reach)} of the centre.`),
       finePrint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
@@ -422,7 +422,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const trains = app.sources.trains.data ? near(app.sources.trains.data).sort((a, b) => (b.speed > 0) - (a.speed > 0)) : [];
     const ships = app.sources.ships.data || [];
     const moving = ships.filter((ship) => ship.knots > 0.5);
-    return bodies.transit(waiting.some(Boolean) ? '' : trains.length + moving.length ? calm(`${plural(trains.length, 'train')}, ${plural(ships.length, 'ship')}`) : calm(ships.length ? `no trains, ${ships.length} ships at rest` : nothing()),
+    return bodies.transit(waiting.some(Boolean) ? '' : trains.length + moving.length ? calm(`${plural(trains.length, 'train')}, ${plural(ships.length, 'ship')}`) : ships.length ? calm(`no trains, ${ships.length} ships at rest`) : none(nothing()),
       el('h3', {}, 'Trains'), waiting[0] || (trains.length
         ? list('transit', trains, (t) => row(linkButton(t.name, () => app.showMoving('trains', t)), `${t.speed > 0 ? `${t.speed} km/h` : 'standing'}, ${formatDistance(t.distance)}`), 3, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
       el('h3', {}, 'Ships'), waiting[1] || (ships.length
@@ -562,7 +562,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const inside = near(app.sources.sea.data, 100000).slice(0, 3);
     const water = inside.find((s) => Number.isFinite(s.water));
     const summary = water ? `water ${formatTemp(water.water)}, ${formatDistance(water.distance)} away` : inside.length ? plural(inside.length, 'gauge') : 'none within 100 km';
-    return bodies.sea(inside.length && ON_WATER.includes(app.activity) ? summary : calm(summary), inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.showHere('sea', s)),
+    return bodies.sea(!inside.length ? none(summary) : ON_WATER.includes(app.activity) ? summary : calm(summary), inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.showHere('sea', s)),
       el('span', {}, seaWords(s).join(', ')),
       `${formatDistance(s.distance)}, ${formatTime(s.time)}`))) : hint('No tide gauge or wave buoy within 100 km. These cover the Finnish coast.'));
   }

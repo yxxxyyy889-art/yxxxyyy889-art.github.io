@@ -23,7 +23,8 @@ import { withAloft } from './aloft.js';
 import { createFlightSection } from './flight-panel.js';
 import { createMoreSections } from './more-panel.js';
 import { HOLD_MS, createHolds, isWaiting } from './hold.js';
-import { calm, createFolds } from './folds.js';
+import { calm, createFolds, none } from './folds.js';
+import { createNones } from './nones.js';
 import { createTripPlan } from './trip-plan-panel.js';
 import { createSafetySections } from './safety-panel.js';
 import { lengthsFor } from './loops.js';
@@ -102,6 +103,25 @@ export function createPanel(app) {
     if (!waits && before) requestAnimationFrame(() => holds.settled(key, body.offsetHeight));
   }
   const folds = createFolds(Array.isArray(before) ? { closed: before, opened: [] } : before, (saved) => store.set('folded', saved));
+  const nones = createNones(store.get('nones', []), (saved) => store.set('nones', saved));
+  const tabOf = (key) => Object.keys(LAYOUT).find((tab) => LAYOUT[tab].some(([name]) => name === key));
+  const gathering = {}; // tab -> timer
+  /** Leaves out the rows with nothing to tell, once all of a tab has answered. */
+  function gather(tab) {
+    clearTimeout(gathering[tab]);
+    gathering[tab] = setTimeout(() => {
+      const keys = LAYOUT[tab].map(([key]) => key);
+      if (Object.entries(uses).some(([source, names]) => app.sources[source]?.state === 'loading' && names.some((key) => keys.includes(key)))) return;
+      const view = document.getElementById(`view-${tab}`);
+      if (!view.hidden && view.scrollTop > 20) return; // somebody is reading further down
+      nones.gather(keys, (key) => !folds.isFolded(key) || bodies[key].section.contains(document.activeElement));
+      showNones(tab);
+    }, 400);
+  }
+  function showNones(tab) {
+    for (const [key] of LAYOUT[tab]) bodies[key].section.classList.toggle('is-none', nones.isAway(key));
+    drawAway(tab);
+  }
   function mapSwitch(key) {
     const layers = Object.entries(ON_MAP[key] || {}).filter(([layer]) => hasLayer(layer, app.center, app.radius));
     return layers.length ? [el('div', { class: 'actions' }, layers.map(([layer, name]) => {
@@ -148,6 +168,10 @@ export function createPanel(app) {
         // A row of buttons that ends the section takes the link along.
         const row = small.length && main.at(-1)?.classList?.contains('actions') ? main.pop() : null;
         body.replaceChildren(...main, ...foot(key, title, small, row));
+        const wasAway = nones.isAway(key);
+        nones.tell(key, failed ? 'something' : label?.none ? 'none' : label ? 'something' : 'waiting');
+        if (wasAway && !nones.isAway(key)) showNones(tab);
+        gather(tab);
         showFold(key);
         hold(key);
       };
@@ -156,7 +180,18 @@ export function createPanel(app) {
     }
   }
 
-  const away = {}; // tab -> the line about what is not known here
+  const away = {}; // tab -> the lines about what there is not here
+  function drawAway(tab) {
+    const sections = LAYOUT[tab];
+    const missing = tab === 'team' ? '' : missingText(sections, app.center, app.radius);
+    const empty = nones.named(sections.map(([key]) => key)).filter((key) => !bodies[key].section.hidden);
+    if ((missing || empty.length) && !away[tab]) document.getElementById(`sections-${tab}`).append(away[tab] = el('div', { class: 'hint away', tabindex: '-1' }));
+    if (!away[tab]) return;
+    away[tab].hidden = !missing && !empty.length;
+    away[tab].replaceChildren(...[
+      empty.length > 0 && el('p', {}, 'Nothing here now: ', ...empty.flatMap((key, i) => [i > 0 && ', ', button(sections.find(([name]) => name === key)[1], () => { app.jump(tab, key); bodies[key].heading.focus({ preventScroll: true }); }, { class: 'link' })])),
+      missing && el('p', {}, missing)].filter(Boolean));
+  }
   /** Key of the section at the top of an open tab, or null at its very top. */
   function sectionAt(tab) {
     const view = document.getElementById(`view-${tab}`);
@@ -193,12 +228,7 @@ export function createPanel(app) {
         const on = hasSection(key, app.center, app.radius);
         bodies[key].section.hidden = !on;
       }
-      const missing = missingText(sections, app.center, app.radius);
-      if (missing && !away[tab]) document.getElementById(`sections-${tab}`).append(away[tab] = el('p', { class: 'hint away', tabindex: '-1' }));
-      if (away[tab]) {
-        away[tab].hidden = !missing;
-        away[tab].replaceChildren(missing);
-      }
+      showNones(tab);
     }
   }
   /** Leaves out the sections about a route while there is none. */
@@ -761,7 +791,7 @@ export function createPanel(app) {
   function measured() {
     const waiting = ['stations', 'observations'].map(pending);
     const list = stations();
-    if (!list.length) return bodies.measured(waiting.some(Boolean) ? '' : calm('none'), waiting.find(Boolean) || hint('No measurements available.'));
+    if (!list.length) return bodies.measured(waiting.some(Boolean) ? '' : none('none'), waiting.find(Boolean) || hint('No measurements available.'));
     const inside = near(list);
     const shown = inside.length ? inside : near(list, 100000).slice(0, 1);
     const [first] = shown;
@@ -781,7 +811,7 @@ export function createPanel(app) {
     const all = near(app.sources.cameras.data);
     const kept = keptFirst(all);
     const inside = [...kept, ...all.filter((camera) => !kept.includes(camera))];
-    if (!inside.length) return bodies.cameras('none here', hint('No road cameras in this area. These cover Finland only.'));
+    if (!inside.length) return bodies.cameras(none('none here'), hint('No road cameras in this area. These cover Finland only.'));
     return bodies.cameras(String(inside.length),
       shortList('cameras', inside, (camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }),
@@ -796,7 +826,7 @@ export function createPanel(app) {
     if (wait) return bodies.traffic('', wait);
     const inside = sortNotices(near(app.sources.traffic.data), Date.now());
     const failed = app.sources.traffic.data.cityFailed && el('p', { class: 'warn' }, 'The city of Oulu’s own notices did not load. ', el('button', { type: 'button', class: 'link', onclick: () => app.load('traffic') }, 'Try again'));
-    if (!inside.length) return bodies.traffic(failed ? 'city not read' : calm(inFinland(app.center) ? 'none here' : 'not shown here'), failed, hint('No notices in this area. These cover Finland only.'));
+    if (!inside.length) return bodies.traffic(failed ? 'city not read' : none(inFinland(app.center) ? 'none here' : 'not shown here'), failed, hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length), failed,
       hasOulu(app.center) && !failed && finePrint('Main roads from Fintraffic, streets and paths from the City of Oulu, in Finnish.'),
       shortList('traffic', inside, (n) => row(linkButton(n.notice?.name || n.title || n.type, () => app.showHere('traffic', n)),
@@ -1035,7 +1065,7 @@ export function createPanel(app) {
     if (wait) return bodies.imagery('', wait);
     const images = imagesHere();
     const source = finePrint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
-    if (!images.length) return bodies.imagery('none here', hint('No open imagery in this area.'), source);
+    if (!images.length) return bodies.imagery(none('none here'), hint('No open imagery in this area.'), source);
     return bodies.imagery(String(images.length),
       shortList('imagery', images, (image) => row(image.title,
         [image.drone ? 'Drone' : image.platform, image.date, Number.isFinite(image.gsd) && `${Math.max(1, Math.round(image.gsd * 100))} cm per pixel`, image.provider].filter(Boolean).join(', '),
@@ -1250,7 +1280,8 @@ export function createPanel(app) {
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt, saving,
-    unfold: (key) => { folds.open(key); showFold(key); if (key === 'loops') { loops(); renderers.route(); } app.woken(); },
+    gather,
+    unfold: (key) => { folds.open(key); nones.bring(key); const tab = tabOf(key); if (tab) showNones(tab); showFold(key); if (key === 'loops') { loops(); renderers.route(); } app.woken(); },
     isOpen: (key) => !folds.isFolded(key),
     listKind(key) { listed = key; },
     /** For the printed report. */
