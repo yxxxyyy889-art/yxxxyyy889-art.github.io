@@ -391,7 +391,26 @@ export function createPanel(app) {
         worst(area) > 0 && badge(worst(area)),
         el('span', { class: 'dim' }, `${ACTIVITIES[area.activity]?.label || ''}, ${area.radius / 1000} km`),
         button('Delete', () => app.deleteSaved(i), { 'aria-label': `Delete ${area.name}` })))),
-      app.saved.length > 1 && comparison());
+      app.saved.length > 1 && comparison(), sideBySide());
+  }
+
+  /** The areas next to each other: everyday places, people and accidents. */
+  function sideBySide() {
+    const { state, areas, tables, more, error } = app.sideBySide;
+    if (app.areasToCompare().length < 2) return hint('Save an area and then move to another one to compare them: everyday places, people and roads.');
+    if (state === 'loading') return hint('Comparing the areas…');
+    if (state === 'error') return el('p', { class: 'error' }, `The comparison did not load: ${error}. `, button('Try again', () => app.compareLife()));
+    if (state === 'idle') return el('p', {}, button('Compare places, people and roads', () => app.compareLife()));
+    return [
+      ...tables.flatMap(({ title, note, rows }) => [
+        el('h3', {}, title),
+        el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': `${title}, compared` }, el('table', { class: 'side-by-side' },
+          el('thead', {}, el('tr', {}, el('td', {}), areas.map(({ name }) => el('th', { scope: 'col' }, name)))),
+          el('tbody', {}, rows.map(({ label, cells, best }) => el('tr', {}, el('th', { scope: 'row' }, label), cells.map((cell, i) => el('td', { class: best.includes(i) && areas.length > 1 ? 'fit-0 top' : null }, cell))))))),
+        hint(note)]),
+      more && hint(`Only the first ${areas.length} areas are compared.`),
+      el('p', {}, button('Compare again', () => app.compareLife())),
+    ];
   }
 
   /** Good hours per day in every saved area, for the chosen activity. */

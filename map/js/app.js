@@ -193,6 +193,7 @@ const app = {
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
   comparison: { state: 'idle', forecasts: [] },
+  sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
   mmlKey: store.get('mmlKey', ''),
   linkNotes: shared.notes, receivedPlan: shared.plan, receivedLink: shared.plan && sharedLink,
@@ -238,7 +239,7 @@ const app = {
     ({ stops, rentals, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military })[key].show(item.id);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
-  saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
+  saveArea, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
   loadJourney, showSurface,
   setRouteStart(start) { app.route.start = start; panel.render('onway', 'summary', 'tripplan'); },
   planLink: (plan) => shareLink({ plan }), planChanged: () => panel.render('glance'),
@@ -1009,6 +1010,8 @@ map.on('moveend', updateGrid);
 
 function keepSaved() {
   app.comparison = { state: 'idle', forecasts: [] };
+  lifeRequest?.abort();
+  app.sideBySide = { state: 'idle' };
   if (!store.set('saved', app.saved)) flash('This browser does not allow saving.');
   panel.render('saved');
   updateAlerts();
@@ -1028,6 +1031,25 @@ async function compareSaved() {
   const results = await Promise.allSettled(areas.map((saved) => fetchForecast(saved)));
   app.comparison = { state: 'ready', forecasts: areas.map((saved, i) => ({ area: saved, forecast: results[i].value || null })) };
   panel.render('saved');
+}
+/** The area on the screen and the saved ones. */
+function areasToCompare() {
+  const here = { ...app.center, name: app.placeName || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}` };
+  return [...(app.saved.some((area) => distance(area, here) < 100) ? [] : [here]), ...app.saved];
+}
+let lifeRequest = null;
+async function compareLife() {
+  lifeRequest?.abort();
+  const { signal } = lifeRequest = new AbortController();
+  const show = (state) => { if (!signal.aborted) { app.sideBySide = state; panel.render('saved'); } };
+  const { MOST_AREAS, fetchSideBySide, sideTables } = await import('./side-by-side.js');
+  const areas = areasToCompare().slice(0, MOST_AREAS);
+  show({ state: 'loading' });
+  try {
+    show({ state: 'ready', areas, tables: sideTables(await fetchSideBySide(areas, signal)), more: areasToCompare().length > MOST_AREAS });
+  } catch (error) {
+    show({ state: 'error', error: error.message });
+  }
 }
 function openSaved(saved) {
   if (Object.hasOwn(ACTIVITIES, saved.activity)) setActivity(saved.activity);

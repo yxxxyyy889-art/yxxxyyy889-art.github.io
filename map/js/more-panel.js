@@ -282,7 +282,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         el('span', {}, place.name && el('span', { class: 'dim' }, `${label}: `), linkButton(place.name || label, () => (far ? app.showBeyond(place) : app.showPlace(place)))),
         [`${formatDistance(place.distance)} ${direction(app.center, place)}`, walkText(place.distance), count > 1 && `${reach[category] < A_WALK ? 'at least ' : ''}${count} within 1 km`].filter(Boolean).join(', '), placeState(place, local)))),
       missing.length > 0 && hint(`${saved ? 'Not in the saved data' : `None mapped within ${formatDistance(app.radius)}`}: ${missing.join(', ')}.`),
-      el('div', { class: 'actions' }, button('Departures', () => app.jump('roads', 'departures')), button('People and homes', () => app.jump('area', 'residents'))),
+      el('div', { class: 'actions' }, button('Departures', () => app.jump('roads', 'departures')), button('People and homes', () => app.jump('area', 'residents')), button('Compare with another area', () => app.jump('area', 'saved'))),
       hint('From the centre of the area. Walking times are estimates from the straight line. From OpenStreetMap, where small places can be missing or closed for good.'));
   }
 

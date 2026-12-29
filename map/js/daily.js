@@ -1,8 +1,10 @@
 // What everyday life needs nearby: the nearest of each, and how many are within a walk. Without Leaflet, so that it can
 // be tested by itself. The places come from services.js.
 
+import { PLACE_CATEGORIES } from './config.js';
+
 /** kinds: words of the category as in config.js; left out where all of them count. */
-const NEEDS = [
+export const NEEDS = [
   { label: 'Food shop', category: 'grocery', kinds: ['Supermarket', 'Small food shop'] },
   { label: 'Daycare', category: 'school', kinds: ['Daycare'] },
   { label: 'School', category: 'school', kinds: ['School'] },
@@ -13,6 +15,8 @@ const NEEDS = [
   { label: 'Café or restaurant', category: 'food' },
 ];
 export const DAILY_CATEGORIES = [...new Set(NEEDS.map(({ category }) => category))];
+/** What OpenStreetMap calls them: [[index of the need, key, [value]]] */
+export const needTags = () => NEEDS.flatMap(({ category, kinds }, need) => Object.entries(PLACE_CATEGORIES[category].service).map(([key, words]) => [need, key, Object.keys(words).filter((value) => !kinds || kinds.includes(words[value]))]).filter(([, , values]) => values.length));
 export const A_WALK = 1000; // metres
 
 /** near: places in the area with their distance; beyond: the nearest ones outside it. -> [{label, category, place or null, outside, count}] */

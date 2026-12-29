@@ -244,6 +244,7 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
+  saved: 'compare areas neighbourhoods side by side vertaa alueita vertailu naapurustot missa asua',
   daily: 'arki palvelut lahella koulu paivakoti kauppa apteekki terveysasema leikkipaikka kirjasto naapurusto walk score neighbourhood amenities school daycare pharmacy',
   residents: 'vaesto asukkaat asukasluku asukasmaara vaestotiheys postinumero tilastot tulot asunnot mokit population residents density postal code statistics income homes cottages',
   past: 'historia reitilla muinaisjaannokset reitti vanhat paikat old places along the route history ruins forts trenches on the way',

@@ -228,6 +228,8 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .hours th, .hours td { padding: 4px 6px; border-bottom: 1px solid var(--border-inner); text-align: left; vertical-align: top; }
 .hours td:not(:last-child) { white-space: nowrap; }
 .hours thead th { position: sticky; top: 0; background: #20242d; }
+.side-by-side { table-layout: auto; }
+.side-by-side tbody th { position: sticky; left: 0; background: var(--panel-bg, #181b22); }
 .top { font-weight: 700; background: rgba(110, 231, 160, 0.12); }
 .fit-0 { color: var(--good); }
 .fit-1 { color: var(--marginal); }
