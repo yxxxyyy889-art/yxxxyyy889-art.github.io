@@ -37,6 +37,7 @@ import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
+import { fetchBusNotices, noticesAtStop } from './transit-notices.js';
 import { fetchLights } from './lights.js';
 import { fetchSigns, signBadge } from './road-signs.js';
 import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
@@ -138,6 +139,7 @@ const SECOND = 1000;
 const ON_DEMAND = {
   nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
+  changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
@@ -516,7 +518,7 @@ const ice = createLabelLayer(map, 'ice', 56);
 const roads = createRoadLayer(map);
 const paths = createPathLayer();
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
-const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures, (d) => app.showHere('departure', d)), true);
+const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures, (d) => app.showHere('departure', d), noticesAtStop(app.sources.changes.data, s)), true);
 stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Transitous</a>';
 const runLayer = createRunLayer(map);
 const rentals = createMovingLayer('rental', (r) => (r.kind === 'scooter' ? 'Sc' : r.kind === 'moped' ? 'Mo' : 'Bi'), (r) => r.name, rentalPopup, true);

@@ -16,6 +16,7 @@ import { createHappeningsSection } from './happenings-panel.js';
 import { calm } from './folds.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
+import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, poorTimes, sortNotices, speedText } from './roads-now.js';
 import { byWeight } from './headlines.js';
@@ -105,7 +106,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = coming.find((d) => !d.cancelled && d.time > Date.now() - 60000);
         return { text: next ? `${departureTime(next)} ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
-      })));
+      }),
+      feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))));
   }
 
   /** What the screens beside the main roads say. The same words on many signs are one row. */
@@ -170,15 +172,40 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         : hint('No ploughs, gritters or other machines reported here in the last hour. This covers state roads and some towns in Finland.'));
   }
 
+  /** One announcement of the bus companies, in Finnish. */
+  function busNotice(one) {
+    const now = Date.now();
+    const when = [one.start > now && `from ${formatDay(one.start)}`, one.end && `until ${formatDay(one.end)}`].filter(Boolean).join(' ');
+    const facts = [one.effect, one.lines.length > 0 && `${one.lines.length === 1 ? 'line' : 'lines'} ${one.lines.slice(0, 8).join(', ')}${one.lines.length > 8 ? '…' : ''}`, when].filter(Boolean).join(' · ');
+    const title = one.url ? outside(one.url, one.title) : one.title;
+    return row(el('span', {}, one.weight > 0 && dot(one.weight > 1 ? '#ef4444' : '#facc15'), el('span', { lang: 'fi' }, title)), facts,
+      one.text && el('details', {}, el('summary', {}, 'What it says'), el('p', { lang: 'fi' }, one.text)));
+  }
+  function busNotices() {
+    const { state, data, oldFrom } = app.sources.changes;
+    if (!feedsNear(app.center, app.radius).length) return [];
+    const wait = pending('changes');
+    if (wait) return [el('h3', {}, 'Changes to local transport'), wait];
+    if (state === 'ready' && !data) return [];
+    const fresh = data.filter((one) => isFresh(one));
+    const older = data.filter((one) => !isFresh(one));
+    return [el('h3', {}, 'Changes to local transport'),
+      oldFrom && el('p', { class: 'warn' }, `Old: read ${formatTime(oldFrom)}`),
+      fresh.length ? list('departures', fresh, busNotice, 3, 'changes') : hint('Nothing new announced.'),
+      older.length > 0 && el('details', {}, el('summary', {}, `${plural(older.length, 'longer-lasting change')}`), el('ul', { class: 'rows' }, older.slice(0, 40).map(busNotice))),
+      hint(`Announced by the bus companies of ${[...new Set(feedsNear(app.center, app.radius).map(cityOfFeed))].join(', ')}, in Finnish. From `, outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), '.')];
+  }
+
   function departures() {
     const wait = pending('departures');
-    if (wait) return bodies.departures('', wait);
+    if (wait) return bodies.departures('', wait, ...busNotices());
+    const { data: changes } = app.sources.changes;
     const { list: coming, reach } = app.sources.departures.data;
     const source = el('p', { class: 'hint' }, 'Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     return bodies.departures(coming.length ? `within ${formatDistance(reach)}` : '',
       coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, () => app.showHere('departure', d)),
-        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`)), 4)
-        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source);
+        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`), lineChanged(changes, d.line) && el('span', { class: 'warn' }, 'changes on this line, see below')), 4)
+        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source, ...busNotices());
   }
 
   /** Only the garages of Oulu tell how full they are. */
@@ -532,6 +559,6 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   return {
     renderers: { air, lakes, sea, ...happenings.renderers, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, signs, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    uses: { departures: ['departures', 'roadsnow'], changes: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

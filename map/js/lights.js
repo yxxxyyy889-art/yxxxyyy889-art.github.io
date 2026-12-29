@@ -8,6 +8,7 @@ const FIELDS = 'properties{id type name measuredTime trafficFlow giveWayDelay ma
 const STALE = 30 * 60000; // some lights have not reported in years
 const NONSENSE = 900; // seconds; one detector says 8 hours
 const LEVELS = { TRAFFIC_FLOW_NORMAL: 0, TRAFFIC_HEAVIER_THAN_NORMAL: 1, TRAFFIC_MUCH_HEAVIER_THAN_NORMAL: 2 };
+const UNNAMED = 'Traffic lights';
 export const LIGHT_WORDS = ['Normal', 'Heavier than normal', 'Much heavier than normal'];
 export const LIGHT_COLORS = ['#22c55e', '#facc15', '#ef4444'];
 
@@ -32,7 +33,7 @@ export function normalizeLights(features, shapes, names = {}, now = Date.now()) 
     const [street, cross] = names[p.id] || [];
     const { lat, lon } = line.at(-1);
     return [{
-      id: p.id, name: street ? `${street}${cross ? ` at ${cross}` : ''}` : cross ? `Lights on ${cross}` : 'Traffic lights', from: comingFrom(line),
+      id: p.id, name: street ? `${street}${cross ? ` at ${cross}` : ''}` : cross ? `Lights on ${cross}` : UNNAMED, from: comingFrom(line),
       line, lat, lon, wait: Math.round(p.giveWayDelay), again: p.maxWaitCycles > 0, level: LEVELS[p.trafficFlow], time: p.measuredTime,
     }];
   });
@@ -58,9 +59,9 @@ export const waitText = ({ wait, again }) => `wait about ${wait} s${again ? ', s
 /** {level, text}, or null without lights. */
 export function lightsText(lights) {
   if (!lights?.length) return null;
-  const [worst] = sortLights(lights);
+  const worst = sortLights(lights).find((one) => one.level > 0 && one.name !== UNNAMED);
   const heavy = lights.filter((one) => one.level > 0).length;
-  return heavy ? { level: 1, text: `Heavier than normal at ${heavy} of ${lights.length} ways to traffic lights, the most on ${worst.name}` } : { level: 0, text: `Normal at the city’s traffic lights` };
+  return heavy ? { level: 1, text: `Heavier than normal at ${heavy} of ${lights.length} ways to traffic lights${worst ? `, the most on ${worst.name}` : ''}` } : { level: 0, text: `Normal at the city’s traffic lights` };
 }
 
 /** Those of the lights that a way goes through, the way they are measured: [{...light, at}], one for each crossing. line: from lineOf() in js/drive.js */

@@ -449,11 +449,12 @@ export function trainPopup(train, fetchTrain) {
   return plain(`Train ${train.number}`, `${train.speed} km/h`, details);
 }
 
-export function stopPopup(stop, fetchStopDepartures, open) {
+/** notices: what is wrong with the stop now */
+export function stopPopup(stop, fetchStopDepartures, open, notices = []) {
   const details = el('div', { class: 'departures' }, 'Loading departures…');
   fetchStopDepartures(stop.id).then((list) => details.replaceChildren(...(list.length ? list.map((d) => el('div', {}, el('button', { type: 'button', class: 'link', onclick: () => open(d) }, `${departureTime(d)} ${d.line}`), ` ${d.to} `, el('span', { class: 'dim' }, lateness(d)))) : ['No departures coming up'])),
     (error) => details.replaceChildren(`No departures: ${error.message}`));
-  return popup(stop.name, [`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' '), details);
+  return popup(stop.name, [`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' '), notices.length > 0 && el('div', { class: 'warn', lang: 'fi' }, notices.slice(0, 2).map(({ title, url }) => el('div', {}, url ? link(url, title) : title))), details);
 }
 
 /** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. */
