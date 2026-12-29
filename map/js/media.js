@@ -1,4 +1,4 @@
-// What people write, broadcast and photograph about a place: articles, news, radio, pictures.
+// What people write and photograph about a place: articles, news, pictures.
 import { askGdelt, fetchFinland, fetchLinks, joinStories } from './headlines.js';
 import { calendarDayKey, boxAround, distance, fetchJson, inFinland, safeUrl, validPoint } from './util.js';
 
@@ -95,42 +95,6 @@ export function normalizePosts(data) {
   }).slice(0, 8);
 }
 export const fetchPosts = async (name, signal) => normalizePosts(await fetchJson(`https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(tagOf(name))}?limit=30`, { signal, timeout: 15000 }));
-
-// --- Radio ----------------------------------------------------------------------------------------
-
-const RADIO_SERVERS = ['https://de1.api.radio-browser.info', 'https://all.api.radio-browser.info'];
-
-export function normalizeRadio(data, canPlayPlaylists) {
-  const seen = new Set();
-  return data.flatMap((station) => {
-    const url = safeUrl(station.url_resolved || station.url);
-    const name = text(station.name).trim();
-    if (!url?.startsWith('https:') || !name || seen.has(name.toLowerCase()) || (station.hls && !canPlayPlaylists)) return [];
-    seen.add(name.toLowerCase());
-    return [{ id: text(station.stationuuid), name, url, tags: text(station.tags).split(',').filter(Boolean).slice(0, 3).join(', '), home: safeUrl(station.homepage), distance: station.geo_distance }];
-  });
-}
-
-/** Stations within 60 km, or farther away when there are hardly any. */
-export async function fetchRadio(center, signal) {
-  const canPlayPlaylists = Boolean(document.createElement('audio').canPlayType('application/vnd.apple.mpegurl'));
-  let lastError;
-  for (const server of RADIO_SERVERS) {
-    try {
-      let stations = [];
-      for (const reach of [60000, 300000]) {
-        const query = new URLSearchParams({ geo_lat: center.lat.toFixed(3), geo_long: center.lon.toFixed(3), geo_distance: reach, hidebroken: true, is_https: true, order: 'clickcount', reverse: true, limit: 60 });
-        stations = normalizeRadio(await fetchJson(`${server}/json/stations/search?${query}`, { signal, timeout: 12000 }), canPlayPlaylists);
-        if (stations.length > 4) break;
-      }
-      return stations;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      lastError = error;
-    }
-  }
-  throw lastError;
-}
 
 // --- Pictures -------------------------------------------------------------------------------------
 

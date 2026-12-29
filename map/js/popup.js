@@ -2,7 +2,7 @@
 import { adviceOn, when } from './alerts.js';
 import { el, formatTime, store } from './util.js';
 
-/** hooks: emergency(), details(alert) */
+/** hooks: emergency(), details(alert), listen() -> a button for the radio, or null */
 export function createPopup(hooks) {
   const box = el('div');
   const dialog = el('dialog', { class: 'extreme', role: 'alertdialog', 'aria-labelledby': 'extreme-title', 'aria-describedby': 'extreme-do' }, box);
@@ -31,6 +31,7 @@ export function createPopup(hooks) {
         el('p', {}, `${when(next).replace(/^./, (c) => c.toUpperCase())}. From ${next.source}${next.sent ? `, sent ${formatTime(next.sent)}` : ''}.`),
         el('div', { class: 'extreme-buttons' },
           button('Emergency: 112', () => { accept(); hooks.emergency(); }, { class: 'btn call' }),
+          !next.country && hooks.listen(),
           button('Details', () => { const alert = shown; accept(); hooks.details(alert); }),
           button('I have seen this', accept)),
         el('p', { class: 'hint' }, `Check ${next.country ? 'the warning app of the country' : 'the 112 Suomi app, Yle'} or local radio as well. Do not call 112 only to ask for information.`),

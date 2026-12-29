@@ -73,7 +73,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Articles | Wikipedia, then Wikidata | World |
 | Ancient sites, other old places, protected buildings, in the area and along a route | [Finnish Heritage Agency](https://www.museovirasto.fi/en/) (`js/heritage.js`), CC BY 4.0, within 15 km at most. Common Finnish words of the register are put into English, the rest stays as it is | Finland |
 | Nature reserves | Finnish Environment Institute (Syke), CC BY 4.0: a map layer, and which reserve the centre lies in | Finland |
-| Radio | Radio Browser | World |
+| Radio | Radio Browser; in Finland also Yle's regional streams, with the towns of local stations from `js/radio.js` | World |
 | Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist, Panoramax | World |
 | Kp index | NOAA | World |
 | Wind, temperature and icing at 30, 60 and 120 m, visibility and cloud base | Harmonie model of the Finnish Meteorological Institute, 66 hours ahead (`js/aloft.js`) | Nordic countries |
@@ -83,7 +83,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Map modes, layers, place types and activity limits: `js/config.js`
 - The activity limits are rules of thumb. The heat limits lean on the steps FMI warns at, the cold ones on wind chill, and the drone ones on what makers of small drones state
 - One function per data source: `js/sources.js`
-- Things that move: `js/live.js`. News, radio, pictures and articles: `js/media.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
+- Things that move: `js/live.js`. News, pictures and articles: `js/media.js`, radio: `js/radio.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
 - “Send the trip” on the Plan tab holds the summary for companions and the trip plan. Trip plan: `js/trip-plan.js` (the message, checking, calendar file), `js/trip-plan-panel.js`. The link holds the whole plan (`t=`), and nothing is stored on a server, so the page cannot know whether somebody came back
 - Share link: `js/share.js` (what goes in and how it is checked), `js/share-dialog.js`. A camera, imagery or satellite picture in a link opens once its source has loaded, see `showShared` in `js/app.js`
 - Satellite picture of the area: `js/scene.js` reads a piece of the Sentinel-2 file with geotiff.js

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeFlow, normalizeMaintenance, normalizeRoads, normalizeShips, normalizeTrains } from '../js/live.js';
-import { normalizeArticles, normalizeNature, normalizeNews, normalizeRadio, normalizeScenes } from '../js/media.js';
+import { normalizeArticles, normalizeNature, normalizeNews, normalizeScenes } from '../js/media.js';
+import { finnishRadio, normalizeRadio, yleFor } from '../js/radio.js';
 import { fromNow, mergePlaces, normalizeLipas, normalizeMetForecast, normalizePhoton } from '../js/sources.js';
 import { heightOf, pixelOf, planTiles } from '../js/terrain.js';
 import { boxAround, distance } from '../js/util.js';
@@ -49,6 +50,23 @@ test('radio: secure streams only, playlists only where they play', () => {
   const list = [{ stationuuid: 'a', name: ' YleX ', url_resolved: 'https://x.fi/a', hls: 0, tags: 'pop,rock' }, { stationuuid: 'b', name: 'ylex', url_resolved: 'https://x.fi/b', hls: 0 }, { stationuuid: 'c', name: 'Pop', url_resolved: 'https://x.fi/c.m3u8', hls: 1 }, { stationuuid: 'd', name: 'Old', url_resolved: 'http://x.fi/d', hls: 0 }];
   assert.deepEqual(normalizeRadio(list, false).map((s) => s.name), ['YleX']);
   assert.deepEqual(normalizeRadio(list, true).map((s) => s.name), ['YleX', 'Pop']);
+});
+
+test('radio in Finland: Yle for the region first, local stations by their real place, the national ones apart', () => {
+  const station = (name, extra = {}) => ({ stationuuid: name, name, url_resolved: `https://x.fi/${encodeURIComponent(name)}`, hls: 0, countrycode: 'FI', ...extra });
+  const list = normalizeRadio([station('Radio Kempele', { geo_lat: 61.9241, geo_long: 25.7482 }), station('Radio Mega'), station('Radio Nova', { geo_lat: 65.01, geo_long: 25.47 }), station('Somewhere', { geo_lat: 61.9241, geo_long: 25.7482 }), station('No place'), station('Radio Vaasa'),
+    station('Yle Radio Suomi, Oulu Radio', { url_resolved: 'http://icecast.live.yle.fi/radio/YleOulu/icecast.audio' }), station('YLE X3M', { url_resolved: 'http://icecast.live.yle.fi/radio/YleX3M/icecast.audio' })], false);
+  const oulu = finnishRadio(list, { lat: 65.012, lon: 25.468 });
+  assert.deepEqual(oulu.map((s) => s.name), ['Yle Radio Suomi Oulu', 'Radio Mega', 'Radio Kempele', 'Yle Radio Suomi Kemi', 'Radio Nova', 'YLE X3M']);
+  assert.deepEqual(oulu.filter((s) => s.national).map((s) => s.url), ['https://x.fi/Radio%20Nova', 'https://icecast.live.yle.fi/radio/YleX3M/icecast.audio']);
+  // Far from every town there is still Yle for the region, and with no directory at all as well.
+  assert.deepEqual(finnishRadio([], { lat: 68.9, lon: 27 }).map((s) => s.name), ['Yle Radio Suomi Rovaniemi']);
+  // On the other side of the gulf the local ones come first.
+  const tallinn = finnishRadio(normalizeRadio([station('Raadio Elmar', { countrycode: 'EE', geo_lat: 59.43, geo_long: 24.74 }), station('Kiss', { countrycode: 'EE', geo_lat: 59.4, geo_long: 24.7 })], false), { lat: 59.437, lon: 24.745 });
+  assert.deepEqual(tallinn.map((s) => [s.name, Boolean(s.national)]), [['Raadio Elmar', false], ['Kiss', false], ['Yle Radio Suomi Helsinki', false]]);
+  assert.equal(yleFor({ lat: 65.01, lon: 25.47 }).name, 'Yle Radio Suomi Oulu');
+  for (const place of [{ lat: 48.8, lon: 2.3 }, { lat: 59.437, lon: 24.745 }]) assert.equal(yleFor(place), null);
+  assert.equal(yleFor({ lat: 59.82, lon: 22.97 }).name, 'Yle Radio Suomi Turku');
 });
 
 test('satellite scenes: one per day, the best placed picture', () => {

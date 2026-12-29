@@ -7,6 +7,7 @@ import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
 import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } from './safety.js';
 import { POWER_CUTS, ahead, cents, cheapest, renderPrices, span } from './power.js';
+import { listenButton } from './radio.js';
 import { TOPICS, securityLinks } from './security.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store } from './util.js';
 
@@ -48,7 +49,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
       app.watching.spot?.country && el('p', { class: 'hint' }, app.watching.spot.whole && app.watching.spot.country === 'Germany' ? 'The official warnings are from ' : `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
       !covered && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
-      cannotRead());
+      cannotRead(!app.watching.spot?.country && listenButton(app.player, app.center)));
     if (focused) [...bodies.hazards.body.querySelectorAll('.alert')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
   }
   /** The next days at a glance, here and in the saved areas. */

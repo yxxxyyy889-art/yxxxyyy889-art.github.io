@@ -524,12 +524,17 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   function radio() {
     const wait = pending('radio');
     if (wait) return bodies.radio('', wait);
-    const stations = app.sources.radio.data;
-    return bodies.radio(String(stations.length), stations.length ? list('radio', stations, (s) => {
+    const { list: stations, partly } = app.sources.radio.data;
+    const draw = (s) => {
       const on = app.player.station?.id === s.id;
-      return el('li', { class: 'split' }, s.home ? outside(s.home, s.name) : s.name, el('span', { class: 'dim' }, [s.tags, Number.isFinite(s.distance) && formatDistance(s.distance)].filter(Boolean).join(', ')),
+      return el('li', { class: 'split' }, s.home ? outside(s.home, s.name) : s.name, el('span', { class: 'dim' }, [s.tags, s.distance > 20000 && `${formatDistance(s.distance)} away`].filter(Boolean).join(', ')),
         button(on ? 'Stop' : 'Play', () => app.player.play(on ? null : s), { 'aria-label': `${on ? 'Stop' : 'Play'} ${s.name}` }));
-    }, 4) : hint('No radio stations are listed near here.'), hint('From the open Radio Browser directory. Streaming uses data.'));
+    };
+    const [local, national] = [stations.filter((s) => !s.national), stations.filter((s) => s.national)];
+    return bodies.radio(local.length ? `${local.length} near here` : '', partly && el('p', { class: 'error' }, 'The station directory did not answer in full, so some are missing. ', button('Try again', () => app.load('radio'))),
+      local.length ? list('radio', local, draw, 5) : hint('No radio stations are listed near here.'),
+      national.length > 0 && [el('h3', {}, `Heard all over Finland (${national.length})`), list('radio', national, draw, 3, 'radio-national')],
+      hint('From the open Radio Browser directory', inFinland(app.center) && ' and Yle', '. Streaming uses data.'));
   }
 
   function images() {

@@ -45,7 +45,8 @@ import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchT
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
 import { whenText } from './happenings-panel.js';
-import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
+import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
+import { fetchRadio, listenButton } from './radio.js';
 import { THICK_EVERY, curveStep } from './contours.js';
 import { clearStoredMaps, startOffline } from './offline.js';
 import { LAYOUT, NEED_ROUTE, createPanel } from './panel.js';
@@ -959,6 +960,7 @@ function showAlert(alert) {
 /** Danger to life comes up by itself, once. Everything less waits in the bar. */
 const popup = createPopup({
   emergency: () => app.openEmergency(),
+  listen: () => listenButton(app.player, app.center),
   details(alert) { app.openAlerts.add(alert.id); app.openAlerts.add(joinAlerts(app.watching.all).find((a) => a.kind === alert.kind)?.id); openAlertsNow(); },
 });
 const watch = createWatch({
@@ -3040,7 +3042,7 @@ onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet
 
 // --- Start ----------------------------------------------------------------------------------------
 
-app.player = createPlayer($('player'), () => panel.render('radio'));
+app.player = createPlayer($('player'), () => { panel.render('radio'); panel.render('hazards'); });
 const panel = createPanel(app);
 panel.day = shared.day;
 const teamPanel = createTeamPanel(app, panel.bodies);
