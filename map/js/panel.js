@@ -529,9 +529,10 @@ export function createPanel(app) {
   }
 
   function saved() {
-    const name = el('input', { id: 'save-name', type: 'text', maxlength: '60', value: app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
+    const here = app.savedHere();
+    const name = el('input', { id: 'save-name', type: 'text', maxlength: '60', value: here?.name || app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
     const worst = (area) => Math.max(0, ...app.watching.all.filter((a) => a.places?.includes(area.name)).map((a) => a.level));
-    const form = el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); app.saveArea(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
+    const form = el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); app.saveArea(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, here ? 'Rename' : 'Save'));
     bodies.saved(app.saved.length ? String(app.saved.length) : '', form,
       app.saved.length > 0 && el('ul', { class: 'rows' }, app.saved.map((area, i) => el('li', { class: 'split' },
         linkButton(area.name, () => app.openSaved(area)),
@@ -1080,7 +1081,7 @@ export function createPanel(app) {
       return bodies.route('', drawing && hint('Tap or click the map to add points.'), problem, actions,
         !drawing && app.myRoutes.length > 0 && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Saved routes' }, el('h3', { class: 'chips-label' }, 'Saved'),
           app.myRoutes.slice(0, 12).map((one) => el('button', { type: 'button', class: 'chip', onclick: () => app.openMyRoute(one) }, one.name, ' ', el('span', { class: 'dim' }, formatDistance(one.metres))))),
-        !drawing && folds.isFolded('loops') && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Suggest a round trip of' }, el('h3', { class: 'chips-label' }, 'Round trip'),
+        !drawing && (bodies.loops.section.hidden || folds.isFolded('loops')) && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Suggest a round trip of' }, el('h3', { class: 'chips-label' }, 'Round trip'),
           lengthsFor(app.activity).map((km) => el('button', { type: 'button', class: 'chip', onclick: () => { app.jump('plan', 'loops'); app.suggestLoops(km); } }, `${km} km`))));
     }
     const metres = routeLength(points);
@@ -1132,7 +1133,10 @@ export function createPanel(app) {
     } }, `${km} km`)));
 
   /** Suggestions for a walk or ride that ends where it starts. */
+  let wantsLoops = false; // the row of lengths under Route is enough until one is pressed
   function loops() {
+    if (!folds.isFolded('loops')) wantsLoops = true;
+    bodies.loops.section.hidden = !wantsLoops && app.loops.state === 'idle';
     const { state, list = [], error, picked } = app.loops;
     const bike = app.activity === 'cycling';
     const { speed = DEFAULT_SPEED } = ACTIVITIES[app.activity];
@@ -1252,7 +1256,7 @@ export function createPanel(app) {
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt, saving,
-    unfold: (key) => { folds.open(key); showFold(key); app.woken(); },
+    unfold: (key) => { folds.open(key); showFold(key); if (key === 'loops') { loops(); renderers.route(); } app.woken(); },
     isOpen: (key) => !folds.isFolded(key),
     listKind(key) { listed = key; },
     /** For the printed report. */

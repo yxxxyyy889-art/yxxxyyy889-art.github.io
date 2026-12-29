@@ -14,7 +14,7 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
-import { findTowns, loadTowns } from './towns.js';
+import { findTowns, loadTowns, townAt } from './towns.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
@@ -295,7 +295,7 @@ const app = {
     if (!app.layers.has(key) || !layer.show(item.id)) layer.alone(item, map);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
-  saveArea, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
+  saveArea, savedHere, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
   loadJourney, showSurface,
   setRouteStart(start) { app.route.start = start; panel.render('onway', 'summary', 'tripplan'); },
   planLink: (plan) => shareLink({ plan }), planChanged: () => panel.render('glance'),
@@ -882,6 +882,7 @@ function openSpot(event) {
 
 // --- Loading ------------------------------------------------------------------------------------
 
+let datesFor = null; // the area whose satellite pictures are awaited for a comparison
 const draw = {
   cameras: (data) => cameras.set(data),
   traffic: (data) => traffic.set(data),
@@ -912,7 +913,10 @@ const draw = {
   radiation: (data) => radiation.set(radiationLabels(data)),
   military: (data) => military.set(data),
   warnings: () => nameRegions(),
-  scenes: () => compare.refresh(),
+  scenes() {
+    compare.refresh();
+    if (datesFor === app.center) { datesFor = null; startCompare(true); }
+  },
   events: () => drawHappenings(), happenings: () => drawHappenings(), tickets: () => drawHappenings(),
   street: (data) => street.set(data),
 };
@@ -940,7 +944,7 @@ const loadLocalSoon = debounce(() => {
   settled = true;
   wake();
   // After what is on the screen has had its turn.
-  setTimeout(() => { for (const get of parts.splice(0)) get().catch(() => { /* Tried again when somebody asks for it. */ }); }, 4000);
+  setTimeout(() => { if (!app.placeName) readTowns(); for (const get of parts.splice(0)) get().catch(() => { /* Tried again when somebody asks for it. */ }); }, 4000);
 }, 500);
 let settled = false;
 /** The sources that the question in the search box needs. */
@@ -948,7 +952,16 @@ let asked = new Set();
 let answerAgain = () => {};
 let towns = [];
 /** Read when somebody goes to a search box, so that it knows the names by the time they are typed. */
-const readTowns = () => { if (!towns.length) loadTowns().then((list) => { towns = list; answerAgain(); }, () => { /* The search on the web still finds them. */ }); };
+const readTowns = () => { if (!towns.length) loadTowns().then(knowTowns, () => { /* The search on the web still finds them. */ }); };
+function knowTowns(list) {
+  towns = list;
+  answerAgain();
+  if (app.placeName) return;
+  // Chosen on the map or from coordinates: it gets the name of the town it is in.
+  app.placeName = townAt(towns, app.center);
+  nameGrip();
+  if (!panel.bodies.saved.section.contains(document.activeElement)) panel.render('saved');
+}
 
 const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.contains('panel-hidden');
 /** Loads what somebody is looking at and is not there yet, or has become old. */
@@ -1136,7 +1149,7 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   if (app.loops.state !== 'idle') app.clearLoops();
   app.center = { lat: center.lat, lon: center.lon };
   app.radius = radius;
-  app.placeName = name;
+  app.placeName = name || townAt(towns, app.center);
   $('radius').value = String(radius / 1000);
   $('area-point').textContent = `${center.lat.toFixed(4)}, ${center.lon.toFixed(4)}`;
   $('area-hint').hidden = false;
@@ -1208,9 +1221,14 @@ function keepSaved() {
   panel.render('saved');
   updateAlerts();
 }
+/** The saved area that is on the screen, if there is one. */
+function savedHere() { return app.saved.find((area) => area.radius === app.radius && distance(area, app.center) < 50); }
 function saveArea(name) {
-  app.saved.push({ name: name || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}`, ...app.center, radius: app.radius, activity: app.activity });
+  const old = savedHere();
+  if (old) Object.assign(old, { name: name || old.name, activity: app.activity });
+  else app.saved.push({ name: name || app.placeName || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}`, ...app.center, radius: app.radius, activity: app.activity });
   keepSaved();
+  return old;
 }
 function deleteSaved(index) {
   app.saved.splice(index, 1);
@@ -2830,7 +2848,13 @@ async function showScene(scene) {
 
 /** Starts with what differs from the map now: satellite or the plain map, or a picture from another season. */
 function startCompare(dates = false) {
-  const scenes = app.sources.scenes.data || [];
+  const { state, data } = app.sources.scenes;
+  const scenes = data || [];
+  if (dates && state !== 'ready') {
+    datesFor = app.center;
+    if (state === 'error') load('scenes');
+    return app.jump('news', 'scenes');
+  }
   if (dates && scenes.length < 2) return flash('There is only one clear picture of this area, so nothing to compare it with.');
   if (dates) {
     const first = scenes.find(({ id }) => id === app.scene.id) || scenes[0];
@@ -3045,6 +3069,15 @@ function features() {
     { label: 'Flashlight, SOS and whistle', where: 'Tools', words: 'taskulamppu valo torch light signal morse pilli hata sos', run: () => app.openTools('signal') },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
     { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
+    { label: 'Compare areas', where: 'Area tab', words: 'vertaa alueita vertailu muuttaminen asuminen moving where to live side by side places people',
+      run() {
+        app.jump('area', 'saved');
+        if (areasToCompare().length > 1) return compareLife();
+        return flash('Save this area, move to another one, and compare them here.');
+      } },
+    { label: 'Compare two dates', where: 'Satellite pictures', words: 'vertaa satelliittikuvia satellite before after ennen jalkeen season change', run: () => startCompare(true) },
+    { label: 'Trip plan for somebody at home', where: 'Plan tab', words: 'matkasuunnitelma kotiin jaava turvallisuus safety when to call for help back by lahetys send', run: () => { app.jump('plan', 'tripplan'); panel.tripPlan.open('home'); } },
+    { label: 'Trip summary for those coming along', where: 'Plan tab', words: 'yhteenveto kavereille friends companions send summary', run: () => { app.jump('plan', 'tripplan'); panel.tripPlan.open('along'); } },
     { label: compare.active ? 'Stop comparing' : 'Compare two maps', where: 'Map', words: 'compare swipe before after split vertaa vertailu ennen jalkeen', run: () => (compare.active ? compare.set(null) : startCompare()) },
     { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
   ];
@@ -3388,10 +3421,11 @@ function buildControls() {
 }
 
 /** Under its own name where it has one. Otherwise somebody has to give it one. */
-function saveHere() {
-  if (app.placeName) { saveArea(app.placeName); return flash(`Saved as “${app.placeName}”. It is in the search box and under Saved areas.`); }
-  app.jump('area', 'saved');
-  return document.getElementById('save-name')?.focus();
+async function saveHere() {
+  if (!app.placeName) await loadTowns().then(knowTowns, () => { /* It gets its coordinates as the name. */ });
+  const old = saveArea();
+  const { name } = savedHere();
+  flash(old ? `Already saved as “${name}”. The name can be changed under Saved areas.` : `Saved as “${name}”. It is in the search box and under Saved areas.`);
 }
 
 /** From the bar: the worst alert of here, opened, and in the panel. */

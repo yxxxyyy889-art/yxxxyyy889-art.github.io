@@ -125,6 +125,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - A new file in `js/` goes into both `sw.js` and the `modulepreload` list in `index.html`; the tests check both
 - Comparing two maps or satellite dates: `js/compare.js`; the right side is a map pane that is cut off at the divider
 - Pins from the keyboard: `js/pins.js`: one Tab stop, arrow keys between pins, Enter opens and Escape comes back
+- An area chosen on the map or from coordinates is named after the town it is in, or "Near" the closest one (`townAt()` in `js/towns.js`). Saving the same area again renames it.
 - Round trips: `js/loops.js`, on the same paths as drawn routes (`js/paths.js`)
 - Recording tracks: `js/tracks.js`; they are kept in this browser and are part of the backup file
 - Directions (Plan tab, and the button in every pin's popup): `js/directions.js` asks Transitous for a way on foot, by bike, by car or by public transport, and works out the turns from the shape of the way, because the service does not name them. When it does not answer, short walks and rides are found along OpenStreetMap paths instead. The start and the destination are sent to Transitous

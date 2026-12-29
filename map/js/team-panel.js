@@ -24,7 +24,7 @@ export function createTeamPanel(app, bodies) {
   let parts = null; // the live pieces while in a team
 
   function nameField() {
-    const input = el('input', { type: 'text', maxlength: '24', value: teamwork.me.name, placeholder: 'Shown to your team', autocomplete: 'nickname' });
+    const input = el('input', { type: 'text', maxlength: '24', value: teamwork.me.name, placeholder: 'Optional, shown to your team', autocomplete: 'nickname' });
     input.addEventListener('change', () => {
       teamwork.setName(input.value);
       input.value = teamwork.me.name;
@@ -37,13 +37,9 @@ export function createTeamPanel(app, bodies) {
   function outside() {
     const { invite, kept, busy, error } = teamwork;
     const { input, label } = nameField();
+    // Without a name one is a guest with a number, and can choose a name later.
     const enter = (action) => () => {
-      if (!tidyName(input.value)) {
-        input.focus();
-        input.setAttribute('aria-invalid', 'true');
-        return;
-      }
-      teamwork.setName(input.value);
+      if (tidyName(input.value)) teamwork.setName(input.value);
       action();
     };
     const count = kept?.items?.filter((item) => !item.gone).length || 0;
@@ -69,6 +65,7 @@ export function createTeamPanel(app, bodies) {
           el('div', { class: 'actions' }, button('Start a team', enter(replacing(() => teamwork.start())), { disabled: busy })),
           el('form', { class: 'inline', onsubmit: joinLink }, link, el('button', { type: 'submit', class: 'btn', disabled: busy }, 'Join')),
         ],
+      busy && hint('Connecting…'),
       problem,
       kept && !invite && [
         el('h3', {}, 'Your last team'),
@@ -84,10 +81,11 @@ export function createTeamPanel(app, bodies) {
 
   function inviteBox() {
     const code = el('div', { class: 'qr' });
-    const box = el('div', { class: 'invite', hidden: true }, code, el('p', {}, 'Scan to join, or send the link. Anyone with it can join.'),
+    const box = el('div', { class: 'invite', hidden: true },
       el('div', { class: 'actions' },
         navigator.share && button('Share', () => navigator.share({ title: 'Join my team on the map', url: app.inviteLink() }).catch((e) => { if (e.name !== 'AbortError') app.copyInvite(); })),
-        button('Copy invite link', () => app.copyInvite())));
+        button('Copy invite link', () => app.copyInvite())),
+      el('p', {}, 'Send the link, or let them scan this. Anyone with it can join.'), code);
     const draw = async () => {
       try {
         code.replaceChildren(await drawQr(app.inviteLink(), 'QR code of the invite link'));

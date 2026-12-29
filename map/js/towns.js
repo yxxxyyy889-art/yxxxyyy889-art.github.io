@@ -1,6 +1,6 @@
 // The names of places that the search box knows by itself: towns and villages of Finland, and larger cities elsewhere.
 // Read from data/towns.json when somebody starts to type, so that a name needs no question to a server and works without a connection.
-import { fetchJson } from './util.js';
+import { distance, fetchJson } from './util.js';
 
 const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ø/g, 'o').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const KINDS = { c: 'City', t: 'Town', v: 'Village', s: 'District', m: 'Municipality' };
@@ -26,6 +26,16 @@ export function findTowns(towns, query, limit = 3) {
     const starts = exact || town.names.some((name) => name.startsWith(text));
     return starts && { ...town, exact, rank: town.weight + (exact ? 10 : 0) - (town.foreign ? 1.5 : 0) };
   }).filter(Boolean).sort((a, b) => b.rank - a.rank || a.name.length - b.name.length).slice(0, limit);
+}
+
+/** What people would call this spot: the largest town or village within 3 km, or "Near" the closest within 25 km. */
+export function townAt(towns, point) {
+  // Cheap first: a degree of latitude is 111 km.
+  const near = towns.filter(({ lat, lon }) => Math.abs(lat - point.lat) < 0.23 && Math.abs(lon - point.lon) * Math.cos(point.lat * Math.PI / 180) < 0.23)
+    .map((town) => ({ town, away: distance(point, town) })).sort((a, b) => a.away - b.away);
+  const [here] = near.filter(({ away }) => away <= 3000).sort((a, b) => b.town.weight - a.town.weight || a.away - b.away);
+  if (here) return here.town.name;
+  return near[0]?.away <= 25000 ? `Near ${near[0].town.name}` : null;
 }
 
 let reading = null;
