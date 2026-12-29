@@ -13,7 +13,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
 | Weather, sea, wildfire and flood warnings | Finnish Meteorological Institute and the Flood Centre, from the map server behind FMI's warnings page | Finland |
 | Warnings in Norway and Sweden, with outlines | MET Norway (metalerts) and SMHI (ibww), both CC BY 4.0, read by `js/nordic.js` | Norway, Sweden |
-| Warnings in Germany and Austria, for the centre of the area (`js/spot-warnings.js`) | Deutscher Wetterdienst through [Bright Sky](https://brightsky.dev/), and GeoSphere Austria (CC BY 4.0). Both say themselves when a place is not theirs, and an answer that is not understood counts as not read | Germany, Austria |
+| Warnings in Germany and Austria (`js/spot-warnings.js`): at the centre of the area, in saved areas and along a route or trip. Germany has outlines, from the map server of Deutscher Wetterdienst; Austria is asked about up to ten places on a route | Deutscher Wetterdienst through [Bright Sky](https://brightsky.dev/), and GeoSphere Austria (CC BY 4.0). Both say themselves when a place is not theirs, and an answer that is not understood counts as not read | Germany, Austria |
 | Outlines of the warning areas | FMI, saved in `data/regions.json` by `tools/update-regions.mjs` (run it once a year) | Finland |
 | Disasters abroad | GDACS (UN and European Commission) | World |
 | Clouds, day and night | EUMETSAT, with the credit it asks for | Europe, Africa |

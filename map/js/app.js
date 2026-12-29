@@ -1,5 +1,5 @@
 // Ties state, sources, map layers and the panel together.
-import { asksSpot, fetchSpotWarnings } from './spot-warnings.js';
+import { asksSpot, fetchSpotWarnings, fetchAway, joinSpot, plansAway } from './spot-warnings.js';
 import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { SPORTS, fetchSports, isOn } from './sports.js';
@@ -142,6 +142,7 @@ const ON_DEMAND = {
   levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
   rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },
   spot: { alerts: true, every: 300 * SECOND, fetch: (signal) => fetchSpotWarnings(app.center, signal) },
+  away: { alerts: true, every: 300 * SECOND, wide: true, fetch: (signal) => fetchAway(awayPlan = plansAway(app.center, otherPlaces()), signal) },
   lightning: { tab: 'safety', alerts: true, every: 300 * SECOND, fetch: (signal) => fetchLightning(app.center, signal) },
   radiation: { tab: 'safety', alerts: true, every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
   quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
@@ -772,7 +773,7 @@ async function load(key, { quiet = false } = {}) {
 // --- Alerts --------------------------------------------------------------------------------------
 
 /** Every source that can say that something serious is going on, and what it is called when it fails. */
-const ALERT_NAMES = { warnings: 'official warnings', spot: 'official warnings here', forecast: 'forecast', lightning: 'lightning', radiation: 'radiation', quakes: 'earthquakes', kp: 'solar storms', traffic: 'accidents' };
+const ALERT_NAMES = { warnings: 'official warnings', spot: 'official warnings here', away: 'warnings in Germany and Austria', forecast: 'forecast', lightning: 'lightning', radiation: 'radiation', quakes: 'earthquakes', kp: 'solar storms', traffic: 'accidents' };
 const ALERT_SOURCES = Object.keys(ALERT_NAMES);
 // An answer that was saved earlier may miss what has happened since, so it counts as not read.
 const ALERT_URLS = { forecast: /\/v1\/forecast|forecast::edited|locationforecast/, radiation: /external-radiation/, quakes: /earthquake\.usgs/, kp: /planetary-k-index/, traffic: /traffic-announcements/ };
@@ -808,21 +809,27 @@ function routePlaces() {
   return onTheRoad.places;
 }
 
+/** Where else warnings matter. The open area may be a saved one: that one is "here". */
+const otherPlaces = () => [...routePlaces(), ...app.saved.filter((area) => distance(area, app.center) > 1000)];
+let awayPlan = null; // what was last asked of Germany and Austria
+
 /** Puts together everything urgent from what has loaded, and shows it everywhere it is shown. */
 const updateAlerts = debounce(() => {
   const data = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
   const official = data('warnings');
-  const spot = { ...data('spot'), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state), error: app.sources.spot.state === 'error' };
+  const places = otherPlaces();
+  const away = data('away');
+  // A new route or saved area may lead somewhere that has not been asked about.
+  if (awayPlan && app.sources.away.state !== 'loading' && plansAway(app.center, places).key !== awayPlan.key) load('away', { quiet: true });
+  const spot = { ...data('spot'), whole: Boolean(away?.germany), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state), error: app.sources.spot.state === 'error' };
   const covered = isCovered(app.center) || Boolean(spot.country);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
   const stopping = driveAlerts(app.trip?.drive?.view, isDriving()).map((alert) => ({ ...alert, act: { label: 'Find a way around', run: () => app.goAround(alert.notice) } }));
   // One that is on the way need not be told about twice.
   const onWay = new Set(stopping.map((alert) => `traffic|${alert.notice.id}`));
-  // The open area may be a saved one: that one is "here".
-  const places = [...routePlaces(), ...app.saved.filter((area) => distance(area, app.center) > 1000)];
-  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...(spot.alerts || []), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...joinSpot(spot.alerts, away?.alerts), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
   const alerts = joinAlerts(all);
-  const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
+  const missed = [...(away?.failed || []).map((name) => `warnings in ${name}`), ...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
   const times = spot.country ? [app.sources.spot.time] : partsFor(app.center).map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {

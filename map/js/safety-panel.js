@@ -46,7 +46,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       ready && known && days(),
       minor.length > 0 && [el('h3', {}, `Good to know (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
       checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
-      app.watching.spot?.country && el('p', { class: 'hint' }, `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
+      app.watching.spot?.country && el('p', { class: 'hint' }, app.watching.spot.whole && app.watching.spot.country === 'Germany' ? 'The official warnings are from ' : `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
       !covered && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead());
     if (focused) [...bodies.hazards.body.querySelectorAll('.alert')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
@@ -54,7 +54,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   /** The next days at a glance, here and in the saved areas. */
   function days() {
     const { all, places } = app.watching;
-    const rows = [app.watching.covered && ['Here', null], ...places.filter(isCovered).slice(0, 6).map((area) => [area.route ? linkButton(area.name.replace(/^y/, 'Y'), () => (area.name === 'your trip' ? app.fitTrip() : app.fitRoute())) : linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
+    const rows = [app.watching.covered && ['Here', null], ...places.filter((area) => isCovered(area) || all.some((a) => a.places?.includes(area.name))).slice(0, 6).map((area) => [area.route ? linkButton(area.name.replace(/^y/, 'Y'), () => (area.name === 'your trip' ? app.fitTrip() : app.fitRoute())) : linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
       .map(([label, name]) => [label, dayLevels(all, name)]);
     if (!rows.length || (rows.length === 1 && !rows[0][1].some((d) => d.level))) return null;
     return el('table', { class: 'alert-days' },

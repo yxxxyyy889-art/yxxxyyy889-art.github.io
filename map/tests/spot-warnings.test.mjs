@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { headline, placeAlerts } from '../js/alerts.js';
-import { asksSpot, fetchSpotWarnings, readAustria, readGermany } from '../js/spot-warnings.js';
+import { atPlaces, headline, placeAlerts } from '../js/alerts.js';
+import { asksSpot, fetchAway, fetchSpotWarnings, joinSpot, plansAway, readAllGermany, readAustria, readGermany } from '../js/spot-warnings.js';
 
 const now = Date.parse('2026-12-29T10:00:00Z');
 const BERLIN = { lat: 52.52, lon: 13.4 };
@@ -72,4 +72,54 @@ test('what the bar says', () => {
   assert.equal(bar({ asked: true, country: 'Germany' }).text, 'No official warnings here');
   const alerts = (severity) => readGermany({ alerts: [german({ severity })], location }).alerts.map((a) => ({ ...a, here: true, official: true, regions: [] }));
   assert.deepEqual([bar({ asked: true, country: 'Germany' }, alerts('severe')).level, bar({ asked: true, country: 'Germany' }, alerts('minor')).text], [3, 'Nothing serious here (wind warning)']);
+});
+
+const square = (lat, lon, size = 0.2) => ({ type: 'Polygon', coordinates: [[[lon - size, lat - size], [lon + size, lat - size], [lon + size, lat + size], [lon - size, lat + size], [lon - size, lat - size]]] });
+const outlined = (geometry, more) => ({ geometry, properties: { STATUS: 'Actual', RESPONSETYPE: 'Prepare', SEVERITY: 'Moderate', EC_II: '53', EVENT: 'SCHWERE STURMBÖEN', DESCRIPTION: 'Es treten schwere  Sturmböen auf.', INSTRUCTION: 'Objekte sichern', ONSET: '2026-12-28T23:00:00Z', EFFECTIVE: '2026-12-28T10:19:00Z', EXPIRES: '2026-12-29T23:00:00Z', ...more } });
+const inEnglish = german({ alert_id: 3104471, description_de: 'Es treten schwere Sturmböen auf.' });
+
+test('all of Germany: rows of one warning are joined, and the English text is found by what it says', () => {
+  const all = readAllGermany({ features: [outlined(square(52.5, 13.4)), outlined(square(51.8, 10.6)), outlined(square(48, 11), { DESCRIPTION: 'Etwas anderes.' }), outlined(square(50, 10), { STATUS: 'Test' })] }, [inEnglish]);
+  assert.equal(all.length, 2);
+  assert.equal(all[0].outline.coordinates.length, 2);
+  assert.match(all[0].text, /^There is a risk/);
+  assert.match(all[1].text, /^Etwas anderes\./);
+  assert.deepEqual([all[1].gradeWords, all[1].country, all[1].level], ['level 2 of 4, schwere sturmböen', 'Germany', 1]);
+  assert.throws(() => readAllGermany({}, []));
+});
+
+test('a warning read twice is one alert, here for certain and with its outline', () => {
+  const here = readGermany({ alerts: [inEnglish], location }).alerts.map((a) => ({ ...a, here: true }));
+  const away = readAllGermany({ features: [outlined(square(52.5, 13.4)), outlined(square(48, 11), { EC_II: '61' })] }, []);
+  const joined = joinSpot(here, away);
+  assert.equal(joined.length, 2);
+  assert.deepEqual([joined[0].here, Boolean(joined[0].outline), joined[1].here], [true, true, undefined]);
+  assert.equal(joinSpot(undefined, undefined).length, 0);
+});
+
+test('nobody is asked about a trip in Finland, and Austria about a few places of a long one', () => {
+  assert.deepEqual(plansAway(NUUKSIO, [{ lat: 65, lon: 25.5, radius: 5000 }]), { germany: false, austria: [], key: 'false|' });
+  const spots = Array.from({ length: 40 }, (_, i) => ({ lat: 47.3, lon: 9.6 + i * 0.15 }));
+  const plan = plansAway(NUUKSIO, [{ ...spots[0], spots, radius: 5000, route: true }]);
+  assert.deepEqual([plan.germany, plan.austria.length, plan.austria[0].lon, plan.austria.at(-1).lon], [true, 10, spots[0].lon, spots[39].lon]);
+});
+
+test('a warning in Germany on the way is named, and a country that fails is told', async () => {
+  const place = { name: 'your trip', lat: 52.5, lon: 13.4, spots: [{ lat: 53.9, lon: 10.7 }, { lat: 52.5, lon: 13.4 }], radius: 20000, route: true };
+  serve({ 'maps.dwd.de': [200, { features: [outlined(square(52.5, 13.4))] }], 'api.brightsky.dev': [503, {}], 'warnungen.zamg.at': [503, {}] });
+  const away = await fetchAway(plansAway(NUUKSIO, [place]));
+  const [alert] = placeAlerts(atPlaces(away.alerts, [place], new Map()), NUUKSIO, 5000, new Map(), now);
+  assert.deepEqual([alert.places, alert.onRoute, alert.here, away.failed], [['your trip'], true, false, []]);
+  serve({ 'maps.dwd.de': [503, {}], 'api.brightsky.dev': [200, { alerts: [] }], 'warnungen.zamg.at': [200, austria(austrian())] });
+  const tyrol = { name: 'Hut', lat: 47.27, lon: 11.39, radius: 5000 };
+  const second = await fetchAway(plansAway(BERLIN, [tyrol]));
+  assert.deepEqual([second.failed, second.germany, second.alerts.length], [['Germany'], false, 1]);
+  assert.deepEqual(placeAlerts(atPlaces(second.alerts, [tyrol], new Map()), BERLIN, 5000, new Map(), now)[0].places, ['Hut']);
+});
+
+test('a warning for the mountains says so, in both lists', () => {
+  const title = (description_en) => readGermany({ alerts: [german({ description_en })], location }).alerts[0].title;
+  assert.deepEqual([title('Gusts. Height range: > 1000 m; Max. gusts: 95 km/h'), title('Frost. Height range: < 400 m')], ['Wind warning above 1000 m', 'Wind warning below 400 m']);
+  const row = (more) => readAllGermany({ features: [outlined(square(51, 10), more)] }, [])[0].title;
+  assert.deepEqual([row({ ALTITUDE: 1968.50394, CEILING: 9842.5197 }), row({ ALTITUDE: 0, CEILING: 9842.5197 }), row({ ALTITUDE: 0, CEILING: 1312.336 })], ['Wind warning above 600 m', 'Wind warning', 'Wind warning below 400 m']);
 });

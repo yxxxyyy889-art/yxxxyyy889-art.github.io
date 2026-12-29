@@ -23,7 +23,7 @@ const TILE_HOSTS = /(^|\.)(tile\.openstreetmap\.org|opentopomap\.org|tile-cyclos
 // These are read as numbers rather than shown as pictures.
 const HEIGHTS = ['s3.amazonaws.com', 'tiles.mapterhorn.com'];
 // An old position of a train is worse than none, an old “no lightning” or “no warnings” is dangerous, and team connections are nobody's business here.
-const NEVER = /lightning|\/alert\/ows|gdacs|brightsky|zamg|metalerts|ibww|train-locations|transitous|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
+const NEVER = /lightning|\/alert\/ows|gdacs|brightsky|maps\.dwd|zamg|metalerts|ibww|train-locations|transitous|\/ais\/|\/maintenance\/|peerjs|radio-browser/;
 // Times in a question would make every question a new one.
 const TIMES = ['starttime', 'endtime', 'from', '_t', 'variables'];
 
