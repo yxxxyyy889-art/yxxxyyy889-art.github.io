@@ -96,7 +96,11 @@ export const formatTemp = (t) => (Number.isFinite(t) ? `${(Math.round(t * 10) / 
 export const wholeDegrees = (t) => (Number.isFinite(t) ? String(Math.round(t) + 0) : '–');
 export const formatWind = (w) => (Number.isFinite(w) ? `${w.toFixed(1)} m/s` : '–');
 
-export const formatClock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+/** Put together by hand: the browser's own formatter is slow, and lists ask for hundreds of times. */
+export function formatClock(ms) {
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? 'unknown time' : `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
 const calendarDay = (date, now, options) => date.toLocaleDateString('en-GB', { ...options, day: 'numeric', month: 'short', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric' }).replace(',', '');
 /** "yesterday", "today", "tomorrow", or null. */
 const dayWord = (date, now) => ['yesterday', 'today', 'tomorrow'].find((_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + i - 1).toDateString() === date.toDateString()) || null;
@@ -216,7 +220,11 @@ export const store = {
   },
 };
 
-/** How far the clocks in Finland are ahead of UTC now, in milliseconds. */
-export function finnishOffset(now = Math.floor(Date.now() / 1000) * 1000) {
-  return Date.parse(`${new Date(now).toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).replace(' ', 'T')}Z`) - now;
+const HOUR = 3600000;
+const offsets = new Map(); // hour -> ms
+/** How far the clocks in Finland are ahead of UTC now, in milliseconds. Asked for every place in a list, so each hour is worked out only once: clocks are turned on the hour. */
+export function finnishOffset(now = Date.now()) {
+  const hour = Math.floor(now / HOUR) * HOUR;
+  if (!offsets.has(hour)) offsets.set(hour, Date.parse(`${new Date(hour).toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).replace(' ', 'T')}Z`) - hour);
+  return offsets.get(hour);
 }

@@ -151,7 +151,7 @@ export const EMERGENCY_NUMBERS = [
 ];
 
 /** Besides those of the activity. Few, so that the map can be read: the rest is a tap away. */
-export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team', 'zones', 'imagery'];
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team', 'zones'];
 
 export const NOTE_KINDS = {
   note: { label: 'Note', badge: 'N' },
@@ -236,7 +236,7 @@ export const ACTIVITIES = {
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [15, 35], ok: [20, 32], wind: 8, gust: 14, rain: 0.5, daylight: 'preferred' } },
   skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, ground: 'snow', limits: { temp: [-25, 5], ok: [-15, 1], chill: true, wind: 10, gust: 16, rain: 1, snow: 2 } },
   photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-25, 32], ok: [-15, 27], chill: true, wind: 8, gust: 14, rain: 0.3, snow: 0.5, visibility: 5000, daylight: 'preferred' } },
-  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: ['airfields'], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: ['airfields', 'imagery'], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
   aurora: { label: 'Northern lights', places: ['view', 'shelter', 'fire', 'parking'], overlays: [], limits: { cloud: 40, aurora: true, dark: true } },
 };
 

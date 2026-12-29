@@ -122,14 +122,14 @@ export function problemWith(legs, step, now) {
   for (let i = index; i < legs.length; i++) {
     const leg = legs[i];
     if (!leg.ride || (i === index && phase === 'ride')) continue;
-    if (leg.cancelled) return `${nameOf(leg)} at ${clock(leg, leg.start)} is cancelled.`;
+    if (leg.cancelled) return `${nameOf(leg)} at ${clock(leg, leg.start, now)} is cancelled.`;
     if (i === index) return '';
     // When you can be at its stop: after the ride before it, or from here, and the walk between.
     const last = legs.slice(index, i).findLastIndex((one) => one.ride);
     const walk = (parts) => parts.reduce((sum, one) => sum + one.metres / PACE * 1000, 0);
     if (last < 0 && step.guessed) return ''; // how much of the walk is left is not known then
     const ready = last < 0 ? now + step.metres / PACE * 1000 + walk(legs.slice(index + 1, i)) : legs[index + last].end + walk(legs.slice(index + last + 1, i));
-    return ready > leg.start + MINUTE ? `You may miss ${nameOf(leg)} at ${clock(leg, leg.start)}.` : '';
+    return ready > leg.start + MINUTE ? `You may miss ${nameOf(leg)} at ${clock(leg, leg.start, now)}.` : '';
   }
   return '';
 }
@@ -140,7 +140,7 @@ export function closedAt({ phase, leg, next }) {
   return closed ? `${closedStopText(closed)}. ${end === 'from' ? 'Look for a notice at the stop' : 'Ask the driver'}.` : '';
 }
 const nameOf = (leg) => (leg.ride ? `${leg.mode} ${leg.line}`.trim() : leg.mode);
-const clock = (leg, time) => departureTime({ time, zone: leg.zone });
+const clock = (leg, time, now) => departureTime({ time, zone: leg.zone }, now);
 const within = (ms) => (ms < MINUTE ? 'now' : `in ${formatHours(ms / 3600000)}`);
 const stopWord = (n) => `${n} ${n === 1 ? 'stop' : 'stops'}`;
 
@@ -148,7 +148,7 @@ const stopWord = (n) => `${n} ${n === 1 ? 'stop' : 'stops'}`;
 export function stepText(step, goal, now) {
   const { phase, leg, next } = step;
   if (phase === 'done') return { title: 'You are there', facts: '' };
-  const leaves = (ride) => `${ride.from.track ? `track ${ride.from.track}, ` : ''}${clock(ride, ride.start)} (${lateness(ride)}), ${within(ride.start - now)}`;
+  const leaves = (ride) => `${ride.from.track ? `track ${ride.from.track}, ` : ''}${clock(ride, ride.start, now)} (${lateness(ride)}), ${within(ride.start - now)}`;
   if (phase === 'walk') {
     const target = next?.ride ? next.from.name : next?.hire ? next.hire.name : next ? leg.until.name || 'the next part' : goal;
     const verb = leg.hire ? `${leg.hire.name}:` : leg.mode;
@@ -158,7 +158,7 @@ export function stepText(step, goal, now) {
   const end = leg.until.name;
   return {
     title: step.off ? `Get off at the next stop: ${end}` : `${nameOf(leg)}: get off at ${end}`,
-    facts: [`${stopWord(step.stopsLeft)} left`, `there at ${clock(leg, leg.end)}, ${within(leg.end - now)}`, step.stop && !step.off && `next ${step.stop.name}`].filter(Boolean).join(' · '),
+    facts: [`${stopWord(step.stopsLeft)} left`, `there at ${clock(leg, leg.end, now)}, ${within(leg.end - now)}`, step.stop && !step.off && `next ${step.stop.name}`].filter(Boolean).join(' · '),
   };
 }
 

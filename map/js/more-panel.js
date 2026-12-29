@@ -151,16 +151,16 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       }),
       feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))].filter(Boolean);
     const first = lines[0]?.label === 'Driving' && (lines[0].waits || !(lines[0].quiet && lines.filter((one) => one.quiet).length > 1)) ? lines.shift().node() : null;
-    // What has not answered shares one row, so that the rows do not come and go one by one.
     const waits = lines.filter((one) => one.waits);
     const quiet = lines.filter((one) => one.quiet);
     const together = quiet.length > 1 || (quiet.length === 1 && waits.length > 0);
     const cams = camerasNow() || (app.sources.cameras.state === 'loading' && local && emptyRow('camera-strip road-strip', () => el('span', { class: 'thumb' }, el('img', { alt: '' }), el('span', {}, 'Camera'), el('span', { class: 'dim' }, 'loading…'))));
     redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 ? rideRow(soon) : ridesWait && emptyRow('next-rides', () => el('button', { type: 'button', disabled: true }, el('span', {}, 'Bus'), el('span', { class: 'to' }, 'loading…'), el('span', { class: 'dim' }, '…'))),
       lines.filter((one) => !one.waits && (!together || !one.quiet)).map((one) => one.node()),
-      together && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'All fine'),
-        el('span', {}, dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })]))),
-      waits.length > 0 && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Loading'), el('span', { class: 'dim' }, waits.map((one) => one.label).join(', '))))));
+      // One row for what is fine and what has not answered, so that a name moves over to the other side and nothing else does.
+      (together || waits.length > 0) && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, together ? 'All fine' : 'Loading'),
+        el('span', {}, together && [dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })])].flat(),
+          waits.length > 0 && el('span', { class: 'dim' }, `${together ? '. Loading: ' : ''}${waits.map((one) => one.label).join(', ')}`))))));
   }
 
   /** What the screens beside the main roads say. The same words on many signs are one row. */

@@ -74,10 +74,7 @@ import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
 import { createRide } from './ride.js';
 import { TRAVEL, fetchTrips, joinTrips, turnsOnRoute } from './directions.js';
-import { createInstruments } from './instruments.js';
 import { paintSavedTile } from './saved-map.js';
-import { createLook } from './look.js';
-import { createModel } from './model.js';
 import { readHeights } from './terrain.js';
 import { createFollower, routeUntil } from './follow.js';
 import { measureSides } from './side-trips.js';
@@ -142,7 +139,7 @@ async function addCityCameras() {
   draw.cameras(source.data);
   panel.renderSource('cameras');
 }
-const NATIONAL = { cameras: fetchAllCameras, observations: fetchObservations, imagery: fetchImagery, kp: fetchKp, warnings: fetchWarnings };
+const NATIONAL = { cameras: fetchAllCameras, observations: fetchObservations, kp: fetchKp, warnings: fetchWarnings };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
   stations: (signal) => fetchStations(inSight, app.center, signal),
@@ -158,6 +155,7 @@ const SECOND = 1000;
 const ON_DEMAND = {
   nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
+  imagery: { tab: 'drone', wide: true, fetch: fetchImagery },
   changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
   widerRides: { every: 60 * SECOND, fetch: (signal) => fetchWiderRides(app.center, signal) },
@@ -940,6 +938,8 @@ const loadLocalSoon = debounce(() => {
   Object.keys(LOCAL).forEach((key) => load(key));
   settled = true;
   wake();
+  // After what is on the screen has had its turn.
+  setTimeout(() => { for (const get of parts.splice(0)) get().catch(() => { /* Tried again when somebody asks for it. */ }); }, 4000);
 }, 500);
 let settled = false;
 /** The sources that the question in the search box needs. */
@@ -2465,7 +2465,22 @@ function thingsAround() {
     ...(app.sources.lightning.data || []).filter((stroke) => Date.now() - stroke.time < 3600000).slice(0, 20).map((stroke, i) => ({ kind: 'alert', id: `stroke|${i}|${stroke.time}`, name: 'Lightning', note: `Struck ${formatClock(stroke.time)}`, lat: stroke.lat, lon: stroke.lon, urgent: true })),
   ];
 }
-const look = createLook({
+/**
+ * A part that opens in a window of its own, read once the page has settled, or at once for whoever asks for it before that.
+ * Once it is read, start() works within the tap itself, which phones from Apple require before they let a page use the sensors.
+ */
+const parts = [];
+function later(read, create) {
+  let part = null;
+  let reading = null;
+  const get = () => (reading ??= read().then((module) => (part = create(module)), (error) => { reading = null; throw error; }));
+  parts.push(get);
+  return {
+    refresh: () => part?.refresh(),
+    start: (...from) => (part ? part.start(...from) : get().then(() => part.start(...from), () => flash('This did not load. Check the connection and try again.'))),
+  };
+}
+const look = later(() => import('./look.js'), ({ createLook }) => createLook({
   things: thingsAround,
   route: () => app.route.points,
   area: () => ({ center: app.center, radius: app.radius }),
@@ -2474,9 +2489,9 @@ const look = createLook({
   ground: (points) => readHeights(points),
   directions: (thing) => app.directionsTo(thing),
   show: (thing) => focus(thing),
-});
+}));
 
-const instruments = createInstruments({
+const instruments = later(() => import('./instruments.js'), ({ createInstruments }) => createInstruments({
   pages,
   area: () => ({ center: app.center, name: app.placeName }),
   position: () => follower.place,
@@ -2499,8 +2514,8 @@ const instruments = createInstruments({
   },
   look: (target, from) => app.look(target && { ...target, kind: 'place' }, from),
   emergency: () => app.openEmergency(),
-});
-const model = createModel({
+}));
+const model = later(() => import('./model.js'), ({ createModel }) => createModel({
   area: () => ({ center: app.center, radius: app.radius, name: app.placeName }),
   base: () => app.base,
   bases: () => Object.keys(BASEMAPS).filter(usable),
@@ -2511,7 +2526,7 @@ const model = createModel({
   things: () => [...thingsAround(), ...(follower.place ? [{ ...follower.place, id: 'me', kind: 'person', name: 'You' }] : [])],
   directions: (thing) => app.directionsTo(thing),
   show: (thing) => focus(thing),
-});
+}));
 Object.assign(app, { openTools: (key) => instruments.start(key), openModel: (options) => model.start(options) });
 
 // --- Round trips ----------------------------------------------------------------------------------

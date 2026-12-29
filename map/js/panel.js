@@ -78,7 +78,7 @@ export const LAYOUT = {
 
 const KEPT_REACH = 100000; // metres: a camera somebody has kept is listed from this far
 /** Sections with a layer of their own, which they can show and hide: key -> {layer: name, where one word is not enough}. */
-const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic: { traffic: '' }, cameras: { cameras: '' }, maintenance: { maintenance: '' }, measured: { stations: '' }, transit: { trains: 'trains', ships: 'ships' } };
+const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic: { traffic: '' }, cameras: { cameras: '' }, maintenance: { maintenance: '' }, measured: { stations: '' }, imagery: { imagery: 'the outlines' }, transit: { trains: 'trains', ships: 'ships' } };
 export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
 
 /** Sections that say nothing before there is a route. */
@@ -94,7 +94,7 @@ export function createPanel(app) {
   function hold(key) {
     if (key === 'glance') return;
     const { body } = bodies[key];
-    const waits = isWaiting(Object.entries(uses).filter(([, names]) => names.includes(key)).map(([source]) => app.sources[source]?.state).filter(Boolean));
+    const waits = isWaiting(Object.entries(uses).filter(([, names]) => names.includes(key)).map(([source]) => app.sources[source]?.state).filter(Boolean)) || (key === 'hazards' && (!app.watching.ready || app.watching.waiting?.length > 0));
     const before = body.style.minHeight;
     const room = folds.isFolded(key) ? 0 : holds.room(key, waits);
     body.style.minHeight = room ? `${room}px` : '';

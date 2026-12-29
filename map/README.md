@@ -159,6 +159,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Team: `js/net.js` (PeerJS connections), `js/secret.js` (encryption), `js/team.js` (who is here), `js/log.js` (what is shared), `js/teamwork.js` and `js/team-panel.js` (the app's side)
 - Route maths and GPX: `js/route.js`
 - What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
+- The camera view, the tools and the 3D view are read a few seconds after the start, or at once for whoever opens them earlier (`later()` in `js/app.js`). A module that only they need gets no `modulepreload` in `index.html`.
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
 - Refresh the list of happenings, a few times a year: `node map/tools/update-happenings.mjs`. Add what it does not know to `BY_HAND` in it.
 - Add new walkways and cycleways of Oulu: `node map/tools/update-paths.mjs` (once a winter is enough)
