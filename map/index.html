@@ -55,6 +55,7 @@
   <link rel="modulepreload" href="./js/live.js">
   <link rel="modulepreload" href="./js/saved-map.js">
   <link rel="modulepreload" href="./js/share.js">
+  <link rel="modulepreload" href="./js/sheet.js">
   <link rel="modulepreload" href="./js/contours.js">
   <link rel="modulepreload" href="./js/transit.js">
   <link rel="modulepreload" href="./js/find.js">
@@ -175,9 +176,11 @@
     </div>
 
     <aside id="panel" aria-label="Area details" tabindex="-1">
+      <button type="button" id="grip" class="grip"><span id="grip-text"></span></button>
       <div class="area-form">
-        <label>Activity <select id="activity"></select></label>
-        <label>Radius <select id="radius"></select></label>
+        <label><span>Activity</span> <select id="activity"></select></label>
+        <label><span>Radius</span> <select id="radius"></select></label>
+        <button type="button" class="btn" id="sheet-map">Map</button>
       </div>
       <div class="tabs" role="tablist" aria-label="Topics">
         <button type="button" role="tab" id="tab-area" data-tab="area" aria-controls="view-area" aria-selected="true">Area</button>
@@ -192,7 +195,7 @@
       </div>
       <div id="view-area" class="view" role="tabpanel" aria-labelledby="tab-area">
         <div id="welcome" class="welcome" hidden></div>
-        <p class="hint">Centre: <span id="area-point"></span>. Click the map or drag the centre to move it.</p>
+        <p class="hint">Centre: <span id="area-point"></span>. Tap or click the map, or drag the centre, to move it.</p>
         <div id="sections-area"></div>
       </div>
       <div id="view-weather" class="view" role="tabpanel" aria-labelledby="tab-weather" hidden><div id="sections-weather"></div></div>

@@ -7,6 +7,7 @@ import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer,
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
+import { createSheet } from './sheet.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
@@ -731,6 +732,7 @@ const updateAlerts = debounce(() => {
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
+  $('grip-text').replaceChildren(el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather}`);
   if (!watch.showing) popup.show(extreme(all));
   if (app.layers.has('warnings')) drawWarnings();
   panel.render('hazards', 'glance', 'saved');
@@ -1053,7 +1055,7 @@ function drawRoute() {
   const { points, drawing } = app.route;
   routeLayer.set(app.route.stops);
   $('draw-bar').hidden = !drawing;
-  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Click the map to add points';
+  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Tap or click the map to add points';
   $('draw-state').textContent = seeking.size ? 'Finding the path…' : app.route.straight || '';
   $('draw-undo').disabled = !points.length;
   $('draw').setAttribute('aria-pressed', String(drawing));
@@ -2281,6 +2283,12 @@ function buildControls() {
     setDrawing(false);
     openTab('plan');
   });
+  createSheet({
+    main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tabs')], active: onPhone,
+    state: sheetState, set: setSheet, grow: () => map.invalidateSize({ pan: false }),
+  });
+  $('grip').setAttribute('aria-label', GRIP[sheetState()]);
+  $('sheet-map').addEventListener('click', () => { setSheet('map'); $('grip').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
   $('locate').addEventListener('click', () => {
     if (!navigator.geolocation) return flash('This browser cannot tell where you are.');
@@ -2423,26 +2431,30 @@ function openAlertsNow() {
   if (worst) app.openAlerts.add(worst.id);
   app.jump('safety', 'hazards');
   panel.render('hazards');
-  if (onPhone.matches) {
-    document.body.classList.add('panel-full');
-    $('panel-toggle').textContent = 'Show map';
-  }
+  if (onPhone.matches) setSheet('full');
   $('view-safety').scrollTop = 0;
 }
 
-function setPanel(open) {
-  if (open !== document.body.classList.contains('panel-hidden')) return;
-  document.body.classList.remove('panel-full');
-  document.body.classList.toggle('panel-hidden', !open);
-  $('panel-toggle').setAttribute('aria-expanded', String(open));
-  $('panel-toggle').textContent = open ? 'Hide panel' : 'Show panel';
-  map.invalidateSize();
-  if (open) wake();
+/** The panel: 'half' beside the map, 'map' without it, and on a phone 'full' over the map. */
+const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'map' : document.body.classList.contains('panel-full') ? 'full' : 'half');
+const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
+function setSheet(state, { still = false } = {}) {
+  const before = sheetState();
+  document.body.classList.toggle('panel-hidden', state === 'map');
+  document.body.classList.toggle('panel-full', state === 'full');
+  $('grip').setAttribute('aria-label', GRIP[state]);
+  $('panel-toggle').setAttribute('aria-expanded', String(state !== 'map'));
+  $('panel-toggle').textContent = state === 'map' ? 'Show panel' : 'Hide panel';
+  // Behind a full sheet nobody sees the map.
+  if (state !== 'full') map.invalidateSize({ pan: !still });
+  if (state === before) return;
+  if (before === 'map') wake();
   if (teamTabOpen()) setUnread(0);
 }
+const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
 const onPhone = matchMedia('(max-width: 760px)');
 const showMapOnPhone = () => { if (onPhone.matches) setPanel(false); };
-onPhone.addEventListener('change', () => { if (document.body.classList.contains('panel-full')) { setPanel(false); setPanel(true); } });
+onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
 
 // --- Start ----------------------------------------------------------------------------------------
 

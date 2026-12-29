@@ -5,7 +5,7 @@ const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land 
 // The survey's open map service wants a free personal key from everybody, so each user enters their own.
 const mml = (layer, type) => ({ url: `https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/${layer}/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.${type}?api-key={key}`, needsKey: true, maxNativeZoom: 18, attribution: MML });
 
-export const DEFAULT_AREA = { lat: 60.2941, lon: 24.5567 }; // Nuuksio
+export const DEFAULT_AREA = { lat: 60.2941, lon: 24.5567, name: 'Nuuksio' };
 export const RADII_KM = [2, 5, 10, 20, 30];
 
 export const BASEMAPS = {

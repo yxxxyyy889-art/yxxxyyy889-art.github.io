@@ -62,9 +62,12 @@ const JUMP_TABS = ['weather', 'roads', 'safety', 'news', 'plan'];
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'onway', 'along'];
 
+/** Folded until somebody opens them: needed now and then, not on every visit. */
+const SELDOM = ['elsewhere', 'offline', 'data', 'about'];
+
 export function createPanel(app) {
   const bodies = {};
-  const folded = new Set(store.get('folded', []));
+  const folded = new Set(store.get('folded', SELDOM));
   function fold(key, on) {
     const { heading, body } = bodies[key];
     if (!heading) return;
@@ -261,7 +264,7 @@ export function createPanel(app) {
       list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
         linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
         el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
-      hint('Click the map and choose “Save”. Notes stay in this browser unless you share them with a team.'),
+      hint('Tap or click the map and choose “Save”. Notes stay in this browser unless you share them with a team.'),
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
 
@@ -628,7 +631,7 @@ export function createPanel(app) {
       points.length > 0 && button('Clear', () => app.clearRoute()));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
     if (points.length < 2) {
-      return bodies.route('', hint(drawing ? 'Click the map to add points.' : 'Draw a route on the map, or open a GPX file. A drawn route follows paths and roads unless you turn that off. It stays in this browser.'), problem, actions);
+      return bodies.route('', hint(drawing ? 'Tap or click the map to add points.' : 'Draw a route on the map, or open a GPX file. A drawn route follows paths and roads unless you turn that off. It stays in this browser.'), problem, actions);
     }
     const metres = routeLength(points);
     const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];

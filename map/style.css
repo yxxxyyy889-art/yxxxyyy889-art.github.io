@@ -93,6 +93,7 @@ main { flex: 1; min-height: 0; display: flex; }
 #map { position: absolute; inset: 0; background: #20242d; font: inherit; }
 #panel { flex: 0 0 390px; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--box-bg); border-left: 1px solid var(--border); }
 .panel-hidden #panel { display: none; }
+.grip, #sheet-map { display: none; }
 .notice { position: absolute; z-index: 1000; top: 56px; left: 10px; right: 10px; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
 .notice p { margin: 0; padding: 8px 12px; background: var(--box-bg); border: 1px solid var(--border); }
 
@@ -391,16 +392,17 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .look-chips .chip { flex: none; min-height: 36px; padding: 6px 10px; font-size: 12px; }
 .look-list { position: absolute; top: 58px; bottom: 150px; left: 0; right: 0; margin: 0; padding: 8px 12px; overflow-y: auto; background: rgba(14, 16, 20, .94); }
 
-@media (max-width: 760px) {
+@media (max-width: 940px) {
   #draw:not([aria-pressed="true"]), #measure:not([aria-pressed="true"]) { display: none; }
   .menu-tools { display: flex; }
-  .toolbar h1 { padding: 8px 10px; }
+}
+@media (max-width: 760px) {
+  .toolbar h1 { flex: 1 1 0; min-width: 0; padding: 8px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The results use the whole width, not only the box's. */
   #search { min-width: 0; position: static; }
   .result-group .chip { padding: 9px 11px; font-size: 13px; }
-  /* Second row: the search and the button for the panel. */
-  #search { order: 1; flex: 1 0 calc(100% - 130px); border-top: 1px solid var(--border-inner); }
-  #panel-toggle { order: 2; flex: 0 1 auto; border-top: 1px solid var(--border-inner); }
+  /* Second row: the search. */
+  #search { order: 1; flex: 1 0 100%; border-top: 1px solid var(--border-inner); }
   #query { border-left: 0; min-height: 38px; font-size: 16px; }
   .bar-btn { padding: 9px; }
   .map-tools button { min-height: 40px; padding: 8px 10px; }
@@ -636,7 +638,23 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   /* Opened from the bar at the top: the panel covers the map, which keeps its size underneath. */
   main { position: relative; }
   .panel-full #panel { position: absolute; inset: 0; z-index: 1100; }
-  .panel-full .map-wrap { visibility: hidden; }
+  .sheet-pulled #panel { position: absolute; inset: auto 0 0; z-index: 1100; }
+  /* The grip, and the strip with the name of the area that stays when the panel is down. */
+  .grip { position: relative; display: block; flex: none; width: 100%; height: 26px; padding: 0; background: none; border: 0; color: var(--text); touch-action: none; }
+  .grip::before { content: ''; position: absolute; top: 10px; left: 50%; width: 44px; height: 5px; margin-left: -22px; border-radius: 3px; background: #6d778a; }
+  .grip span { display: none; }
+  .panel-hidden #panel { display: flex; flex: none; }
+  .panel-hidden:not(.sheet-pulled) #panel > :not(.grip) { display: none; }
+  .panel-hidden:not(.sheet-pulled) .grip { height: 48px; }
+  .panel-hidden:not(.sheet-pulled) .grip::before { top: 7px; }
+  .panel-hidden:not(.sheet-pulled) .grip span { display: block; padding: 18px 12px 0; overflow: hidden; font-size: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+  .tabs { touch-action: none; }
+  .area-form { align-items: center; gap: 8px; padding: 0 10px 8px; }
+  .area-form label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .area-form select { width: 100%; min-height: 40px; }
+  #sheet-map { display: block; }
+  #panel-toggle { display: none; }
+  .panel-full:not(.sheet-pulled) .map-wrap { visibility: hidden; }
   /* Sizes for a thumb in a hurry. */
   .alert-bar button { min-height: 44px; }
   .tabs button, .jumps button { min-height: 42px; }

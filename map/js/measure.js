@@ -72,7 +72,7 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
       facts.push(`${degrees}° from true north (${direction(points[0], points[1])})`);
     }
     if (points.length > 2) facts.push(crossesItself(points) ? 'no area, because the lines cross' : `${formatArea(areaInside(points))} inside`);
-    bar.replaceChildren(...[el('span', { 'aria-live': 'polite' }, el('b', {}, points.length > 1 ? LENGTH(total) : points.length ? 'Click the next point' : 'Click the map to measure'), facts.map((fact) => ` · ${fact}`), sight && el('span', { class: 'sight' }, sight.text)),
+    bar.replaceChildren(...[el('span', { 'aria-live': 'polite' }, el('b', {}, points.length > 1 ? LENGTH(total) : points.length ? 'Tap or click the next point' : 'Tap or click the map to measure'), facts.map((fact) => ` · ${fact}`), sight && el('span', { class: 'sight' }, sight.text)),
       points.length === 2 && total > 0 && !sight && button('Can you see it?', look),
       button('Undo', () => update(points.slice(0, -1)), !points.length), button('Done', () => set(false))].filter(Boolean));
   }

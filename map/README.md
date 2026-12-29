@@ -73,6 +73,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Following a route on the move: `js/follow.js`, with the position from `js/position.js`, which team sharing uses too
 - Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
+- The panel on a phone is a sheet with three heights (`js/sheet.js`): the map alone with a strip at the bottom, half, and full. It is pulled by its grip or by the row of tabs. Sections that are needed now and then start folded: `SELDOM` in `js/panel.js`.
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`. Long lists go through `shortList()` there: a few rows and "Show all". Where everything is normal (traffic speed, road conditions, radiation) one sentence says so, and the list stays closed
 - Rain radar timeline: `js/radar.js`
 - Team: `js/net.js` (PeerJS connections), `js/secret.js` (encryption), `js/team.js` (who is here), `js/log.js` (what is shared), `js/teamwork.js` and `js/team-panel.js` (the app's side)
