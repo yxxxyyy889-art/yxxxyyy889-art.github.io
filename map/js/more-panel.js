@@ -128,7 +128,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       // Saved for use offline, or the refresh fails: what it says may no longer hold, so it says how old it is and wears no colour.
       const old = source.oldFrom ?? (source.failing ? source.read : null);
       const said = state === 'ready' ? read(data) : { text: state === 'error' ? 'did not load' : 'loading…' };
-      return said && { label, open: () => app.jump('roads', section), waits: !['ready', 'error'].includes(state), quiet: said.quiet && !old, node: () => el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
+      return said && { label, failed: state === 'error' && source, open: () => app.jump('roads', section), waits: !['ready', 'error'].includes(state), quiet: said.quiet && !old, node: () => el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
         el('span', {}, said.level >= 0 && dot(old ? 'var(--text-muted)' : Object.values(CONDITIONS)[said.level].color), said.text, old && el('span', { class: 'warn' }, ` (old: read ${formatTime(old)})`))) };
     };
     const local = hasSection('roadcond', app.center, app.radius);
@@ -150,13 +150,16 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         return { text: next ? `${inTime(next)}: ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
       }),
       feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))].filter(Boolean);
-    const first = lines[0]?.label === 'Driving' && (lines[0].waits || !(lines[0].quiet && lines.filter((one) => one.quiet).length > 1)) ? lines.shift().node() : null;
+    const broken = lines.filter((one) => one.failed);
+    const again = () => new Set(broken.map((one) => Object.keys(app.sources).find((key) => app.sources[key] === one.failed))).forEach((key) => app.load(key));
+    const first = lines[0]?.label === 'Driving' && !lines[0].failed && (lines[0].waits || !(lines[0].quiet && lines.filter((one) => one.quiet).length > 1)) ? lines.shift().node() : null;
     const waits = lines.filter((one) => one.waits);
     const quiet = lines.filter((one) => one.quiet);
     const together = quiet.length > 1 || (quiet.length === 1 && waits.length > 0);
     const cams = camerasNow() || (app.sources.cameras.state === 'loading' && local && emptyRow('camera-strip road-strip', () => el('span', { class: 'thumb' }, el('img', { alt: '' }), el('span', {}, 'Camera'), el('span', { class: 'dim' }, 'loading…'))));
     redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 ? rideRow(soon) : ridesWait && emptyRow('next-rides', () => el('button', { type: 'button', disabled: true }, el('span', {}, 'Bus'), el('span', { class: 'to' }, 'loading…'), el('span', { class: 'dim' }, '…'))),
-      lines.filter((one) => !one.waits && (!together || !one.quiet)).map((one) => one.node()),
+      broken.length > 0 && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Missing'), el('span', {}, `${broken.map((one) => one.label).join(', ')} did not load. `, button('Try again', again))),
+      lines.filter((one) => !one.waits && !one.failed && (!together || !one.quiet)).map((one) => one.node()),
       // One row for what is fine and what has not answered, so that a name moves over to the other side and nothing else does.
       (together || waits.length > 0) && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, together ? 'All fine' : 'Loading'),
         el('span', {}, together && [dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })])].flat(),

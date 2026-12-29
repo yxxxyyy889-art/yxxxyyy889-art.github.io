@@ -164,7 +164,7 @@ async function request(url, read, { signal, timeout = 30000, fresh = false, ...o
   try {
     const response = await fetch(url, { ...options, signal: signal ? AbortSignal.any([signal, limit]) : limit });
     if (!response.ok) {
-      const message = response.status === 429 ? 'the service is over its request limit for now' : `the server answered ${response.status}`;
+      const message = response.status === 429 ? 'the service is over its request limit for now' : response.status >= 500 ? 'the service is not working right now' : `the server answered ${response.status}`;
       throw Object.assign(new Error(message), { status: response.status });
     }
     // sw.js answers with the last saved copy when the source cannot be reached.

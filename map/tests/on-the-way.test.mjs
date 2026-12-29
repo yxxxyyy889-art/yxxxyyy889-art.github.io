@@ -75,7 +75,7 @@ test('the second server, then what is already loaded; closed for good is left ou
   globalThis.fetch = async () => json({}, 503);
   const found = await findStops(points, 'fuel', 'car', undefined, [at(60.5, { id: 'here' }), at(60.5, { category: 'food' })]);
   assert.deepEqual([found.partial, found.places.map((p) => p.id)], [true, ['here']]);
-  await assert.rejects(findStops(points, 'fuel', 'car'), /503/);
+  await assert.rejects(findStops(points, 'fuel', 'car'), /not working right now/);
 });
 
 test('several kinds in one question, each with its own nearest places', () => {

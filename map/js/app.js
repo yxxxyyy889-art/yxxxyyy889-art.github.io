@@ -14,6 +14,8 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
+import { locationProblem } from './position.js';
+import { createRetries, isPartial, lost } from './retry.js';
 import { findTowns, loadTowns, townAt } from './towns.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
@@ -256,7 +258,7 @@ const app = {
   chooseActivity: setActivity,
   /** The area around the visitor. Says in a word when that did not work, or tells `failed` why. */
   async locate(failed = flash) {
-    try { setArea(await whereAmI({ enableHighAccuracy: false })); } catch { failed('Your location is not available. Allow it in the browser, or choose a place.'); }
+    try { setArea(await whereAmI({ enableHighAccuracy: false })); } catch (error) { failed(`${error.message} You can also search for a place.`); }
   },
   openEmergency() {
     emergency.open();
@@ -568,6 +570,9 @@ function saveState() {
 
 // Going to a pin by keyboard must not move the map under it.
 L.Marker.mergeOptions({ autoPanOnFocus: false });
+// The map may stand between two zoom levels, and there redraw() would ask for pictures that do not exist.
+const { _clampZoom: clampZoom } = L.GridLayer.prototype;
+L.GridLayer.include({ _clampZoom(zoom) { return clampZoom.call(this, Math.round(zoom)); } });
 const map = L.map('map', { tapHold: false, zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
 // The scale stacks above the credits, which can be several lines high on a phone.
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
@@ -686,6 +691,13 @@ const compare = createCompare({
   },
 });
 let basemap = null;
+let mapLost = false; // not one picture of it has come
+function redrawMap() { basemap.redraw(); }
+/** When everything else is missing too, another map mode would not help. */
+function tellMap() {
+  const { label, needsKey } = BASEMAPS[app.base];
+  setNotice('basemap', document.body.classList.contains('is-lost') || navigator.onLine === false ? null : `The “${label}” map is not loading here. ${needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`);
+}
 function setBasemap(key) {
   if (BASEMAPS[key].saved && !packs().length) return setNotice('basemap', 'No area is saved yet. Save one on the Area tab, under “Offline use”.');
   const missing = Boolean(BASEMAPS[key].needsKey && !app.mmlKey);
@@ -699,11 +711,17 @@ function setBasemap(key) {
   // One missing tile is normal; a map mode that draws nothing at all needs explaining.
   let drawn = false;
   let failed = 0;
-  basemap.on('tileload', () => { drawn = true; setNotice('basemap', null); });
+  mapLost = false;
+  basemap.on('tileload', () => {
+    drawn = true;
+    setNotice('basemap', null);
+    if (mapLost) { mapLost = false; retries.answered('basemap'); }
+  });
   basemap.on('tileerror', () => {
     if (++failed < 4 || drawn || app.base !== key) return;
     if (!navigator.onLine && packAt({ lat: map.getCenter().lat, lon: map.getCenter().lng })) { chooseBasemap('saved'); return; }
-    setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. ${BASEMAPS[key].needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`);
+    mapLost = true;
+    tellMap();
   });
   compare.refresh();
   return setNotice('basemap', null);
@@ -971,10 +989,30 @@ function wake() {
     if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !(asked.has(key) && $('results').childElementCount) && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
+    else if (state === 'error' || isPartial(app.sources[key])) askAgain(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
   }
+  [...Object.keys(NATIONAL), ...Object.keys(LOCAL)].forEach((key) => { if (app.sources[key].state === 'error' || isPartial(app.sources[key])) askAgain(key); });
+  if (mapLost && retries.due('basemap', Date.now())) redrawMap();
   wakeJourney();
 }
+/** What failed is asked for again by itself, without a word unless it works. */
+const retries = createRetries();
+function askAgain(key) {
+  if (navigator.onLine !== false && retries.due(key, Date.now(), app.sources[key].status)) load(key, { quiet: true });
+}
+/** Somebody pressed "Try now", or the connection is back. */
+function askAllAgain() {
+  lost(app.sources).failed.forEach((key) => { if (app.sources[key].status !== 429) load(key, { quiet: true }); });
+  if (mapLost) redrawMap();
+}
+/** One sentence when most of it is missing, instead of the same words in every row. */
+const tellLost = debounce(() => {
+  const { most } = lost(app.sources);
+  document.body.classList.toggle('is-lost', most);
+  setNotice('lost', most && navigator.onLine !== false ? ['Most of the data did not load: a poor connection, or services that are down. It is tried again by itself. ', el('button', { type: 'button', class: 'link', onclick: () => { flash('Trying again…'); askAllAgain(); } }, 'Try now')] : null);
+  if (mapLost) tellMap();
+}, 400);
 async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
   const request = requests[key] = new AbortController();
@@ -988,7 +1026,9 @@ async function load(key, { quiet = false } = {}) {
   try {
     const show = (data) => {
       if (request.signal.aborted) return;
-      Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now(), read: Date.now() });
+      Object.assign(source, { state: 'ready', data, error: null, status: null, failing: false, time: Date.now(), read: Date.now() });
+      if (!isPartial(source)) retries.answered(key);
+      tellLost();
       keepReading(() => draw[key]?.(data));
       if (ALERT_SOURCES.includes(key)) updateAlerts();
     };
@@ -998,11 +1038,15 @@ async function load(key, { quiet = false } = {}) {
     if (request.signal.aborted) return;
     console.error(`Loading ${key} failed`, error);
     // A failed background refresh keeps what is on screen; every reading carries its own time.
+    source.status = error.status ?? null;
+    tellLost();
     if (quiet && source.state === 'ready') {
       Object.assign(source, { time: Date.now(), failing: true });
       if (ALERT_SOURCES.includes(key)) updateAlerts();
       return;
     }
+    // Tried again without a word, and still nothing: what is on the screen says so already.
+    if (quiet && source.state === 'error') { source.error = error.message; return; }
     Object.assign(source, { state: 'error', error: error.message });
     if (ALERT_SOURCES.includes(key)) updateAlerts();
     if (key === 'scenes') compare.refresh();
@@ -1905,7 +1949,7 @@ let opened = null; // the popup on the map
 const whereAmI = (options) => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
   navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
-    () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
+    (error) => reject(new Error(locationProblem(error))), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
 });
 function clearAhead() {
   if (!app.ahead) return;
@@ -2188,7 +2232,7 @@ Object.assign(app, {
     panel.render('directions');
     if (!trip.to) { trip.state = 'idle'; return panel.render('directions'); }
     try {
-      trip.start = trip.from === 'me' ? await whereAmI() : { ...app.center };
+      trip.start = trip.from === 'me' ? await whereAmI().catch((error) => { throw new Error(`${error.message} Or start from the centre of the area.`); }) : { ...app.center };
       if (signal.aborted) return;
       trip.known = trip.from;
       panel.render('directions');
@@ -2993,13 +3037,13 @@ function clearZones() {
 const notices = {};
 function setNotice(key, message) {
   notices[key] = message;
-  $('notice').replaceChildren(...Object.values(notices).filter(Boolean).map((text) => el('p', {}, text)));
+  $('notice').replaceChildren(...Object.values(notices).filter(Boolean).map((said) => el('p', {}, ...[said].flat())));
 }
 let flashTimer;
 function flash(message) {
   clearTimeout(flashTimer);
   setNotice('flash', message);
-  flashTimer = setTimeout(() => setNotice('flash', null), 5000);
+  flashTimer = setTimeout(() => setNotice('flash', null), Math.max(5000, message.length * 70));
 }
 
 function toggleCategory(key) {
@@ -3647,6 +3691,8 @@ if (app.linkNotes.length) {
 }
 app.teamwork.resume();
 startOffline((text) => setNotice('offline', text));
+window.addEventListener('offline', () => tellLost());
+window.addEventListener('online', () => { retries.hurry(Date.now()); tellLost(); if (settled) askAllAgain(); });
 
 // A picture that its server does not give leaves words instead of an empty frame.
 document.addEventListener('error', ({ target }) => {

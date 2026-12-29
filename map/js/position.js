@@ -2,6 +2,13 @@
 // screen, so the screen is kept on meanwhile where the browser allows it.
 import { keepAwake } from './awake.js';
 
+/** Why the browser did not tell where this device is, and what helps. */
+export function locationProblem({ code } = {}) {
+  if (code === 1) return 'This page may not see your location. Allow it from the icon beside the address, or in the settings of the browser.';
+  if (code === 3) return 'Finding your location took too long. Try again, outdoors if you can.';
+  return 'Your device could not tell where it is. Check that location is turned on, and try again.';
+}
+
 /** Where this device is, once: {lat, lon, accuracy}, or null when it cannot be told in time. */
 export const whereAmI = (timeout = 12000) => new Promise((resolve) => {
   if (!navigator.geolocation) return resolve(null);
@@ -33,7 +40,7 @@ export function watchPosition(on, { rough = false } = {}) {
     (error) => {
       if (stopped || error.code !== error.PERMISSION_DENIED) return; // no fix yet; it keeps trying
       stop();
-      on.failed('Your location is not available. Allow it in the browser first.');
+      on.failed(locationProblem(error));
     },
     { enableHighAccuracy: !rough, maximumAge: rough ? 30000 : 5000 },
   );
