@@ -3,7 +3,7 @@
 import { askOulu, hasOulu } from './oulu.js';
 import { spotAt, splice } from './reroute.js';
 import { routeLength } from './route.js';
-import { distance, finnishOffset, nearestOnSegment, validPoint } from './util.js';
+import { distance, finnishOffset, formatDistance, nearestOnSegment, validPoint } from './util.js';
 
 const QUERY = '{trafficAnnouncements{announcementId startTime endTime title{fi} description{fi} class{class subclass} modesOfTransport temporarySpeedLimit url geojson}}';
 const KNOWN_MS = 5 * 60000;
@@ -140,6 +140,17 @@ export function worksOnWay(points, items, mode, now = Date.now()) {
     gone += length;
   }
   return [...met].map(([one, { at, gone: until, inside: metres }]) => ({ ...one, at, gone: until, crosses: one.notice.weight === 3 && metres < CROSSING })).sort((a, b) => a.at - b.at);
+}
+
+/** What is closed on the rest of a way that is being followed, `at` metres of it done: the next one, or null. */
+export const closedAhead = (works, at) => works?.filter(isClosed).find(({ gone }) => gone > at) || null;
+const SEEN_FROM = 2000; // metres
+/** How early somebody hears of it: in time to choose another way. speed in km/h */
+export const heardFrom = (speed) => Math.max(300, (speed / 3.6) * 90);
+/** For the bar of the followed way: words, or '' while it is far away. */
+export function closedWords(one, at) {
+  if (!one || one.at - at > SEEN_FROM) return '';
+  return one.at - at < 20 ? 'The way is closed here' : `The way is closed in ${formatDistance(one.at - at)}`;
 }
 
 const FOR_FEET = /^(path|footway|cycleway|pedestrian|steps|track|bridleway)$/;

@@ -568,7 +568,10 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .follow-more { flex-basis: 100%; display: grid; gap: 6px; justify-items: start; padding: 6px 0; border: solid var(--border); border-width: 1px 0; }
 .follow-more[hidden] { display: none; }
 .follow-limit, .follow-rain { flex-basis: 100%; }
-.follow-rain:empty { display: none; }
+.follow-rain:empty, .follow-closed:empty, .follow-closed-name:empty { display: none; }
+.follow-closed, .follow-closed-name { flex-basis: 100%; }
+.follow-closed { font-weight: bold; color: #facc15; }
+.follow-closed-name { font-size: 13px; }
 .follow-rain { color: #9cc4ff; }
 .follow-limit:empty { display: none; }
 .follow-limit[data-state="now"], .follow-limit[data-state="late"] { font-weight: bold; color: #facc15; }

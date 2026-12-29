@@ -4,6 +4,7 @@ import { turnArrow, turnText } from './directions.js';
 import { clockValue, limitText, nextTime, timeLimit } from './reroute.js';
 import { climb, formatHours, routeLength, simplifyRoute, travelHours } from './route.js';
 import { rainAlong, rainWords, createRainWatch, spotsAhead } from './rain-ahead.js';
+import { closedWords, heardFrom } from './street-works.js';
 import { sunTimes } from './sun.js';
 import { direction, distance, el, formatClock, formatDistance, nearestOnSegment, store } from './util.js';
 import { watchPosition } from './position.js';
@@ -152,6 +153,7 @@ export function speakAloud(text) {
  * layer: {set(place, done), show(place), clear()}. hooks: route() -> {points, samples, speed, turns, named}, next(at) -> {name, at} or null,
  * changed(active), say(message), newWay(kind, {place, at, behind, stop}) changes the route through carryOn(),
  * shelter() -> run() that looks for a shelter ahead, or null,
+ * closed(at) -> {state, next} with what is closed ahead on a way through Oulu, or null; round() -> whether a way around can be looked for,
  * finds() -> [[label, run]] to look for on the way ahead, moved(at),
  * snapshot() and restore(it) for taking that back, ready() -> words on what works without a connection.
  */
@@ -185,6 +187,10 @@ export function createFollower({ bar, layer, hooks }) {
   const timing = el('span', { class: 'follow-limit', role: 'status' });
   const raining = el('span', { class: 'follow-rain', role: 'status' });
   const shelter = el('button', { type: 'button', class: 'btn', hidden: true, onclick: () => hooks.shelter()?.() }, 'Shelter ahead');
+  const closing = el('span', { class: 'follow-closed', role: 'status' });
+  const closingName = el('span', { class: 'follow-closed-name', lang: 'fi' });
+  const open = el('span', { class: 'dim' });
+  const round = el('button', { type: 'button', class: 'btn main', hidden: true, onclick: () => newWay('round') }, 'Go around it');
   const dry = el('span', { class: 'dim' });
   const state = el('span', { class: 'follow-state', role: 'status' });
   const centre = el('button', { type: 'button', class: 'btn', onclick: () => { centred = true; draw(); } }, 'Centre on me');
@@ -205,9 +211,9 @@ export function createFollower({ bar, layer, hooks }) {
   const more = el('div', { class: 'follow-more', hidden: true },
     el('div', { class: 'follow-row' }, goal, clockTime, sunset),
     el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', el('label', { class: 'check' }, itself, 'Find a new way by itself')),
-    finds, early, dry, ready);
+    finds, early, dry, open, ready);
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => openMore(more.hidden) }, 'More');
-  bar.append(turning, main, facts, raining, timing, state, el('div', { class: 'follow-row follow-ways' }, shelter, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
+  bar.append(turning, main, facts, closing, closingName, raining, timing, state, el('div', { class: 'follow-row follow-ways' }, round, shelter, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
 
   function openMore(open = true) {
     more.hidden = !open;
@@ -340,6 +346,25 @@ export function createFollower({ bar, layer, hooks }) {
     rain.tick(now);
   }
 
+  const closuresTold = new Set();
+  /** A closed path ahead, with an alarm in time to go another way. It is said once for each. */
+  function drawClosed(speed) {
+    const known = found && !arrived ? hooks.closed(found.at) : null;
+    const next = known?.next;
+    const words = closedWords(next, found?.at);
+    // Rounded, so that a screen reader does not read out every step.
+    if (closing.textContent !== words) closing.textContent = words;
+    closingName.textContent = words && next.notice.name;
+    round.hidden = !words || !hooks.round();
+    round.disabled = busy;
+    open.textContent = !known || words ? '' : known.state === 'error' ? 'The city of Oulu’s closed paths could not be read.' : known.state !== 'ready' ? '' : next ? `Something is closed ${formatDistance(next.at - found.at)} ahead.` : 'The city of Oulu knows of nothing closed ahead.';
+    if (!words || found.off || closuresTold.has(next.notice.id) || next.at - found.at > heardFrom(speed)) return;
+    closuresTold.add(next.notice.id);
+    navigator.vibrate?.([300, 100, 300]);
+    if (sound) beep();
+    speak(`${words}.${hooks.round() ? ' You can go around it.' : ''}`);
+  }
+
   const say = (text) => { if (state.textContent !== text) state.textContent = text; };
 
   function draw() {
@@ -360,7 +385,8 @@ export function createFollower({ bar, layer, hooks }) {
       facts.textContent = '';
       timing.textContent = '';
       raining.textContent = dry.textContent = '';
-      home.hidden = shelter.hidden = true;
+      closing.textContent = closingName.textContent = open.textContent = '';
+      home.hidden = shelter.hidden = round.hidden = true;
       say((!lost && vague) || 'Finding where you are…');
       return;
     }
@@ -379,6 +405,7 @@ export function createFollower({ bar, layer, hooks }) {
     ].filter(Boolean).join(' · ');
     drawLimit(left, points, samples, speed, pace.factor(speed));
     drawRain(left);
+    drawClosed(speed);
     if (busy) say('Looking for a new way…');
     else if (lost) say(`No position since ${formatClock(place.time)}. It only updates while this page is on screen.`);
     else if (vague) say(vague);
@@ -472,6 +499,7 @@ export function createFollower({ bar, layer, hooks }) {
     rain.stop();
     ahead = null;
     rainTold = false;
+    closuresTold.clear();
     layer.clear();
     hooks.changed(false);
   }

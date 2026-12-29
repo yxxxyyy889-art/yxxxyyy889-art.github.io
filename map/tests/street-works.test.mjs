@@ -4,7 +4,7 @@ import { noticeNow } from '../js/notices.js';
 import { closuresText, pathsText, sortNotices } from '../js/roads-now.js';
 import { buildNetwork, createPathfinder, findWay } from '../js/paths.js';
 import { routeLength } from '../js/route.js';
-import { finnishTime, goAround, normalizePathStations, normalizeStreetWorks, shortTitle, shutWays, worksOnWay } from '../js/street-works.js';
+import { closedAhead, closedWords, finnishTime, goAround, heardFrom, normalizePathStations, normalizeStreetWorks, shortTitle, shutWays, worksOnWay } from '../js/street-works.js';
 import { distance } from '../js/util.js';
 
 const NOW = Date.parse('2026-12-29T12:00:00Z');
@@ -116,4 +116,20 @@ test('a planned way is led around, and keeps its stops and turns', async () => {
   assert.ok(more > 400 && more < 460, String(more));
   assert.ok(Math.abs(next.turns.at(-1).at - 5500 - more) < 1);
   await assert.rejects(goAround({ points: [M, E] }, shut(560, 1240), 'bike', async (a, b) => [a, b], NOW), /no other way/);
+});
+
+test('what is closed ahead of somebody who follows a way', () => {
+  const [near, far] = [{ at: 700, gone: 900, notice: { weight: 3 } }, { at: 4000, gone: 4100, notice: { weight: 3 } }];
+  const works = [{ at: 100, gone: 5000, notice: { weight: 2 } }, { at: 300, gone: 310, crosses: true, notice: { weight: 3 } }, near, far];
+  assert.equal(closedAhead(works, 0), near);
+  assert.equal(closedAhead(works, 850), near);
+  assert.equal(closedAhead(works, 950), far);
+  assert.equal(closedAhead(works, 4200), null);
+  assert.equal(closedAhead(undefined, 0), null);
+  assert.equal(closedWords(near, 250), 'The way is closed in 450 m');
+  assert.equal(closedWords(near, 800), 'The way is closed here');
+  assert.equal(closedWords(far, 950), '');
+  assert.equal(closedWords(null, 0), '');
+  assert.equal(heardFrom(5), 300);
+  assert.equal(heardFrom(20), 500);
 });

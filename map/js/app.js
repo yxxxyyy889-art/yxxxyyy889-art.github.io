@@ -8,7 +8,7 @@ import { HERITAGE, fetchHeritage, fetchRouteHeritage, ofHeritage } from './herit
 import { asksSpot, fetchSpotWarnings, fetchAway, joinSpot, plansAway } from './spot-warnings.js';
 import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
-import { fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
+import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
@@ -1449,7 +1449,7 @@ async function loadJourney(key) {
     if (signal.aborted) return;
     app.route[key] = { time: Date.now(), ...state };
     if (key === 'ground' && state.state === 'ready') creditPaths(true);
-    if (key === 'works') return panel.render('route');
+    if (key === 'works') { follower.redraw(); return panel.render('route'); }
     if (key === 'risks') { drawAccidents(); return panel.render('risks'); }
     if (key === 'past') { drawHeritage(); return panel.render('past'); }
     panel.render('underfoot', 'onway', 'summary');
@@ -1463,6 +1463,7 @@ async function loadJourney(key) {
   }
 }
 function wakeJourney() {
+  if (follower.active && !seeking.size) checkClosures();
   if (app.route.points.length < 2 || seeking.size || !(tabOpen('plan') || report.wants('journey'))) return;
   if (app.route.ground.state === 'idle') loadJourney('ground');
   if (app.route.works.state === 'idle' && tabOpen('plan') && app.route.points.some(hasOulu)) loadJourney('works');
@@ -1472,6 +1473,23 @@ function wakeJourney() {
   if (state === 'idle' || (state === 'ready' && Date.now() - time > 3600 * SECOND)) loadJourney('ahead');
 }
 const wakeSoon = debounce(() => wake(), 900);
+const CLOSURES_EVERY = 10 * 60 * SECOND;
+/** While a route is followed, what is closed on it is read whether or not the Plan tab is open, and now and then again. */
+async function checkClosures() {
+  const { points, works } = app.route;
+  if (!points.some(hasOulu) || works.state === 'loading' || works.busy) return;
+  if (works.state === 'idle') return loadJourney('works');
+  if (navigator.onLine === false || Date.now() - (works.read || works.time) < (works.state === 'error' ? 60 * SECOND : CLOSURES_EVERY)) return;
+  works.read = Date.now();
+  try {
+    // What was known stays until there is something newer.
+    const { data } = await JOURNEY.works(points, AbortSignal.timeout(20000));
+    if (app.route.works !== works || works.busy) return;
+    app.route.works = { state: 'ready', time: Date.now(), data };
+    follower.redraw();
+    panel.render('route');
+  } catch { /* It is tried again. */ }
+}
 /** Shows where the route has one kind of surface. */
 function showSurface(key) {
   const { ground } = app.route;
@@ -1494,6 +1512,13 @@ const follower = createFollower({
     restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
     finds: () => ON_THE_WAY[pathMode()].kinds.slice(0, 5).map((kind) => [SHORT[kind], () => findOnRoute(kind)]),
     shelter: () => (ON_THE_WAY[pathMode()].kinds.includes('shelter') ? () => findOnRoute('shelter') : null),
+    closed(at) {
+      if (!app.route.points.some(hasOulu)) return null;
+      checkClosures();
+      const { state, data } = app.route.works;
+      return { state, next: closedAhead(data, at) };
+    },
+    round: () => pathMode() !== 'car',
     // How far it is to each, but not while somebody is using the list.
     moved(at) {
       if (!app.ahead || Math.abs(at - app.ahead.drawn) < 100 || document.activeElement?.closest?.('.on-way')) return;
@@ -1587,7 +1612,7 @@ const wayAside = async (spot, stop, mode) => {
   const [from, to] = [spot, stop].map(({ lat, lon }) => ({ lat, lon }));
   return distance(from, to) < 25 ? [from, to] : wayBetween(from, to, mode);
 };
-/** Changes the followed route on the move. kind: 'back' to it, straight to its 'end', a 'stop' on the way, a 'side' trip from the route and back, or 'home' the way you came. */
+/** Changes the followed route on the move. kind: 'back' to it, straight to its 'end', a 'stop' on the way, a 'side' trip from the route and back, 'round' what is closed, or 'home' the way you came. */
 async function newWay(kind, { place: here, at, behind, stop }) {
   const place = { lat: here.lat, lon: here.lon };
   const { points, stops, name, guide } = app.route;
@@ -1595,7 +1620,12 @@ async function newWay(kind, { place: here, at, behind, stop }) {
   const since = at || 0;
   const old = { points, indexes: stopIndexes(stops), turns: guide?.turns, named: guide?.named };
   let next;
-  if (kind === 'side') {
+  if (kind === 'round') {
+    // Without stops of its own, every point of a drawn route is one, but those of a recorded track are not.
+    const indexes = old.indexes || (routeLength(points) / points.length > 100 ? null : [0, points.length - 1]);
+    const { data } = app.route.works;
+    next = await goAround(routeFrom({ ...old, indexes, turns: turnsNow() }, since), data.filter(isClosed), mode, pathBetween);
+  } else if (kind === 'side') {
     const spot = spotAt(points, Math.max(since, stop.at));
     // The measured way starts where it was best to leave the route, which may be behind you by now.
     const side = stop.at >= since ? stop.side : null;
@@ -1622,7 +1652,7 @@ async function newWay(kind, { place: here, at, behind, stop }) {
   const title = kind === 'home' ? 'Back to the start' : name;
   follower.carryOn(kind === 'home', () => setStops(toStops(next.points, next.indexes), title, true, null, { turns: next.turns, speed: guide?.speed, mode, named: next.named, changed: true }));
   panel.render('route');
-  if (['end', 'stop', 'side'].includes(kind)) readyOffline();
+  if (['end', 'stop', 'side', 'round'].includes(kind)) readyOffline();
 }
 /** Keeps the paths around the followed route, for new ways without a connection. */
 let trailRequest;
@@ -2033,6 +2063,8 @@ Object.assign(app, {
     panel.render('directions');
   },
   async roundRouteWorks() {
+    // Somebody on the way goes on from where they are.
+    if (follower.place) return follower.newWay('round');
     const { points, stops, name, guide, works } = app.route;
     works.busy = true;
     panel.render('route');
