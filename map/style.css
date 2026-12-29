@@ -737,6 +737,8 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
 .field select { min-width: 0; width: 100%; }
 .field input[type="datetime-local"] { color-scheme: dark; }
+.check.elsewhere { opacity: .6; }
+.hint.away { margin: 14px 0 6px; }
 .fold-out { border-top: 1px solid var(--border-inner); }
 .fold-out > summary { padding: 9px 0; cursor: pointer; }
 .fold-out > summary:hover { color: var(--link); }

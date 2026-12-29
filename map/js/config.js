@@ -223,6 +223,7 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
+  extras: 'kattavuus missa toimii saatavuus coverage available regions countries local data',
   emergency: 'sos 112 hata hatanumero help apua police ambulance myrkytys poison paivystys', hazards: 'warnings varoitukset vaara danger alert alarm storm myrsky tulva flood watch', watch: 'keep awake screen on alarm halytys valvonta vahti night',
   security: 'military armeija puolustusvoimat sotilas defence drone airspace ilmatila gps jamming hairinta border raja nato sabotage turvallisuus', military: 'armeija puolustusvoimat ampuma-alue shooting range danger area', warnings: 'varoitukset alert flood tulva storm myrsky',
   clouds: 'pilvet satellite saa', rainWorld: 'sade sadetutka precipitation snow', winds: 'tuuli', fires: 'maastopalo metsapalo wildfire hotspots smoke savu', fireRisk: 'metsapalovaroitus maastopalo wildfire dry kuiva', rescue: 'defibrillator aed defibrillaattori sairaala hospital apteekki pharmacy pelastus poliisi police fire life ring pelastusrengas doctor',

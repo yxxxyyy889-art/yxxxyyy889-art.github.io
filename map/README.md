@@ -114,6 +114,12 @@ Offline, the map shows the parts looked at before and the last answer of each so
 
 Saved areas, notes, the route, recorded tracks, imported zones, the last team and the map key are kept in the browser's local storage. The Area tab exports and imports areas, notes, the route and tracks.
 
+## Where each thing works
+
+`js/coverage.js` lists the regions. A section that knows nothing about the chosen area is left out, together with its link and
+its requests, and one line at the end of the tab names it and says where it works. A new source that covers only some places
+needs a line in `SECTIONS`, `LAYERS` or `SOURCES`, and in `EXTRAS` if it is special to one city.
+
 ## Team
 
 One browser hosts and the others connect to it; when it goes, another takes over. The design follows `msgroom` in aleksiklasila.github.io. The secret in the invite link gives both the meeting point's name and the AES-GCM key, so PeerJS's public connection server never sees anything readable.

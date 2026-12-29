@@ -1,4 +1,5 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
+import { hasLayer, hasSection } from './coverage.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { PATH_AGES, sumPaths } from './upkeep.js';
 import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
@@ -30,7 +31,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   /** One row of switches for everything the Traffic tab can put on the map. */
   function onmap() {
     const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', maintenance: 'Ploughs' };
-    bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).map(([key, label]) => (
+    bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).filter(([key]) => app.layers.has(key) || hasLayer(key, app.center, app.radius)).map(([key, label]) => (
       el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
   }
 
@@ -61,7 +62,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       return said && el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
         el('span', {}, said.level >= 0 && dot(old ? 'var(--text-muted)' : Object.values(CONDITIONS)[said.level].color), said.text, old && el('span', { class: 'warn' }, ` (old: read ${formatTime(old)})`)));
     };
-    const local = inFinland(app.center);
+    const local = hasSection('roadcond', app.center, app.radius);
     bodies.roadsnow('', el('div', { class: 'brief' },
       local && [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now()) || { text: 'No road forecast here' }),
         line('Closures', 'traffic', notices, (data) => closuresText(sortNotices(near(data), Date.now()), formatDistance)),
@@ -69,7 +70,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = coming.find((d) => !d.cancelled && d.time > Date.now() - 60000);
         return { text: next ? `${departureTime(next)} ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
-      })), !local && hint('Road conditions, closures and speeds are known in Finland only.'));
+      })));
   }
 
   function roadcond() {
@@ -126,11 +127,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** Only the garages of Oulu tell how full they are. */
   function garages() {
-    const on = hasOulu(app.center);
-    bodies.garages.section.hidden = !on;
-    const jump = document.querySelector('[data-section="garages"]');
-    if (jump) jump.hidden = !on;
-    if (!on) return null;
+    if (!hasOulu(app.center)) return bodies.garages(calm('not known here'));
     const wait = pending('garages');
     if (wait) return bodies.garages('', wait);
     const inside = near(app.sources.garages.data);
@@ -158,7 +155,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   function sports() {
-    if (!hasSports(app.center)) return bodies.sports(calm('not known here'), hint('Whether tracks are groomed and rinks are frozen is open data in the Helsinki region only. For ski tracks elsewhere in Finland, see ', outside('https://ladulle.fi/', 'Ladulle.fi'), ' or the pages of the municipality.'));
+    if (!hasSports(app.center)) return bodies.sports(calm('not known here'), hint('Known in the Helsinki region only.'));
     const wait = pending('sports');
     if (wait) return bodies.sports('', wait);
     const items = app.sources.sports.data;

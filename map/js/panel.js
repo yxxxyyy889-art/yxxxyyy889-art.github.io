@@ -1,4 +1,5 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
+import { EVERYWHERE, extrasHere, hasSection, missingText } from './coverage.js';
 import { hasOulu } from './oulu.js';
 import { sumPaths } from './upkeep.js';
 import { hasSports } from './sports.js';
@@ -53,7 +54,7 @@ const clock = (time) => time.slice(11, 16);
 
 /** tab -> its sections, in order. */
 export const LAYOUT = {
-  area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
+  area: [['glance'], ['extras', 'What is known here'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
@@ -104,6 +105,7 @@ export function createPanel(app) {
   }
 
   const jumps = {};
+  const away = {}; // tab -> the line about what is not known here
   for (const tab of JUMP_TABS) {
     const nav = el('nav', { class: 'jumps', 'aria-label': 'Sections of this tab' }, LAYOUT[tab].filter(([, title]) => title).map(([key, title]) => el('button', { type: 'button', 'data-section': key, onclick: () => app.jump(tab, key) }, title)));
     document.getElementById(`sections-${tab}`).prepend(nav);
@@ -149,6 +151,24 @@ export function createPanel(app) {
       shown.length > 0 && el(kind === 'rows' ? 'ul' : 'div', { class: kind }, shown),
       items.length > limit + 1 && el('button', { type: 'button', class: 'link show-all', 'data-list': id, 'aria-expanded': String(all), onclick: turn }, all ? 'Show fewer' : `Show ${items.length > LONGEST ? `the first ${LONGEST} of ${items.length}` : `all ${items.length}`}`),
     ];
+  }
+  /** Leaves out the sections that know nothing about this area, and names them at the end of the tab instead. */
+  function showReach() {
+    for (const [tab, sections] of Object.entries(LAYOUT)) {
+      for (const [key] of sections) {
+        if (NEED_ROUTE.includes(key)) continue;
+        const on = hasSection(key, app.center, app.radius);
+        bodies[key].section.hidden = !on;
+        const link = jumps[tab]?.querySelector(`[data-section="${key}"]`);
+        if (link) link.hidden = !on;
+      }
+      const missing = missingText(sections, app.center, app.radius);
+      if (missing && !away[tab]) document.getElementById(`sections-${tab}`).append(away[tab] = el('p', { class: 'hint away', tabindex: '-1' }));
+      if (away[tab]) {
+        away[tab].hidden = !missing;
+        away[tab].replaceChildren(missing, tab === 'places' && missing && inFinland(app.center) ? el('span', {}, ' For ski tracks elsewhere in Finland, see ', outside('https://ladulle.fi/', 'Ladulle.fi'), '.') : '');
+      }
+    }
   }
   /** Leaves out the sections about a route while there is none. */
   function showRouteSections() {
@@ -408,6 +428,14 @@ export function createPanel(app) {
   function about() {
     bodies.about('', el('p', {}, 'A free hobby project with open source code (MIT licence). Data comes from many open services, so check anything important at its source.'),
       el('p', { class: 'links' }, outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io/issues', 'Contact, questions and problems'), outside('https://github.com/yxxxyyy889-art/yxxxyyy889-art.github.io', 'Source code')));
+  }
+  /** What only few places have, so that a visitor learns of it. */
+  function extras() {
+    const here = extrasHere(app.center, app.radius);
+    bodies.extras(here.length ? plural(here.length, 'local extra') : calm(hasSection('traffic', app.center, app.radius) ? 'the usual for Finland' : 'less than in Finland'),
+      here.length > 0 && el('ul', { class: 'rows' }, here.map(([tab, key, title, about]) => row(linkButton(title, () => app.jump(tab, key)), about))),
+      el(here.length ? 'details' : 'div', { class: here.length ? 'fold-out' : '' }, here.length > 0 && el('summary', {}, 'What is known where'),
+        el('ul', { class: 'rows' }, EVERYWHERE.map(([place, what]) => row(el('b', {}, place), what)))));
   }
   function elsewhere() {
     const point = { lat: app.center.lat.toFixed(4), lon: app.center.lon.toFixed(4) };
@@ -879,7 +907,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { nearby, glance, offline, about, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
+  const renderers = { nearby, glance, offline, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
@@ -908,7 +936,9 @@ export function createPanel(app) {
     placesOnRoute, welcome,
     /** How much of a tab's top the links cover. */
     covered: (tab) => jumps[tab]?.offsetHeight || 0,
-    render: (...names) => (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()),
+    render: (...names) => { if (!names.length) showReach(); (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()); },
+    /** Goes to the line that says why a section is not there. */
+    showAway: (tab) => away[tab]?.scrollIntoView({ block: 'end' }),
     renderSource: (source) => uses[source]?.forEach((name) => renderers[name]()),
   };
 }

@@ -1,4 +1,5 @@
 // Ties state, sources, map layers and the panel together.
+import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { SPORTS, fetchSports, isOn } from './sports.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
@@ -551,6 +552,14 @@ function chooseBasemap(key) {
   saveState();
 }
 
+/** Somebody who switches on a layer that ends before this area would wait for nothing. */
+function tellReach(key) {
+  if (!hasLayer(key, app.center, app.radius)) flash(`${{ ...DATA_OVERLAYS, ...TILE_OVERLAYS }[key].label.replace(/ \(.*\)$/, '')}: known only ${whereLayer(key)}, not in this area.${['radar', 'rainDay'].includes(key) ? ' Try “Rain radar, worldwide”.' : ''}`);
+}
+/** Fades the layers that have nothing here. */
+function markLayers() {
+  for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
+}
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
   if (on) overlayLayers[key].addTo(map);
@@ -713,7 +722,7 @@ const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.
 function wake() {
   if (!settled || document.hidden) return;
   for (const [key, { tab, every, alerts, wanted }] of Object.entries(ON_DEMAND)) {
-    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
+    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -911,6 +920,7 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   }
   loadLocalSoon();
   panel.render();
+  markLayers();
 }
 
 let gridRequest;
@@ -2294,6 +2304,11 @@ function holdSection(tab, key) {
   const section = panel.bodies[key]?.section;
   const view = $(`view-${tab}`);
   if (!section || !view.contains(section)) return;
+  if (!hasSection(key, app.center, app.radius)) {
+    flash(`${LAYOUT[tab].find(([name]) => name === key)[1]}: known only ${whereSection(key)}.`);
+    panel.showAway(tab);
+    return;
+  }
   panel.unfold(key);
   const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - panel.covered(tab) - 10; });
   const stop = () => watcher.disconnect();
@@ -2372,11 +2387,12 @@ function features() {
     setLayer(key, on);
     if (on) showMapOnPhone();
     flash(`${label}: ${on ? 'on' : 'off'}.`);
+    if (on) tellReach(key);
   };
   const named = (key, label, where, run, more) => ({ label, where, run, words: FEATURE_WORDS[key], ...more });
   const all = [
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
-    ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([key, title]) => title && !(key === 'garages' && !hasOulu(app.center))).map(([key, title]) => named(key, title, `${tab.firstChild.textContent} tab`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
+    ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
     ...SERVICES.map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: 'Services', run: () => { if (!app.categories.has(key)) toggleCategory(key); setLayer('places', true); app.jump('places', 'places'); } })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
@@ -2468,7 +2484,7 @@ function buildControls() {
   const groups = Object.groupBy(Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }), ([, layer]) => layer.group);
   for (const [name, layers] of Object.entries(groups)) {
     $('overlays').append(el('fieldset', {}, el('legend', {}, name), layers.map(([key, layer]) => el('label', { class: 'check' },
-      el('input', { type: 'checkbox', id: `layer-${key}`, checked: app.layers.has(key), onchange: (e) => setLayer(key, e.target.checked) }), layer.label))));
+      el('input', { type: 'checkbox', id: `layer-${key}`, checked: app.layers.has(key), onchange: (e) => { setLayer(key, e.target.checked); if (e.target.checked) tellReach(key); } }), layer.label))));
   }
 
   const metric = $('metric');
