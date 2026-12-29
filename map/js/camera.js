@@ -31,7 +31,7 @@ export function createCameraViewer(onShare, measured) {
   const [previous, next] = [step('‹ Previous', 'before'), step('Next ›', 'after')];
   const count = el('span', { class: 'dim', role: 'status' });
   const others = el('div', { class: 'camera-steps', role: 'group', 'aria-label': 'Other cameras' }, previous, count, next);
-  const dialog = el('dialog', { class: 'camera' },
+  const dialog = el('dialog', { class: 'camera has-picture' },
     el('div', { class: 'camera-head' }, title, el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => onShare() }, 'Share'), el('button', { type: 'button', class: 'btn', onclick: () => dialog.close() }, 'Close'))),
     image, el('div', { class: 'camera-side' }, views, slider, weather, caption, source), others);
   document.body.append(dialog);

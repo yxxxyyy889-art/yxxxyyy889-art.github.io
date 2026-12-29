@@ -74,3 +74,11 @@ test('a day and the next 24 hours are summed up the same way', () => {
   assert.deepEqual([day.min, day.max, Number(day.rain.toFixed(1)), day.wind], [0, 23, 2.4, 2]);
   assert.deepEqual(summarizeDays(hours, {}).map(({ date, hours: list, min }) => [date, list.length, min]), [['2026-12-28', 4, 0], ['2026-12-29', 24, 4], ['2026-12-30', 2, 28]]);
 });
+
+test('a psychiatric clinic is no emergency department for somebody who is hurt', () => {
+  const kind = (tags) => normalizeRescue([{ type: 'way', id: 9, lat: 65, lon: 25.5, tags: { amenity: 'hospital', emergency: 'yes', ...tags } }])[0]?.kind;
+  assert.notEqual(kind({ name: 'OYS Psychiatry' }), 'urgent');
+  assert.notEqual(kind({ name: 'Psykiatrian päivystys' }), 'urgent');
+  assert.notEqual(kind({ 'healthcare:speciality': 'psychiatry' }), 'urgent');
+  assert.equal(kind({ name: 'OYS', 'healthcare:speciality': 'emergency;psychiatry' }), 'urgent');
+});

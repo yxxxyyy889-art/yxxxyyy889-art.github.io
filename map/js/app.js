@@ -493,6 +493,7 @@ app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
 const cameraViewer = createCameraViewer(() => openShare(), (camera) => measuredAt(camera, app.sources.stations.data || []));
 const openShare = createShareDialog({
+  others: [['Printable report', () => report.open()], ['Trip plan for somebody at home', () => app.jump('plan', 'tripplan')], ['Invite to a team', () => app.openTab('team')]],
   makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
   offer: () => ({ route: app.route.points.length > 1 ? routeLength(app.route.points) : 0, notes: notesInView().length }),
   async copy(link) {
