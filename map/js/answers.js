@@ -81,13 +81,22 @@ export function readQuestion(text, today = new Date().getDay()) {
   return service && { topic: 'place', ...service, open };
 }
 
-/** "helsinkiin", "kaukovainiolle": the name without the Finnish ending for where to. */
-const stem = (word) => (word.length > 6 ? word.replace(/([aeiouy])\1n$|[aeiouy]lle$/, '') : word);
+/** "ouluun", "tampereelle", "joensuuhun": the name without the Finnish ending for where to. A long name may lose a vowel more: "rovaniemelle". */
+const STEMS = [(word) => word.replace(/([aeiouy])\1n$/, '$1').replace(/([aeiouy])h\1n$/, '$1').replace(/([aeiouy])?lle$/, '$1'), (word) => word.replace(/([aeiouy])\1n$|[aeiouy]lle$/, '')];
+/** Whether that is where somebody wants to go. */
+function goesTo(name, to) {
+  const said = `${plain(name || '')}${/^Airport/.test(name) ? ' lentokentta' : ''}`;
+  return said.includes(to) || (to.length > 4 && said.includes(STEMS[0](to))) || (to.length > 6 && said.includes(STEMS[1](to)));
+}
+/** The stop somebody asked for: a station on the way, or null when only the last one is known. */
+const callAt = (d, to) => (to && d.calls?.find((call) => !call.cancelled && goesTo(call.name, to))) || null;
 
 /** The departures that fit, of those still to come, each trip once: from the stop nearest to the centre. */
 export function ridesFor(list, { mode, line, to }, now = Date.now()) {
-  const fit = list.filter((d) => !d.cancelled && d.time > now - 60000 && (!mode || d.mode === mode || (mode === 'Metro' && d.mode === 'Underground'))
-  && (!line || plain(d.line) === line) && (!to || plain(d.to || '').includes(stem(to))));
+  // One that leaves before anybody could drive there is no use either.
+  const reachable = (d) => d.time > now - 60000 + (Math.max(0, (d.distance ?? 0) - 2000) / 20) * 1000;
+  const fit = list.filter((d) => !d.cancelled && reachable(d) && (!mode || d.mode === mode || (mode === 'Metro' && d.mode === 'Underground'))
+  && (!line || plain(d.line) === line || d.number === line) && (!to || (d.calls ? callAt(d, to) : goesTo(d.to, to))));
   const nearest = new Map();
   for (const d of fit) {
     const other = d.id && nearest.get(d.id);
@@ -109,15 +118,18 @@ export function createAnswers(app, facts) {
   const local = () => Date.now() + app.localOffset();
 
   function rides(question) {
-    const { list, reach } = app.sources[question.from].data;
+    const { list, reach, stations, rail } = app.sources[question.from].data;
     const fit = ridesFor(list, question);
-    if (fit.length) return fit.slice(0, SHOWN).map((d) => facts.ride(d));
+    if (fit.length) return fit.slice(0, SHOWN).map((d) => facts.ride(d, callAt(d, question.to)));
     if (question.from === 'departures') return ask({ ...question, from: 'widerRides' });
-    if (question.to) return null; // "bus station" is no destination
+    if (question.to) { // "bus station" is no destination, but a railway station is
+      const station = question.to.length > 3 && stations?.find(({ name }) => goesTo(name, question.to));
+      return station ? [{ title: `Train to ${station.name}`, text: 'No direct one soon from the nearest stations. Look for a way with a change', run: () => app.directionsTo(station) }] : null;
+    }
     const what = `${question.mode || 'Ride'}${question.line ? ` ${question.line.toUpperCase()}` : ''}`;
     // A busy city fills the list in minutes, so it says how far ahead was looked.
     const minutes = Math.round((Math.max(0, ...list.map((d) => d.time)) - Date.now()) / 60000);
-    return [{ title: what, text: `None ${minutes > 0 && minutes < 120 ? `in the next ${minutes} min` : 'soon'} within ${formatDistance(reach)} of the centre`, run: () => app.jump('roads', 'departures') }];
+    return [{ title: what, text: `None ${minutes > 0 && minutes < 120 ? `in the next ${minutes} min` : 'soon'} ${rail ? 'from the nearest stations' : `within ${formatDistance(reach)} of the centre`}`, run: () => app.jump('roads', 'departures') }];
   }
 
   function placesFor({ category, kind, open }) {

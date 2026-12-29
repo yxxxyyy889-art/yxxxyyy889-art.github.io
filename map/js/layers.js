@@ -19,7 +19,7 @@ import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { LIGHT_COLORS, LIGHT_WORDS, waitText } from './lights.js';
 import { stationText } from './rentals.js';
-import { departureTime, lateness } from './transit.js';
+import { departureTime, lateness, rideName, trackOf } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
 
@@ -502,21 +502,21 @@ export function runPopup(d, fetchRun, { drawn, whole }) {
     ].filter(Boolean));
     drawn(run);
   }, (error) => { details.replaceChildren(`No stops: ${error.message}`); });
-  const box = popup(`${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${lateness(d)}`), details);
+  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`), details);
   box.dataset.name = d.stop; // the buttons are about the stop
   return box;
 }
-export const runEndPopup = (d, last) => popup(last.name, `${d.mode} ${d.line} gets here at ${departureTime(last)}`);
+export const runEndPopup = (d, last) => popup(last.name, `${rideName({ ...d, to: '' })} gets here at ${departureTime(last)}`);
 /** The way of one departure from its stop on, with the stops. */
 export function createRunLayer(map) {
   const group = L.layerGroup().addTo(map);
   return {
     clear: () => group.clearLayers(),
-    set({ line, stops }) {
+    set({ line, stops, straight }) {
       group.clearLayers();
       // The part before the stop is of no use to somebody who gets on there.
       const from = line.reduce((best, point, i) => { const off = distance(point, stops[0]); return off < best.off ? { i, off } : best; }, { i: 0, off: Infinity }).i;
-      for (const [weight, color] of [[8, '#fff'], [4, '#1f6feb']]) group.addLayer(L.polyline(line.slice(from), { color, weight, interactive: false }));
+      for (const [weight, color] of [[8, '#fff'], [4, '#1f6feb']]) group.addLayer(L.polyline(line.slice(from), { color, weight, interactive: false, dashArray: straight && weight === 4 ? '8 8' : null }));
       for (const stop of stops.slice(1)) group.addLayer(L.circleMarker(stop, { radius: 4, color: '#1f6feb', weight: 2, fillColor: '#fff', fillOpacity: 1, bubblingMouseEvents: false })
         // The map closes its popup, and this line with it, before a tap gets here.
         .on('preclick', L.DomEvent.stopPropagation).bindTooltip(`${departureTime(stop)} ${stop.name}`)

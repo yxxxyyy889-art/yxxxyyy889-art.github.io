@@ -49,7 +49,7 @@ const ride = (reach, query, keep) => async (center, signal) => ({
   list: normalizeDepartures(await askTransit('v5/stoptimes', { center: `${center.lat.toFixed(4)},${center.lon.toFixed(4)}`, radius: reach, ...query }, signal), center).filter(keep), reach,
 });
 export const fetchWiderRides = ride(2000, { n: 300 }, Boolean);
-export const fetchTrainRides = ride(15000, { n: 150, mode: 'RAIL' }, (d) => d.mode === 'Train'); // the service counts metros as rail
+export const fetchTransitTrains = ride(15000, { n: 150, mode: 'RAIL' }, (d) => d.mode === 'Train'); // the service counts metros as rail
 export const fetchStopDepartures = async (stopId, signal) => normalizeDepartures(await askTransit('v5/stoptimes', { stopId, n: 8 }, signal), null).slice(0, 6);
 
 /** Two timetables often know the same stop; one copy is enough, because either gives all its departures. */
@@ -67,6 +67,10 @@ export function departureTime({ time, zone }, now = Date.now()) {
   const day = { day: 'numeric', month: 'numeric' };
   return `${say(day) === say(day, now) ? '' : `${say({ weekday: 'short' })} `}${say({ hour: '2-digit', minute: '2-digit' })}`;
 }
+/** "Bus 10 to Ruskonselkä", "IC 28 to Helsinki" */
+export const rideName = ({ name, mode, line, to }) => `${name || `${mode} ${line}`}${to ? ` to ${to}` : ''}`;
+/** A train's is a number, a bus stop's a letter that people know it by. */
+export const trackOf = ({ track, mode }) => (track ? `${mode === 'Train' ? ', track' : ''} ${track}` : '');
 export function lateness({ late, cancelled }) {
   if (cancelled) return 'cancelled';
   if (late === null) return 'timetable';
@@ -101,4 +105,6 @@ export function normalizeRun({ legs: chain = [] }, departure) {
     onward: next && next.routeShortName !== first.routeShortName ? [next.routeShortName, next.headsign && `to ${next.headsign}`].filter(Boolean).join(' ') : '',
   };
 }
-export const fetchRun = async (departure) => normalizeRun(await askTransit('v5/trip', { tripId: departure.id, joinInterlinedLegs: 'false' }), departure);
+/** A train whose stops are known needs no second question. The way between them is only drawn straight. */
+const runOf = ({ stop, stopId, lat, lon, time, zone, calls }) => { const stops = [{ id: stopId, name: stop, lat, lon, time, zone }, ...calls]; return { stops, line: stops, straight: true, notices: [], onward: '' }; };
+export const fetchRun = async (departure) => departure.calls ? runOf(departure) : normalizeRun(await askTransit('v5/trip', { tripId: departure.id, joinInterlinedLegs: 'false' }), departure);

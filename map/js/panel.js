@@ -16,7 +16,7 @@ import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText, wetWord } from './brief.js';
 import { addDays, isOver, onDay } from './happenings.js';
 import { ahead, cents, cheapest, span } from './power.js';
-import { departureTime, lateness } from './transit.js';
+import { departureTime, lateness, rideName, trackOf } from './transit.js';
 import { createJourneySections } from './journey-panel.js';
 import { worksOnTheWay } from './way-facts.js';
 import { withAloft } from './aloft.js';
@@ -287,7 +287,8 @@ export function createPanel(app) {
         return { title: `What’s on ${name(day)}`, text: list.length ? `${list[0].name}${list.length > 1 ? `, and ${list.length - 1} more` : ''}` : 'Nothing known near here', run };
       },
       roads: () => { const said = drivingText(app.sources.roadcond.data, at, Date.now()); return said && { title: 'Road conditions', text: said.text, run: () => app.jump('roads', 'roadcond') }; },
-      ride: (d) => ({ title: `${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, text: `${d.stop}, ${formatDistance(d.distance)}`, note: lateness(d), run: () => app.showHere('departure', d) }),
+      // Where somebody wants to get off matters more than where the train ends.
+      ride: (d, call) => ({ title: `${departureTime(d)} ${rideName(d)}`, text: `${call ? `${call.name} ${departureTime(call)}, from ` : ''}${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, note: lateness(d), run: () => app.showHere('departure', d) }),
     };
   })();
 

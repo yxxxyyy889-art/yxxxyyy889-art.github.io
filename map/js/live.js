@@ -88,12 +88,14 @@ const railJson = (path, options) => fetchJson(RAIL + path, { ...options, headers
 
 const TRAINS = { IC: 'IC', S: 'Pendolino', PYO: 'Night train', HL: 'Commuter train', HV: 'Empty commuter train', MUS: 'Museum train', T: 'Freight train', TYO: 'Track machine' };
 const TRAIN_CATEGORIES = { 'Long-distance': 'Regional train', Commuter: 'Commuter train', Cargo: 'Freight train', Locomotive: 'Engine', Shunting: 'Shunting engine', 'On-track machines': 'Track machine' };
-const station = (name) => text(name).replace(/ asema$/, '');
+const station = (name) => (name === 'Lentoasema' ? 'Airport (Lentoasema)' : text(name).replace(/ asema$/, ''));
+/** "IC 28", "Commuter train K" */
+export const trainName = ({ trainNumber, commuterLineid: line, trainType: type }) => `${TRAINS[type?.name] || TRAIN_CATEGORIES[type?.trainCategory?.name] || 'Train'} ${line || trainNumber}`;
 /** The running trains as the timetables know them -> Map of id -> "IC 28 to Helsinki" */
-export const nameTrains = (list) => new Map(list.map(({ departureDate, trainNumber, commuterLineid: line, trainType: type, timeTableRows: [last] }) => [
-  `${departureDate}/${trainNumber}`,
-  `${TRAINS[type?.name] || TRAIN_CATEGORIES[type?.trainCategory?.name] || 'Train'} ${line || trainNumber}${last?.station?.name ? ` to ${station(last.station.name)}` : ''}`,
-]));
+export const nameTrains = (list) => new Map(list.map((train) => {
+  const [last] = train.timeTableRows;
+  return [`${train.departureDate}/${train.trainNumber}`, `${trainName(train)}${last?.station?.name ? ` to ${station(last.station.name)}` : ''}`];
+}));
 const NAMES_QUERY = '{currentlyRunningTrains{departureDate trainNumber commuterLineid trainType{name trainCategory{name}} timeTableRows(where:{type:{equals:"ARRIVAL"}},take:1,orderBy:{scheduledTime:DESCENDING}){station{name}}}}';
 let trainNames = new Map();
 let namesAsked = -Infinity;
@@ -119,13 +121,14 @@ export async function fetchTrains(signal) {
   return trains.map((train) => ({ ...train, name: names.get(train.id) || train.name }));
 }
 
-const stops = once(async () => new Map((await railJson('/metadata/stations')).map((s) => [s.stationShortCode, station(s.stationName)])));
+/** Map of code -> {code, name, lat, lon, passengers} */
+export const railStations = once(async () => new Map((await railJson('/metadata/stations')).map((s) => [s.stationShortCode, { code: s.stationShortCode, name: station(s.stationName), lat: s.latitude, lon: s.longitude, passengers: s.passengerTraffic }])));
 /** Type, route and lateness of one train. */
 export async function fetchTrain(id) {
-  const [[train], stations] = await Promise.all([railJson(`/trains/${id}`), stops()]);
+  const [[train], stations] = await Promise.all([railJson(`/trains/${id}`), railStations()]);
   const rows = train?.timeTableRows || [];
   if (!rows.length) throw new Error('nothing is known about this train');
-  const name = (row) => stations.get(row.stationShortCode) || row.stationShortCode;
+  const name = (row) => stations.get(row.stationShortCode)?.name || row.stationShortCode;
   const next = rows.find((row) => !row.actualTime && row.type === 'ARRIVAL' && row.commercialStop);
   const late = rows.filter((row) => row.actualTime).at(-1)?.differenceInMinutes;
   return { type: train.commuterLineID ? `Commuter train ${train.commuterLineID}` : `${train.trainType} ${train.trainNumber}`, from: name(rows[0]), to: name(rows.at(-1)), late, next: next && { name: name(next), time: next.liveEstimateTime || next.scheduledTime } };

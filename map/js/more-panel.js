@@ -23,7 +23,7 @@ import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
-import { departureTime, lateness } from './transit.js';
+import { departureTime, lateness, rideName, trackOf } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
 const FAIR_AIR = 40; // the European index; up to here the air is good or fair
@@ -189,16 +189,31 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       finePrint(`Announced by the bus companies of ${[...new Set(feedsNear(app.center, app.radius).map(cityOfFeed))].join(', ')}, in Finnish. From `, outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), '.')];
   }
 
+  /** From the nearest station that has any, with where they stop on the way. */
+  function trains() {
+    const { data } = app.sources.trainRides;
+    if (!data?.rail) return [];
+    const coming = data.list.filter((d) => d.time > Date.now() - 60000);
+    const near = Math.min(...coming.map((d) => d.distance));
+    const mine = coming.filter((d) => d.distance === near);
+    if (!mine.length || near > app.radius) return [];
+    const via = ({ calls }) => { const between = calls.slice(0, -1); return between.length ? `via ${(between.length > 3 ? [0, 1, 2].map((i) => between[Math.round((i + 1) * between.length / 4)]) : between).map(({ name }) => name).join(', ')}` : ''; };
+    return [el('h3', {}, `Trains from ${mine[0].stop}, ${formatDistance(near)}`),
+      list('departures', mine, (d) => row(linkButton(`${departureTime(d)} ${rideName(d)}`, () => app.showHere('departure', d)),
+        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, [lateness(d), d.track && `track ${d.track}`, via(d)].filter(Boolean).join(', '))), 3, 'trainRides'),
+      finePrint('Timetables and live times: ', outside('https://www.digitraffic.fi/en/railway-traffic/', 'Fintraffic / digitraffic.fi'), ' (CC BY 4.0). To find one by where it stops, search for example “train Tampere”.')];
+  }
+
   function departures() {
     const wait = pending('departures');
-    if (wait) return bodies.departures('', wait, ...busNotices());
+    if (wait) return bodies.departures('', wait, ...trains(), ...busNotices());
     const { data: changes } = app.sources.changes;
     const { list: coming, reach } = app.sources.departures.data;
     const source = finePrint('Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     return bodies.departures(coming.length ? `next ${departureTime(coming[0])}, ${formatDistance(coming[0].distance)} away` : 'none soon',
-      coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, () => app.showHere('departure', d)),
-        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`), lineChanged(changes, d.line) && el('span', { class: 'warn' }, 'changes on this line, see below')), 4)
-        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source, ...busNotices());
+      coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${rideName(d)}`, () => app.showHere('departure', d)),
+        el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`), lineChanged(changes, d.line) && el('span', { class: 'warn' }, 'changes on this line, see below')), 4)
+        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source, ...trains(), ...busNotices());
   }
 
   /** Only the garages of Oulu tell how full they are. */
@@ -560,6 +575,6 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   return {
     renderers: { air, lakes, sea, ...happenings.renderers, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, signs, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], changes: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    uses: { departures: ['departures', 'roadsnow'], trainRides: ['departures'], changes: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }
