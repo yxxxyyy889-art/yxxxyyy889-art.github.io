@@ -1135,6 +1135,8 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   app.placeName = name;
   $('radius').value = String(radius / 1000);
   $('area-point').textContent = `${center.lat.toFixed(4)}, ${center.lon.toFixed(4)}`;
+  $('area-hint').hidden = false;
+  $('ghost')?.remove();
   area.set(app.center, radius);
   area.fit(options);
   offerSpot();

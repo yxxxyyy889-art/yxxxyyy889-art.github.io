@@ -118,6 +118,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     el('span', {}, el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode), ' ', el('b', {}, leavesIn(d))),
     el('span', { class: 'to' }, d.to || d.mode), el('span', { class: 'dim' }, `${d.stop}, ${formatDistance(d.distance)}`))));
 
+  /** The place of a row to swipe through while it is on its way. */
+  const emptyRow = (name, one) => el('div', { class: `${name} empty-row`, 'aria-hidden': 'true' }, [one(), one(), one()]);
+
   function roadsnow() {
     const { roadcond: roads, traffic: notices, signs: screens, flow: counters, departures: rides } = app.sources;
     const line = (label, section, source, read) => {
@@ -125,10 +128,11 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       // Saved for use offline, or the refresh fails: what it says may no longer hold, so it says how old it is and wears no colour.
       const old = source.oldFrom ?? (source.failing ? source.read : null);
       const said = state === 'ready' ? read(data) : { text: state === 'error' ? 'did not load' : 'loading…' };
-      return said && { label, open: () => app.jump('roads', section), quiet: said.quiet && !old, node: () => el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
+      return said && { label, open: () => app.jump('roads', section), waits: !['ready', 'error'].includes(state), quiet: said.quiet && !old, node: () => el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
         el('span', {}, said.level >= 0 && dot(old ? 'var(--text-muted)' : Object.values(CONDITIONS)[said.level].color), said.text, old && el('span', { class: 'warn' }, ` (old: read ${formatTime(old)})`))) };
     };
     const local = hasSection('roadcond', app.center, app.radius);
+    const ridesWait = !['ready', 'error'].includes(rides.state) && !rides.data;
     const fresh = rides.state === 'ready' && !rides.oldFrom && !rides.failing;
     const soon = fresh ? nextRides(groupRides(rides.data.list)) : [];
     const lines = [
@@ -141,18 +145,22 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         line('Speed', 'flow', counters, (data) => speedText(near(data)))] : []),
       hasOulu(app.center) && line('City lights', 'flow', app.sources.lights, (data) => lightsText(near(data || [])) || { text: 'No recent answer from the lights' }),
       hasOulu(app.center) && line('Paths', 'traffic', notices, (data) => (data.cityFailed ? { text: 'The city’s notices did not load' } : pathsText(sortNotices(near(data), Date.now()), formatDistance))),
-      soon.length === 0 && line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
+      soon.length === 0 && !ridesWait && line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = nextRide(groupRides(coming));
         return { text: next ? `${inTime(next)}: ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
       }),
       feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))].filter(Boolean);
+    const first = lines[0]?.label === 'Driving' && (lines[0].waits || !(lines[0].quiet && lines.filter((one) => one.quiet).length > 1)) ? lines.shift().node() : null;
+    // What has not answered shares one row, so that the rows do not come and go one by one.
+    const waits = lines.filter((one) => one.waits);
     const quiet = lines.filter((one) => one.quiet);
-    const together = quiet.length > 1;
-    const cams = camerasNow();
-    const first = lines[0]?.label === 'Driving' && !(together && lines[0].quiet) ? lines.shift().node() : null;
-    redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 && rideRow(soon), lines.filter((one) => !together || !one.quiet).map((one) => one.node()),
+    const together = quiet.length > 1 || (quiet.length === 1 && waits.length > 0);
+    const cams = camerasNow() || (app.sources.cameras.state === 'loading' && local && emptyRow('camera-strip road-strip', () => el('span', { class: 'thumb' }, el('img', { alt: '' }), el('span', {}, 'Camera'), el('span', { class: 'dim' }, 'loading…'))));
+    redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 ? rideRow(soon) : ridesWait && emptyRow('next-rides', () => el('button', { type: 'button', disabled: true }, el('span', {}, 'Bus'), el('span', { class: 'to' }, 'loading…'), el('span', { class: 'dim' }, '…'))),
+      lines.filter((one) => !one.waits && (!together || !one.quiet)).map((one) => one.node()),
       together && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'All fine'),
-        el('span', {}, dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })]))))));
+        el('span', {}, dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })]))),
+      waits.length > 0 && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Loading'), el('span', { class: 'dim' }, waits.map((one) => one.label).join(', '))))));
   }
 
   /** What the screens beside the main roads say. The same words on many signs are one row. */
@@ -585,7 +593,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       ...species.slice(0, 5).map((n) => ({ src: n.picture, title: n.name, detail: `Seen ${day(n.date)}`, href: n.url, credit: n.credit })),
       ...(street.data || []).slice(0, 3).map((s) => ({ src: s.picture, title: 'Street photo', detail: day(s.date), credit: s.credit, run: () => app.showMoving('street', s) }))];
     redraw('newsnow', () => bodies.newsnow('', el('div', { class: 'brief latest' },
-      el('ul', { class: 'headlines' }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.wide && 'elsewhere in Finland'].filter(Boolean).join(', ')))),
+      el('ul', { class: `headlines${top.length === 0 && quiet.startsWith('Looking') ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.wide && 'elsewhere in Finland'].filter(Boolean).join(', ')))),
         el('li', {}, top.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
       el('div', { class: 'next-rides next-events', role: 'group', 'aria-label': 'What’s on next' }, coming.map((item) => {
         const { top: over, big, rest } = whenParts(item);

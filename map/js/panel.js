@@ -22,6 +22,7 @@ import { worksOnTheWay } from './way-facts.js';
 import { withAloft } from './aloft.js';
 import { createFlightSection } from './flight-panel.js';
 import { createMoreSections } from './more-panel.js';
+import { HOLD_MS, createHolds, isWaiting } from './hold.js';
 import { calm, createFolds } from './folds.js';
 import { createTripPlan } from './trip-plan-panel.js';
 import { createSafetySections } from './safety-panel.js';
@@ -88,6 +89,18 @@ export function createPanel(app) {
   const bodies = {};
   // Lists from before there were two of them hold what was folded.
   const before = store.get('folded', []);
+  const holds = createHolds(store.get('heights', {}), (saved) => store.set('heights', saved));
+  /** Keeps a section as high as it will be, until its answers are there. The first tab has a place for each of its rows instead. */
+  function hold(key) {
+    if (key === 'glance') return;
+    const { body } = bodies[key];
+    const waits = isWaiting(Object.entries(uses).filter(([, names]) => names.includes(key)).map(([source]) => app.sources[source]?.state).filter(Boolean));
+    const before = body.style.minHeight;
+    const room = folds.isFolded(key) ? 0 : holds.room(key, waits);
+    body.style.minHeight = room ? `${room}px` : '';
+    if (room && !before) setTimeout(() => { body.style.minHeight = ''; }, HOLD_MS);
+    if (!waits && before) requestAnimationFrame(() => holds.settled(key, body.offsetHeight));
+  }
   const folds = createFolds(Array.isArray(before) ? { closed: before, opened: [] } : before, (saved) => store.set('folded', saved));
   function mapSwitch(key) {
     const layers = Object.entries(ON_MAP[key] || {}).filter(([layer]) => hasLayer(layer, app.center, app.radius));
@@ -136,6 +149,7 @@ export function createPanel(app) {
         const row = small.length && main.at(-1)?.classList?.contains('actions') ? main.pop() : null;
         body.replaceChildren(...main, ...foot(key, title, small, row));
         showFold(key);
+        hold(key);
       };
       Object.assign(bodies[key], { section, heading, body, say });
       showFold(key);
@@ -324,13 +338,21 @@ export function createPanel(app) {
       const value = source.state === 'ready' ? read(source.data) : source.state === 'error' ? 'did not load' : 'loading…';
       return value && line(label, value, tab, section);
     };
+    const whole = (row) => { if (row) row.classList.add('wide'); return row; };
     const { label } = ACTIVITIES[app.activity];
     const isFlying = app.activity === 'drone';
 
     /** The weather and whether it suits the activity: the first thing to read. */
     const weatherNews = () => {
       const said = forecast.state === 'ready' && weatherWords(forecast.data);
-      if (!said) return line('Weather', forecast.state === 'error' ? 'did not load' : forecast.state === 'ready' ? 'the saved forecast is too old' : 'loading…', 'weather', 'now');
+      // While it is on its way both rows have their places already, so that nothing moves under a finger that is about to press.
+      if (!said && !['ready', 'error'].includes(forecast.state)) {
+        return [
+          el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, el('span', { class: 'dim' }, 'Weather'), el('span', {}, 'loading…')),
+          el('button', { type: 'button', class: 'brief-row brief-good', 'data-pick': 'Good', onclick: go('weather', 'outlook') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, 'loading…')),
+        ];
+      }
+      if (!said) return line('Weather', forecast.state === 'error' ? 'did not load' : 'the saved forecast is too old', 'weather', 'now');
       const { level, text } = goodText();
       return [
         el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())))),
@@ -346,9 +368,11 @@ export function createPanel(app) {
       const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
       return { level: 2, text: later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10)))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast' };
     };
+    const snowMonth = app.center.lat > 59 && [10, 11, 0, 1, 2, 3].includes(new Date().getMonth());
     const snowText = () => {
       const station = snowStation();
-      return (station?.snow > 0 || (station && ACTIVITIES[app.activity].ground === 'snow')) && `${station.snow.toFixed(0)} cm at ${station.name}, ${formatDistance(station.distance)} away`;
+      if (!station) return snowMonth && 'Not measured near here';
+      return (station.snow > 0 || snowMonth || ACTIVITIES[app.activity].ground === 'snow') && `${station.snow.toFixed(0)} cm at ${station.name}, ${formatDistance(station.distance)} away`;
     };
     const trackText = (items) => {
       const [kind, on] = app.activity === 'skiing' ? ['ski', (item) => item.state?.usable] : ['swim', (item) => item.water];
@@ -383,7 +407,8 @@ export function createPanel(app) {
     };
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
-      if (found.state !== 'ready') return from(found, 'Nearest places', () => null, 'places');
+      if (found.state === 'error') return line('Nearest places', 'did not load', 'places');
+      if (found.state !== 'ready') return swipe('Nearest', [el('span', { class: 'dim' }, 'loading…')]);
       const chosen = near(app.allPlaces()).filter(app.isWanted);
       if (!chosen.length) return app.filters.size ? line('Nearest places', 'None passes the filters', 'places') : null;
       const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).slice(0, NEAREST_KINDS).map(({ place }) => place);
@@ -407,17 +432,18 @@ export function createPanel(app) {
       el('div', { class: 'brief' },
         leaving && line('Trip plan', leaving.join(', '), 'plan', 'tripplan'),
         ...[weatherNews()].flat(),
-        app.activity === 'cycling' && hasOulu(app.center) && from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance'),
-        ['skiing', 'swimming'].includes(app.activity) && hasSection('sports', app.center, app.radius) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : app.sources.sports.data?.listed ? 'Swim at' : 'Water', trackText, 'places', 'sports'),
+        app.activity === 'cycling' && hasOulu(app.center) && whole(from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance')),
+        ['skiing', 'swimming'].includes(app.activity) && hasSection('sports', app.center, app.radius) && whole(from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : app.sources.sports.data?.listed ? 'Swim at' : 'Water', trackText, 'places', 'sports')),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
         notices.state === 'error' ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(notices, 'Roads', roadText, 'roads'),
-        observations.state === 'ready' && from(observations, 'Snow', snowText, 'weather', 'measured'),
+        // Asked for in the months when there usually is some.
+        (observations.state === 'ready' || (observations.state === 'loading' && snowMonth)) && from(observations, 'Snow', snowText, 'weather', 'measured'),
         (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),
         isFlying && from(found, 'Airfields', airfieldText, 'drone', 'drone'),
-        inFinland(app.center) && from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events'),
+        inFinland(app.center) && whole(from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events')),
         nearest(),
-        roads.state === 'error' ? line('Cameras', 'did not load', 'roads', 'cameras') : cameraLinks()),
+        roads.state === 'error' ? line('Cameras', 'did not load', 'roads', 'cameras') : roads.state === 'loading' && inFinland(app.center) ? swipe('Cameras', [el('span', { class: 'dim' }, 'loading…')]) : cameraLinks()),
       el('div', { class: 'chips' },
         // What is somebody's own. Everything else has its tab.
         points.length > 1 && link(`Route, ${formatDistance(routeLength(points))}`, 'plan', 'route'),
@@ -1218,7 +1244,7 @@ export function createPanel(app) {
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
     nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
-    protected: ['drone'], places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
+    protected: ['drone'], places: ['glance', 'nearby', 'places', 'drone', 'along'], services: ['glance', 'nearby', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];
   return {

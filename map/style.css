@@ -181,6 +181,15 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 #sections-area .brief-fact { flex: 1 1 calc(50% - 5px); min-width: 0; width: auto; display: block; overflow-wrap: anywhere; }
 #sections-area .brief-fact.wide { flex-basis: 100%; }
 #sections-area .brief-fact > span { display: block; }
+/* The same places, empty, until the page has started. */
+.empty-row { opacity: .45; overflow: hidden; pointer-events: none; }
+.headlines.waiting { min-height: 150px; }
+.ghost { display: flex; flex-wrap: wrap; gap: 5px; }
+.ghost i { flex: 1 1 100%; box-sizing: border-box; height: 49px; background: var(--field-bg); border: 1px solid var(--border-inner); }
+.ghost i:first-child { height: 52px; }
+.ghost i:is(:nth-child(3), :nth-child(4)) { flex-basis: calc(50% - 5px); }
+#sections-area .brief-weather { min-height: 52px; }
+#sections-area .brief-swipe { min-height: 49px; }
 #sections-area .brief-weather { display: flex; align-items: center; gap: 10px; }
 .brief-weather b { font-size: 24px; white-space: nowrap; }
 .brief-weather > span { min-width: 0; }
@@ -653,6 +662,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   body:not(.with-zoom) .leaflet-control-zoom { display: none; }
   .credits-button { display: grid; place-items: center; width: 26px; height: 26px; margin: 0 8px 6px 0; padding: 0; background: var(--box-bg); border: 1px solid var(--border); border-radius: 50%; font: italic 700 13px/1 Georgia, serif; }
   .credits-folded .leaflet-control-attribution { display: none; }
+  /* Beside the scale and the button, which then stay where they are when it folds. */
+  .leaflet-bottom.leaflet-right .leaflet-control-attribution { position: absolute; right: 122px; bottom: 0; width: max-content; max-width: min(calc(100vw - 132px), 300px); }
 }
 @media (max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px) {
   /* One row: the name of the page is on the tab and in the menu of the phone already. */

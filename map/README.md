@@ -148,6 +148,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - In Directions the button that sets off stands beside the time it takes, above everything that can wait (`setOff()` in `js/directions-panel.js`); while following, what is wrong comes first in the bar.
 - Camera pictures, Share and Tools open in the panel of a phone, whichever way it is held, at the size it has (`js/pages.js`). Only what needs the whole screen takes it: the emergency window, watching, the camera view, 3D and a danger to life.
 - Where a screen is low (an upright phone below 600 px, any phone sideways) the rows that are always there are lower, so that the answer of Directions and all buttons of the bar for following stay in sight.
+- Nothing that can be pressed moves while the page loads: the cards of the Area tab have their places from the start (`#ghost` in `index.html`, then rows that say “loading…”), and the first section of the other tabs keeps the height it had last time until its answers are there (`js/hold.js`).
 - Full screen is in the ⋯ menu (`fullScreen` in `js/app.js`). iPhones have it only for videos, so the menu then says how to put the page on the home screen.
 - The back button of Android closes what is on top (`js/back.js`).
 - A tap on the empty map does nothing; holding it, or a right click, opens the spot. One-handed zooming is in `js/gestures.js`.
