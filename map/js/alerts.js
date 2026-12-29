@@ -69,6 +69,7 @@ export const KINDS = {
   lightning: { name: 'Lightning', fi: 'ukkonen', advice: 'Go into a building or a car. Wait 30 minutes after the last thunder.', section: ['safety', 'lightning'] },
   solar: { name: 'Strong solar storm', fi: 'revontulet', advice: 'Satellite positioning and radio can be less reliable. Northern lights are likely.', section: ['drone', 'space'] },
   accident: { name: 'Traffic accident', fi: 'onnettomuus', advice: 'Avoid the road, and leave room for emergency vehicles.', section: ['roads', 'traffic'] },
+  closed: { name: 'Road closed', fi: 'tie suljettu', advice: 'Look for a way around before you get there, and follow the signs on the road.', section: ['plan', 'directions'] },
   weather: { name: 'Weather', section: ['weather', 'conditions'] },
   storm: { name: 'Storm', fi: 'myrsky', section: ['weather', 'conditions'] },
   volcano: { name: 'Volcano', section: ['safety', 'hazards'] },
@@ -243,6 +244,7 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now(), onW
     if (isOver(given, now)) return [];
     const alert = onWater && given.grade ? { ...given, level: levelOf(given.kind, given.grade, true) } : given;
     // What concerns a saved area is shown however far it is.
+    if (alert.onTrip) return [{ ...alert, here: false, distance: distance(center, alert.point), where: 'finland' }];
     const reaches = (far, limit) => far <= limit || alert.places;
     if (alert.here) return [{ ...alert, distance: alert.point ? distance(center, alert.point) : 0, where: 'here' }];
     if (alert.point) {
@@ -402,12 +404,12 @@ export const unread = (warnings) => Object.values(warnings?.parts || {}).filter(
 /** What the bar at the top says. */
 export function headline(all, now = Date.now()) {
   const saved = sortAlerts(all.alerts.filter((a) => !a.here && a.places && a.level > 0))[0];
-  return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.places[0], title: saved.title } : null };
+  return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.onTrip ? saved.title.toLowerCase() : saved.places[0], title: saved.title } : null };
 }
 function hereAndNow({ alerts, warnings, state, center }, now) {
   const covered = isCovered(center);
   const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
-  const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here))[0];
+  const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here && !a.onTrip))[0];
   const failed = covered && (state === 'error' || partsFor(center).some((key) => warnings?.parts[key]?.error));
   const [first, ...rest] = here;
   if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${day(first.from, now)}`}`, more: rest.length, failed };
@@ -417,7 +419,7 @@ function hereAndNow({ alerts, warnings, state, center }, now) {
   if (!covered) return { level: null, text: `This page has no official warnings for this country${worst ? `. Elsewhere: ${LEVELS[worst.level].name.toLowerCase()}, ${worst.title.toLowerCase()}` : ''}`, failed: false };
   // On the Swedish border what is nearby says more than the rest of Finland.
   const finland = inFinland(center) && !partsFor(center).includes('sweden');
-  const elsewhere = alerts.filter((a) => !a.here && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));
+  const elsewhere = alerts.filter((a) => !a.here && !a.onTrip && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));
   const top = Math.max(0, ...elsewhere.map((a) => a.level));
   // Without the outlines nobody can say which of the warnings hold here.
   if (alerts.some((a) => a.unsure && (a.level > 0 || a.grade > 0))) return { level: null, text: 'There are warnings in Finland, but the map of where did not load', failed: true };

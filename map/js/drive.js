@@ -4,7 +4,7 @@
 import { routeLength, sampleRoute } from './route.js';
 import { CONDITIONS, fetchFlow, fetchRoads, isSlow } from './live.js';
 import { roadJson } from './sources.js';
-import { distance, inFinland, nearestOnSegment, validPoint, widen } from './util.js';
+import { distance, formatDistance, inFinland, nearestOnSegment, validPoint, widen } from './util.js';
 
 const ON_ROAD = 40; // metres; notices follow the road closely
 // Of those, farther than this beside the way is another road next to it, or for one direction only the other carriageway.
@@ -195,14 +195,17 @@ function joinSites(notices) {
   return list;
 }
 
-/** points: the way; trip: {start, seconds}; what was read: {notices, roads, flow, cameras}, each a list, or null when it could not be read. */
+/** points: the way; trip: {start, seconds, here}, `here` being how many metres of it are behind already, if it has begun. What was read: {notices, roads, flow, cameras}, each a list, or null when it could not be read. */
 export function alongDrive(points, trip, { notices, roads, flow, cameras }, now = Date.now()) {
   const line = lineOf(points);
-  const start = Math.max(trip.start, now);
-  const passing = (at) => start + (at / (line.length || 1)) * trip.seconds * 1000;
+  const here = trip.here || 0;
+  const start = here ? now : Math.max(trip.start, now);
+  const passing = (at) => start + (Math.max(0, at - here) / (line.length || 1)) * trip.seconds * 1000;
+  // What is behind is left out, and the rest says how far it still is.
+  const ahead = (at) => (here ? { ahead: Math.max(0, at - here) } : {});
   const beside = (list) => list?.flatMap((item) => {
     const spot = line.nearest(item, BY_ROAD);
-    return spot ? [{ ...item, at: spot.at, passing: passing(spot.at) }] : [];
+    return spot && spot.at >= here ? [{ ...item, at: spot.at, passing: passing(spot.at), ...ahead(spot.at) }] : [];
   }).sort((a, b) => a.at - b.at) ?? null;
 
   const seen = new Set();
@@ -210,22 +213,22 @@ export function alongDrive(points, trip, { notices, roads, flow, cameras }, now 
     length: line.length,
     notices: notices && joinSites(notices.flatMap((notice) => {
       const part = !seen.has(notice.id) && shared(line, notice.lines, ON_ROAD);
-      const state = part && noticeAt(notice, passing(part.from));
+      const state = part && part.to >= here && noticeAt(notice, passing(part.from));
       const [oneWay, crash] = [Boolean(notice.towards), notice.type === 'Accident'];
       if (!state || (!crash && part.away > (oneWay ? SAME_SIDE : SAME_ROAD))) return [];
       seen.add(notice.id);
       const working = atWork(state.hours, passing(part.from));
       const spot = notice.lines[0][0];
-      return [{ id: notice.id, type: notice.type, name: notice.name, title: notice.title, road: notice.road, towards: notice.towards, lat: spot.lat, lon: spot.lon, lines: notice.lines, to: part.to, at: part.from, passing: passing(part.from), across: oneWay && part.away > SAME_SIDE, ...state, working, weight: working === false && state.weight < 3 ? Math.min(1, state.weight) : state.weight }];
+      return [{ id: notice.id, type: notice.type, name: notice.name, title: notice.title, road: notice.road, towards: notice.towards, lat: spot.lat, lon: spot.lon, lines: notice.lines, begins: Date.parse(notice.span.startTime) || null, to: part.to, ...ahead(part.from), at: part.from, passing: passing(part.from), across: oneWay && part.away > SAME_SIDE, ...state, working, weight: working === false && state.weight < 3 ? Math.min(1, state.weight) : state.weight }];
     }).sort((a, b) => a.at - b.at)),
     roads: roads?.flatMap((road) => {
       const part = shared(line, [road.line], ON_SECTION);
-      if (!part || part.along < 1000) return [];
-      const time = passing((part.from + part.to) / 2);
+      if (!part || part.along < 1000 || part.to < here) return [];
+      const time = passing((Math.max(here, part.from) + part.to) / 2);
       const step = road.steps.reduce((a, b) => (Math.abs(Date.parse(b.time) - time) < Math.abs(Date.parse(a.time) - time) ? b : a));
       // The forecast covers half a day.
-      if (Math.abs(Date.parse(step.time) - time) > 2 * 3600000) return [{ name: road.name, ...part, at: part.from, passing: time, condition: null }];
-      return [{ name: road.name, ...part, at: part.from, passing: time, condition: step.condition, level: CONDITIONS[step.condition].level, surface: step.surface, road: step.road }];
+      if (Math.abs(Date.parse(step.time) - time) > 2 * 3600000) return [{ name: road.name, ...part, ...ahead(part.from), at: part.from, passing: time, condition: null }];
+      return [{ name: road.name, ...part, ...ahead(part.from), at: part.from, passing: time, condition: step.condition, level: CONDITIONS[step.condition].level, surface: step.surface, road: step.road }];
     }).sort((a, b) => a.at - b.at) ?? null,
     slow: beside(flow)?.filter((counter) => isSlow(counter) && counter.passing - now < CURRENT_MS) ?? null,
     cameras: beside(cameras),
@@ -251,8 +254,17 @@ export async function fetchDrive(points, getCameras, signal) {
   const answers = await Promise.allSettled(Object.values(parts));
   signal?.throwIfAborted();
   const read = Object.fromEntries(names.map((name, i) => [name, answers[i].status === 'fulfilled' ? answers[i].value : null]));
-  const { announcements, roadworks, ...rest } = read;
-  return { ...rest, notices: announcements || roadworks ? [...(announcements || []), ...(roadworks || [])] : null, failed: names.filter((name) => read[name] === null) };
+  return { read, failed: names.filter((name) => read[name] === null) };
 }
 /** Whether there is anything to ask: a drive that is in Finland at least in part. */
 export const drivesInFinland = (points) => points.some((point) => inFinland(point));
+/** Both kinds of notices as one list, or null when neither could be read. */
+export const allNotices = ({ announcements, roadworks }) => (announcements || roadworks ? [...(announcements || []), ...(roadworks || [])] : null);
+
+/** What stops a drive, as alerts: a closed road or an accident on it. underway: it is being driven, or is about to be. */
+export const driveAlerts = (view, underway) => (view?.notices || []).filter((one) => (one.weight === 3 || one.type === 'Accident') && !one.across).map((one) => ({
+  id: `drive|${one.id}`, kind: one.type === 'Accident' ? 'accident' : 'closed', level: 2, title: `${one.type === 'Accident' ? 'Accident' : 'Road closed'} on your way`,
+  text: `${one.name}${one.effects.length + one.other.length ? `: ${[...one.effects, ...one.other].join(', ')}` : ''}.`, area: one.ahead === undefined ? `after ${formatDistance(one.at)}` : `in ${formatDistance(one.ahead)}`,
+  point: { lat: one.lat, lon: one.lon }, from: one.begins, until: one.overdue ? null : one.end, sent: one.begins, source: 'Fintraffic', url: 'https://liikennetilanne.fintraffic.fi/',
+  places: ['your trip'], onRoute: true, onTrip: true, underway, regions: [], notice: one,
+}));

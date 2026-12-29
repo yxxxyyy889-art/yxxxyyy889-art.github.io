@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alongDrive, atWork, hoursText, lineOf, noticeAt, readNotices, shared } from '../js/drive.js';
+import { alongDrive, atWork, driveAlerts, hoursText, lineOf, noticeAt, readNotices, shared } from '../js/drive.js';
+import { groupAlerts, placeAlerts, placeText } from '../js/alerts.js';
+import { newAlerts, remember } from '../js/watch.js';
 
 const NOW = Date.parse('2026-12-29T08:00:00Z'); // Tuesday 10:00 in Finland
 // Straight north: 0.1 degrees of latitude are 11.1 km.
@@ -93,4 +95,27 @@ test('traffic now says nothing about places reached much later', () => {
   const flow = [{ lat: 60.1, lon: 25, free: 50, speed: 40, cars: 900 }, { lat: 60.3, lon: 25, free: 50, speed: 40, cars: 900 }, { lat: 60.12, lon: 25, free: 95, speed: 80, cars: 900 }, { lat: 60.11, lon: 25, free: 60, speed: 50, cars: 12 }];
   const view = alongDrive(WAY, { start: NOW, seconds: 3 * 3600 }, { notices: [], roads: [], flow, cameras: [{ lat: 60.3, lon: 25.001 }, { lat: 60.1, lon: 25.001 }, { lat: 60.1, lon: 25.1 }] }, NOW);
   assert.deepEqual([view.slow.map((one) => one.lat), view.cameras.map((one) => one.lat)], [[60.1], [60.1, 60.3]]);
+});
+
+test('under way: what is behind is gone, and the rest is nearer', () => {
+  const notices = readNotices({ features: [feature(north(60.02, 60.04), {}, { id: 'behind' }), feature(north(60.1, 60.3), {}, { id: 'around me' }), feature(north(60.35, 60.36), { roadWorkPhases: [phase([['road closed']])] }, { id: 'ahead' })] });
+  const here = 22240; // half of the way
+  const view = alongDrive(WAY, { start: NOW - 1800000, seconds: 3600, here }, { notices, roads: [], flow: [], cameras: [{ lat: 60.1, lon: 25.001 }, { lat: 60.3, lon: 25.001 }] }, NOW);
+  assert.deepEqual(view.notices.map((one) => [one.id, Math.round(one.ahead / 1000)]), [['around me', 0], ['ahead', 17]]);
+  assert.ok(Math.abs(view.notices[1].passing - NOW - 22.5 * 60000) < 60000);
+  assert.deepEqual(view.cameras.map((one) => one.lat), [60.3]);
+
+  const [alert, ...none] = driveAlerts(view, true);
+  assert.equal(none.length, 0, 'small works are no alert');
+  assert.deepEqual([alert.kind, alert.level, alert.area, alert.underway], ['closed', 2, 'in 17 km', true]);
+});
+
+test('a closed road on the way rings in watch mode while one drives, wherever the area is', () => {
+  const [notice] = drive(feature(north(60.1, 60.12), { roadWorkPhases: [phase([['road closed']])] }));
+  const placed = (underway) => placeAlerts(driveAlerts({ notices: [notice] }, underway), { lat: 65, lon: 25.5 }, 10000, new Map(), NOW);
+  const [alert] = placed(true);
+  assert.deepEqual([alert.here, groupAlerts([alert])[0].key, placeText(alert, new Map())], [false, 'route', 'Your trip, after 11 km']);
+  assert.equal(newAlerts([alert], [], { from: 2, scope: 'here' }, NOW).length, 1);
+  assert.equal(newAlerts([alert], remember([], [alert], NOW), { from: 2, scope: 'here' }, NOW).length, 0, 'once');
+  assert.equal(newAlerts(placed(false), [], { from: 2, scope: 'here' }, NOW).length, 0, 'not for a trip some other day');
 });

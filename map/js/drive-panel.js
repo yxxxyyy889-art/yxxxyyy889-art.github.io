@@ -7,7 +7,7 @@ import { el, formatClock, formatDistance, formatTemp } from './util.js';
 const PARTS = { announcements: 'accidents and other notices', roadworks: 'roadworks', roads: 'road conditions', flow: 'traffic speed', cameras: 'road cameras' };
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const until = (time) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(new Date(time).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
-const where = ({ at, passing }) => (at < 500 ? 'at the start' : `after ${formatDistance(at)}, about ${formatClock(passing)}`);
+const where = ({ at, passing, ahead }) => (ahead !== undefined ? (ahead < 300 ? 'here, now' : `in ${formatDistance(ahead)}, about ${formatClock(passing)}`) : at < 500 ? 'at the start' : `after ${formatDistance(at)}, about ${formatClock(passing)}`);
 
 /** The one thing to know before leaving, or null. */
 export const worstNotice = (view) => view?.notices?.find((one) => one.weight === 3 && !one.across) || view?.notices?.find((one) => one.type === 'Accident' && !one.across) || null;
@@ -56,13 +56,14 @@ export function createDrivePanel({ app, button, hint }) {
     if (!drive) return null;
     const title = el('h3', {}, 'On this drive');
     if (drive.state === 'loading') return el('div', { class: 'drive' }, title, hint('Checking the roads…'));
-    const { view: { notices, roads, slow, cameras }, failed, checked } = drive;
+    const { view: { notices, roads, slow, cameras }, failed, old, checked } = drive;
     const again = (words) => button(words, () => app.checkDrive(), { 'data-kind': 'check-drive' });
     const main = notices?.filter((one) => one.weight >= 2 || one.type === 'Accident') || [];
     const small = notices?.filter((one) => !main.includes(one)) || [];
     const complete = !failed.includes('announcements') && !failed.includes('roadworks');
     return el('div', { class: 'drive' }, title,
       failed.length > 0 && el('p', { class: 'error', role: 'alert' }, `Could not read ${failed.map((name) => PARTS[name]).join(', ')}. `, again('Try again')),
+      old.length > 0 && el('p', { class: 'error' }, `The last check did not get ${old.map((name) => PARTS[name]).join(', ')}, so that part is older. `),
       main.length > 0 && el('ul', { class: 'rows' }, main.map(notice)),
       !main.length && complete && el('p', {}, small.length ? 'No closures, accidents or long waits announced.' : 'No closures, accidents or roadworks announced.'),
       small.length > 0 && fold('small', `${plural(small.length, 'smaller notice')}`, el('ul', { class: 'rows' }, small.map(notice))),
@@ -70,7 +71,8 @@ export function createDrivePanel({ app, button, hint }) {
       slow?.length > 0 && el('ul', { class: 'rows' }, slow.map((one) => el('li', {}, el('span', {}, el('b', {}, 'Slow traffic '), one.name), el('span', { class: 'dim' }, `${where(one)} · ${one.speed} km/h now, ${one.free} % of normal, in one direction at least`)))),
       cameras?.length > 0 && fold('cameras', plural(cameras.length, 'camera'), el('div', { class: 'thumbs' }, cameras.map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }), el('span', {}, camera.name), el('span', { class: 'dim' }, where(camera)))))),
-      el('p', { class: 'hint' }, `Checked ${formatClock(checked)} from Fintraffic. Finland only, and few city streets. `, !failed.length && again('Check again')));
+      el('p', { class: 'hint' }, `Checked ${formatClock(checked)} from Fintraffic. Finland only, and few city streets. `, !failed.length && again('Check again')),
+      el('p', { class: 'hint' }, 'Checked every 5 minutes while this page is open and the drive lasts. Watch mode keeps the screen on and sounds an alarm for a new closure or accident ahead. ', button('Watch and alarm', app.startWatch)));
   }
   onThisDrive.around = around;
   return onThisDrive;

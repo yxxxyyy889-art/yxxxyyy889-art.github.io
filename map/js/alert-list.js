@@ -16,6 +16,7 @@ export function alertCard(alert, { known, open, show, jump }) {
     adviceOn(alert) && el('p', { class: 'advice' }, adviceOn(alert)),
     alert.text && el('p', {}, alert.text),
     el('div', { class: 'actions' },
+      alert.act && el('button', { type: 'button', class: 'btn main', onclick: () => { jump('plan', 'directions'); alert.act.run(); } }, alert.act.label),
       show && (alert.regions.length > 0 || alert.point || alert.outline) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),
       kind.section && !(kind.section[1] === 'hazards') && el('button', { type: 'button', class: 'btn', onclick: () => jump(...kind.section) }, 'More data')),
     alert.also?.length > 0 && el('ul', { class: 'rows' }, alert.also.toSorted((a, b) => a.from - b.from).map((other) => el('li', {}, `Also ${when(other)}`, other.text && el('span', { class: 'dim' }, other.text)))),

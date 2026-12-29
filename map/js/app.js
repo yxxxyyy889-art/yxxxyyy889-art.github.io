@@ -16,7 +16,7 @@ import { SERVICES, fetchServices, isService } from './services.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
-import { alongDrive, drivesInFinland, fetchDrive } from './drive.js';
+import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
@@ -715,9 +715,12 @@ const updateAlerts = debounce(() => {
   const official = data('warnings');
   const covered = isCovered(app.center);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
+  const stopping = driveAlerts(app.trip?.drive?.view, isDriving()).map((alert) => ({ ...alert, act: { label: 'Find a way around', run: () => app.goAround(alert.notice) } }));
+  // One that is on the way need not be told about twice.
+  const onWay = new Set(stopping.map((alert) => `traffic|${alert.notice.id}`));
   // The open area may be a saved one: that one is "here".
   const places = [...routePlaces(), ...app.saved.filter((area) => distance(area, app.center) > 1000)];
-  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
   const alerts = joinAlerts(all);
   const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
   const times = partsFor(app.center).map((key) => official?.parts[key]?.time);
@@ -1323,6 +1326,20 @@ const tripLayer = createTripLayer(map, (place) => placePopup(place, { center: ap
 let tripRequest;
 let stopRequest;
 let driveRequest;
+const OFF_DRIVE = 500; // metres; farther away than this nobody can say how much of the drive is done
+const DRIVE_EVERY = 5 * 60000;
+/** Whether the drive that Directions shows is under way or about to be. */
+function isDriving(now = Date.now()) {
+  const shown = app.trip.list?.[app.trip.picked];
+  return shown?.mode === 'car' && shown.start < now + 30 * 60000 && now < shown.end + 2 * 3600000;
+}
+/** The roads change while one drives, so they are checked again as long as the page is open. */
+function recheckDrive() {
+  const { drive, around } = app.trip;
+  if (drive?.state !== 'ready' || around?.state === 'loading' || (document.hidden && !watch.on) || navigator.onLine === false) return;
+  if (Date.now() - drive.checked < DRIVE_EVERY || !isDriving() || drive.here > drive.view.length - 500) return;
+  app.checkDrive({ quiet: true });
+}
 let opened = null; // the popup on the map
 const whereAmI = () => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
@@ -1530,21 +1547,36 @@ Object.assign(app, {
     app.checkDrive();
     updateAlerts();
   },
-  /** Asks what the road network says about the shown drive. app.trip.drive: {state, view, failed, checked}. */
-  async checkDrive() {
+  /**
+   * Asks what the road network says about the shown drive. app.trip.drive: {state, view, read, failed, old, checked}.
+   * quiet: again, while the last answer stays up; what fails then keeps what was read before, and is named in `old`.
+   */
+  async checkDrive({ quiet = false } = {}) {
     const { trip } = app;
     const shown = trip.list[trip.picked];
     driveRequest?.abort();
-    Object.assign(trip, { drive: null, around: null });
+    const before = trip.drive?.shown === shown ? trip.drive : null; // of this very drive
+    const last = quiet ? before : null;
+    if (!last) Object.assign(trip, { drive: null, around: null });
     const points = shown?.mode === 'car' ? shown.legs.flatMap((leg) => leg.points) : [];
-    if (!drivesInFinland(points)) return panel.render('directions');
+    if (!drivesInFinland(points)) { panel.render('directions'); return updateAlerts(); }
     const { signal } = driveRequest = new AbortController();
-    const drive = trip.drive = { state: 'loading' };
-    panel.render('directions');
+    if (!last) { trip.drive = { state: 'loading' }; panel.render('directions'); }
     try {
-      const { failed, ...read } = await fetchDrive(points, async () => app.sources.cameras.data || fetchCameras(), signal);
-      Object.assign(drive, { state: 'ready', failed, checked: Date.now(), view: alongDrive(points, shown, read) });
+      const [{ failed, read }, me] = await Promise.all([
+        fetchDrive(points, async () => app.sources.cameras.data || fetchCameras(), signal),
+        // Only for somebody who let the page know where they are when the trip was planned.
+        before && trip.known === 'me' ? whereAmI().catch(() => null) : null,
+      ]);
+      if (signal.aborted) return;
+      const old = failed.filter((name) => last?.read[name]);
+      for (const name of old) read[name] = last.read[name];
+      const at = me && wayOf(points).nearest(me, OFF_DRIVE)?.at;
+      const here = Math.max(before?.here || 0, at > 300 ? at : 0);
+      const { roads, flow, cameras } = read;
+      trip.drive = { state: 'ready', shown, read, here, old, failed: failed.filter((name) => !old.includes(name)), checked: Date.now(), view: alongDrive(points, { ...shown, here }, { notices: allNotices(read), roads, flow, cameras }) };
       panel.render('directions');
+      updateAlerts();
     } catch (error) { if (!signal.aborted) throw error; }
   },
   /** Leads the trip around a closed road, with stops that nobody has to make. app.trip.around: {id, state, error}. */
@@ -1558,13 +1590,15 @@ Object.assign(app, {
     try {
       const [{ points, named = [] }] = shown.legs;
       const cuts = [0, ...named.map((stop) => stop.at), routeLength(points)];
+      const { here = 0 } = trip.drive;
       const part = named.filter((stop) => stop.at <= notice.at).length;
+      const passed = named.filter((stop) => stop.at < here).length; // stops that are behind already
       const { findAround } = await import('./around.js');
-      const found = await findAround(points, { lines: notice.lines, from: notice.at, to: notice.to }, cuts.slice(part, part + 2), signal);
+      const found = await findAround(points, { lines: notice.lines, from: notice.at, to: notice.to }, [Math.max(here, cuts[part]), cuts[part + 1]], signal);
       if (signal.aborted) return;
       if (!found) throw new Error('No way around found. You can add a stop on another road yourself');
-      const stops = found.stops.map((stop) => ({ ...stop, name: `Around ${notice.road || 'the closed road'}`, around: { id: notice.id, by: found.road, before: shown.seconds } }));
-      await app.planTrip({ via: trip.via.toSpliced(part, 0, ...stops) });
+      const stops = found.stops.map((stop) => ({ ...stop, name: `Around ${notice.road || 'the closed road'}`, around: { id: notice.id, by: found.road, before: shown.seconds * (1 - here / cuts.at(-1)) } }));
+      await app.planTrip({ via: trip.via.toSpliced(part, 0, ...stops).slice(passed) });
     } catch (error) {
       if (signal.aborted) return;
       Object.assign(around, { state: 'error', error: /^[A-Z]/.test(error.message) ? `${error.message}.` : `The search did not work: ${error.message}.` });
@@ -2478,4 +2512,5 @@ function refresh() {
 setInterval(refresh, 30000);
 setInterval(() => panel.tripPlan.tick(), 20000);
 setInterval(wake, 5000);
-document.addEventListener('visibilitychange', () => { refresh(); wake(); });
+setInterval(recheckDrive, 20000);
+document.addEventListener('visibilitychange', () => { refresh(); wake(); recheckDrive(); });
