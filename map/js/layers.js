@@ -3,6 +3,7 @@ import { spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
 import { sportWords } from './sports.js';
 import { heritageText } from './heritage.js';
+import { loadSheets } from './charts.js';
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
@@ -42,7 +43,8 @@ function createDrawnLayer(paint, options) {
 }
 
 export function createTileOverlay(key) {
-  const { label, group, url, wms, refresh, terrain, rainviewer, days, today, ...options } = TILE_OVERLAYS[key];
+  const { label, group, url, wms, refresh, terrain, rainviewer, days, today, chart, ...options } = TILE_OVERLAYS[key];
+  if (chart) return createChart(url, { maxZoom: MAX_ZOOM, ...options });
   if (rainviewer) return createWorldRain({ maxZoom: MAX_ZOOM, zIndex: 5, ...options });
   if (terrain === 'curves') return createDrawnLayer(paintCurves, { minZoom: 10, className: 'curves', attribution: MAPTERHORN, ...options });
   if (terrain) return createTerrainLayer(terrain, options);
@@ -52,6 +54,17 @@ export function createTileOverlay(key) {
   // One picture holds one day, so the last days are drawn on top of each other.
   if (days) return L.layerGroup(Array.from({ length: days }, (_, i) => L.tileLayer.wms(url, { ...settings, ...wms, time: daysAgo(i) })));
   return wms ? L.tileLayer.wms(url, { ...settings, ...wms }) : L.tileLayer(url, settings);
+}
+
+/** Asks for no squares outside the charts, where the server sends white ones that would hide the map. */
+function createChart(url, options) {
+  let sheets = null;
+  const Chart = L.TileLayer.extend({
+    getTileUrl(at) { return sheets?.covers({ ...at, z: this._getZoomForUrl() }) ? L.TileLayer.prototype.getTileUrl.call(this, at) : L.Util.emptyImageUrl; },
+  });
+  const layer = new Chart(url, options);
+  layer.on('add', () => { if (!sheets) loadSheets().then((all) => { sheets = all; layer.redraw(); }, (error) => { console.error(error); layer.fire('tileerror'); }); });
+  return layer;
 }
 
 /** The newest radar picture of the world. Its address has to be asked for first. */
@@ -448,6 +461,7 @@ export function rentalLink(one) {
 }
 export const garagePopup = (garage) => popup(garage.name, upper(spacesText(garage)), 'Parking garage', 'City of Oulu / Oulunliikenne');
 export const sportPopup = (s) => popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities'));
+export const boatingPopup = (b) => popup(b.title, b.kind === 'fault' ? upper(b.text) : b.text, [b.place, b.area].filter(Boolean).join(', '), b.time && `${b.kind === 'fault' ? 'Reported' : `Warning ${b.number}, given`} ${formatDay(b.time)}`, b.kind === 'fault' ? 'Fintraffic / digitraffic.fi' : 'Traficom');
 export const heritagePopup = (s) => popup(s.name, `${upper(heritageText(s))}${s.years ? ` (${s.years})` : ''}`, s.ancient && 'Protected by law: do not dig, move stones or search it with a metal detector', link(s.url, 'In the register (in Finnish)'));
 export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 

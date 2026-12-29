@@ -56,6 +56,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | News | GDELT, one question every 5.5 s and asked again once when it refuses, joined with stories that public Mastodon posts tagged with the municipality link to (in Finland also `#suomi`, `#finland`, `#uutiset` and `#yle`). Only links to the news sites and authorities listed in `js/headlines.js` count, never the words of the posts. Links to news searches | World |
 | Public posts, on request | Mastodon | World |
 | Events | Linked Events | Helsinki region |
+| Nautical chart, for looking and planning only | [Traficom](https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces), CC BY 4.0. The outlines of the sheets are saved in `data/charts.json` by `tools/update-charts.mjs` (run it once a year), because the server sends white squares outside them (`js/charts.js`) | Finnish coast and big lakes |
+| Navigational warnings, faulty sea marks | Traficom and Fintraffic / digitraffic.fi (`js/boating.js`), CC BY 4.0 | Finland |
 | Articles | Wikipedia, then Wikidata | World |
 | Ancient sites, other old places, protected buildings | [Finnish Heritage Agency](https://www.museovirasto.fi/en/) (`js/heritage.js`), CC BY 4.0, within 15 km at most. Common Finnish words of the register are put into English, the rest stays as it is | Finland |
 | Nature reserves | Finnish Environment Institute (Syke), CC BY 4.0: a map layer, and which reserve the centre lies in | Finland |

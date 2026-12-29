@@ -3,7 +3,7 @@
 /** Folded until somebody opens them: needed now and then, not on every visit. */
 const SELDOM = ['charging', 'elsewhere', 'offline', 'data', 'about'];
 /** Folded as long as their heading says it all. */
-const QUIET = ['extras', 'heritage', 'events', 'sports', 'rescue', 'power', 'garages', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'flow', 'roadcond', 'maintenance'];
+const QUIET = ['extras', 'boating', 'heritage', 'events', 'sports', 'rescue', 'power', 'garages', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'flow', 'roadcond', 'maintenance'];
 
 /** The heading of a section where the answer is all there is to it. */
 export const calm = (text) => ({ calm: text });

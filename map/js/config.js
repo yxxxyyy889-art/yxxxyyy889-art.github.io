@@ -45,6 +45,11 @@ export const TILE_OVERLAYS = {
     label: 'Trails and tracks (Finland)', group: 'Routes', url: 'https://lipas.fi/geoserver/lipas/wms',
     wms: { layers: 'lipas_kaikki_reitit', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: '<a href="https://www.lipas.fi/">LIPAS</a>, University of Jyv&auml;skyl&auml; (CC BY 4.0)',
   },
+  chart: {
+    label: 'Nautical chart (Finland)', group: 'Routes', chart: true, zIndex: 1, minNativeZoom: 5, maxNativeZoom: 15,
+    url: 'https://julkinen.traficom.fi/rasteripalvelu/wmts?service=WMTS&request=GetTile&version=1.0.0&layer=Traficom:Merikarttasarjat%20public&style=&tilematrixset=WGS84_Pseudo-Mercator&format=image/png&tilematrix=WGS84_Pseudo-Mercator:{z}&tilerow={y}&tilecol={x}',
+    attribution: 'Chart: <a href="https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces">Traficom</a> (CC BY 4.0). Not for navigational use. Does not meet the requirements for official nautical charts.',
+  },
   reserves: {
     label: 'Nature reserves (Finland)', group: 'Area', zIndex: 3, opacity: 0.4, className: 'reserves', url: 'https://paikkatiedot.ymparisto.fi/geoserver/inspire_ps/wms',
     wms: { layers: 'PS.ProtectedSitesValtionOmistamaLuonnonsuojelualue,PS.ProtectedSitesYksityistenMaillaOlevaLuonnonsuojelualue,PS.ProtectedSitesEramaaAlue', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: 'Nature reserves: <a href="https://www.syke.fi/en/environmental-data">Syke</a> (CC BY 4.0)',
@@ -101,6 +106,7 @@ export const DATA_OVERLAYS = {
   sports: { label: 'Ski tracks, rinks and water (Helsinki region)', group: 'Live' },
   trains: { label: 'Trains (Finland)', group: 'Live' },
   ships: { label: 'Ships (Finland)', group: 'Live' },
+  boating: { label: 'Boating warnings and faulty sea marks (Finland)', group: 'Live' },
   stations: { label: 'Weather stations (Finland)', group: 'Weather' },
   radar: { label: 'Rain radar, last 2 h (Finland)', group: 'Weather' },
   ice: { label: 'Lake ice (Finland)', group: 'Weather' },
@@ -228,6 +234,8 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
+  chart: 'merikartta vesikartta syvyys syvyyskartta vayla veneily melonta nautical sea chart depth fairway boat kayak lake',
+  boating: 'veneily merivaroitus merivaroitukset turvalaite poiju loisto majakka navigational warnings buoy light lighthouse fairway vayla melonta kayak',
   heritage: 'historia muinaisjaannos muinaismuisto kivikausi rautakausi pronssikausi hautaroykkio kalmisto hylky linnoitus juoksuhauta tervahauta muinaislinna suojeltu rakennus archaeology ancient monument stone age ruins wreck trenches grave cave',
   reserves: 'luonnonsuojelualue kansallispuisto suojelualue eramaa national park protected nature conservation',
   extras: 'kattavuus missa toimii saatavuus coverage available regions countries local data',

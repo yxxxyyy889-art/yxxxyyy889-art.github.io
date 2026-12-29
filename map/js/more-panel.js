@@ -2,6 +2,7 @@
 import { hasLayer, hasSection } from './coverage.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { PATH_AGES, sumPaths } from './upkeep.js';
+import { BOATING_REACH } from './boating.js';
 import { HERITAGE, HERITAGE_REACH, heritageText, ofHeritage } from './heritage.js';
 import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
@@ -31,7 +32,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** One row of switches for everything the Traffic tab can put on the map. */
   function onmap() {
-    const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', maintenance: 'Ploughs' };
+    const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', boating: 'Boating', maintenance: 'Ploughs' };
     bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).filter(([key]) => app.layers.has(key) || hasLayer(key, app.center, app.radius)).map(([key, label]) => (
       el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
   }
@@ -235,6 +236,25 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         ? list('transit', moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 3, 'ships') : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
   }
 
+  function boating() {
+    const chart = button(app.layers.has('chart') ? 'Hide the nautical chart' : 'Show the nautical chart', () => app.toggleLayer('chart'), { 'aria-pressed': String(app.layers.has('chart')) });
+    const wait = pending('boating');
+    if (wait) return bodies.boating('', el('div', { class: 'actions' }, chart), wait);
+    const { warnings, faults, failed } = app.sources.boating.data;
+    const reach = Math.max(app.radius, BOATING_REACH);
+    const [near_, broken] = [warnings, faults].map((all) => all.filter((one) => one.distance <= reach));
+    const summary = failed.length ? 'partly read' : near_.length || broken.length ? [near_.length && plural(near_.length, 'warning'), broken.length && plural(broken.length, 'faulty mark')].filter(Boolean).join(', ') : 'no warnings near';
+    return bodies.boating(calm(summary), el('div', { class: 'actions' }, chart, onMap('boating')),
+      failed.length > 0 && el('p', { class: 'warning' }, `Not read now: ${failed.join(' and ')}.`),
+      el('h3', {}, 'Navigational warnings'), near_.length
+        ? list('boating', near_, (w) => row(linkButton(w.title, () => app.showMoving('boating', w)), el('span', {}, w.text), [w.place, formatDistance(w.distance), w.time && `given ${formatDay(w.time)}`].filter(Boolean).join(', ')), 3, 'boating-warnings')
+        : !failed.includes('navigational warnings') && hint(`None within ${formatDistance(reach)}. ${warnings.length} elsewhere in Finland.`),
+      el('h3', {}, 'Faulty lights, buoys and marks'), broken.length
+        ? list('boating', broken, (f) => row(linkButton(f.title, () => app.showMoving('boating', f)), [f.text, f.place, `${formatDistance(f.distance)} away`, f.time && `reported ${formatDay(f.time)}`].filter(Boolean).join(', ')), 3, 'boating-faults')
+        : !failed.includes('faulty sea marks') && hint(`None reported within ${formatDistance(reach)}. ${faults.length} elsewhere in Finland.`),
+      hint('Not for navigation: on the water, use an official, updated chart. Warnings and chart: ', outside('https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces', 'Traficom'), '. Sea marks: ', outside('https://www.digitraffic.fi/en/marine-traffic/', 'Fintraffic'), ' (both CC BY 4.0).'));
+  }
+
   function air() {
     const wait = pending('air');
     if (wait) return bodies.air('', wait);
@@ -374,7 +394,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }
