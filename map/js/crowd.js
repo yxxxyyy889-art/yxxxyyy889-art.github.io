@@ -31,7 +31,7 @@ const shared = new WeakMap(); // map -> its one cluster group
 function clusterOf(map) {
   if (!shared.has(map)) {
     shared.set(map, L.markerClusterGroup({
-      maxClusterRadius: 44, showCoverageOnHover: false,
+      maxClusterRadius: 56, showCoverageOnHover: false,
       iconCreateFunction(group) {
         const counts = {};
         for (const { options } of group.getAllChildMarkers()) counts[options.kind] = (counts[options.kind] || 0) + 1;

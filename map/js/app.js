@@ -103,6 +103,11 @@ function readState() {
   const overlays = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
   const activity = oneOf(pick('a'), ACTIVITIES, 'general');
   const layers = pick('l') == null ? [...DEFAULT_LAYERS, ...ACTIVITIES[activity].overlays] : pick('l').split(',').filter((key) => Object.hasOwn(overlays, key));
+  // Once, when the map became calmer: the places that were on for everybody go off. A link from somebody keeps its own.
+  if (!store.get('calm', false)) {
+    store.set('calm', true);
+    if (!hash.has('l') || hash.get('l') === saved.l) layers.splice(0, Infinity, ...layers.filter((key) => key !== 'places'));
+  }
   return {
     center: area,
     radius: (RADII_KM.includes(radiusKm) ? radiusKm : 10) * 1000,
@@ -388,7 +393,7 @@ const app = {
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
     if (kind === 'traffic') outlineNotice(item, box, map);
   },
-  /** A place outside the area, which has no pin. */
+  /** A place without a pin: outside the area, or while places are not on the map. */
   showBeyond(place) {
     focus(place);
     L.popup().setLatLng(place).setContent(placePopup(place, { center: app.center, offset: app.localOffset() })).openOn(map);
@@ -440,6 +445,7 @@ const app = {
     app.jump('places', 'places');
   },
   showPlace(place) {
+    if (!app.layers.has('places')) return app.showBeyond(place); // only this one, not all of them
     // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
     if (!app.categories.has(place.category)) toggleCategory(place.category);
     if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
@@ -504,13 +510,25 @@ const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true 
 // The scale stacks above the credits, which can be several lines high on a phone.
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
+// On a phone the credits fold into a button once somebody uses the map.
+const credits = L.control({ position: 'bottomright' });
+credits.onAdd = () => {
+  const button = el('button', { type: 'button', class: 'credits-button', 'aria-label': 'Who made the map and its data', title: 'Who made the map and its data', onclick: () => { clearTimeout(timer); fold(!map.getContainer().classList.contains('credits-folded')); } }, 'i');
+  const fold = (on) => { map.getContainer().classList.toggle('credits-folded', on); button.setAttribute('aria-expanded', String(!on)); };
+  L.DomEvent.disableClickPropagation(button);
+  map.once('dragstart', () => fold(true));
+  const timer = setTimeout(() => fold(true), 6000);
+  fold(false);
+  return button;
+};
+credits.addTo(map);
 map.attributionControl.addAttribution('Traffic and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a>, stations: <a href="https://en.ilmatieteenlaitos.fi/open-data">FMI</a> (CC BY 4.0)');
 
 const cameras = createCameraLayer((camera) => app.openCamera(camera));
 const traffic = createTrafficLayer();
 keepClear(map);
-const stations = createLabelLayer(map);
-const grid = createLabelLayer(map);
+const stations = createLabelLayer(map, '', 76);
+const grid = createLabelLayer(map, '', 76);
 const places = createPlacesLayer(() => ({ center: app.center, offset: app.localOffset() }));
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
@@ -562,7 +580,7 @@ const street = createMovingLayer('street', 'Ph', () => 'Street photo', streetPop
 const rescue = createMovingLayer('rescue', (r) => RESCUE_KINDS[r.kind].badge, (r) => `${RESCUE_KINDS[r.kind].one}${r.name ? `: ${r.name}` : ''}`, rescuePopup, true);
 const lightning = createLightningLayer(map);
 const radiation = createLabelLayer(map, 'dose');
-const winds = createLabelLayer(map);
+const winds = createLabelLayer(map, '', 76);
 const warnings = createWarningLayer(map);
 const military = createMilitaryLayer(map);
 const area = createAreaLayer(map, (center) => setArea(center));
@@ -651,7 +669,6 @@ const updateSwitches = createSwitches($('switches'), {
     setLayer(key, on);
     if (on) tellReach(key);
   },
-  hideAll: () => hideLayers(),
 });
 /** An empty map, or what was on it before. */
 function hideLayers() {
@@ -687,6 +704,7 @@ function setLayer(key, on) {
   if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (key === 'warnings') panel.render('hazards');
+  if (key === 'places') panel.render('places');
   if (key === 'accidents') panel.render('risks', 'directions');
   if (key === 'heritage') panel.render('past', 'directions');
   if (key === 'reserves') panel.render('heritage');
@@ -718,8 +736,9 @@ function watchTerrain(layer) {
   layer.once('remove', off);
 }
 
-const POPUP_TOP = 62; // under the buttons on the map
+const POPUP_TOP = 8;
 L.Popup.prototype.options.autoPanPaddingTopLeft = [8, POPUP_TOP];
+L.Popup.prototype.options.autoPanPaddingBottomRight = [60, 8]; // beside the buttons on the map
 /** Popups grow upwards. Move the map when the top of one went over the edge. */
 function showWhole() {
   const box = document.querySelector('.leaflet-popup');
@@ -2858,7 +2877,13 @@ function openTab(name, showPanel = true) {
   if (teamTabOpen()) setUnread(0);
 }
 
+function setMoreMenu(open) {
+  $('more-menu').hidden = !open;
+  $('more').setAttribute('aria-expanded', String(open));
+  if (open) { setLayerMenu(false); $('directions').focus({ preventScroll: true }); }
+}
 function setLayerMenu(open) {
+  if (open) setMoreMenu(false);
   $('layer-menu').hidden = !open;
   $('layers').setAttribute('aria-expanded', String(open));
   // On a phone it covers everything, so whoever uses a keyboard or a screen reader has to be taken along.
@@ -2874,7 +2899,7 @@ function buildControls() {
   radius.append(...RADII_KM.map((km) => option(String(km), `${km} km`, km * 1000 === app.radius)));
   radius.addEventListener('change', () => setArea(app.center, Number(radius.value) * 1000, app.placeName));
 
-  $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', {},
+  $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', { class: 'layer-chip' },
     el('input', { type: 'radio', name: 'base', value: key, checked: key === app.base, onchange: () => { setBasemap(key); saveState(); } }), el('span', {}, base.label))));
 
   $('mml-key').value = app.mmlKey;
@@ -2932,6 +2957,17 @@ function buildControls() {
   $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
+  $('more').addEventListener('click', () => setMoreMenu($('more-menu').hidden));
+  $('more-menu').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.zoom-row')) setMoreMenu(false); }, true);
+  $('zoom-in').addEventListener('click', () => map.zoomIn());
+  $('zoom-out').addEventListener('click', () => map.zoomOut());
+  // A tap on the map beside an open menu closes the menu, and does nothing else.
+  $('map').parentElement.addEventListener('click', (event) => {
+    if (!$('map').contains(event.target) || ($('layer-menu').hidden && $('more-menu').hidden)) return;
+    event.stopPropagation();
+    setLayerMenu(false);
+    setMoreMenu(false);
+  }, true);
   $('compare-start').addEventListener('click', () => startCompare());
   $('layers-none').addEventListener('click', hideLayers);
   $('layers-close').addEventListener('click', () => { setLayerMenu(false); $('layers').focus(); });
@@ -2974,10 +3010,8 @@ function buildControls() {
   $('share').addEventListener('click', openShare);
   $('sos').addEventListener('click', app.openEmergency);
   $('directions').addEventListener('click', () => app.directionsTo(null));
-  $('model').addEventListener('click', () => { setLayerMenu(false); app.openModel(); });
+  $('model').addEventListener('click', () => app.openModel());
   $('tools').addEventListener('click', () => app.openTools());
-  $('menu-draw').addEventListener('click', () => { setLayerMenu(false); setDrawing(true); });
-  $('menu-measure').addEventListener('click', () => measure.set(true));
   // The buttons in the popup of whatever is open on the map.
   map.on('popupopen', ({ popup }) => { opened = popup; });
   map.getContainer().addEventListener('popupgrown', showWhole);
@@ -3082,6 +3116,7 @@ function buildControls() {
       report.close();
       results.replaceChildren();
       setLayerMenu(false);
+      if (!$('more-menu').hidden) { setMoreMenu(false); $('more').focus(); }
       if (app.route.drawing) setDrawing(false);
       measure.set(false);
     }

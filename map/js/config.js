@@ -145,8 +145,8 @@ export const EMERGENCY_NUMBERS = [
   { name: 'Road users’ line', number: '0200 2100', call: '02002100', about: 'Something dangerous on a main road, such as ice, water or a stuck lorry. Day and night, at the price of an ordinary call.' },
 ];
 
-/** Besides those of the activity. */
-export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'notes', 'team', 'zones', 'imagery'];
+/** Besides those of the activity. Few, so that the map can be read: the rest is a tap away. */
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team', 'zones', 'imagery'];
 
 export const NOTE_KINDS = {
   note: { label: 'Note', badge: 'N' },

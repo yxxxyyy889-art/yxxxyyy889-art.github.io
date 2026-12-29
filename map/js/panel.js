@@ -706,6 +706,7 @@ export function createPanel(app) {
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
       more ? [kindChips(offered.filter((key) => !isService(key)), 'Outdoors'), kindChips(offered.filter(isService), 'Everyday', turner)] : kindChips(offered, null, turner),
       none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
+      chosen.length > 0 && el('div', { class: 'actions' }, button(app.layers.has('places') ? 'Hide from the map' : `Show ${chosen.length > 1 ? `all ${chosen.length}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) })),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
         Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
         dayPicker,

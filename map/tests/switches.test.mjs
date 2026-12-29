@@ -9,6 +9,7 @@ const PARIS = { lat: 48.86, lon: 2.35 };
 test('cameras and temperature come first, and outside Finland what is known there', () => {
   const here = offered(new Set(DEFAULT_LAYERS), [], OULU, 10000);
   assert.deepEqual(here.slice(0, 4), ['cameras', 'stations', 'radar', 'places']);
+  assert.ok(!DEFAULT_LAYERS.includes('places'), 'a map full of pins is for whoever asks for it');
   assert.ok(!here.includes('team') && !here.includes('grid'), 'the quiet ones are not offered for being on');
   const paris = offered(new Set(DEFAULT_LAYERS), [], PARIS, 10000);
   assert.ok(paris.includes('grid') && paris.includes('rainWorld') && !paris.includes('radar'));
