@@ -3104,6 +3104,7 @@ function features() {
     { label: 'Guide me on a bus or train trip', where: 'Plan tab', words: 'get off alert milloin jaan pois pysakki bussi juna opastus halytys follow transit trip', run: () => { app.directionsTo(null); if (app.trip.mode === 'transit' && app.trip.list?.length) app.goAlong(); else flash('Choose where to go and Bus or train, then press Guide me.'); } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
+    { label: document.documentElement.classList.contains('light') ? 'Dark colours' : 'Light colours', where: 'Reading in bright light', words: 'vaalea tumma teema dark light mode theme bright sunlight aurinko', run: () => settings.set('colours', document.documentElement.classList.contains('light') ? 'dark' : 'light') },
     { label: 'Full screen', where: 'Tools', words: 'fullscreen koko näyttö kokoruutu maximize', run: () => { if (!fullScreen.toggle()) setMoreMenu(true); } },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
     { label: 'Compass', where: 'Tools', words: 'kompassi suunta ilmansuunta pohjoinen north heading bearing', run: () => app.openTools('compass') },
@@ -3522,7 +3523,18 @@ const settings = createSettings(() => {
   panel.render('settings');
 });
 app.settings = settings;
+const phoneLight = matchMedia('(prefers-color-scheme: light)');
+phoneLight.addEventListener('change', () => applyLooks());
+/** Text size and colours. The same is done in the head of index.html, before anything is drawn. */
+function applyLooks() {
+  const root = document.documentElement;
+  const colours = settings.get('colours');
+  root.classList.toggle('light', colours === 'light' || (colours === 'phone' && phoneLight.matches));
+  root.dataset.size = settings.get('size');
+  document.querySelector('[name="theme-color"]').content = root.classList.contains('light') ? '#ffffff' : '#101216';
+}
 function applySettings() {
+  applyLooks();
   placeDock();
   const touch = matchMedia('(pointer: coarse)').matches;
   map.options.zoomSnap = touch && settings.get('zoom') === 'exact' ? 0 : 1;

@@ -127,6 +127,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Pins from the keyboard: `js/pins.js`: one Tab stop, arrow keys between pins, Enter opens and Escape comes back
 - An area chosen on the map or from coordinates is named after the town it is in, or "Near" the closest one (`townAt()` in `js/towns.js`). Saving the same area again renames it.
 - What failed is asked for again by itself after 15 s, 45 s, 2 min and then every 5 min, and at once when the connection is back (`js/retry.js`, `askAgain()` in `js/app.js`). A service that says "too many requests" is left alone for 5 min. When most sources are missing, one sentence says so.
+- Colours are variables at the top of `style.css`: dark, and `:root.light` for bright light. `--size` scales the text; pins and labels on the map keep theirs. The head of `index.html` sets both before anything is drawn.
 - Round trips: `js/loops.js`, on the same paths as drawn routes (`js/paths.js`)
 - Recording tracks: `js/tracks.js`; they are kept in this browser and are part of the backup file
 - Directions (Plan tab, and the button in every pin's popup): `js/directions.js` asks Transitous for a way on foot, by bike, by car or by public transport, and works out the turns from the shape of the way, because the service does not name them. When it does not answer, short walks and rides are found along OpenStreetMap paths instead. The start and the destination are sent to Transitous

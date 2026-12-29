@@ -2,6 +2,8 @@
 import { store } from './util.js';
 
 export const SETTINGS = {
+  size: { group: 'Reading', label: 'Text size', options: { usual: 'Usual', large: 'Large', larger: 'Larger' } },
+  colours: { group: 'Reading', label: 'Colours', options: { dark: 'Dark', light: 'Light, easier to read in bright light', phone: 'As in the phone or computer' } },
   sheet: { group: 'Panel', phone: true, label: 'When I let go of the panel', options: { free: 'It stays there, a flick moves it on', still: 'It always stays there', snap: 'It goes to the nearest of three heights' } },
   modes: { group: 'Panel', phone: true, label: 'When I draw, measure or follow a route', options: { stay: 'The panel keeps its height', map: 'The map gets the whole screen' } },
   pins: { group: 'Panel', phone: true, label: 'A tapped pin opens', options: { panel: 'In the panel', box: 'In a box at the pin' } },

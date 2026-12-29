@@ -617,7 +617,7 @@ export function createPanel(app) {
     const shown = Object.entries(SETTINGS).filter(([, one]) => phone || !one.phone);
     const changed = Object.keys(app.settings.own).length;
     bodies.settings(changed ? `${changed} changed` : calm('the usual ones'),
-      ...['Panel', 'Map'].map((group) => el('div', { class: 'settings' }, el('h3', {}, group), shown.filter(([, one]) => one.group === group).map(([key, { label, options }]) => el('label', {}, el('span', {}, label),
+      ...['Reading', 'Panel', 'Map'].map((group) => el('div', { class: 'settings' }, el('h3', {}, group), shown.filter(([, one]) => one.group === group).map(([key, { label, options }]) => el('label', {}, el('span', {}, label),
         el('select', { 'data-setting': key, onchange: (e) => { app.settings.set(key, e.target.value); bodies.settings.body.querySelector(`[data-setting="${key}"]`)?.focus({ preventScroll: true }); } },
           Object.entries(options).map(([value, words]) => el('option', { value, selected: app.settings.get(key) === value }, words))))))),
       changed > 0 && el('div', { class: 'actions' }, button('Back to the usual settings', () => app.settings.reset())));

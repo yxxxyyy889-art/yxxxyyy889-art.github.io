@@ -5,7 +5,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#101216">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    // The chosen colours and text size, before anything is drawn. js/app.js keeps them up to date.
+    try {
+      const { colours, size } = JSON.parse(localStorage.getItem('map_settings')) || {};
+      document.documentElement.classList.toggle('light', colours === 'light' || (colours === 'phone' && matchMedia('(prefers-color-scheme: light)').matches));
+      if (size) document.documentElement.dataset.size = size;
+    } catch { /* The usual look. */ }
+  </script>
   <title>Area Research Map</title>
   <link rel="icon" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon-180.png">

@@ -50,7 +50,7 @@ export function skyNow(hours, steps, now) {
 }
 
 const CLOUD = 'M7 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6-1 4.5 4.5 0 0 1-.4 9z';
-const [SUN, GREY, WATER, SNOW] = ['#f5c84c', '#a9b3c4', 'var(--mark)', '#e8eefb'];
+const [SUN, GREY, WATER, SNOW] = ['#f5c84c', '#a9b3c4', 'var(--mark)', 'var(--snow)'];
 const sun = (cx, cy, r) => [svg('circle', { cx, cy, r, fill: SUN }), svg('path', {
   d: [0, 45, 90, 135, 180, 225, 270, 315].map((turn) => { const [x, y] = [Math.cos(turn * Math.PI / 180), Math.sin(turn * Math.PI / 180)]; return `M${(cx + x * (r + 1.8)).toFixed(1)} ${(cy + y * (r + 1.8)).toFixed(1)}L${(cx + x * (r + 3.6)).toFixed(1)} ${(cy + y * (r + 3.6)).toFixed(1)}`; }).join(''),
   stroke: SUN, 'stroke-width': 1.6, 'stroke-linecap': 'round',
