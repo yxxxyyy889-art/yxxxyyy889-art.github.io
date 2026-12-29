@@ -285,7 +285,10 @@ test('times: one clock, words for the days close by, and the whole date in what 
 });
 
 test('the cameras before and after one, and what was measured beside it', async () => {
-  const { besides, measuredAt } = await import('../js/camera.js');
+  const { around, besides, measuredAt, shortReading } = await import('../js/camera.js');
+  const many = Array.from({ length: 10 }, (_, i) => i);
+  assert.deepEqual([around(many, 0, 2), around(many, 5, 2), around(many, 9, 2), around([1, 2], 1, 2)], [[0, 1, 2, 3, 4], [3, 4, 5, 6, 7], [5, 6, 7, 8, 9], [1, 2]]);
+  assert.deepEqual([shortReading({ lat: 65, lon: 25 }, [{ lat: 65, lon: 25, air: 1, road: -0.6 }]), shortReading({ lat: 65, lon: 25 }, [{ lat: 65, lon: 25, air: 1 }]), shortReading({ lat: 65, lon: 25 }, [])], ['road -0.6 °C', 'air 1.0 °C', '']);
   const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   assert.deepEqual(besides({ id: 'a' }, list), { before: undefined, after: { id: 'b' }, place: 1, of: 3 });
   assert.deepEqual(besides({ id: 'b' }, list), { before: { id: 'a' }, after: { id: 'c' }, place: 2, of: 3 });

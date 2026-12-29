@@ -72,6 +72,7 @@ export const LAYOUT = {
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
+const KEPT_REACH = 100000; // metres: a camera somebody has kept is listed from this far
 /** Sections with a layer of their own, which they can show and hide: key -> {layer: name, where one word is not enough}. */
 const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic: { traffic: '' }, cameras: { cameras: '' }, maintenance: { maintenance: '' }, measured: { stations: '' }, transit: { trains: 'trains', ships: 'ships' } };
 export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
@@ -203,6 +204,7 @@ export function createPanel(app) {
 
   let selectedDay = null;
   const near = (list, radius = app.radius) => within(list, app.center, radius);
+  const keptFirst = (list) => app.keptCameras.map((id) => list.find((camera) => camera.id === id)).filter(Boolean);
   const limits = () => ACTIVITIES[app.activity].limits;
   const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(point === app.center ? withAloft(forecast.hours, app.sources.aloft.data) : forecast.hours, app.sources.kp.data, point);
   const stations = () => ['stations', 'observations'].flatMap((key) => app.sources[key].data || []);
@@ -372,9 +374,12 @@ export function createPanel(app) {
     };
     /** The nearest cameras open at once: their pictures say more than any line. */
     const cameraLinks = () => {
-      const cams = near(roads.data || []);
-      return cams.length > 0 && swipe('Cameras', [...cams.slice(0, 4).map((camera) => chip(`${camera.name} ${formatDistance(camera.distance)}`, () => app.openCamera(camera))),
-        cams.length > 4 && chip(`All ${cams.length}`, () => app.jump('roads', 'cameras'), { 'aria-label': `All ${cams.length} cameras` })]);
+      const all = near(roads.data || []);
+      // The ones that somebody has chosen to keep come first, also from a little outside the area.
+      const kept = keptFirst(near(roads.data || [], KEPT_REACH)).slice(0, 4);
+      const cams = [...kept, ...all.filter(({ id }) => !kept.some((one) => one.id === id))];
+      return cams.length > 0 && swipe('Cameras', [...cams.slice(0, Math.max(4, kept.length + 2)).map((camera) => chip(`${kept.includes(camera) ? '★ ' : ''}${camera.name} ${formatDistance(camera.distance)}`, () => app.openCamera(camera))),
+        all.length > 4 && chip(`All ${all.length}`, () => app.jump('roads', 'cameras'), { 'aria-label': `All ${all.length} cameras` })]);
     };
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
@@ -735,12 +740,14 @@ export function createPanel(app) {
   function cameras() {
     const wait = pending('cameras');
     if (wait) return bodies.cameras('', wait);
-    const inside = near(app.sources.cameras.data);
+    const all = near(app.sources.cameras.data);
+    const kept = keptFirst(all);
+    const inside = [...kept, ...all.filter((camera) => !kept.includes(camera))];
     if (!inside.length) return bodies.cameras('none here', hint('No road cameras in this area. These cover Finland only.'));
     return bodies.cameras(String(inside.length),
       shortList('cameras', inside, (camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }),
-        el('span', {}, camera.name), el('span', { class: 'dim' }, formatDistance(camera.distance))), { kind: 'thumbs' }));
+        el('span', {}, `${kept.includes(camera) ? '★ ' : ''}${camera.name}`), el('span', { class: 'dim' }, formatDistance(camera.distance))), { kind: 'thumbs' }));
   }
 
   /** With the year when it is another one, as long roadworks last for years. */

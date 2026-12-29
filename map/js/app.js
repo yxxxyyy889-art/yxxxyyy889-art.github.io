@@ -16,7 +16,7 @@ import { fetchFacilities } from './facilities.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
-import { createCameraViewer, measuredAt } from './camera.js';
+import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
@@ -226,6 +226,7 @@ const app = {
   zoneError: null,
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
+  keptCameras: store.get('keptCameras', []), // their numbers, the newest first
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
   happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
@@ -423,7 +424,7 @@ const app = {
         L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
       },
     };
-    const contents = { accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
+    const contents = { cameras: () => el('div', { class: 'popup' }, el('strong', {}, item.name), el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(item) }, 'See the pictures'))), accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
     focus(item);
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
     if (kind === 'traffic') outlineNotice(item, box, map);
@@ -491,7 +492,19 @@ const app = {
 };
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
-const cameraViewer = createCameraViewer(() => openShare(), (camera) => measuredAt(camera, app.sources.stations.data || []));
+const cameraViewer = createCameraViewer({
+  share: () => openShare(),
+  measured: (camera) => measuredAt(camera, app.sources.stations.data || []),
+  short: (camera) => shortReading(camera, app.sources.stations.data || []),
+  isKept: ({ id }) => app.keptCameras.includes(id),
+  keep({ id }) {
+    app.keptCameras = app.keptCameras.includes(id) ? app.keptCameras.filter((other) => other !== id) : [id, ...app.keptCameras];
+    if (!store.set('keptCameras', app.keptCameras)) flash('This browser does not allow saving.');
+    panel.render('glance');
+    panel.render('cameras');
+  },
+  showOnMap: (camera) => app.showHere('cameras', camera),
+});
 const openShare = createShareDialog({
   others: [['Printable report', () => report.open()], ['Trip plan for somebody at home', () => app.jump('plan', 'tripplan')], ['Invite to a team', () => app.openTab('team')]],
   makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
@@ -1381,6 +1394,8 @@ async function importData(file) {
     app.saved.push(...areas);
     keepSaved();
     if (data.home && !app.home) { app.home = data.home; store.set('home', app.home); }
+    app.keptCameras = [...new Set([...app.keptCameras, ...data.keptCameras])];
+    store.set('keptCameras', app.keptCameras);
     app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
     keepNotes();
     const route = data.route.points.length > 1 && !app.route.points.length;
