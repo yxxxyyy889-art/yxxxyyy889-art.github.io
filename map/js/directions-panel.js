@@ -66,7 +66,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       ],
       state === 'loading' && hint(from === 'me' && !app.trip.start ? 'Finding where you are…' : 'Looking for the way…'),
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `${error} `, button('Try again', () => app.planTrip({}))),
-      state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? 'No bus or train found for this time.' : 'No way found. Try another way of travelling.'),
+      state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? 'No bus or train found for this time.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most this page asks for. Try another way of travelling.`),
       state === 'ready' && list.length > 0 && [
         el('ul', { class: 'rows trips' }, list.map((trip, i) => el('li', { class: `split${i === picked ? ' picked' : ''}` },
           el('span', {}, el('b', {}, formatHours(trip.seconds / 3600)), mode === 'transit'

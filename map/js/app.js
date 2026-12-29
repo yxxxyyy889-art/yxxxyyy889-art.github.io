@@ -4,7 +4,7 @@ import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
-import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createWatch } from './watch.js';
@@ -692,6 +692,22 @@ function nameRegions() {
   naming = loadRegions().then((regions) => { known = regions; }, (error) => console.error('The warning regions did not load', error)).finally(() => { naming = null; updateAlerts(); });
 }
 
+/** The route and the planned trip, as far as they leave the area: warnings there matter too. */
+let onTheRoad = { key: [], places: [] };
+function routePlaces() {
+  const trip = app.trip?.list?.[app.trip.picked];
+  const { points } = app.route;
+  const key = [points, trip, app.center.lat, app.center.lon, app.radius];
+  if (key.some((one, i) => one !== onTheRoad.key[i])) {
+    onTheRoad = { key, places: [
+      points.length > 1 && routePlace('your route', points, app.center, app.radius),
+      trip && routePlace('your trip', trip.legs.flatMap((leg) => leg.points || []), app.center, app.radius),
+    ].filter(Boolean) };
+  }
+  for (const place of onTheRoad.places) if (place.name === 'your route') place.underway = follower.active;
+  return onTheRoad.places;
+}
+
 /** Puts together everything urgent from what has loaded, and shows it everywhere it is shown. */
 const updateAlerts = debounce(() => {
   const data = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
@@ -699,7 +715,7 @@ const updateAlerts = debounce(() => {
   const covered = isCovered(app.center);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
   // The open area may be a saved one: that one is "here".
-  const places = app.saved.filter((area) => distance(area, app.center) > 1000);
+  const places = [...routePlaces(), ...app.saved.filter((area) => distance(area, app.center) > 1000)];
   const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...own], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
   const alerts = joinAlerts(all);
   const missed = [...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
@@ -1057,6 +1073,7 @@ function setStops(stops, name = app.route.name, keep = true, straight = null, gu
   elevationRequest?.abort();
   if (points.length > 1) { loadElevationSoon(); wakeSoon(); }
   follower.routeChanged();
+  updateAlerts();
 }
 
 // Steps whose path is being looked for. A step is drawn straight until its path is known.
@@ -1506,6 +1523,7 @@ Object.assign(app, {
     tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
     creditPaths(true);
     panel.render('directions');
+    updateAlerts();
   },
   fitTrip() { showMapOnPhone(); tripLayer.fit(); },
   clearTrip() {
@@ -1516,6 +1534,7 @@ Object.assign(app, {
     Object.assign(app.trip, { onWay: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     panel.render('directions');
+    updateAlerts();
   },
   /** Makes the trip the route, so that everything about routes works for it: heights, weather on the way, following, sharing. */
   useTrip() {

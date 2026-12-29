@@ -12,9 +12,9 @@ const REPEAT_MS = 20000;
 const REPEATS = 6;
 const FORGET_MS = 3600000;
 
-export const SCOPES = { here: 'my area', saved: 'my area and saved areas', finland: 'all of Finland' };
+export const SCOPES = { here: 'my area', saved: 'my area, saved areas and route', finland: 'all of Finland' };
 /** Whether an alert is about the places the user wants to hear about. */
-const concerns = (a, scope, now) => a.here || a.unsure || now - a.hereAt < FORGET_MS || (scope !== 'here' && a.places?.length > 0) || (scope === 'finland' && (a.where !== 'abroad' || a.level >= 3));
+const concerns = (a, scope, now) => a.here || a.underway || a.unsure || now - a.hereAt < FORGET_MS || (scope !== 'here' && a.places?.length > 0) || (scope === 'finland' && (a.where !== 'abroad' || a.level >= 3));
 
 /**
  * Which alerts deserve an alarm. The institutes send the same warning again with new words and times, so an alert
@@ -30,7 +30,7 @@ export function newAlerts(alerts, seen, { from = 1, scope = 'here' } = {}, now =
 export function remember(seen, alerts, now) {
   const ids = new Set(alerts.map((a) => a.id));
   const before = new Map(seen.map((b) => [b.id, b]));
-  return [...alerts.map(({ id, kind, level, from, until, here, unsure, places, where, regions, point }) => ({ id, kind, level, from, until, here, unsure, places, where, regions, point, at: now, hereAt: here ? now : before.get(id)?.hereAt })), ...seen.filter((b) => !ids.has(b.id) && now - b.at < FORGET_MS)];
+  return [...alerts.map(({ id, kind, level, from, until, here, underway, unsure, places, where, regions, point }) => ({ id, kind, level, from, until, here, underway, unsure, places, where, regions, point, at: now, hereAt: here ? now : before.get(id)?.hereAt })), ...seen.filter((b) => !ids.has(b.id) && now - b.at < FORGET_MS)];
 }
 
 /** Barely audible noise as a sound file. Phones let a page go on with the screen off only while it plays sound. */

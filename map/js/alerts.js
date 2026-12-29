@@ -2,7 +2,7 @@
 // what they are, where they hold, how serious they are and what to look at first.
 import { plainText } from './media.js';
 import { isCovered, normalizeNorway, normalizeSweden, partsFor } from './nordic.js';
-import { decodeRoute } from './route.js';
+import { decodeRoute, routeLength, sampleRoute } from './route.js';
 import { findHazards } from './safety.js';
 import { distance, fetchJson, formatClock, inFinland, safeUrl, store, validPoint } from './util.js';
 import { distanceToOutline } from './zones.js';
@@ -23,6 +23,7 @@ export const LEVELS = [
   { name: 'Extreme', color: '#ef4444', about: 'danger to life here, act now' },
 ];
 export const EXTREME = 4;
+const ROUTE_SPOTS = 40;
 
 const GRADES = ['', 'yellow', 'orange', 'red'];
 /** What yellow, orange and red warnings of a kind come to on the scale above. */
@@ -259,21 +260,34 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now(), onW
   });
 }
 
-/** Adds the names of the saved areas where an official warning or a disaster holds. places: [{name, lat, lon, radius}] */
+/** A route as a place for atPlaces(): what of it lies outside the open area. Null when nothing does. */
+export function routePlace(name, points, center, radius) {
+  const length = routeLength(points);
+  const spots = sampleRoute(points, Math.min(ROUTE_SPOTS, Math.ceil(length / 1000) + 1));
+  const outside = spots.filter((spot) => distance(spot, center) > radius).map(({ lat, lon }) => ({ lat, lon }));
+  // Half the gap between two spots, so that nothing on the way slips through.
+  return outside.length ? { ...outside[0], name, route: true, spots: outside, radius: Math.max(500, length / Math.max(1, spots.length - 1) / 2) } : null;
+}
+const touched = new WeakMap(); // place -> region -> whether the region reaches it
+function touches(place, id, outline) {
+  if (!touched.has(place)) touched.set(place, new Map());
+  const seen = touched.get(place);
+  if (!seen.has(id)) seen.set(id, isAt(place, (spot) => distanceToOutline(spot, outline)));
+  return seen.get(id);
+}
+const isAt = (place, away, least = 0) => (place.spots || [place]).some((spot) => away(spot) <= Math.max(place.radius, least));
+
+/** Adds the names of the saved areas where an official warning or a disaster holds. places: [{name, lat, lon, radius}], or a routePlace() */
 export function atPlaces(alerts, places, known) {
   if (!places.length) return alerts;
-  const reach = new Map(); // region -> names
   const names = (id) => {
-    if (!reach.has(id)) {
-      const outline = known?.get(id)?.geometry;
-      reach.set(id, outline?.coordinates.length ? places.filter((p) => distanceToOutline(p, outline) <= p.radius).map((p) => p.name) : []);
-    }
-    return reach.get(id);
+    const outline = known?.get(id)?.geometry;
+    return outline?.coordinates.length ? places.filter((place) => touches(place, id, outline)).map((place) => place.name) : [];
   };
   return alerts.map((alert) => {
     if (!alert.official) return alert; // the page's own readings are only about the open area
-    const found = new Set(alert.point ? places.filter((p) => distance(p, alert.point) <= Math.max(p.radius, 50000)).map((p) => p.name) : alert.outline ? places.filter((p) => distanceToOutline(p, alert.outline) <= p.radius).map((p) => p.name) : alert.regions.flatMap(names));
-    return found.size ? { ...alert, places: [...found] } : alert;
+    const found = new Set(alert.point ? places.filter((p) => isAt(p, (spot) => distance(spot, alert.point), 50000)).map((p) => p.name) : alert.outline ? places.filter((p) => isAt(p, (spot) => distanceToOutline(spot, alert.outline))).map((p) => p.name) : alert.regions.flatMap(names));
+    return found.size ? { ...alert, places: [...found], onRoute: places.some((place) => place.route && found.has(place.name)), underway: places.some((place) => place.underway && found.has(place.name)) } : alert;
   });
 }
 
@@ -303,6 +317,25 @@ export const SORTS = {
   from: { label: 'By starting time', order: (a, b) => (a.from ?? 0) - (b.from ?? 0) },
 };
 export const sortAlerts = (alerts, by = 'weight') => alerts.toSorted((SORTS[by] || SORTS.weight).order);
+
+/** The list in parts, so that what is about you cannot be missed: [{key, title, list}], each with the most serious first. */
+export function groupAlerts(alerts, finland = true) {
+  const parts = {
+    danger: { title: 'Danger to life, but not here', list: [] },
+    here: { title: 'Here', list: [] },
+    route: { title: 'On your way', list: [] },
+    saved: { title: 'In your saved areas', list: [] },
+    // Without the outlines nobody can say where these hold.
+    unsure: { title: 'Somewhere in Finland, maybe here', list: [] },
+    finland: { title: finland ? 'Elsewhere in Finland' : 'Elsewhere', list: [] },
+    abroad: { title: 'Abroad', list: [] },
+  };
+  for (const alert of sortAlerts(alerts)) {
+    const key = alert.here ? 'here' : alert.level >= EXTREME ? 'danger' : alert.onRoute ? 'route' : alert.places ? 'saved' : alert.unsure ? 'unsure' : alert.where === 'abroad' && finland ? 'abroad' : 'finland';
+    parts[key].list.push(alert);
+  }
+  return Object.entries(parts).filter(([, { list }]) => list.length).map(([key, part]) => ({ key, ...part }));
+}
 
 /** Days of the same warning for here become one alert, with the other days under `also`. Expects a sorted list. */
 export function joinAlerts(alerts) {
@@ -335,14 +368,15 @@ export function regionNames(alert, known) {
   return [...new Set(list.map((id) => known?.get(id)?.name).filter(Boolean))];
 }
 export function placeText(alert, known) {
-  const saved = alert.places ? alert.places.slice(0, 3).join(', ') : '';
+  const saved = alert.places ? alert.places.slice(0, 3).join(', ').replace(/^your/, alert.here ? 'your' : 'Your') : '';
   if (alert.here && !alert.point) return saved ? `Here and ${saved}` : 'Here';
+  const names = regionNames(alert, known);
+  const listed = names.length ? `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}` : '';
+  // A route is long, so it matters where on it.
+  if (saved && alert.onRoute && (alert.area || listed)) return `${saved}, ${alert.area || listed}`;
   if (saved) return saved;
   if (alert.point) return alert.where === 'here' ? 'Here' : `${Math.round(alert.distance / 1000)} km away`;
-  if (alert.area) return alert.area;
-  const names = regionNames(alert, known);
-  if (!names.length) return 'Finland';
-  return `${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}`;
+  return alert.area || listed || 'Finland';
 }
 /** The worst level in each region over the next day, for the map: Map id -> {level, alerts}. */
 export function regionLevels(alerts, now = Date.now()) {

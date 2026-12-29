@@ -1,7 +1,7 @@
 // The sections of the Safety tab.
 import { numberList } from './emergency.js';
-import { LEVELS, SORTS, dayLevels, sortAlerts } from './alerts.js';
-import { alertCard, cannotRead } from './alert-list.js';
+import { LEVELS, SORTS, dayLevels, groupAlerts, sortAlerts } from './alerts.js';
+import { alertCard, badge, cannotRead } from './alert-list.js';
 import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
 import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } from './safety.js';
@@ -25,13 +25,19 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const choose = el('select', { onchange: (e) => { store.set('alertSort', e.target.value); hazards(); } }, Object.entries(SORTS).map(([key, { label }]) => el('option', { value: key, selected: key === sortKey() }, label)));
     const [minor, main] = [alerts.filter((a) => a.level === 0), alerts.filter((a) => a.level > 0)];
     const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump });
-    const count = main.filter((a) => a.here).length;
+    const [count, onWay] = [main.filter((a) => a.here).length, main.filter((a) => !a.here && a.onRoute).length];
+    // By time it is one list, but by weight what is about you stands apart from the rest.
+    const groups = sortKey() === 'weight' ? groupAlerts(main, inFinland(app.center)) : null;
+    const nothing = ready && groups?.length > 0 && !count && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : 'Nothing serious here.');
+    const parts = groups?.map(({ key, title, list }) => el('div', { class: 'alert-group', 'data-group': key },
+      el('h3', {}, `${title} (${list.length})`, !['here', 'danger'].includes(key) && [' ', badge(list[0].level)]),
+      shortList('hazards', list, card, { limit: key === 'here' ? 5 : 2, kind: 'alerts', id: `hazards-${key}` })));
     const focused = document.activeElement?.closest('.alert')?.dataset.id;
-    bodies.hazards(main.length ? `${count} here, ${main.length - count} elsewhere` : '',
+    bodies.hazards(main.length ? `${count} here${onWay ? `, ${onWay} on your way` : ''}, ${main.length - count - onWay} elsewhere` : '',
       unread.length > 0 && el('p', { class: 'error' }, `Not read now: ${unread.join(', ')}. `, button('Try again', () => app.checkAlerts())),
       !ready && source.state !== 'error' && hint('Loading…'),
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Nothing in what could be read.' : 'Nothing serious in what this page reads.'),
-      main.length > 0 && shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }),
+      nothing, ...(parts || (main.length ? shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }) : [])),
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
       main.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', choose),
       ready && known && days(),
@@ -44,7 +50,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   /** The next days at a glance, here and in the saved areas. */
   function days() {
     const { all, places } = app.watching;
-    const rows = [isCovered(app.center) && ['Here', null], ...places.filter(isCovered).slice(0, 6).map((area) => [linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
+    const rows = [isCovered(app.center) && ['Here', null], ...places.filter(isCovered).slice(0, 6).map((area) => [area.route ? linkButton(area.name.replace(/^y/, 'Y'), () => (area.name === 'your trip' ? app.fitTrip() : app.fitRoute())) : linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
       .map(([label, name]) => [label, dayLevels(all, name)]);
     if (!rows.length || (rows.length === 1 && !rows[0][1].some((d) => d.level))) return null;
     return el('table', { class: 'alert-days' },

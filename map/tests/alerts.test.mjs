@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { LEVELS, atPlaces, dayLevels, extreme, headline, levelOf, named, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, sortAlerts, weight, when } from '../js/alerts.js';
+import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, levelOf, named, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, routePlace, sortAlerts, weight, when } from '../js/alerts.js';
 import { isCovered, normalizeNorway as readNorway, normalizeSweden as readSweden, outlineOf, partsFor } from '../js/nordic.js';
 import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
 import { newAlerts, quietSound, remember } from '../js/watch.js';
+import { distance } from '../js/util.js';
 
 const HOUR = 3600000;
 const normalizeNorway = (data) => named(readNorway(data));
@@ -294,4 +295,34 @@ test('small warnings stay out of the bar, but it does not say that there are non
   const bar = (alerts) => headline({ alerts: here(alerts), warnings: { parts: {} }, state: 'ready', center: nuuksio, known }, now);
   const { level, text } = bar(read([warning({ warning_context: 'pedestrian-safety' })]));
   assert.deepEqual([level, text], [null, 'Nothing serious here (slippery pavements)']);
+});
+
+test('the list in parts: here, on the way, saved areas, the rest', () => {
+  const alert = (id, more) => ({ id, kind: 'wind', level: 1, official: true, where: 'finland', distance: 0, regions: [], from: null, until: null, ...more });
+  const list = [
+    alert('far', { level: 3, distance: 3e5 }), alert('here', { here: true, where: 'here' }), alert('abroad', { where: 'abroad', distance: 2e6 }),
+    alert('road', { places: ['your route'], onRoute: true }), alert('home', { places: ['Home'] }), alert('fire', { level: EXTREME, distance: 60000 }), alert('worse', { level: 2, here: true, where: 'here' }),
+  ];
+  assert.deepEqual(groupAlerts(list).map(({ key, list: part }) => [key, ...part.map((a) => a.id)]), [['danger', 'fire'], ['here', 'worse', 'here'], ['route', 'road'], ['saved', 'home'], ['finland', 'far'], ['abroad', 'abroad']]);
+  // Seen from Sweden, everything else is simply elsewhere, and what is unsure is never told as being somewhere else.
+  assert.deepEqual(groupAlerts([list[0], list[2]], false).map(({ title }) => title), ['Elsewhere']);
+  assert.match(groupAlerts([alert('x', { unsure: true })])[0].title, /maybe here/);
+});
+
+test('a route is a place too, as far as it leaves the area', () => {
+  const [start, end] = [{ lat: 60.17, lon: 24.94 }, { lat: 61.5, lon: 23.77 }];
+  const line = [start, { lat: 60.99, lon: 24.46 }, end];
+  assert.equal(routePlace('your route', [start, { lat: 60.18, lon: 24.95 }], start, 10000), null);
+  const place = routePlace('your route', line, start, 10000);
+  assert.ok(place.spots.length <= 40 && place.spots.every((spot) => distance(spot, start) > 10000));
+  assert.ok(place.radius < 3000);
+  // Every region that the line crosses is found, and one far from it is not.
+  const square = (lat, lon) => ({ geometry: { type: 'Polygon', coordinates: [[[lon - 0.05, lat - 0.03], [lon + 0.05, lat - 0.03], [lon + 0.05, lat + 0.03], [lon - 0.05, lat + 0.03], [lon - 0.05, lat - 0.03]]] } });
+  const regions = new Map([['on', square(60.99, 24.46)], ['off', square(60.99, 27)]]);
+  const marked = atPlaces([{ official: true, regions: ['on'] }, { official: true, regions: ['off'] }, { official: false, regions: ['on'] }], [place], regions);
+  assert.deepEqual(marked.map((a) => [a.places?.[0], a.onRoute]), [['your route', true], [undefined, undefined], [undefined, undefined]]);
+  // While it is being followed, watch mode counts it like the area.
+  const alert = { id: 'a', kind: 'wind', level: 2, official: true, regions: ['on'], where: 'finland' };
+  assert.equal(newAlerts(atPlaces([alert], [place], regions), []).length, 0);
+  assert.equal(newAlerts(atPlaces([alert], [{ ...place, underway: true }], regions), []).length, 1);
 });
