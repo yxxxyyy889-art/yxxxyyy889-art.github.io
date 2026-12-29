@@ -1,0 +1,3173 @@
+// Ties state, sources, map layers and the panel together.
+import { fetchReserves } from './reserves.js';
+import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
+import { fetchPeople } from './people.js';
+import { loadSheets } from './charts.js';
+import { fetchBoating } from './boating.js';
+import { HERITAGE, fetchHeritage, fetchRouteHeritage, ofHeritage } from './heritage.js';
+import { asksSpot, fetchSpotWarnings, fetchAway, joinSpot, plansAway } from './spot-warnings.js';
+import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
+import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
+import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
+import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
+import { fetchFacilities } from './facilities.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
+import { fetchAir, fetchSea } from './air.js';
+import { readBackup, writeBackup } from './backup.js';
+import { createCameraViewer } from './camera.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { fetchMilitary, fetchSecurity } from './security.js';
+import { createPopup } from './popup.js';
+import { createSheet } from './sheet.js';
+import { fetchPrices } from './power.js';
+import { createWatch } from './watch.js';
+import { createEmergency } from './emergency.js';
+import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
+import { FILTERS, passes, switchFilter } from './facts.js';
+import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
+import { SERVICES, fetchServices, isService } from './services.js';
+import { lastOne, nightEnd, tripEvent } from './home.js';
+import { fetchAloft } from './aloft.js';
+import { fetchNowcast } from './nowcast.js';
+import { calendarFile } from './trip-plan.js';
+import { bestParking, findParking } from './parking.js';
+import { fetchCharging, toPlace } from './charging.js';
+import { findFeatures, findThings } from './find.js';
+import { fetchIce, fetchLevels } from './lakes.js';
+import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchRentals, takeable } from './rentals.js';
+import { tripFromOpenStop } from './open-stop.js';
+import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
+import { fetchLights } from './lights.js';
+import { fetchSigns, signBadge } from './road-signs.js';
+import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
+import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
+import { MAX_TEXT, cleanNote, newId } from './log.js';
+import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { whenText } from './happenings-panel.js';
+import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
+import { fetchRadio, listenButton } from './radio.js';
+import { THICK_EVERY, curveStep } from './contours.js';
+import { clearStoredMaps, startOffline } from './offline.js';
+import { LAYOUT, NEED_ROUTE, createPanel } from './panel.js';
+import { createPlayer } from './player.js';
+import { STEPS, createRadar } from './radar.js';
+import { addFix, createMeasure } from './measure.js';
+import { createPinKeys } from './pins.js';
+import { createCompare, unlikeDate } from './compare.js';
+import { MAX_ROUTE, ROUTE_REACH, deletePack, boxOf, lineOf, openPack, packAt, packs, savePack, saveTrail, savedWays } from './packs.js';
+import { createPathfinder } from './paths.js';
+import { fetchPaths } from './upkeep.js';
+import { coordinates, createReport } from './report.js';
+import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
+import { LOOP_COLORS, createLoopFinder } from './loops.js';
+import { createRide } from './ride.js';
+import { TRAVEL, fetchTrips, joinTrips, turnsOnRoute } from './directions.js';
+import { createInstruments } from './instruments.js';
+import { paintSavedTile } from './saved-map.js';
+import { createLook } from './look.js';
+import { createModel } from './model.js';
+import { readHeights } from './terrain.js';
+import { createFollower, routeUntil } from './follow.js';
+import { measureSides } from './side-trips.js';
+import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
+import { createRecorder, trackGpx } from './tracks.js';
+import { isCovered, partsFor } from './nordic.js';
+import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
+import { drawScene } from './scene.js';
+import { readShare, writeShare } from './share.js';
+import { createShareDialog } from './share-dialog.js';
+import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
+import { createTeamPanel, secretFrom } from './team-panel.js';
+import { createTeamwork } from './teamwork.js';
+import { noonSun } from './sun.js';
+import { calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
+import { parseZones } from './zones.js';
+
+const $ = (id) => document.getElementById(id);
+const REFRESH_MS = 5 * 60 * 1000;
+const GRIDS = ['grid', 'winds'];
+
+// --- State: the address first, then what was used last, then defaults -----------------------------
+
+function readState() {
+  const saved = store.get('state', {});
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const pick = (key) => hash.get(key) ?? saved[key];
+  const oneOf = (value, options, fallback) => (Object.hasOwn(options, value) ? value : fallback);
+  const area = parseCoordinates(pick('c') || '') || DEFAULT_AREA;
+  const radiusKm = Number(pick('r'));
+  const overlays = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
+  const layers = pick('l') == null ? DEFAULT_LAYERS : pick('l').split(',').filter((key) => Object.hasOwn(overlays, key));
+  return {
+    center: area,
+    radius: (RADII_KM.includes(radiusKm) ? radiusKm : 10) * 1000,
+    activity: oneOf(pick('a'), ACTIVITIES, 'general'),
+    base: oneOf(pick('b'), BASEMAPS, 'osm'),
+    metric: oneOf(pick('m'), STATION_METRICS, 'air'),
+    layers: new Set(layers),
+  };
+}
+
+/** Those of the roads, and of the city when it is near. */
+async function fetchAllCameras() {
+  const [roads, city] = await Promise.all([fetchCameras(), hasOulu(app.center) ? fetchCityCameras().catch(() => []) : []]);
+  return [...roads, ...city];
+}
+/** For somebody who comes to the city later. */
+async function addCityCameras() {
+  const source = app.sources.cameras;
+  if (!hasOulu(app.center) || source.state !== 'ready' || source.data.some((camera) => camera.views)) return;
+  const city = await fetchCityCameras().catch(() => []);
+  if (!city.length || source.data.some((camera) => camera.views)) return;
+  source.data = [...source.data, ...city];
+  draw.cameras(source.data);
+  panel.renderSource('cameras');
+}
+const NATIONAL = { cameras: fetchAllCameras, observations: fetchObservations, imagery: fetchImagery, kp: fetchKp, warnings: fetchWarnings };
+const LOCAL = {
+  forecast: (signal) => fetchForecast(app.center, signal),
+  stations: (signal) => fetchStations(inSight, app.center, signal),
+  traffic: (signal) => fetchTraffic(app.center, app.radius, signal),
+  places: (signal, show) => fetchAllPlaces(app.center, app.radius, signal, show),
+};
+const SECOND = 1000;
+/**
+ * Loaded only while its tab is open or its layer is on, and repeated every `every` ms if given.
+ * `wide` sources cover all of Finland, so a new area does not need a new request.
+ * `alerts` sources can hold something urgent, so they are always read, after everything that is on the screen.
+ */
+const ON_DEMAND = {
+  nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
+  aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
+  changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
+  departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
+  rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
+  stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
+  flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
+  roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
+  lights: { tab: 'roads', every: 120 * SECOND, wanted: () => app.layers.has('flow'), fetch: (signal) => fetchLights(app.center, signal) },
+  signs: { tab: 'roads', every: 120 * SECOND, wide: true, fetch: fetchSigns },
+  garages: { tab: 'roads', every: 120 * SECOND, fetch: (signal) => fetchGarages(app.center, signal) },
+  paths: { tab: 'roads', every: 600 * SECOND, wanted: () => tabOpen('area') && app.activity === 'cycling', fetch: (signal) => fetchPaths(app.center, app.radius, signal) },
+  maintenance: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchMaintenance(app.center, app.radius, signal) },
+  trains: { tab: 'roads', every: 15 * SECOND, wide: true, fetch: fetchTrains },
+  boating: { tab: 'roads', every: 1800 * SECOND, fetch: (signal) => fetchBoating(app.center, signal) },
+  ships: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchShips(app.center, app.radius, signal) },
+  air: { tab: 'weather', every: 1800 * SECOND, fetch: (signal) => fetchAir(app.center, signal) },
+  sea: { tab: 'weather', every: 1800 * SECOND, wide: true, fetch: fetchSea },
+  ice: { tab: 'weather', wide: true, fetch: fetchIce },
+  levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
+  rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },
+  spot: { alerts: true, every: 300 * SECOND, fetch: (signal) => fetchSpotWarnings(app.center, signal) },
+  away: { alerts: true, every: 300 * SECOND, wide: true, fetch: (signal) => fetchAway(awayPlan = plansAway(app.center, otherPlaces()), signal) },
+  lightning: { tab: 'safety', alerts: true, every: 300 * SECOND, fetch: (signal) => fetchLightning(app.center, signal) },
+  radiation: { tab: 'safety', alerts: true, every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
+  quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
+  prices: { tab: 'safety', every: 1800 * SECOND, fetch: async (signal) => (inFinland(app.center) ? fetchPrices(signal) : []) },
+  security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: (signal, show) => fetchSecurity(signal, show) },
+  protected: { tab: 'drone', fetch: (signal) => fetchReserves(app.center, app.radius, signal) },
+  military: { tab: 'safety', wanted: () => tabOpen('drone'), fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
+  charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
+  services: { wanted: () => (tabOpen('area') && panel.isOpen('daily')) || [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
+  residents: { tab: 'area', fetch: (signal) => fetchPeople(app.center, app.radius, signal) },
+  accidents: { tab: 'roads', fetch: (signal) => fetchAccidents(app.center, app.radius, signal) },
+  heritage: { tab: 'places', fetch: (signal) => fetchHeritage(app.center, app.radius, signal) },
+  sports: { tab: 'places', every: 900 * SECOND, wanted: () => tabOpen('area') && ['skiing', 'swimming'].includes(app.activity), fetch: (signal) => (hasSports(app.center) ? fetchSports : fetchFacilities)(app.center, app.radius, signal) },
+  articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
+  news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
+  happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: async (signal) => readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal })) },
+  // The days that were read before stay, so that the month keeps their numbers.
+  events: { tab: 'news', fetch: async (signal) => {
+    const before = app.sources.events.data?.items || [];
+    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day);
+    const ids = new Set(found.items.map(({ id }) => id));
+    return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))] };
+  } },
+  tickets: { tab: 'news', fetch: fetchTickets },
+  radio: { tab: 'news', fetch: (signal) => fetchRadio(app.center, signal) },
+  scenes: { tab: 'news', fetch: (signal) => fetchScenes(app.center, signal) },
+  nature: { tab: 'news', fetch: (signal) => fetchNature(app.center, app.radius, signal) },
+  street: { tab: 'news', fetch: (signal) => fetchStreet(app.center, app.radius, signal) },
+};
+
+// Read before the first saveState(), which rewrites the address.
+const shared = readShare(location.hash);
+const sharedLink = location.hash.slice(1);
+const invitedTo = secretFrom(location.hash);
+// Stays open over reloads. Somebody who follows a link came to see what is in it.
+if (!location.hash && !store.get('state', null) && !store.get('welcome', null)) store.set('welcome', 'open');
+const savedZones = store.get('zones', null);
+function storedRoute() {
+  const { points = [], name = null, stops, guide = null } = store.get('route', null) || {};
+  return { points, name, guide, stops: toStops(points, stops) };
+}
+let placeList = { all: [] };
+const app = {
+  ...readState(),
+  sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL, ...ON_DEMAND }).map((key) => [key, { state: 'idle', data: null, error: null }])),
+  zones: savedZones?.zones || [],
+  zoneFile: savedZones?.file || null,
+  zoneError: null,
+  get shownImage() { return imagery.shownId; },
+  saved: store.get('saved', []),
+  calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
+  calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
+  happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  comparison: { state: 'idle', forecasts: [] },
+  sideBySide: { state: 'idle' },
+  notes: store.get('notes', []).map(cleanNote).filter(Boolean),
+  mmlKey: store.get('mmlKey', ''),
+  linkNotes: shared.notes, receivedPlan: shared.plan, receivedLink: shared.plan && sharedLink,
+  scene: { id: null, loading: null, error: null },
+  posts: noPosts(),
+  loadPosts,
+  placeName: null,
+  follow: store.get('follow', true),
+  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
+  endWelcome() {
+    store.set('welcome', 'done');
+    panel.welcome(false);
+  },
+  locate: () => $('locate').click(),
+  openEmergency() {
+    emergency.open();
+    if (app.sources.rescue.state === 'idle') load('rescue');
+  },
+  startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
+  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], weather: '' },
+  accidentKind: '',
+  chooseAccidents(kind) {
+    app.accidentKind = kind;
+    drawAccidents();
+    panel.render('accidents');
+  },
+  heritageKind: '',
+  chooseHeritage(kind) {
+    app.heritageKind = kind;
+    drawHeritage();
+    panel.render('heritage');
+  },
+  openAlerts: new Set(), checkAlerts, showAlert, showFinland, startWatch: () => watch.start(),
+  toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
+  showRoad(road) {
+    setLayer('roadcond', true);
+    showMapOnPhone();
+    roads.show(road.id);
+  },
+  showLight(light) {
+    setLayer('flow', true);
+    showMapOnPhone();
+    lights.show(light.id);
+  },
+  showMoving(key, item) {
+    setLayer(key, true);
+    focus(item, false); // a pin in a group cannot be opened while the map is still on its way
+    ({ stops, rentals, signs, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military })[key].show(item.id);
+  },
+  load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
+  saveArea, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
+  loadJourney, showSurface,
+  setRouteStart(start) { app.route.start = start; panel.render('onway', 'summary', 'tripplan'); },
+  planLink: (plan) => shareLink({ plan }), planChanged: () => panel.render('glance'),
+  download: (...file) => download(...file), flash: (text) => flash(text),
+  setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
+  allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.linkNotes.map((note) => ({ ...note, shared: false, fromLink: true })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
+  editNote, showNote, exportNotes, exportData, importData, sendArea, inviteLink, copyInvite, takeRoute,
+  showPerson(person) {
+    setLayer('team', true);
+    focus(person.place);
+    teamLayer.showPerson(person.id);
+  },
+  showLine(points) {
+    setLayer('team', true);
+    showMapOnPhone();
+    map.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
+  },
+  saving: null,
+  /** Saves the area for use without a connection. app.saving: {done, total, stop} or {error}. */
+  async saveOffline(area = { ...app.center, radius: app.radius, name: app.placeName }) {
+    const control = new AbortController();
+    const { signal } = control;
+    const [center, radius] = [{ lat: area.lat, lon: area.lon }, area.radius];
+    app.saving = { done: 0, total: 1, stop: () => control.abort(new Error('stopped')) };
+    try {
+      const pack = await savePack({ ...area, activity: app.activity }, {
+        signal, ask: askMap, extras: { places: () => fetchPlaces(center, radius, signal), lipas: () => fetchLipas(center, radius, signal), rescue: () => fetchRescue(center, radius, signal), services: () => fetchServices(center, radius, signal), ...(area.line && { stops: () => stopsToKeep(area.line, signal) }) },
+        progress(done, total) { Object.assign(app.saving, { done, total }); panel.saving(); },
+      });
+      app.saving = null;
+      if (app.base === 'saved') chooseBasemap('saved');
+      flash(`Saved. “${pack.name}” now works without a connection.`);
+    } catch (error) {
+      app.saving = signal.aborted ? null : { error: error.message };
+    }
+    panel.render('offline');
+  },
+  /** The same for what lies along the route. */
+  saveRouteOffline() {
+    const { points, stops, name } = app.route;
+    if (routeLength(points) > MAX_ROUTE) return flash(`Only routes up to ${MAX_ROUTE / 1000} km can be saved.`);
+    const { center, radius } = routeCircle(points);
+    app.jump('area', 'offline');
+    return app.saveOffline({
+      lat: center.lat, lon: center.lon, radius: RADII_KM.map((km) => km * 1000).find((metres) => metres >= radius) || RADII_KM.at(-1) * 1000,
+      name: name || `Route, ${formatDistance(routeLength(points))}${app.placeName ? `, ${app.placeName}` : ''}`, line: lineOf(points), route: { points, stops: stopIndexes(stops), name },
+    });
+  },
+  async openPack(pack) {
+    openSaved(pack);
+    if (pack.line) {
+      const { route } = await openPack(pack.id).catch(() => ({}));
+      if (route && JSON.stringify(route.points) !== JSON.stringify(app.route.points)) { keepRoute(); setStops(toStops(route.points, route.stops), route.name); }
+      if (route) routeLayer.fit();
+    }
+    chooseBasemap('saved');
+    setLayer('curves', true);
+    saveState();
+    showMapOnPhone();
+    flash('This is the saved map. Other map modes are under Layers.');
+  },
+  async removePack(pack) {
+    if (!confirm(`Delete the saved area “${pack.name}”?`)) return;
+    await deletePack(pack.id);
+    if (app.base === 'saved') chooseBasemap(packs().length ? 'saved' : 'osm');
+    panel.render('offline');
+  },
+  async clearStored() {
+    await clearStoredMaps();
+    panel.render('offline');
+    flash('Deleted what you had viewed. Your saved areas, notes, route and tracks are still here.');
+  },
+  fitRoute() {
+    showMapOnPhone();
+    routeLayer.fit();
+  },
+  async copySummary(text) {
+    try {
+      await navigator.clipboard.writeText(`${text}\n${shareLink()}`);
+      flash('Summary copied, with a link to this view.');
+    } catch {
+      flash('Could not copy. Select the text instead.');
+    }
+  },
+  showRoutePoint: (point) => routeLayer.showPoint(point),
+  openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
+  toggleScene, keepLinkNotes, openReport: (only) => report.open(only),
+  jump(tab, key) {
+    if (NEED_ROUTE.includes(key) && app.route.points.length < 2) {
+      flash('Draw a route or open a GPX file first.');
+      return app.jump(tab, 'route');
+    }
+    openTab(tab);
+    holdSection(tab, key);
+  },
+  async copyText(text, done = 'Copied.') {
+    try { await navigator.clipboard.writeText(text); flash(done); } catch { prompt('Copy this', text); }
+  },
+  /** What a row of a list is about, in a popup of its own at its place. No layer is switched on for it. */
+  showHere(kind, item) {
+    const box = L.popup();
+    let way = null;
+    const run = {
+      drawn(found) { if (!box.isOpen()) return; way = found; runLayer.set(way); box.update(); },
+      // All of the line leaves no room for the list, so a short word at its end takes over.
+      whole() {
+        map.closePopup(box);
+        runLayer.set(way);
+        runLayer.fit();
+        L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
+      },
+    };
+    const contents = { accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
+    focus(item);
+    box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
+    if (kind === 'traffic') outlineNotice(item, box, map);
+  },
+  /** A place outside the area, which has no pin. */
+  showBeyond(place) {
+    focus(place);
+    L.popup().setLatLng(place).setContent(placePopup(place, { center: app.center, offset: app.localOffset() })).openOn(map);
+  },
+  toggleImage(image) {
+    imagery.toggle(image);
+    panel.render('imagery');
+  },
+  /** How far the clocks in the area are ahead of UTC: from the forecast, or else Finland's or this device's. */
+  localOffset: () => app.sources.forecast.data?.offset ?? (inFinland(app.center) ? finnishOffset() : -new Date().getTimezoneOffset() * 60000),
+  /** Outdoor places and, once somebody asked for them, everyday services. The same list until either changes. */
+  allPlaces() {
+    const [outdoor, services, sites] = [app.sources.places.data?.places, app.sources.services.data?.places, app.sources.charging.data?.sites];
+    if (placeList.outdoor !== outdoor || placeList.services !== services || placeList.sites !== sites || placeList.least !== app.chargingPower || placeList.official !== app.officialCharging()) {
+      const official = app.officialCharging();
+      const mapped = official ? (services || []).filter((place) => place.category !== 'charging') : services || [];
+      const own = official ? (sites || []).filter((site) => distance(app.center, site) <= app.radius).map((site) => toPlace(site, app.chargingPower)).filter(Boolean) : [];
+      placeList = { outdoor, services, sites, least: app.chargingPower, official, all: [...(outdoor || []), ...mapped, ...own] };
+    }
+    return placeList.all;
+  },
+  /** In Finland the operators' own list stands in for OpenStreetMap's charging stations, unless it fails. */
+  officialCharging: () => inFinland(app.center) && app.sources.charging.state !== 'error',
+  toggleCharging() {
+    toggleCategory('charging');
+    if (app.categories.has('charging')) setLayer('places', true);
+    panel.render('charging');
+  },
+  woken: () => wake(),
+  chargingPower: store.get('chargingPower', 0),
+  setChargingPower(kw) {
+    app.chargingPower = kw;
+    store.set('chargingPower', kw);
+    placesChanged();
+    panel.render('charging');
+  },
+  /** Is a place of the chosen kinds, and not taken away by a filter? */
+  isWanted: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
+  toggleFilter(key) {
+    if (!key) app.filters.clear();
+    else switchFilter(app.filters, key);
+    placesChanged();
+  },
+  /** One kind of everyday service, on the map and in the list. */
+  showServices(key) {
+    if (!app.categories.has(key)) toggleCategory(key);
+    setLayer('places', true);
+    panel.listKind(key);
+    app.jump('places', 'places');
+  },
+  showPlace(place) {
+    // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
+    if (!app.categories.has(place.category)) toggleCategory(place.category);
+    if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
+    setLayer('places', true);
+    showMapOnPhone();
+    places.show(place.id);
+  },
+};
+app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
+app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
+const cameraViewer = createCameraViewer(() => openShare());
+const openShare = createShareDialog({
+  makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
+  offer: () => ({ route: app.route.points.length > 1 ? routeLength(app.route.points) : 0, notes: notesInView().length }),
+  async copy(link) {
+    try {
+      await navigator.clipboard.writeText(link);
+      flash('Link copied.');
+    } catch {
+      prompt('Copy this link', link);
+    }
+  },
+});
+const emergency = createEmergency({
+  area: () => ({ center: app.center, radius: app.radius, name: app.placeName }),
+  rescue: () => app.sources.rescue.data?.points || [],
+  show(point) {
+    focus(point);
+    map.openPopup(el('strong', {}, `${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}`), point);
+  },
+  showRescue: (point) => app.showMoving('rescue', point),
+  async copy(message) {
+    try {
+      await navigator.clipboard.writeText(message);
+      flash('Copied. Paste it into a message.');
+    } catch {
+      prompt('Copy this message', message);
+    }
+  },
+});
+app.teamwork = createTeamwork({
+  changed: (what) => teamChanged(what),
+  message: (item) => gotMessage(item),
+  point: (point) => teamLayer.point(point),
+  say: (text) => flash(text),
+});
+app.teamwork.invited(invitedTo);
+
+function saveState() {
+  const state = {
+    c: `${app.center.lat.toFixed(4)},${app.center.lon.toFixed(4)}`, r: app.radius / 1000, a: app.activity, b: app.base, m: app.metric, l: [...app.layers].join(','),
+  };
+  store.set('state', state);
+  history.replaceState(null, '', `#${Object.entries(state).map(([k, v]) => `${k}=${v}`).join('&')}`);
+}
+
+// --- Map ----------------------------------------------------------------------------------------
+
+// Going to a pin by keyboard must not move the map under it.
+L.Marker.mergeOptions({ autoPanOnFocus: false });
+const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
+// The scale stacks above the credits, which can be several lines high on a phone.
+L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+map.attributionControl.addAttribution('Traffic and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a>, stations: <a href="https://en.ilmatieteenlaitos.fi/open-data">FMI</a> (CC BY 4.0)');
+
+const cameras = createCameraLayer((camera) => app.openCamera(camera));
+const traffic = createTrafficLayer();
+const stations = createLabelLayer(map);
+const grid = createLabelLayer(map);
+const places = createPlacesLayer(() => ({ center: app.center, offset: app.localOffset() }));
+const airfields = createAirfieldLayer();
+const zones = createZoneLayer();
+const imagery = createImageryLayer(map);
+const notesLayer = createNotesLayer(noteActions);
+const teamLayer = createTeamLayer(map);
+const radar = createRadar(map, ({ time, index, playing, state }) => {
+  const ago = Math.round((Date.now() - time) / 60000);
+  $('radar-time').value = String(index);
+  $('radar-play').textContent = playing ? 'Pause' : 'Play';
+  $('radar-label').textContent = `${formatClock(time)}, ${state === 'error' ? 'no image' : `${ago} min ago`}`;
+});
+const routeLayer = createRouteLayer(map, (index, point) => moveStop(index, point));
+const sceneLayer = createSceneLayer(map);
+const flow = createLabelLayer(map, 'speed');
+const lights = createLightLayer(map);
+const ice = createLabelLayer(map, 'ice', 56);
+const roads = createRoadLayer(map);
+const paths = createPathLayer();
+const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
+const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures, (d) => app.showHere('departure', d), noticesAtStop(app.sources.changes.data, s)), true);
+stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Transitous</a>';
+const runLayer = createRunLayer(map);
+const rentals = createMovingLayer('rental', (r) => (r.kind === 'scooter' ? 'Sc' : r.kind === 'moped' ? 'Mo' : 'Bi'), (r) => r.name, rentalPopup, true);
+const signs = createMovingLayer('sign', signBadge, signTitle, signPopup, true);
+const sports = createMovingLayer('sport', (s) => SPORTS[s.kind].badge, (s) => s.name, sportPopup, true);
+sports.layer.options.attribution = '<a href="https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta">Helsinki metropolitan area Service Map</a>, <a href="https://www.lipas.fi/">LIPAS</a> (CC BY 4.0)';
+const accidents = createMovingLayer('accident', (a) => (a.walk ? 'P' : a.bike ? 'B' : a.moped ? 'M' : 'C'), (a) => `${HARM_TEXT[a.harm]}: ${a.who}`, accidentPopup, true);
+/** Those in the area and those on the route, which can reach outside it. */
+function drawAccidents() {
+  const all = [...(app.route.risks.data?.accidents || []), ...(app.trip.beside.risks.data?.accidents || []), ...(app.sources.accidents.data?.accidents || [])];
+  accidents.set(ofAccidents([...new Map(all.map((one) => [one.id, one])).values()], app.accidentKind));
+}
+accidents.layer.options.attribution = 'Road accidents: <a href="https://stat.fi/org/avoindata/paikkatietoaineistot/tieliikenneonnettomuudet_en.html">Statistics Finland</a> (CC BY 4.0)';
+const heritage = createMovingLayer('heritage', (s) => HERITAGE[s.kind].badge, (s) => s.name, heritagePopup, true);
+heritage.layer.options.attribution = 'Ancient sites and buildings: <a href="https://www.museovirasto.fi/en/">Finnish Heritage Agency</a> (CC BY 4.0)';
+/** Those in the area and those on the route. */
+function drawHeritage() {
+  const all = [...(app.route.past.data?.sites || []), ...(app.trip.beside.past.data?.sites || []), ...(app.sources.heritage.data?.sites || [])];
+  heritage.set(ofHeritage([...new Map(all.map((one) => [one.id, one])).values()], app.heritageKind));
+}
+rentals.layer.options.attribution = stops.layer.options.attribution;
+const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
+const boating = createMovingLayer('boating', (b) => (b.kind === 'fault' ? 'F' : '!'), (b) => b.title, boatingPopup);
+const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
+const articles = createArticleLayer();
+const events = createMovingLayer('event', (e) => KINDS[e.kind].badge, (e) => e.name, (e) => eventPopup(e, whenText(e), KINDS[e.kind].one, () => keepHappening(e)), true);
+const street = createMovingLayer('street', 'Ph', () => 'Street photo', streetPopup, true);
+const rescue = createMovingLayer('rescue', (r) => RESCUE_KINDS[r.kind].badge, (r) => `${RESCUE_KINDS[r.kind].one}${r.name ? `: ${r.name}` : ''}`, rescuePopup, true);
+const lightning = createLightningLayer(map);
+const radiation = createLabelLayer(map, 'dose');
+const winds = createLabelLayer(map);
+const warnings = createWarningLayer(map);
+const military = createMilitaryLayer(map);
+const area = createAreaLayer(map, (center) => setArea(center));
+
+const overlayLayers = {
+  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
+  airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
+  ice: ice.layer, flow: L.layerGroup([lights.layer, flow.layer]), roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, signs: signs.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
+  ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
+};
+
+const scenePictures = new Map(); // id -> {url, bounds}
+const usable = (key) => !(BASEMAPS[key].needsKey && !app.mmlKey) && !(BASEMAPS[key].saved && !packs().length);
+const compare = createCompare({
+  map, bar: $('compare-bar'), line: $('compare'), knob: $('compare-knob'),
+  hooks: {
+    choices: () => [
+      ...Object.keys(BASEMAPS).filter(usable).map((key) => ({ key, group: 'Map mode', label: BASEMAPS[key].label })),
+      ...(app.sources.scenes.data || []).map((scene) => ({ key: scene.id, group: 'Satellite picture', label: sceneDate(scene) })),
+    ],
+    settled: () => ['ready', 'error'].includes(app.sources.scenes.state),
+    known: (key) => sceneLike(app.sources.scenes.data || [], key)?.id || key,
+    isPicture: (key) => !Object.hasOwn(BASEMAPS, key),
+    left: () => app.scene.id || app.scene.loading || app.base,
+    setLeft(key) {
+      if (Object.hasOwn(BASEMAPS, key)) {
+        clearScene();
+        chooseBasemap(key);
+        panel.render('images');
+      } else toggleScene(app.sources.scenes.data.find((scene) => scene.id === key));
+    },
+    async picture(key) {
+      const { state, data, error } = app.sources.scenes;
+      if (state === 'error') throw new Error(error);
+      if (state !== 'ready') return null; // drawn once they arrive
+      const scene = data.find(({ id }) => id === key);
+      if (!scene) throw new Error('it is not among the pictures of this area. Choose another');
+      return scenePicture(scene);
+    },
+    basemap: (key, pane) => createBasemap(key || app.base, app.mmlKey, pane),
+    changed: () => { wake(); panel.render('images'); },
+  },
+});
+let basemap = null;
+function setBasemap(key) {
+  if (BASEMAPS[key].saved && !packs().length) return setNotice('basemap', 'No area is saved yet. Save one on the Area tab, under “Offline use”.');
+  const missing = Boolean(BASEMAPS[key].needsKey && !app.mmlKey);
+  $('mml-form').hidden = !BASEMAPS[key].needsKey;
+  if (missing) return setNotice('basemap', `The “${BASEMAPS[key].label}” needs a free key. Enter it under Layers.`);
+  app.base = key;
+  $('map').classList.toggle('dark-base', Boolean(BASEMAPS[key].dark));
+  basemap?.remove();
+  basemap = createBasemap(key, app.mmlKey).addTo(map);
+  basemap.setZIndex(1);
+  // One missing tile is normal; a map mode that draws nothing at all needs explaining.
+  let drawn = false;
+  let failed = 0;
+  basemap.on('tileload', () => { drawn = true; setNotice('basemap', null); });
+  basemap.on('tileerror', () => {
+    if (++failed < 4 || drawn || app.base !== key) return;
+    if (!navigator.onLine && packAt({ lat: map.getCenter().lat, lon: map.getCenter().lng })) { chooseBasemap('saved'); return; }
+    setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. ${BASEMAPS[key].needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`);
+  });
+  compare.refresh();
+  return setNotice('basemap', null);
+}
+
+function chooseBasemap(key) {
+  setBasemap(key);
+  document.querySelector(`[name="base"][value="${app.base}"]`).checked = true;
+  saveState();
+}
+
+/** Somebody who switches on a layer that ends before this area would wait for nothing. */
+function tellReach(key) {
+  if (!hasLayer(key, app.center, app.radius)) flash(`${{ ...DATA_OVERLAYS, ...TILE_OVERLAYS }[key].label.replace(/ \(.*\)$/, '')}: known only ${whereLayer(key)}, not in this area.${['radar', 'rainDay'].includes(key) ? ' Try “Rain radar, worldwide”.' : ''}`);
+}
+/** Fades the layers that have nothing here. */
+function markLayers() {
+  for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
+}
+function setLayer(key, on) {
+  app.layers[on ? 'add' : 'delete'](key);
+  if (on) overlayLayers[key].addTo(map);
+  else overlayLayers[key].remove();
+  const box = $(`layer-${key}`);
+  if (box) box.checked = on;
+  if (GRIDS.includes(key) && on) updateGrid();
+  if (key === 'warnings' && on) { nameRegions(); drawWarnings(); }
+  // Rain in different colours, or two grids of numbers, cannot be read on top of each other.
+  for (const group of [['radar', 'rainDay', 'rainWorld'], GRIDS]) if (on && group.includes(key)) group.filter((other) => other !== key && app.layers.has(other)).forEach((other) => setLayer(other, false));
+  if (key === 'radar') $('radar-bar').hidden = !on;
+  if (key === 'rainDay') $('rain-legend').hidden = !on;
+  if (key === 'fireRisk') $('fire-legend').hidden = !on;
+  if (key === 'residents') { $('residents-legend').hidden = !on; panel.render('residents'); }
+  if (key === 'steep' || key === 'curves') $(`${key}-legend`).hidden = !on;
+  if (TILE_OVERLAYS[key]?.terrain && on) watchTerrain(overlayLayers[key]);
+  if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
+  if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
+  if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
+  if (key === 'warnings') panel.render('hazards');
+  if (key === 'accidents') panel.render('risks', 'directions');
+  if (key === 'heritage') panel.render('past', 'directions');
+  if (key === 'reserves') panel.render('heritage');
+  if (key === 'trails') panel.render('sports');
+  if (key === 'chart') {
+    panel.render('boating');
+    if (on) loadSheets().then((sheets) => flash(sheets.has(app.center) ? 'Nautical chart from Traficom. Not for navigation: use an official, updated chart on the water.' : 'The nautical charts cover the coast and the big lakes, but not the centre of this area.'), () => flash('The nautical chart did not load.'));
+  }
+  if (['radar', 'rainDay', 'rainWorld'].includes(key)) panel.render('now');
+  if (ON_DEMAND[key]) {
+    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', rentals: 'rentals', signs: 'signs', sports: 'sports', heritage: 'heritage', accidents: 'accidents', boating: 'boating', paths: 'maintenance', lightning: 'lightning', radiation: 'radiation', military: 'security' }[key];
+    if (section) panel.render(section);
+    wake();
+  }
+  saveState();
+}
+
+/** Says so when no height picture arrives at all. One missing piece is normal. */
+function watchTerrain(layer) {
+  let drawn = false;
+  let timer;
+  const off = () => { layer.off('tileload', load); layer.off('tileerror', fail); clearTimeout(timer); };
+  const load = () => { drawn = true; };
+  let failed = 0;
+  // Around a saved area some squares always fail without a connection, so give the others time to appear.
+  const fail = () => { if (++failed === 4) timer = setTimeout(() => { off(); if (!drawn) flash('The ground heights are not loading right now.'); }, 3000); };
+  layer.on('tileload', load);
+  layer.on('tileerror', fail);
+  layer.once('remove', off);
+}
+
+const POPUP_TOP = 62; // under the buttons on the map
+L.Popup.prototype.options.autoPanPaddingTopLeft = [8, POPUP_TOP];
+/** Popups grow upwards. Move the map when the top of one went over the edge. */
+function showWhole() {
+  const box = document.querySelector('.leaflet-popup');
+  if (!box) return;
+  const over = map.getContainer().getBoundingClientRect().top + POPUP_TOP - box.getBoundingClientRect().top;
+  if (over > 0) map.panBy([0, -over]);
+}
+
+function focus(point, animate = undefined) {
+  showMapOnPhone();
+  map.setView(point, Math.max(map.getZoom(), 14), { animate });
+}
+
+const spotName = ({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+/** The address, the height and what is mapped close by. Only when asked, for the address service is not for every tap. */
+async function describeSpot(point, box) {
+  const near = within(app.allPlaces(), point, 400).slice(0, 4);
+  const address = el('div', {}, 'Looking for the address…');
+  const height = el('div', {});
+  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${place.name || PLACE_CATEGORIES[place.category].one} ${formatDistance(place.distance)}`))));
+  await Promise.all([
+    addressAt(point).then((found) => { address.textContent = found || 'No address here'; }, () => { address.textContent = 'The address could not be found out'; }),
+    fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `${Math.round(metres)} m above sea level`; }, () => {}),
+  ]);
+  showWhole();
+}
+
+const NOTE_FOR = { shelter: 'camp', camp: 'camp', water: 'water', view: 'photo' };
+/** A link to one place: the map around it, with the place as a note. */
+function placeLink({ lat, lon, name }, kind) {
+  const base = location.href.replace(/([#&]c=)[^&]*/, `$1${lat.toFixed(5)},${lon.toFixed(5)}`).replace(/([#&]b=)saved(?=&|$)/, '$1osm');
+  const { south, west, north, east } = widen({ south: lat, west: lon, north: lat, east: lon }, 600);
+  return base + writeShare({ view: [south, west, north, east], tab: 'area', notes: [{ lat, lon, kind: NOTE_FOR[kind] || 'note', text: name }] });
+}
+async function sharePlace(place, kind) {
+  const url = placeLink(place, kind);
+  const text = place.name === spotName(place) ? place.name : `${place.name}\n${spotName(place)}`;
+  if (navigator.share) {
+    try { await navigator.share({ text, url }); return; } catch (error) { if (error.name === 'AbortError') return; }
+  }
+  app.copyText(`${text}\n${url}`, 'Copied: the place, its coordinates and a link.');
+}
+
+map.on('click', (event) => {
+  const { lat, lng } = event.latlng.wrap();
+  if (measure.active()) return measure.add({ lat, lon: lng });
+  if (app.route.drawing) return addStop({ lat, lon: lng });
+  const point = { lat, lon: lng };
+  const found = el('div', { class: 'popup-found', 'aria-live': 'polite' });
+  const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
+  const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
+  box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
+    ...placeActions(...(app.route.points.length ? [] : [['start', 'Start a route here']]), ...(app.teamwork.team ? [['team', 'Point here for the team']] : []))));
+  return box.openOn(map);
+});
+
+// --- Loading ------------------------------------------------------------------------------------
+
+const draw = {
+  cameras: (data) => cameras.set(data),
+  traffic: (data) => traffic.set(data),
+  stations: () => drawStations(),
+  observations: () => drawStations(),
+  places: () => drawPlaces(),
+  services: () => drawPlaces(),
+  charging: () => drawPlaces(),
+  imagery: (data) => imagery.set(data.images),
+  flow: (data) => flow.set(flowLabels(data)),
+  lights: (data) => lights.set(data || []),
+  ice: (data) => ice.set(iceLabels(data)),
+  roadcond: (data) => roads.set(data),
+  maintenance: (data) => maintenance.set(data),
+  paths: (data) => paths.set(data || []),
+  stops: (data) => stops.set(data),
+  rentals: (data) => rentals.set(takeable(data)),
+  signs: (data) => signs.set(data),
+  sports: (data) => sports.set((data || []).filter((item) => item.listed || isOn(item))),
+  accidents: () => drawAccidents(),
+  heritage: () => drawHeritage(),
+  trains: (data) => trains.set(data),
+  ships: (data) => ships.set(data),
+  boating: (data) => boating.set([...(data.warnings || []), ...(data.faults || [])]),
+  articles: (data) => articles.set(data),
+  rescue(data) { rescue.set(data.points || []); emergency.refresh(); },
+  lightning: (data) => lightning.set(data),
+  radiation: (data) => radiation.set(radiationLabels(data)),
+  military: (data) => military.set(data),
+  warnings: () => nameRegions(),
+  scenes: () => compare.refresh(),
+  events: () => drawHappenings(), happenings: () => drawHappenings(), tickets: () => drawHappenings(),
+  street: (data) => street.set(data),
+};
+// FMI's stations come first: there are fewer of them, so they would otherwise be crowded out.
+const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));
+const drawPlaces = () => {
+  const data = app.sources.places.data;
+  places.set(app.allPlaces().filter(app.isWanted));
+  airfields.set(data?.airfields || []);
+};
+
+/** Which measuring stations are worth asking for: in the area or on the visible map. */
+const inSight = (point) => map.getBounds().contains(point) || distance(point, app.center) <= app.radius;
+/** After the map has moved: the stations that came into sight. */
+const askInSight = debounce(() => {
+  if (document.hidden) return;
+  const shown = ['stations', 'flow'].filter((key) => app.layers.has(key));
+  if (!settled || shown.some((key) => app.sources[key].state === 'loading')) return askInSight();
+  shown.forEach((key) => load(key, { quiet: true }));
+}, 1200);
+
+const requests = {};
+const loadLocalSoon = debounce(() => {
+  Object.keys(LOCAL).forEach((key) => load(key));
+  settled = true;
+  wake();
+}, 500);
+let settled = false;
+
+const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.contains('panel-hidden');
+/** Loads what somebody is looking at and is not there yet, or has become old. */
+function wake() {
+  if (!settled || document.hidden) return;
+  for (const [key, { tab, every, alerts, wanted }] of Object.entries(ON_DEMAND)) {
+    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
+    const { state, time } = app.sources[key];
+    if (state === 'idle') load(key);
+    else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
+  }
+  wakeJourney();
+}
+async function load(key, { quiet = false } = {}) {
+  requests[key]?.abort();
+  const request = requests[key] = new AbortController();
+  const source = app.sources[key];
+  source.savedAt = source.oldFrom = null;
+  if (!quiet) {
+    Object.assign(source, { state: 'loading', error: null });
+    panel.renderSource(key);
+  }
+  try {
+    const show = (data) => {
+      if (request.signal.aborted) return;
+      Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now(), read: Date.now() });
+      draw[key]?.(data);
+      if (ALERT_SOURCES.includes(key)) updateAlerts();
+    };
+    show(await (NATIONAL[key] || LOCAL[key] || ON_DEMAND[key].fetch)(request.signal, (data) => { show(data); if (!request.signal.aborted) panel.renderSource(key); }));
+    if (request.signal.aborted) return;
+  } catch (error) {
+    if (request.signal.aborted) return;
+    console.error(`Loading ${key} failed`, error);
+    // A failed background refresh keeps what is on screen; every reading carries its own time.
+    if (quiet && source.state === 'ready') {
+      Object.assign(source, { time: Date.now(), failing: true });
+      if (ALERT_SOURCES.includes(key)) updateAlerts();
+      return;
+    }
+    Object.assign(source, { state: 'error', error: error.message });
+    if (ALERT_SOURCES.includes(key)) updateAlerts();
+    if (key === 'scenes') compare.refresh();
+  }
+  panel.renderSource(key);
+  report.draw();
+  showShared(key);
+  look.refresh();
+  model.refresh();
+}
+
+// --- Alerts --------------------------------------------------------------------------------------
+
+/** Every source that can say that something serious is going on, and what it is called when it fails. */
+const ALERT_NAMES = { warnings: 'official warnings', spot: 'official warnings here', away: 'warnings in Germany and Austria', forecast: 'forecast', lightning: 'lightning', radiation: 'radiation', quakes: 'earthquakes', kp: 'solar storms', traffic: 'accidents' };
+const ALERT_SOURCES = Object.keys(ALERT_NAMES);
+// An answer that was saved earlier may miss what has happened since, so it counts as not read.
+const ALERT_URLS = { forecast: /\/v1\/forecast|forecast::edited|locationforecast/, radiation: /external-radiation/, quakes: /earthquake\.usgs/, kp: /planetary-k-index/, traffic: /traffic-announcements/ };
+window.addEventListener('saved-answer', ({ detail }) => {
+  const key = Object.keys(ALERT_URLS).find((name) => ALERT_URLS[name].test(detail.url));
+  if (key) app.sources[key].savedAt = detail.time;
+  // Whatever asked for it, its section says that the answer is old.
+  const asker = detail.signal && Object.keys(requests).find((name) => requests[name]?.signal === detail.signal);
+  if (asker) app.sources[asker].oldFrom = Math.min(app.sources[asker].oldFrom ?? Infinity, detail.time);
+});
+let known = null; // the outlines of the warning regions
+let naming = null;
+
+/** The outlines are big, so they are only fetched once there is a warning to place. */
+function nameRegions() {
+  if (known || naming || !app.sources.warnings.data?.alerts.some((a) => a.regions.length)) return;
+  naming = loadRegions().then((regions) => { known = regions; }, (error) => console.error('The warning regions did not load', error)).finally(() => { naming = null; updateAlerts(); });
+}
+
+/** The route and the planned trip, as far as they leave the area: warnings there matter too. */
+let onTheRoad = { key: [], places: [] };
+function routePlaces() {
+  const trip = app.trip?.list?.[app.trip.picked];
+  const { points } = app.route;
+  const key = [points, trip, app.center.lat, app.center.lon, app.radius];
+  if (key.some((one, i) => one !== onTheRoad.key[i])) {
+    onTheRoad = { key, places: [
+      points.length > 1 && routePlace('your route', points, app.center, app.radius),
+      trip && routePlace('your trip', trip.legs.flatMap((leg) => leg.points || []), app.center, app.radius),
+    ].filter(Boolean) };
+  }
+  for (const place of onTheRoad.places) if (place.name === 'your route') place.underway = follower.active;
+  return onTheRoad.places;
+}
+
+/** Where else warnings matter. The open area may be a saved one: that one is "here". */
+const otherPlaces = () => [...routePlaces(), ...app.saved.filter((area) => distance(area, app.center) > 1000)];
+let awayPlan = null; // what was last asked of Germany and Austria
+
+/** Puts together everything urgent from what has loaded, and shows it everywhere it is shown. */
+const updateAlerts = debounce(() => {
+  const data = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
+  const official = data('warnings');
+  const places = otherPlaces();
+  const away = data('away');
+  // A new route or saved area may lead somewhere that has not been asked about.
+  if (awayPlan && app.sources.away.state !== 'loading' && plansAway(app.center, places).key !== awayPlan.key) load('away', { quiet: true });
+  const spot = { ...data('spot'), whole: Boolean(away?.germany), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state), error: app.sources.spot.state === 'error' };
+  const covered = isCovered(app.center) || Boolean(spot.country);
+  const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
+  const stopping = driveAlerts(app.trip?.drive?.view, isDriving()).map((alert) => ({ ...alert, act: { label: 'Find a way around', run: () => app.goAround(alert.notice) } }));
+  // One that is on the way need not be told about twice.
+  const onWay = new Set(stopping.map((alert) => `traffic|${alert.notice.id}`));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...joinSpot(spot.alerts, away?.alerts), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
+  const alerts = joinAlerts(all);
+  const missed = [...(away?.failed || []).map((name) => `warnings in ${name}`), ...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
+  const times = spot.country ? [app.sources.spot.time] : partsFor(app.center).map((key) => official?.parts[key]?.time);
+  const now = data('forecast')?.now;
+  app.watching = {
+    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
+    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot }),
+    weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
+  };
+  drawAlertBar();
+  $('grip-text').replaceChildren(el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather}`);
+  if (!watch.showing) popup.show(extreme(all));
+  if (app.layers.has('warnings')) drawWarnings();
+  panel.render('hazards', 'glance', 'saved');
+  watch.update();
+}, 150);
+
+function drawAlertBar() {
+  const { head } = app.watching;
+  const bar = $('alert-bar');
+  bar.className = `alert-bar ${head.level == null ? (head.failed ? 'failed' : '') : `level-${head.level}`}`;
+  $('alert-open').replaceChildren(...[
+    head.level != null && el('b', { class: head.level < 4 ? `level level-${head.level}` : null }, LEVELS[head.level].name), el('span', { class: 'alert-text' }, head.text), head.more > 0 && el('span', { class: 'alert-count' }, `+${head.more} more`),
+    head.saved && el('span', { class: `alert-saved level-${head.saved.level}` }, `${LEVELS[head.saved.level].name}: ${head.saved.name}`),
+    head.level != null && head.failed && el('b', { class: 'alert-count' }, app.watching.checked ? `Old: read ${formatTime(app.watching.checked)}` : 'Not all read'),
+  ].filter(Boolean));
+}
+const drawWarnings = () => warnings.set(regionLevels(app.watching.all), known, app.watching.all.filter((a) => a.point && a.kind !== 'accident'), app.watching.all.filter((a) => a.outline && (a.level > 0 || a.grade > 0) && !(a.from > Date.now() + 24 * 3600000)));
+
+/** Reads everything urgent again now. */
+function checkAlerts() {
+  ALERT_SOURCES.forEach((key) => { if (app.sources[key].state !== 'loading') load(key, { quiet: app.sources[key].state === 'ready' }); });
+}
+const FINLAND = [[59.4, 19.1], [70.1, 31.6]];
+function showFinland() {
+  setLayer('warnings', true);
+  showMapOnPhone();
+  map.fitBounds(FINLAND);
+}
+function showAlert(alert) {
+  setLayer('warnings', true);
+  showMapOnPhone();
+  if (alert.point) return map.setView(alert.point, Math.max(6, Math.min(map.getZoom(), 9)));
+  const points = [alert.outline, ...alert.regions.map((id) => known?.get(id)?.geometry)].flatMap((shape) => shape?.coordinates.flat(2) || []).map(([lon, lat]) => [lat, lon]);
+  map.fitBounds(points.length ? points : FINLAND);
+}
+/** Danger to life comes up by itself, once. Everything less waits in the bar. */
+const popup = createPopup({
+  emergency: () => app.openEmergency(),
+  listen: () => listenButton(app.player, app.center),
+  details(alert) { app.openAlerts.add(alert.id); app.openAlerts.add(joinAlerts(app.watching.all).find((a) => a.kind === alert.kind)?.id); openAlertsNow(); },
+});
+const watch = createWatch({
+  read: () => app.watching,
+  area: () => app,
+  move: (center) => setArea(center),
+  check: checkAlerts,
+  changed(on) {
+    $('watch').textContent = on ? 'Watching' : 'Watch';
+    $('watch').setAttribute('aria-pressed', String(on));
+  },
+  raised: (alerts) => flash(`New: ${alerts.slice(0, 3).map((a) => `${LEVELS[a.level].name}, ${a.title}, ${when(a)}`).join('. ')}`),
+  show: showAlert,
+  jump: (...to) => app.jump(...to),
+  emergency: () => app.openEmergency(),
+});
+
+function setArea(center, radius = app.radius, name = null, options = {}) {
+  if (!validPoint(center.lat, center.lon)) return;
+  if (app.loops.state !== 'idle') app.clearLoops();
+  app.center = { lat: center.lat, lon: center.lon };
+  app.radius = radius;
+  app.placeName = name;
+  $('radius').value = String(radius / 1000);
+  $('area-point').textContent = `${center.lat.toFixed(4)}, ${center.lon.toFixed(4)}`;
+  area.set(app.center, radius);
+  area.fit(options);
+  offerSpot();
+  saveState();
+  watch.moved();
+  updateAlerts();
+  addCityCameras();
+  // Drop the old area's places so they are never shown for the new one.
+  app.sources.places.data = null;
+  drawPlaces();
+  // Marked as loading at once, but fetched after a moment, so that quick changes cause one request.
+  Object.keys(LOCAL).forEach((key) => {
+    requests[key]?.abort();
+    app.sources[key].state = 'loading';
+  });
+  settled = false;
+  app.posts = noPosts();
+  clearScene();
+  scenePictures.forEach(({ url }) => URL.revokeObjectURL(url));
+  scenePictures.clear();
+  for (const [key, { wide }] of Object.entries(ON_DEMAND)) {
+    if (wide) continue;
+    requests[key]?.abort();
+    Object.assign(app.sources[key], { state: 'idle', data: null });
+    draw[key]?.([]);
+  }
+  loadLocalSoon();
+  panel.render();
+  markLayers();
+}
+
+let gridRequest;
+const updateGrid = debounce(async () => {
+  if (!GRIDS.some((key) => app.layers.has(key))) return;
+  gridRequest?.abort();
+  const { signal } = gridRequest = new AbortController();
+  const size = map.getSize();
+  const steps = [1, 3, 5, 7].map((n) => n / 8);
+  const points = steps.flatMap((y) => steps.map((x) => {
+    const { lat, lng } = map.containerPointToLatLng([size.x * x, size.y * y]).wrap();
+    return { lat: Number(lat.toFixed(3)), lon: Number(lng.toFixed(3)) };
+  })).filter((p) => validPoint(p.lat, p.lon));
+  try {
+    const temperatures = await fetchTemperatures(points, signal);
+    if (signal.aborted) return;
+    grid.set(gridLabels(temperatures));
+    winds.set(windLabels(temperatures));
+    setNotice('grid', null);
+  } catch (error) {
+    if (!signal.aborted) setNotice('grid', `The weather grid did not load: ${error.message}.`);
+  }
+}, 700);
+map.on('moveend', updateGrid);
+
+// --- Saved areas ----------------------------------------------------------------------------------
+
+function keepSaved() {
+  app.comparison = { state: 'idle', forecasts: [] };
+  lifeRequest?.abort();
+  app.sideBySide = { state: 'idle' };
+  if (!store.set('saved', app.saved)) flash('This browser does not allow saving.');
+  panel.render('saved');
+  updateAlerts();
+}
+function saveArea(name) {
+  app.saved.push({ name: name || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}`, ...app.center, radius: app.radius, activity: app.activity });
+  keepSaved();
+}
+function deleteSaved(index) {
+  app.saved.splice(index, 1);
+  keepSaved();
+}
+async function compareSaved() {
+  app.comparison = { state: 'loading', forecasts: [] };
+  panel.render('saved');
+  const areas = app.saved.slice();
+  const results = await Promise.allSettled(areas.map((saved) => fetchForecast(saved)));
+  app.comparison = { state: 'ready', forecasts: areas.map((saved, i) => ({ area: saved, forecast: results[i].value || null })) };
+  panel.render('saved');
+}
+/** The area on the screen and the saved ones. */
+function areasToCompare() {
+  const here = { ...app.center, name: app.placeName || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}` };
+  return [...(app.saved.some((area) => distance(area, here) < 100) ? [] : [here]), ...app.saved];
+}
+let lifeRequest = null;
+async function compareLife() {
+  lifeRequest?.abort();
+  const { signal } = lifeRequest = new AbortController();
+  const show = (state) => { if (!signal.aborted) { app.sideBySide = state; panel.render('saved'); report.draw(); } };
+  const { MOST_AREAS, fetchSideBySide, sideTables } = await import('./side-by-side.js');
+  const areas = areasToCompare().slice(0, MOST_AREAS);
+  show({ state: 'loading' });
+  try {
+    show({ state: 'ready', areas, tables: sideTables(await fetchSideBySide(areas, signal)), more: areasToCompare().length > MOST_AREAS });
+  } catch (error) {
+    show({ state: 'error', error: error.message });
+  }
+}
+function openSaved(saved) {
+  if (Object.hasOwn(ACTIVITIES, saved.activity)) setActivity(saved.activity);
+  setArea(saved, saved.radius, saved.name);
+}
+
+// --- What is on -----------------------------------------------------------------------------------
+
+const reachMetres = () => REACHES[app.calendar.reach][1] ?? app.radius;
+function happeningsNear() {
+  const { happenings: list, events: city, tickets } = app.sources;
+  return comingNear([...app.calendars.flatMap(({ items }) => items), ...(list.data?.items || []), ...(tickets.data?.items || []), ...(city.data?.items || []).map(fromCity)], app.center, reachMetres());
+}
+/** The pins are what the list shows. */
+function drawHappenings() {
+  const { day, kind } = app.calendar;
+  const wanted = happeningsNear().filter((item) => item.lat !== undefined && (!kind || item.kind === kind));
+  events.set(day ? onDay(wanted, day) : wanted);
+}
+/** The next one worth a trip, in the coming two weeks, for the overview. */
+function nextHappening() {
+  const [first, ...others] = comingNear([...app.calendars.flatMap(({ items }) => items), ...app.sources.happenings.data.items], app.center, 50000).filter((item) => !isLong(item) && !item.cancelled && item.start < Date.now() + 14 * 86400000);
+  return first && `${first.name}, ${whenText(first)}${others.length ? `, and ${others.length} more in two weeks` : ''}`;
+}
+/** change: {month, day, kind, reach}. Asks again only where the answer depends on it. */
+function chooseCalendar(change) {
+  const before = { ...app.calendar };
+  Object.assign(app.calendar, change);
+  if (change.reach) store.set('reach', change.reach);
+  const { day, month, reach } = app.calendar;
+  if (day !== before.day && hasSource('events', app.center, app.radius)) load('events');
+  if (app.ticketKey && (month !== before.month || reach !== before.reach)) load('tickets');
+  drawHappenings();
+  panel.render('events');
+}
+/** The month on the screen and the one after it, or nothing without a key. */
+async function fetchTickets(signal) {
+  if (!app.ticketKey) return { items: [], total: 0 };
+  const { month } = app.calendar;
+  return normalizeTickets(await fetchJson(ticketUrl(app.ticketKey, app.center, reachMetres(), Math.max(Date.now(), monthStart(month)), monthStart(addMonths(month, 2))), { signal }));
+}
+function setTicketKey(key) {
+  app.ticketKey = key.trim();
+  store.set('ticketKey', app.ticketKey);
+  load('tickets');
+}
+function showHappening(item) {
+  if (!app.happeningsNear().some(({ id }) => id === item.id)) return;
+  const { day, kind } = app.calendar;
+  // Found by a search, it may be hidden by what is chosen in the calendar.
+  if ((kind && kind !== item.kind) || (day && (item.first > day || item.last < day))) chooseCalendar({ day: null, kind: '' });
+  app.showMoving('events', item);
+}
+function keepHappening(item) {
+  download(`${item.name.replace(/[^\p{L}\d ]/gu, '').slice(0, 40)}.ics`, 'text/calendar', calendarFile([{ at: item.start, title: item.name, text: [item.about, item.url].filter(Boolean).join('\n'), place: item.place, until: item.end || item.start + 2 * 3600000, before: 60, ...(item.allDay && { days: [item.first, addDays(item.last, 1)] }) }]));
+}
+function keepCalendars() {
+  if (!store.set('calendars', app.calendars)) flash('The calendar does not fit in this browser’s storage, so it is here only until you close the page.');
+  drawHappenings();
+  panel.render('events', 'glance');
+}
+async function importCalendar(file) {
+  try {
+    const { items, repeating } = readCalendarFile(await file.text());
+    if (!items.length) return flash(`${file.name} has nothing ahead.`);
+    const name = file.name.replace(/\.ics$/i, '').slice(0, 60);
+    app.calendars = [...app.calendars.filter((one) => one.name !== name), { name, items }];
+    keepCalendars();
+    flash(`${items.length} coming events from ${name}.${repeating ? ` ${repeating} repeat: only their first time is shown.` : ''}`);
+  } catch (error) {
+    flash(`${file.name} could not be read: ${error.message}.`);
+  }
+}
+function removeCalendar(index) {
+  app.calendars.splice(index, 1);
+  keepCalendars();
+}
+
+// --- Notes: the user's own in this browser, or shared with the team ---------------------------------
+
+const act = (text, onclick) => el('button', { type: 'button', class: 'btn', onclick }, text);
+
+function notesChanged() {
+  notesLayer.set(app.allNotes());
+  panel.render('notes', 'glance');
+}
+function keepNotes() {
+  if (!store.set('notes', app.notes)) flash('This browser does not allow saving, so export your notes before you close the page.');
+  notesChanged();
+}
+
+/** A form on the map, for a new note at a point or for an existing one. */
+function editNote(note) {
+  showMapOnPhone();
+  setLayer('notes', true);
+  map.closePopup();
+  const inTeam = Boolean(app.teamwork.team);
+  const kind = el('select', { 'aria-label': 'Kind of note' }, Object.entries(NOTE_KINDS).map(([key, k]) => option(key, k.label, key === (note.kind || 'note'))));
+  const text = el('textarea', { rows: '3', maxlength: String(MAX_TEXT), placeholder: 'What is here?', 'aria-label': 'Note' });
+  text.value = note.text || '';
+  const share = el('input', { type: 'checkbox', checked: note.id ? note.shared : inTeam });
+  const box = L.popup({ closeButton: false, minWidth: 230, closeOnClick: false, autoClose: false }).setLatLng(note);
+  const save = (event) => {
+    event.preventDefault();
+    box.remove();
+    putNote({ id: note.id, lat: note.lat, lon: note.lon, kind: kind.value, text: text.value, fixes: note.fixes }, inTeam && share.checked, note.shared);
+  };
+  box.setContent(el('form', { class: 'note-form', onsubmit: save }, kind, text, inTeam && el('label', { class: 'check' }, share, 'Share with the team'),
+    el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'btn' }, 'Save'), act('Cancel', () => box.remove()))));
+  box.openOn(map);
+  text.focus();
+}
+
+function putNote(note, shared, wasShared = false) {
+  // Moving between "only me" and "the team" makes a new note, so that the two never share an id.
+  const moved = note.id && shared !== wasShared;
+  const next = cleanNote({ ...note, id: note.id && !moved ? note.id : newId(), at: Date.now() });
+  if (moved) dropNote({ ...note, shared: wasShared });
+  if (shared) app.teamwork.putNote(next);
+  else {
+    app.notes = [...app.notes.filter((n) => n.id !== next.id), next];
+    keepNotes();
+  }
+}
+function dropNote(note) {
+  if (note.shared) app.teamwork.dropItem({ id: note.id, type: 'note' });
+  else {
+    app.notes = app.notes.filter((n) => n.id !== note.id);
+    keepNotes();
+  }
+}
+function keepLinkNotes() {
+  app.notes = [...app.notes, ...app.linkNotes];
+  app.linkNotes = [];
+  keepNotes();
+}
+function noteActions(note) {
+  const go = act('Directions', () => { map.closePopup(); app.directionsTo({ id: 'chosen', kind: 'place', lat: note.lat, lon: note.lon, name: note.text.split('\n')[0].slice(0, 60) || NOTE_KINDS[note.kind].label }); });
+  if (note.fromLink) {
+    const drop = () => { map.closePopup(); app.linkNotes = app.linkNotes.filter((other) => other.id !== note.id); };
+    return [go, act('Keep', () => { drop(); putNote({ ...note, id: null }, false); }), act('Hide', () => { drop(); notesChanged(); })];
+  }
+  return [
+    go, act('Edit', () => editNote(note)),
+    note.fixes && !note.fromLink && act('Measure again', () => { map.closePopup(); instruments.start('position', note); }),
+    note.shared && act('Keep a copy', () => { map.closePopup(); putNote({ ...note, id: null }, false); flash('Copied to your own notes.'); }),
+    act('Delete', () => { if (confirm(note.shared ? 'Delete this note for the whole team?' : 'Delete this note?')) { map.closePopup(); dropNote(note); } }),
+  ].filter(Boolean);
+}
+function showNote(note) {
+  setLayer('notes', true);
+  focus(note);
+  notesLayer.show(note.id);
+}
+
+function download(name, type, text) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+function exportNotes() {
+  download('Notes.gpx', 'application/gpx+xml', notesToGpx(app.allNotes().map((note) => ({ ...note, title: NOTE_KINDS[note.kind].label }))));
+}
+function exportData() {
+  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list }));
+}
+/** Adds to what is here; nothing is overwritten, except notes that are newer in the file. */
+async function importData(file) {
+  try {
+    const data = readBackup(await file.text());
+    const tracks = recorder.take(data.tracks); // first, because the browser may have no room for them
+    panel.render('tracks');
+    const same = (a, b) => a.name === b.name && a.lat === b.lat && a.lon === b.lon;
+    const areas = data.saved.filter((area) => !app.saved.some((other) => same(area, other)));
+    const notes = data.notes.filter((note) => !app.notes.some((other) => other.id === note.id && other.at >= note.at));
+    app.saved.push(...areas);
+    keepSaved();
+    if (data.home && !app.home) { app.home = data.home; store.set('home', app.home); }
+    app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
+    keepNotes();
+    const route = data.route.points.length > 1 && !app.route.points.length;
+    if (route) { keepRoute(); setRoute(data.route.points, data.route.name); }
+    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}, tracks: ${tracks}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
+  } catch (error) {
+    flash(`Could not import ${file.name}: ${error.message}.`);
+  }
+}
+
+// --- Team -----------------------------------------------------------------------------------------
+
+function teamChanged(what) {
+  const { team, sharing, me } = app.teamwork;
+  assignColors(team ? [me.id, ...team.people.keys()] : []);
+  ({ mode: teamPanel.mode, status: teamPanel.status, people: teamPanel.people, log: teamPanel.messages })[what]();
+  if (what === 'mode') setUnread(0);
+  if (what === 'mode' && team) setLayer('team', true);
+  if (what === 'mode' || what === 'log') {
+    teamPanel.routes();
+    teamLayer.setRoutes(app.teamwork.routes().filter((route) => !app.teamwork.isMine(route)));
+    notesChanged();
+  }
+  if (what === 'mode' || what === 'people') {
+    teamLayer.setPeople(team ? [sharing.until && team.me, ...team.people.values()].filter((person) => person?.place) : []);
+    panel.render('glance');
+  }
+}
+
+let unread = 0;
+function setUnread(count) {
+  unread = count;
+  $('unread').hidden = !count;
+  $('unread').textContent = String(count);
+}
+const teamTabOpen = () => !$('view-team').hidden && !document.body.classList.contains('panel-hidden') && !document.hidden;
+function gotMessage(item) {
+  // Old messages arrive in one go when joining; only news is worth an interruption.
+  if (teamTabOpen() || Date.now() - item.at > 120000) return;
+  setUnread(unread + 1);
+  flash(`${item.name}: ${item.text.slice(0, 140)}`);
+}
+
+function sendArea() {
+  const name = app.placeName || `${app.center.lat.toFixed(4)}, ${app.center.lon.toFixed(4)}`;
+  app.teamwork.say(`Area: ${name}, ${app.radius / 1000} km`, { ...app.center, radius: app.radius });
+}
+function inviteLink() {
+  const area = `c=${app.center.lat.toFixed(4)},${app.center.lon.toFixed(4)}&r=${app.radius / 1000}&a=${app.activity}`;
+  return `${location.origin}${location.pathname}#${area}&t=${app.teamwork.secret}`;
+}
+async function copyInvite() {
+  try {
+    await navigator.clipboard.writeText(inviteLink());
+    flash('Invite link copied. Send it only to people you want in the team.');
+  } catch {
+    prompt('Invite link', inviteLink());
+  }
+}
+function takeRoute(points, name) {
+  if (app.route.points.length && !confirm('This replaces your own route. Continue?')) return;
+  keepRoute();
+  setRoute(points, name || null);
+  app.fitRoute();
+}
+
+// --- Route ----------------------------------------------------------------------------------------
+
+// The paths are OpenStreetMap's, also when the map under them is not.
+let pathsCredited = false;
+function creditPaths(on) {
+  if (on === pathsCredited) return;
+  pathsCredited = on;
+  map.attributionControl[on ? 'addAttribution' : 'removeAttribution'](OSM);
+}
+
+function drawRoute() {
+  const { points, drawing } = app.route;
+  routeLayer.set(app.route.stops);
+  $('draw-bar').hidden = !drawing;
+  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Tap or click the map to add points';
+  $('draw-state').textContent = seeking.size ? 'Finding the path…' : app.route.straight || '';
+  $('draw-undo').disabled = !points.length;
+  $('draw').setAttribute('aria-pressed', String(drawing));
+  $('map').classList.toggle('drawing', drawing || measure.active());
+  creditPaths(app.route.stops.some(({ leg }) => leg?.length));
+  panel.render('glance', 'route', 'underfoot', 'risks', 'past', 'onway', 'along', 'summary', 'tripplan');
+  teamPanel.routes();
+}
+
+/** Replaces the whole route. Every point becomes a stop, unless `indexes` says which are. */
+const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points, indexes), name, keep);
+
+/** guide: what the trip knows that the route was made of: {turns, speed, mode, named: stops with names, changed: on the way}. */
+function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
+  const points = flatten(stops);
+  clearAhead();
+  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' } });
+  drawAccidents();
+  drawHeritage();
+  Object.values(journeyRequests).forEach((request) => request.abort());
+  if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide } : null);
+  drawRoute();
+  elevationRequest?.abort();
+  if (points.length > 1) { loadElevationSoon(); wakeSoon(); }
+  follower.routeChanged();
+  updateAlerts();
+}
+
+// Steps whose path is being looked for. A step is drawn straight until its path is known.
+const seeking = new Set();
+/** What the city has closed, for finding ways that go around it. Null when that is not known in time. */
+const closedAround = (point) => fetchStreetWorks(point, AbortSignal.timeout(8000)).catch(() => null);
+const pathBetween = createPathfinder(fetchWays, async (box) => Boolean(await savedWays(box)), closedAround, shutWays);
+async function followPath(stop) {
+  const start = app.route.stops[app.route.stops.indexOf(stop) - 1];
+  if (!app.follow || !start) return;
+  const current = () => { const at = app.route.stops.indexOf(stop); return at > 0 && app.route.stops[at - 1] === start ? at : 0; };
+  seeking.add(stop);
+  drawRoute();
+  let leg = null;
+  let problem = null;
+  try {
+    leg = await pathBetween(start, stop, app.activity === 'cycling' ? 'bike' : 'foot');
+  } catch (error) {
+    problem = `Straight line: ${error.message}.`;
+  }
+  seeking.delete(stop);
+  // Somebody may have moved, undone or replaced this step in the meantime.
+  const at = current();
+  if (!at) return drawRoute();
+  if (problem) {
+    app.route.straight = problem;
+    return drawRoute();
+  }
+  // The stop objects stay the same, because other searches still look for them.
+  stop.leg = leg;
+  setStops([...app.route.stops], app.route.name, true, app.route.straight);
+}
+function addStop(point) {
+  const stop = { ...point };
+  setStops([...app.route.stops, stop]);
+  followPath(stop);
+}
+function moveStop(index, point) {
+  const moved = { ...point };
+  const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
+  setStops(app.route.stops.map((stop, i) => (i === index ? moved : i === index + 1 ? next : stop)));
+  followPath(moved);
+  if (next) followPath(next);
+}
+
+let elevationRequest;
+async function loadElevation() {
+  elevationRequest?.abort();
+  const { signal } = elevationRequest = new AbortController();
+  const samples = sampleRoute(app.route.points, 100);
+  if (!samples.length) return;
+  app.route.elevation = { state: 'loading' };
+  panel.render('route');
+  try {
+    const heights = await fetchElevations(samples, signal);
+    if (signal.aborted) return;
+    app.route.elevation = { state: 'ready', samples: samples.map((sample, i) => ({ ...sample, height: heights[i] })) };
+  } catch (error) {
+    if (signal.aborted) return;
+    app.route.elevation = { state: 'error', error: error.message };
+  }
+  panel.render('route', 'onway', 'summary');
+  report.draw();
+}
+
+// What is underfoot and the weather on the way. Read only while somebody looks at them.
+const journeyRequests = {};
+const JOURNEY = {
+  async ground(points, signal) {
+    if (routeLength(points) > MAX_GROUND) throw new Error(`the route is longer than ${MAX_GROUND / 1000} km`);
+    return { data: readGround(points, await fetchGround(points, signal)) };
+  },
+  works: async (points, signal) => ({ data: worksOnWay(points, await fetchStreetWorks(points.find(hasOulu), signal), pathMode()) }),
+  risks: async (points, signal) => ({ data: await fetchRouteAccidents(points, signal) }),
+  past: async (points, signal) => ({ data: await fetchRouteHeritage(points, signal) }),
+  ahead: async (points, signal) => ({ places: await Promise.all(forecastSpots(points).map(async (spot) => ({ ...spot, forecast: await fetchForecast(spot, signal) }))) }),
+};
+async function loadJourney(key) {
+  journeyRequests[key]?.abort();
+  const { signal } = journeyRequests[key] = new AbortController();
+  const show = (state) => {
+    if (signal.aborted) return;
+    app.route[key] = { time: Date.now(), ...state };
+    if (key === 'ground' && state.state === 'ready') creditPaths(true);
+    if (key === 'works') { follower.redraw(); return panel.render('route'); }
+    if (key === 'risks') { drawAccidents(); return panel.render('risks'); }
+    if (key === 'past') { drawHeritage(); return panel.render('past'); }
+    panel.render('underfoot', 'onway', 'summary');
+    report.draw();
+  };
+  show({ state: 'loading' });
+  try {
+    show({ state: 'ready', ...await JOURNEY[key](app.route.points, signal) });
+  } catch (error) {
+    show({ state: 'error', error: error.message });
+  }
+}
+function wakeJourney() {
+  if (follower.active && !seeking.size) checkClosures();
+  if (app.route.points.length < 2 || seeking.size || !(tabOpen('plan') || report.wants('journey'))) return;
+  if (app.route.ground.state === 'idle') loadJourney('ground');
+  if (app.route.works.state === 'idle' && tabOpen('plan') && app.route.points.some(hasOulu)) loadJourney('works');
+  if (app.route.risks.state === 'idle' && tabOpen('plan') && app.route.points.some((point) => hasSource('accidents', point))) loadJourney('risks');
+  if (app.route.past.state === 'idle' && tabOpen('plan') && app.route.points.some((point) => hasSource('heritage', point))) loadJourney('past');
+  const { state, time } = app.route.ahead;
+  if (state === 'idle' || (state === 'ready' && Date.now() - time > 3600 * SECOND)) loadJourney('ahead');
+}
+const wakeSoon = debounce(() => wake(), 900);
+const CLOSURES_EVERY = 10 * 60 * SECOND;
+/** While a route is followed, what is closed on it is read whether or not the Plan tab is open, and now and then again. */
+async function checkClosures() {
+  const { points, works } = app.route;
+  if (!points.some(hasOulu) || works.state === 'loading' || works.busy) return;
+  if (works.state === 'idle') return loadJourney('works');
+  if (navigator.onLine === false || Date.now() - (works.read || works.time) < (works.state === 'error' ? 60 * SECOND : CLOSURES_EVERY)) return;
+  works.read = Date.now();
+  try {
+    // What was known stays until there is something newer.
+    const { data } = await JOURNEY.works(points, AbortSignal.timeout(20000));
+    if (app.route.works !== works || works.busy) return;
+    app.route.works = { state: 'ready', time: Date.now(), data };
+    follower.redraw();
+    panel.render('route');
+  } catch { /* It is tried again. */ }
+}
+/** Shows where the route has one kind of surface. */
+function showSurface(key) {
+  const { ground } = app.route;
+  ground.shown = key;
+  routeLayer.mark(key ? ground.data.pieces[key] : [], key ? SURFACES[key].color : '');
+  if (key) { showMapOnPhone(); routeLayer.fit(); }
+  panel.render('underfoot');
+}
+const loadElevationSoon = debounce(() => loadElevation(), 900);
+
+const findOnRoute = (kind) => { follower.openMore(false); app.jump('plan', 'along'); app.findAhead(kind); };
+const follower = createFollower({
+  bar: $('follow-bar'),
+  layer: createFollowLayer(map),
+  hooks: {
+    route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED, turns: turnsNow(), named: app.route.guide?.named || [] }),
+    next: (at) => [...(app.route.guide?.named || []), ...panel.placesOnRoute()].filter((item) => item.at > at + 30).sort((a, b) => a.at - b.at)[0] || null,
+    newWay, backBy: () => panel.tripPlan.backBy(),
+    snapshot: () => ({ stops: app.route.stops, name: app.route.name, guide: app.route.guide }),
+    restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
+    finds: () => ON_THE_WAY[pathMode()].kinds.slice(0, 5).map((kind) => [SHORT[kind], () => findOnRoute(kind)]),
+    shelter: () => (ON_THE_WAY[pathMode()].kinds.includes('shelter') ? () => findOnRoute('shelter') : null),
+    closed(at) {
+      if (!app.route.points.some(hasOulu)) return null;
+      checkClosures();
+      const { state, data } = app.route.works;
+      return { state, next: closedAhead(data, at) };
+    },
+    round: () => pathMode() !== 'car',
+    // How far it is to each, but not while somebody is using the list.
+    moved(at) {
+      if (!app.ahead || Math.abs(at - app.ahead.drawn) < 100 || document.activeElement?.closest?.('.on-way')) return;
+      app.ahead.drawn = at;
+      panel.render('along');
+    },
+    changed(on) {
+      offerSpot();
+      if (on) ride.stop();
+      document.body.classList.toggle('following', on);
+      if (on) {
+        measure.set(false);
+        if (app.route.drawing) setDrawing(false);
+        showMapOnPhone();
+        readyOffline();
+      } else trailRequest?.abort();
+      panel.render('route');
+    },
+    ready: () => {
+      const { ways, stops: kept } = app.trailSaved || {};
+      return `${ways ? `Without a connection, new ways are found within ${ROUTE_REACH / 1000} km of the route` : 'New ways need a connection here'}${kept ? ways ? ', and so are places ahead.' : ', but places ahead do not.' : '.'}`;
+    },
+    say: flash,
+  },
+});
+map.on('dragstart', follower.letGo);
+app.follower = follower;
+
+const ride = createRide({
+  bar: $('ride-bar'),
+  layer: createFollowLayer(map),
+  hooks: {
+    changed(on, trip) {
+      document.body.classList.toggle('following', on);
+      offerSpot();
+      panel.render('directions');
+      if (!on) return;
+      follower.stop();
+      document.body.classList.add('following');
+      measure.set(false);
+      if (app.route.drawing) setDrawing(false);
+      // After a reload the trip itself is not planned again.
+      if (!app.trip.to) tripLayer.set(trip, trip.to, []);
+      showMapOnPhone();
+    },
+    async another() {
+      const { to } = ride.trip;
+      again = true;
+      try { await app.planTrip({ to, via: [], from: 'me', when: null, mode: 'transit' }); } finally { again = false; }
+      if (app.trip.list.length) app.goAlong(); else flash(app.trip.error || 'No other trip found.');
+    },
+  },
+});
+let again = false; // the ride itself asks for a new trip
+map.on('dragstart', ride.letGo);
+app.ride = ride;
+
+let turnCache = {};
+/** The turns of a planned trip come with it; those of a drawn route are where its paths meet. */
+function turnsNow() {
+  const { guide, points } = app.route;
+  if (guide?.turns) return guide.turns;
+  if (turnCache.points !== points) turnCache = { points, turns: points.length > 2 ? turnsOnRoute(points) : [] };
+  return turnCache.turns;
+}
+/** Keeps the route for "Bring back", and the one kept before it. */
+function remember({ points, stops, name, guide = null }) {
+  const { before: _, ...earlier } = app.routeBefore || {};
+  app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
+  store.set('routeBefore', app.routeBefore);
+}
+/** Keeps your own route when another takes its place. A planned trip is easy to ask for again. */
+function keepRoute() {
+  if (app.route.points.length > 1 && !app.route.guide) remember(app.route);
+}
+const pathMode = () => app.route.guide?.mode || (app.activity === 'cycling' ? 'bike' : 'foot');
+/** A way on foot or by bike, both ends included. */
+async function wayBetween(from, to, mode) {
+  try {
+    return [from, ...await pathBetween(from, to, mode), to];
+  } catch (error) {
+    const [trip] = await fetchTrips(from, to, mode).catch(() => []);
+    if (!trip) throw error;
+    return trip.legs[0].points;
+  }
+}
+/** How to go on from a stop that was measured, when not back the same way. */
+const onFrom = (points, side) => side?.back && { spot: spotAt(points, side.back.at), way: side.back.way };
+/** From the route to a stop beside it. Right next to it no path is needed. */
+const wayAside = async (spot, stop, mode) => {
+  const [from, to] = [spot, stop].map(({ lat, lon }) => ({ lat, lon }));
+  return distance(from, to) < 25 ? [from, to] : wayBetween(from, to, mode);
+};
+/** Changes the followed route on the move. kind: 'back' to it, straight to its 'end', a 'stop' on the way, a 'side' trip from the route and back, 'round' what is closed, or 'home' the way you came. */
+async function newWay(kind, { place: here, at, behind, stop }) {
+  const place = { lat: here.lat, lon: here.lon };
+  const { points, stops, name, guide } = app.route;
+  const mode = pathMode();
+  const since = at || 0;
+  const old = { points, indexes: stopIndexes(stops), turns: guide?.turns, named: guide?.named };
+  let next;
+  if (kind === 'round') {
+    // Without stops of its own, every point of a drawn route is one, but those of a recorded track are not.
+    const indexes = old.indexes || (routeLength(points) / points.length > 100 ? null : [0, points.length - 1]);
+    const { data } = app.route.works;
+    next = await goAround(routeFrom({ ...old, indexes, turns: turnsNow() }, since), data.filter(isClosed), mode, pathBetween);
+  } else if (kind === 'side') {
+    const spot = spotAt(points, Math.max(since, stop.at));
+    // The measured way starts where it was best to leave the route, which may be behind you by now.
+    const side = stop.at >= since ? stop.side : null;
+    const way = side?.way || await wayAside(spot, stop, mode);
+    next = routeFrom(sideTrip({ ...old, turns: turnsNow() }, spot, way, stop.name, onFrom(points, side)), since);
+  } else if (kind === 'home') {
+    const line = [...behind, ...(at === null ? [] : routeUntil(points, at))].reverse();
+    const gap = distance(place, line[0]);
+    const lead = gap < 40 ? [place] : (await wayBetween(place, line[0], mode).catch(() => [place, line[0]])).slice(0, -1);
+    const all = [...lead, ...line];
+    next = { points: all, indexes: [0, all.length - 1], turns: null, named: [] };
+  } else {
+    const spot = kind === 'end' ? { ...points.at(-1), segment: points.length - 2, at: routeLength(points) } : rejoinSpot(points, stop || place, since);
+    const target = { lat: spot.lat, lon: spot.lon };
+    let lead = await wayBetween(place, stop || target, mode);
+    const named = stop ? [{ name: stop.name, at: routeLength(lead) }] : [];
+    if (stop && distance(stop, target) > 5) lead = [...lead, ...(await wayBetween(stop, target, mode)).slice(1)];
+    next = joinRoute(lead, spot, old);
+    next.named.unshift(...named);
+  }
+  // Somebody may have changed or cleared the route meanwhile.
+  if (app.route.points !== points || !follower.active) return;
+  keepRoute();
+  const title = kind === 'home' ? 'Back to the start' : name;
+  follower.carryOn(kind === 'home', () => setStops(toStops(next.points, next.indexes), title, true, null, { turns: next.turns, speed: guide?.speed, mode, named: next.named, changed: true }));
+  panel.render('route');
+  if (['end', 'stop', 'side', 'round'].includes(kind)) readyOffline();
+}
+/** Keeps the paths around the followed route, for new ways without a connection. */
+let trailRequest;
+async function readyOffline() {
+  trailRequest?.abort();
+  const { signal } = trailRequest = new AbortController();
+  app.trailSaved = null;
+  const ready = await saveTrail(app.route.points, askMap, stopsToKeep, signal).catch(() => null);
+  if (signal.aborted) return;
+  app.trailSaved = ready;
+  follower.redraw();
+}
+
+/** Trips without stops in between. */
+async function tripsBetween(from, to, trip, when, signal) {
+  try {
+    const found = await fetchTrips(from, to, trip.mode, { ...when, access: trip.access }, signal);
+    if (found.length || trip.mode !== 'car') return found;
+    const { longDrive } = await import('./long-drive.js');
+    const long = await longDrive(from, to, when, signal);
+    return long ? [long] : [];
+  } catch (error) {
+    // Without the planner, a short way can still be found along the paths themselves.
+    if (signal.aborted || !['foot', 'bike'].includes(trip.mode)) throw error;
+    const points = await pathBetween(from, to, trip.mode).then((leg) => [from, ...leg, to]).catch(() => { throw error; });
+    const metres = routeLength(points);
+    const seconds = metres / (trip.mode === 'bike' ? 4.2 : 1.2);
+    const start = Date.now();
+    trip.saved = true;
+    return [{ mode: trip.mode, start, end: start + seconds * 1000, seconds, metres, changes: 0, legs: [{ ride: false, mode: TRAVEL[trip.mode].label, line: '', from: {}, until: {}, start, end: start + seconds * 1000, metres, points, turns: turnsOnRoute(points) }] }];
+  }
+}
+
+// --- Directions -----------------------------------------------------------------------------------
+
+const nothingBeside = () => ({ risks: { state: 'idle' }, past: { state: 'idle' } });
+const MAX_VIA = 6; // few enough to try every order
+const tripLayer = createTripLayer(map, (place) => placePopup(place, { center: app.center, offset: app.localOffset(), arrival: place.arrival }));
+let tripRequest;
+let stopRequest;
+let driveRequest;
+let parkRequest;
+const OFF_DRIVE = 500; // metres; farther away than this nobody can say how much of the drive is done
+const DRIVE_EVERY = 5 * 60000;
+/** Whether the drive that Directions shows is under way or about to be. */
+function isDriving(now = Date.now()) {
+  const shown = app.trip.list?.[app.trip.picked];
+  return shown?.mode === 'car' && shown.start < now + 30 * 60000 && now < shown.end + 2 * 3600000;
+}
+/** The roads change while one drives, so they are checked again as long as the page is open. */
+function recheckDrive() {
+  const { drive, around } = app.trip;
+  if (drive?.state !== 'ready' || around?.state === 'loading' || (document.hidden && !watch.on) || navigator.onLine === false) return;
+  if (Date.now() - drive.checked < DRIVE_EVERY || !isDriving() || drive.here > drive.view.length - 500) return;
+  app.checkDrive({ quiet: true });
+}
+let opened = null; // the popup on the map
+const whereAmI = () => new Promise((resolve, reject) => {
+  if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
+  navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
+    () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true });
+});
+function clearAhead() {
+  if (!app.ahead) return;
+  stopRequest?.abort();
+  app.ahead = null;
+  tripLayer.offer([]);
+  document.body.classList.remove('has-finds');
+}
+Object.assign(app, {
+  /** {to, mode, from: 'me' | 'center', when, start, state, list, picked, error, saved, found} */
+  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle', list: [], picked: 0, beside: nothingBeside() },
+  routeBefore: store.get('routeBefore', null),
+  directionsTo(place) {
+    app.jump('plan', 'directions');
+    if (!place) {
+      panel.render('directions');
+      if (!app.trip.to) $('trip-to')?.focus({ preventScroll: true });
+      return;
+    }
+    const away = distance(app.center, place);
+    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
+  },
+  /** From the search field: the destination, or a stop when one is being added. */
+  chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
+  addVia(place) {
+    if (app.trip.via.length >= MAX_VIA) return flash(`At most ${MAX_VIA} stops.`);
+    // One that was found on the way goes where the way passes it, any other after the stops there already are.
+    const offered = app.trip.onWay?.list?.find((one) => distance(one, place) < 1);
+    app.jump('plan', 'directions');
+    app.planTrip({ via: app.trip.via.toSpliced(offered ? offered.part : app.trip.via.length, 0, { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }), adding: false });
+  },
+  /** Opens the search for a stop, when there is a trip to add it to. */
+  addingStop(on = true) {
+    parkRequest?.abort();
+    Object.assign(app.trip, { adding: on, found: null, onWay: null, parking: null });
+    tripLayer.offer([]);
+    panel.render('directions');
+    if (on) $('trip-to').focus({ preventScroll: true });
+  },
+  /** Looks for a kind of stop along the shown trip. app.trip.onWay: {kind, state, list, best, partial, rough, error}. */
+  async findOnWay(kind) {
+    if (app.ahead) { clearAhead(); panel.render('along'); }
+    stopRequest?.abort();
+    const { signal } = stopRequest = new AbortController();
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    const onWay = trip.onWay = { kind, state: 'loading', list: [], best: [] };
+    tripLayer.offer([]);
+    panel.render('directions');
+    try {
+      const { points } = shown.legs[0];
+      const { places, partial, saved } = await findStops(points, kind, shown.mode, signal, app.allPlaces());
+      const { places: list, rough } = places.length ? await addDetours(shown, [trip.start, ...trip.via, trip.to], places, signal) : { places };
+      if (signal.aborted) return;
+      list.sort((a, b) => a.at - b.at);
+      Object.assign(onWay, { state: 'ready', list, partial, saved, rough, best: bestStops(list, routeLength(points), app.localOffset()) });
+      tripLayer.offer(list);
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(onWay, { state: 'error', error: error.message });
+    }
+    panel.render('directions');
+  },
+  /** The same for the route: all of it, or what is ahead while it is followed. app.ahead: as onWay, and {from}. */
+  ahead: null,
+  pathMode,
+  async findAhead(kind) {
+    const again = app.ahead?.kind === kind && app.ahead.state === 'ready';
+    clearAhead();
+    // Pressed again: back to the list of what is chosen in the Places tab.
+    if (again) return panel.render('along');
+    stopRequest?.abort();
+    if (app.trip.onWay) { app.trip.onWay = null; panel.render('directions'); }
+    const { signal } = stopRequest = new AbortController();
+    const from = follower.at;
+    const found = app.ahead = { kind, state: 'loading', list: [], best: [], from, drawn: from };
+    panel.render('along');
+    try {
+      const mode = pathMode();
+      const points = from ? routeFrom({ points: app.route.points }, from).points : app.route.points;
+      const { places, partial, saved } = await findStops(points, kind, mode, signal, app.allPlaces());
+      if (signal.aborted) return;
+      const speed = (app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED) / 3.6;
+      const pass = (some) => passing(some, { from, start: Math.max(Date.now(), follower.active ? 0 : app.route.start || 0), speed }).sort((a, b) => a.at - b.at);
+      const measuring = mode === 'car' ? null : measureSides(points, places, mode, (boxes) => fetchWaysBeside(points, boxes, signal), (app.route.guide?.named || []).map((stop) => stop.at - (from || 0))).then(pass, () => null);
+      // Worth a moment, but not a long wait: the list comes without the distances then, and gets them later.
+      const measured = await Promise.race([measuring, new Promise((resolve) => { setTimeout(resolve, 2000); })]);
+      if (signal.aborted) return;
+      const list = measured || pass(places);
+      // On the way the next ones matter most, before it those from all along the route.
+      Object.assign(found, { state: 'ready', list, partial, saved, best: follower.active ? list.slice(0, 8) : bestStops(list, routeLength(points), app.localOffset()) });
+      tripLayer.offer(list);
+      document.body.classList.toggle('has-finds', list.length > 0);
+      if (!measured) measuring?.then((later) => {
+        if (!later || signal.aborted || app.ahead !== found) return;
+        const known = new Map(later.map((place) => [place.id, place]));
+        for (const place of list) Object.assign(place, known.get(place.id));
+        for (const some of [list, found.best]) some.sort((a, b) => a.at - b.at);
+        panel.render('along');
+      });
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(found, { state: 'error', error: error.message });
+    }
+    panel.render('along');
+  },
+  /** Adds a side trip to a place found along the route. */
+  async addAhead(place) {
+    if (follower.active) return follower.newWay('side', { stop: place });
+    const { points, stops, name, guide } = app.route;
+    const spot = spotAt(points, place.at);
+    app.ahead.adding = place.id;
+    panel.render('along');
+    try {
+      const way = place.side?.way || await wayAside(spot, place, pathMode());
+      if (app.route.points !== points) return;
+      const next = sideTrip({ points, indexes: stopIndexes(stops), turns: turnsNow(), named: guide?.named }, spot, way, place.name, onFrom(points, place.side));
+      const mode = pathMode();
+      // The way there can be long, such as around a lake, so this can always be taken back.
+      remember({ points, stops, name, guide });
+      setStops(toStops(next.points, next.indexes), name, true, null, { speed: guide?.speed, mode, turns: next.turns, named: next.named, changed: true });
+      panel.render('route', 'along');
+      flash(`${place.name} is now on the route: ${formatDistance(routeLength(next.points) - routeLength(points))} longer.`);
+    } catch (error) {
+      if (app.ahead) app.ahead.adding = null;
+      panel.render('along');
+      flash(`No way there: ${error.message}.`);
+    }
+  },
+  showStop(place) {
+    follower.letGo();
+    showMapOnPhone();
+    tripLayer.show(place);
+  },
+  /** Looks for parking near the end of the drive. app.trip.parking: {state, list, rough, partial, all, error}. */
+  async findParking() {
+    parkRequest?.abort();
+    stopRequest?.abort();
+    const { signal } = parkRequest = new AbortController();
+    const { trip } = app;
+    const parking = trip.parking = { state: 'loading', list: [] };
+    Object.assign(trip, { onWay: null, adding: false });
+    tripLayer.offer([]);
+    panel.render('directions');
+    try {
+      Object.assign(parking, { state: 'ready', ...await findParking(trip.onFoot?.to || trip.to, app.allPlaces(), signal) });
+      if (signal.aborted) return;
+      tripLayer.offer(parking.list);
+      if (parking.list.length) tripLayer.around(trip.onFoot?.to || trip.to, bestParking(parking.list));
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(parking, { state: 'error', error: error.message });
+    }
+    panel.render('directions');
+  },
+  /** The drive ends here, and the rest is walked. */
+  parkAt(place) {
+    const end = app.trip.onFoot?.to || app.trip.to;
+    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || `Parking near ${end.name}` }, onFoot: { to: end, walk: place.walk } });
+  },
+  /** Looks for the last bus or train of the night to the same place. app.trip.last: {state, trip, gone, through, error}. */
+  async lastTonight() {
+    const { trip } = app;
+    const { signal } = tripRequest;
+    const last = trip.last = { state: 'loading' };
+    panel.render('directions');
+    try {
+      const end = nightEnd(Date.now(), app.localOffset());
+      const found = lastOne(await tripsBetween(trip.start, trip.to, trip, { time: end, arrive: true }, signal), Date.now(), end);
+      Object.assign(last, { state: 'ready', ...found });
+    } catch (error) {
+      Object.assign(last, { state: 'error', error: error.message });
+    }
+    if (!signal.aborted) panel.render('directions');
+  },
+  /** One that is not in the list yet is added to it. */
+  showTrip(chosen) {
+    const { list } = app.trip;
+    app.checkChanges(app.trip, [chosen]);
+    let index = list.findIndex((one) => one.start === chosen.start && one.end === chosen.end);
+    if (index < 0) index = list.push(chosen) - 1;
+    app.pickTrip(index);
+    panel.render('directions');
+    app.fitTrip();
+  },
+  tripToCalendar: (trip) => download('Trip.ics', 'text/calendar', calendarFile([tripEvent(trip, app.trip.to.name)])),
+  /** {lat, lon, name}, only in this browser and in its backup file. */
+  home: store.get('home', null),
+  setHome(place) {
+    app.home = place && { lat: place.lat, lon: place.lon, name: 'Home' };
+    store.set('home', app.home);
+    panel.render('directions');
+    if (place) flash('Saved as home, in this browser only.');
+  },
+  async homeIsHere() {
+    try { app.setHome(await whereAmI()); } catch (error) { flash(error.message); }
+  },
+  goHome() {
+    app.jump('plan', 'directions');
+    if (!app.home) { app.directionsTo(null); return flash('Set your home first: press the button when you are there, or tap it on the map.'); }
+    app.planTrip({ to: { ...app.home, home: true }, via: [], adding: false, from: 'me', when: null, mode: store.get('homeMode', 'transit') });
+  },
+  /** Where the car was left: {lat, lon, name, time}. Only in this browser. */
+  car: store.get('car', null),
+  setCar(car) {
+    app.car = car;
+    store.set('car', car);
+    panel.render('directions');
+  },
+  async carIsHere() {
+    try {
+      app.setCar({ ...await whereAmI(), name: 'The car', time: Date.now() });
+      flash('Remembered where the car is.');
+    } catch (error) { flash(error.message); }
+  },
+  backToCar: () => { app.jump('plan', 'directions'); app.planTrip({ to: app.car, via: [], adding: false, mode: 'foot', from: 'me' }); },
+  /** Out of the car, and on to the place itself. */
+  walkOn() {
+    const { lat, lon, name } = app.trip.to;
+    app.setCar({ lat, lon, name, time: Date.now() });
+    app.planTrip({ mode: 'foot', from: 'me' });
+  },
+  sortVia: () => app.planTrip({ via: bestOrder(app.trip.start || app.center, app.trip.via, app.trip.to) }),
+  async findTarget(text) {
+    const spot = parseCoordinates(text);
+    if (spot) return app.chooseTarget({ ...spot, name: text });
+    Object.assign(app.trip, { found: null, state: 'loading', list: [] });
+    panel.render('directions');
+    try {
+      const found = await searchPlace(text);
+      Object.assign(app.trip, found.length ? { found, state: 'idle' } : { state: 'error', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
+    } catch (error) {
+      Object.assign(app.trip, { state: 'error', error: `The search did not work: ${error.message}.` });
+    }
+    panel.render('directions');
+  },
+  /** Goes with the shown trip by bus or train. */
+  goAlong() {
+    const { list, picked, to } = app.trip;
+    ride.start({ legs: list[picked].legs, mode: list[picked].mode, goal: to.name, to });
+  },
+  async planTrip(changes) {
+    if (!again) ride.stop();
+    tripRequest?.abort();
+    if (app.ahead) { clearAhead(); panel.render('along'); }
+    stopRequest?.abort();
+    tripLayer.offer([]);
+    const { signal } = tripRequest = new AbortController();
+    app.trip.last = null;
+    // A way around a closed road is for this drive only.
+    if (changes.to && !changes.onFoot) changes = { ...changes, onFoot: null };
+    // Without the car the way goes to the place itself again, not to where the car stands.
+    else if (app.trip.onFoot && changes.mode && changes.mode !== 'car') changes = { ...changes, to: app.trip.onFoot.to, onFoot: null };
+    if (changes.to || changes.mode) { parkRequest?.abort(); app.trip.parking = null; }
+    if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
+    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
+    driveRequest?.abort();
+    store.set('tripFrom', trip.from);
+    store.set('tripAccess', trip.access);
+    app.newBeside();
+    tripLayer.set(null, trip.to, trip.via);
+    document.body.classList.toggle('has-trip', Boolean(trip.to));
+    panel.render('directions');
+    if (!trip.to) { trip.state = 'idle'; return panel.render('directions'); }
+    try {
+      trip.start = trip.from === 'me' ? await whereAmI() : { ...app.center };
+      if (signal.aborted) return;
+      trip.known = trip.from;
+      panel.render('directions');
+      const spots = [trip.start, ...trip.via, trip.to];
+      // Asked for at once, so that it is most often there when the trips are.
+      if (trip.mode === 'transit') noticesAlong(spots).catch(() => {});
+      if (spots.length === 2) trip.list = await tripsBetween(...spots, trip, trip.when, signal);
+      else {
+        // One part after the other, as each starts when the one before it ends. Backwards from a time to be there by.
+        const parts = [];
+        const backwards = Boolean(trip.when?.arrive);
+        let when = trip.when;
+        for (let i = 1; i < spots.length; i++) {
+          const [a, b] = backwards ? spots.slice(-i - 1, spots.length - i + 1) : spots.slice(i - 1, i + 1);
+          const [part] = await tripsBetween(a, b, trip, when, signal);
+          if (!part) { parts.length = 0; break; }
+          parts[backwards ? 'unshift' : 'push'](part);
+          when = { time: backwards ? part.start : part.end, arrive: backwards };
+        }
+        trip.list = parts.length ? [joinTrips(parts, trip.via)] : [];
+      }
+      if (trip.mode === 'transit') await Promise.race([app.checkChanges(trip), new Promise((done) => { setTimeout(done, 1000); })]);
+      if (signal.aborted) return;
+      trip.state = 'ready';
+      if (trip.to.home) store.set('homeMode', trip.mode);
+      // One with a cancelled ride or a closed stop is not suggested while there is another.
+      const runs = (one) => !one.legs.some((leg) => leg.cancelled);
+      app.pickTrip([(one) => runs(one) && !hasClosedStop(one), runs, () => true].map((good) => trip.list.findIndex(good)).find((i) => i >= 0) ?? 0);
+      tripLayer.fit();
+      if (trip.to.home && trip.mode === 'transit') app.lastTonight();
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(trip, { state: 'error', error: /[.]$/.test(error.message) ? error.message : `Could not find the way: ${error.message}.` });
+      panel.render('directions');
+    }
+  },
+  /** A trip counts on a closed stop: one from or to an open stop close by is put into the list and shown. */
+  async useOpenStop(old = app.trip.list[app.trip.picked]) {
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    const { signal } = tripRequest;
+    Object.assign(old, { seeking: true, problem: null });
+    panel.render('directions');
+    try {
+      const next = await tripFromOpenStop(old, trip.start, trip.to, trip.when, signal);
+      if (signal.aborted) return;
+      if (!next) old.problem = 'No bus or train found from an open stop near it.';
+      else if (trip.list[trip.picked] === shown) {
+        trip.list = [next, ...trip.list.filter((one) => !one.instead)];
+        app.pickTrip(0);
+        tripLayer.fit();
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      old.problem = `Could not look from another stop: ${error.message}.`;
+    }
+    old.seeking = false;
+    panel.render('directions');
+  },
+  /** Puts what is announced about the lines and stops into the rides of the trips. trip.changes: 'ready', 'error' or null where nobody tells. */
+  async checkChanges(trip, list = trip.list) {
+    const rides = list.flatMap((one) => one.legs).filter((leg) => leg.ride);
+    try {
+      const all = await noticesAlong(rides.flatMap((leg) => [leg.stops[0], leg.stops.at(-1)]));
+      for (const leg of rides) leg.changes = noticesOfRide(all, leg);
+      trip.changes = all && 'ready';
+    } catch {
+      trip.changes = 'error';
+    }
+    if (trip.state === 'ready') panel.render('directions');
+  },
+  /** What happened and what is old beside the shown trip. app.trip.beside: {risks, past}, each {state, data, error}. */
+  besideOpen: new Set(),
+  openBeside(key, open) {
+    app.besideOpen[open ? 'add' : 'delete'](key);
+    if (open && app.trip.beside[key].state === 'idle') app.loadBeside(key);
+  },
+  async loadBeside(key) {
+    const { beside, list, picked } = app.trip;
+    const show = (state) => {
+      if (app.trip.beside !== beside) return; // another trip by now
+      beside[key] = state;
+      if (key === 'risks') drawAccidents(); else drawHeritage();
+      panel.render('directions');
+    };
+    show({ state: 'loading' });
+    try {
+      const points = list[picked].legs.flatMap((leg) => leg.points);
+      show({ state: 'ready', data: await (key === 'risks' ? fetchRouteAccidents : fetchRouteHeritage)(points, AbortSignal.timeout(60000)) });
+    } catch (error) {
+      show({ state: 'error', error: error.message });
+    }
+  },
+  /** The shown trip or the route, on foot or by bike, without its closed parts. */
+  async roundTripWorks() {
+    const { trip } = app;
+    const old = trip.list[trip.picked];
+    const [leg] = old.legs;
+    old.busy = true;
+    panel.render('directions');
+    try {
+      const closed = old.works.filter(isClosed);
+      const next = await goAround(leg, closed, old.mode, pathBetween);
+      if (trip.list[trip.picked] !== old) return;
+      const metres = routeLength(next.points);
+      const seconds = old.seconds * (metres / old.metres);
+      const end = old.start + seconds * 1000;
+      trip.list = trip.list.with(trip.picked, { ...old, before: old, works: undefined, problem: null, metres, seconds, end, legs: [{ ...leg, ...next, metres, end }], around: { metres: metres - old.metres, names: closed.map((one) => one.notice.name) } });
+      app.pickTrip(trip.picked);
+    } catch (error) {
+      old.problem = error.message;
+    } finally {
+      old.busy = false;
+      panel.render('directions');
+    }
+  },
+  oldTripWay() {
+    const { trip } = app;
+    trip.list = trip.list.with(trip.picked, trip.list[trip.picked].before);
+    app.pickTrip(trip.picked);
+    panel.render('directions');
+  },
+  async roundRouteWorks() {
+    // Somebody on the way goes on from where they are.
+    if (follower.place) return follower.newWay('round');
+    const { points, stops, name, guide, works } = app.route;
+    works.busy = true;
+    panel.render('route');
+    try {
+      const closed = works.data.filter(isClosed);
+      const next = await goAround({ points, indexes: stopIndexes(stops) || (routeLength(points) / points.length > 100 ? points.map((_, i) => i) : undefined), turns: guide?.turns || null, named: guide?.named || [] }, closed, pathMode(), pathBetween);
+      if (app.route.points !== points) return;
+      remember(app.route);
+      setStops(toStops(next.points, next.indexes), name, true, null, guide && { ...guide, turns: next.turns, named: next.named });
+      flash('The route now goes around what is closed.');
+    } catch (error) {
+      works.problem = error.message;
+    } finally {
+      works.busy = false;
+      panel.render('route');
+    }
+  },
+  /** Works and closed paths on a trip through Oulu. trip.works: a list, or null when the city did not answer. */
+  async checkWorks(trip) {
+    if (!trip || trip.works || !['foot', 'bike', 'car'].includes(trip.mode)) return;
+    const points = trip.legs.flatMap((leg) => leg.points);
+    const there = points.find(hasOulu);
+    if (!there) return;
+    trip.works = await fetchStreetWorks(there, AbortSignal.timeout(20000)).then((all) => worksOnWay(points, all, trip.mode), () => null);
+    if (app.trip.list.includes(trip)) panel.render('directions');
+  },
+  /** For the trip that shows now, if any: only what somebody has open is read. */
+  newBeside() {
+    app.trip.beside = nothingBeside();
+    drawAccidents();
+    drawHeritage();
+    if (['foot', 'bike', 'car'].includes(app.trip.list[app.trip.picked]?.mode)) for (const key of app.besideOpen) app.loadBeside(key);
+  },
+  pickTrip(index) {
+    app.trip.picked = index;
+    app.newBeside();
+    app.checkWorks(app.trip.list[index]);
+    tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
+    creditPaths(true);
+    app.checkDrive();
+    updateAlerts();
+  },
+  /**
+   * Asks what the road network says about the shown drive. app.trip.drive: {state, view, read, failed, old, checked}.
+   * quiet: again, while the last answer stays up; what fails then keeps what was read before, and is named in `old`.
+   */
+  async checkDrive({ quiet = false } = {}) {
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    driveRequest?.abort();
+    const before = trip.drive?.shown === shown ? trip.drive : null; // of this very drive
+    const last = quiet ? before : null;
+    if (!last) Object.assign(trip, { drive: null, around: null });
+    const points = shown?.mode === 'car' ? shown.legs.flatMap((leg) => leg.points) : [];
+    if (!drivesInFinland(points)) { panel.render('directions'); return updateAlerts(); }
+    const { signal } = driveRequest = new AbortController();
+    if (!last) { trip.drive = { state: 'loading' }; panel.render('directions'); }
+    try {
+      const [{ failed, read }, me] = await Promise.all([
+        fetchDrive(points, async () => app.sources.cameras.data || fetchCameras(), signal),
+        // Only for somebody who let the page know where they are when the trip was planned.
+        before && trip.known === 'me' ? whereAmI().catch(() => null) : null,
+      ]);
+      if (signal.aborted) return;
+      const old = failed.filter((name) => last?.read[name]);
+      for (const name of old) read[name] = last.read[name];
+      const at = me && wayOf(points).nearest(me, OFF_DRIVE)?.at;
+      const here = Math.max(before?.here || 0, at > 300 ? at : 0);
+      const { roads, flow, cameras, signs: screens, lights: waits } = read;
+      trip.drive = { state: 'ready', shown, read, here, old, failed: failed.filter((name) => !old.includes(name)), checked: Date.now(), view: alongDrive(points, { ...shown, here }, { notices: allNotices(read), roads, flow, cameras, signs: screens, lights: waits }) };
+      panel.render('directions');
+      updateAlerts();
+    } catch (error) { if (!signal.aborted) throw error; }
+  },
+  /** Leads the trip around a closed road, with stops that nobody has to make. app.trip.around: {id, state, error}. */
+  async goAround(notice) {
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    driveRequest?.abort();
+    const { signal } = driveRequest = new AbortController();
+    const around = trip.around = { id: notice.id, state: 'loading' };
+    panel.render('directions');
+    try {
+      const [{ points, named = [] }] = shown.legs;
+      const cuts = [0, ...named.map((stop) => stop.at), routeLength(points)];
+      const { here = 0 } = trip.drive;
+      const part = named.filter((stop) => stop.at <= notice.at).length;
+      const passed = named.filter((stop) => stop.at < here).length; // stops that are behind already
+      const { findAround } = await import('./around.js');
+      const found = await findAround(points, { lines: notice.lines, from: notice.at, to: notice.to }, [Math.max(here, cuts[part]), cuts[part + 1]], signal);
+      if (signal.aborted) return;
+      if (!found) throw new Error('No way around found. You can add a stop on another road yourself');
+      const stops = found.stops.map((stop) => ({ ...stop, name: `Around ${notice.road || 'the closed road'}`, around: { id: notice.id, by: found.road, extra: found.extra } }));
+      await app.planTrip({ via: trip.via.toSpliced(part, 0, ...stops).slice(passed) });
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(around, { state: 'error', error: /^[A-Z]/.test(error.message) ? `${error.message}.` : `The search did not work: ${error.message}.` });
+      panel.render('directions');
+    }
+  },
+  showNotice(notice) {
+    focus(notice);
+    L.popup().setLatLng(notice).setContent(noticePopup(notice)).openOn(map);
+  },
+  fitTrip() { showMapOnPhone(); tripLayer.fit(); },
+  clearTrip() {
+    ride.stop();
+    tripRequest?.abort();
+    stopRequest?.abort();
+    driveRequest?.abort();
+    document.body.classList.remove('has-trip');
+    tripLayer.offer([]);
+    parkRequest?.abort();
+    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
+    tripLayer.set(null);
+    app.newBeside();
+    panel.render('directions');
+    updateAlerts();
+  },
+  /** Makes the trip the route, so that everything about routes works for it: heights, weather on the way, following, sharing. */
+  useTrip() {
+    const { list, picked, to, mode } = app.trip;
+    const trip = list[picked];
+    const [{ points, turns, named = [] }] = trip.legs;
+    keepRoute();
+    setStops(toStops(points, [0, ...named.map((stop) => stop.index), points.length - 1]), `To ${to.name}`, true, null, { turns, speed: trip.metres / 1000 / (trip.seconds / 3600), mode, named });
+    app.clearTrip();
+    app.jump('plan', 'route');
+  },
+  followTrip() {
+    app.useTrip();
+    if (follower.active) follower.routeChanged(); else follower.start();
+  },
+  restoreRoute() {
+    const { points, stops, name, guide = null, before = null } = app.routeBefore;
+    app.routeBefore = before;
+    store.set('routeBefore', before);
+    setStops(toStops(points, stops), name, true, null, guide);
+    routeLayer.fit();
+  },
+  look(thing = null, from = null) {
+    look.start(thing || (follower.active && app.route.points.length ? { ...app.route.points.at(-1), id: 'goal', kind: 'route', name: 'End of the route' } : null), from);
+    if (app.sources.rescue.state === 'idle') load('rescue');
+  },
+});
+
+/** What "Look around" can point out. */
+function thingsAround() {
+  const { rescue: help, cameras: roads } = app.sources;
+  const of = (kind, items, more) => (items || []).map((item) => ({ kind, lat: item.lat, lon: item.lon, id: `${kind}|${item.id}`, ...more(item) }));
+  return [
+    ...of('place', app.allPlaces().filter(app.isWanted), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
+    ...of('rescue', help.data?.points, (r) => ({ name: r.name || r.what, note: r.name !== r.what && r.what })),
+    ...of('camera', roads.data, (camera) => ({ name: camera.name, note: 'Road camera' })),
+    ...of('note', app.allNotes(), (note) => ({ name: note.text?.slice(0, 40) || NOTE_KINDS[note.kind].label, note: NOTE_KINDS[note.kind].label })),
+    ...[...(app.teamwork.team?.people.values() || [])].filter((person) => person.place).map((person) => ({ kind: 'person', id: `person|${person.id}`, name: person.name, note: `Seen ${formatClock(person.place.time)}`, lat: person.place.lat, lon: person.place.lon })),
+    ...app.watching.alerts.filter((alert) => alert.point).map((alert) => ({ kind: 'alert', id: `alert|${alert.id}`, name: alert.title, note: LEVELS[alert.level].name, lat: alert.point.lat, lon: alert.point.lon, urgent: alert.level >= 2 })),
+    ...(app.sources.lightning.data || []).filter((stroke) => Date.now() - stroke.time < 3600000).slice(0, 20).map((stroke, i) => ({ kind: 'alert', id: `stroke|${i}|${stroke.time}`, name: 'Lightning', note: `Struck ${formatClock(stroke.time)}`, lat: stroke.lat, lon: stroke.lon, urgent: true })),
+  ];
+}
+const look = createLook({
+  things: thingsAround,
+  route: () => app.route.points,
+  area: () => ({ center: app.center, radius: app.radius }),
+  position: () => follower.place,
+  heights: (points) => fetchElevations(points),
+  ground: (points) => readHeights(points),
+  directions: (thing) => app.directionsTo(thing),
+  show: (thing) => focus(thing),
+});
+
+const instruments = createInstruments({
+  area: () => ({ center: app.center, name: app.placeName }),
+  position: () => follower.place,
+  targets: () => [
+    app.trip?.to && { ...app.trip.to, id: 'trip', name: app.trip.to.name || 'Destination' },
+    app.route.points.length > 1 && { ...app.route.points.at(-1), id: 'goal', name: 'End of the route' }, app.route.points.length > 1 && { ...app.route.points[0], id: 'start', name: 'Start of the route' },
+    { ...app.center, id: 'centre', name: `Centre of the area${app.placeName ? ` (${app.placeName})` : ''}` },
+    ...app.saved.map((area) => ({ lat: area.lat, lon: area.lon, id: `saved|${area.name}`, name: area.name })),
+    ...thingsAround().filter((thing) => thing.kind === 'note' || thing.kind === 'person'),
+  ].filter(Boolean),
+  heights: (points) => fetchElevations(points),
+  async copy(text) {
+    try { await navigator.clipboard.writeText(text); flash('Copied.'); } catch { prompt('Copy this', text); }
+  },
+  note({ lat, lon, fixes }) { showMapOnPhone(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon, fixes }); },
+  addFix(note, place) {
+    const next = { ...note, ...addFix(note, place) };
+    putNote(next, note.shared, note.shared);
+    flash(`The note moved ${formatDistance(distance(note, next))}. Its place is now the average of ${next.fixes} visits.`);
+  },
+  look: (target, from) => app.look(target && { ...target, kind: 'place' }, from),
+  emergency: () => app.openEmergency(),
+});
+const model = createModel({
+  area: () => ({ center: app.center, radius: app.radius, name: app.placeName }),
+  base: () => app.base,
+  bases: () => Object.keys(BASEMAPS).filter(usable),
+  key: () => app.mmlKey,
+  paint: paintSavedTile,
+  heights: (points, signal) => fetchGridHeights(points, signal),
+  route: () => app.route.points,
+  things: () => [...thingsAround(), ...(follower.place ? [{ ...follower.place, id: 'me', kind: 'person', name: 'You' }] : [])],
+  directions: (thing) => app.directionsTo(thing),
+  show: (thing) => focus(thing),
+});
+Object.assign(app, { openTools: (key) => instruments.start(key), openModel: (options) => model.start(options) });
+
+// --- Round trips ----------------------------------------------------------------------------------
+
+const findRoundTrips = createLoopFinder(fetchWays, closedAround, shutWays);
+const loopLayer = createLoopLayer(map, (index) => app.pickLoop(index));
+let loopRequest;
+Object.assign(app, {
+  loops: { state: 'idle' },
+  loopLength: null,
+  async suggestLoops(km) {
+    loopRequest?.abort();
+    const { signal } = loopRequest = new AbortController();
+    const again = app.loops.km === km && app.loops.list?.length > 0;
+    // The next time, look in the directions in between.
+    const turn = again ? (app.loops.turn + 13) % 360 : 0;
+    app.loopLength = km;
+    app.loops = { state: 'loading', km, turn };
+    loopLayer.set([]);
+    panel.render('loops');
+    try {
+      const list = (await findRoundTrips(app.center, km * 1000, app.activity === 'cycling' ? 'bike' : 'foot', turn, signal)).map((loop, i) => ({ ...loop, color: LOOP_COLORS[i] }));
+      if (signal.aborted) return;
+      app.loops = { state: 'ready', km, turn, list };
+      loopLayer.set(list);
+      loopLayer.fit();
+      panel.render('loops');
+      // The climbing comes a moment later; the suggestions are useful without it.
+      await Promise.all(list.map(async (loop) => {
+        const heights = await fetchElevations(sampleRoute(loop.points, 100), signal).catch(() => null);
+        if (heights) loop.up = climb(heights).up;
+      }));
+    } catch (error) {
+      if (signal.aborted) return;
+      app.loops = { state: 'error', km, turn, error: error.message };
+    }
+    if (!signal.aborted) panel.render('loops');
+  },
+  clearLoops() {
+    loopRequest?.abort();
+    app.loops = { state: 'idle' };
+    loopLayer.set([]);
+    panel.render('loops');
+  },
+  pointAtLoop: (index) => loopLayer.highlight(index ?? app.loops.picked),
+  /** A click on the map: shows which one it is in the list. */
+  pickLoop(index) {
+    app.loops.picked = index;
+    panel.render('loops');
+    app.jump('plan', 'loops');
+    loopLayer.highlight(index);
+  },
+  takeLoop(index) {
+    if (app.route.points.length > 1 && !confirm('Replace your route with this round trip?')) return;
+    const { points, stops } = app.loops.list[index];
+    app.clearLoops();
+    keepRoute();
+    setRoute(points, `Round trip${app.placeName ? `, ${app.placeName}` : ''}`, true, stops);
+    app.jump('plan', 'route');
+  },
+});
+
+// --- Recorded tracks ------------------------------------------------------------------------------
+
+const TRACK_COLOR = '#7b3ff2';
+const walkedLayer = createTrackLayer(map, TRACK_COLOR);
+const shownLayer = createTrackLayer(map, TRACK_COLOR);
+const meLayer = createFollowLayer(map);
+let keepInView = true;
+let lastPlace = null;
+const recordButton = el('button', { type: 'button', class: 'btn', onclick: () => app.record('start') }, 'Record track');
+$('follow-bar').lastChild.before(recordButton);
+const backToMe = el('button', { type: 'button', class: 'btn', hidden: true, onclick: () => { keepInView = true; backToMe.hidden = true; if (lastPlace) meLayer.show(lastPlace); } }, 'Centre on me');
+
+const recorder = createRecorder({
+  bar: $('track-bar'),
+  hooks: {
+    title: () => app.route.name && follower.active ? app.route.name : app.placeName || `${ACTIVITIES[app.activity].label} track`,
+    draw: walkedLayer.set,
+    /** While a route is followed, that shows you on the map already. */
+    moved(place) {
+      const first = !lastPlace;
+      lastPlace = place;
+      if (follower.active) return meLayer.clear();
+      meLayer.set(place, []);
+      if (first) meLayer.show(place);
+      else if (keepInView && !map.getBounds().pad(-0.15).contains(place)) map.panTo(place);
+    },
+    changed(track) {
+      recordButton.hidden = recorder.active;
+      if (!recorder.active) { meLayer.clear(); lastPlace = null; }
+      if (track) app.showTrack(track);
+      else panel.render('tracks');
+    },
+    say: flash,
+  },
+});
+map.on('dragstart', () => { keepInView = false; backToMe.hidden = follower.active; });
+$('track-bar').lastChild.before(backToMe);
+
+Object.assign(app, {
+  recorder,
+  track: null,
+  record(how) {
+    keepInView = true;
+    backToMe.hidden = true;
+    recorder[how]();
+    if (recorder.active) showMapOnPhone();
+  },
+  async showTrack(track) {
+    app.track = track;
+    shownLayer.set(track?.parts || []);
+    if (track) shownLayer.fit(track.parts);
+    app.showRoutePoint(null);
+    panel.render('tracks');
+    if (!track || track.elevation?.state === 'ready') return;
+    track.elevation = { state: 'loading' };
+    panel.render('tracks');
+    try {
+      const samples = sampleRoute(track.parts.flat(), 100);
+      const heights = await fetchElevations(samples);
+      track.elevation = { state: 'ready', samples: samples.map((sample, i) => ({ ...sample, height: heights[i] })), ...climb(heights) };
+    } catch (error) {
+      track.elevation = { state: 'error', error: error.message };
+    }
+    panel.render('tracks');
+  },
+  exportTrack: (track) => download(`${track.name} ${new Date(track.start).toISOString().slice(0, 10)}.gpx`, 'application/gpx+xml', trackGpx(track)),
+  trackToRoute(track) {
+    if (app.route.points.length > 1 && !confirm('Replace your route with this track?')) return;
+    app.showTrack(null);
+    keepRoute();
+    setRoute(simplifyRoute(track.parts.flat(), 500).map(({ lat, lon }) => ({ lat, lon })), track.name);
+    app.jump('plan', 'route');
+  },
+  deleteTrack(track) {
+    if (!confirm(`Delete the track “${track.name}”? This cannot be undone.`)) return;
+    recorder.remove(track);
+    app.showTrack(null);
+  },
+});
+
+const measure = createMeasure({
+  layer: createMeasureLayer(map),
+  bar: $('measure-bar'),
+  fetchHeights: fetchElevations,
+  changed(on) {
+    map.closePopup();
+    offerSpot();
+    $('measure').setAttribute('aria-pressed', String(on));
+    if (on) {
+      app.route.drawing = false;
+      setLayerMenu(false);
+      showMapOnPhone();
+    }
+    drawRoute();
+  },
+});
+
+/** After moving the map well away from the area: a button for researching what is in view instead. */
+function offerSpot() {
+  const middle = map.getCenter().wrap();
+  $('look-here').hidden = map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
+}
+
+function setDrawing(on) {
+  if (on) measure.set(false);
+  app.route.drawing = on;
+  map.closePopup();
+  offerSpot();
+  if (on) showMapOnPhone();
+  drawRoute();
+}
+function undoPoint() {
+  setStops(app.route.stops.slice(0, -1));
+}
+/** Research the smallest circle that holds the whole route. */
+function areaToRoute() {
+  const { center, radius } = routeCircle(app.route.points);
+  const km = RADII_KM.find((r) => r * 1000 >= radius);
+  if (!km) flash(`The route is wider than the largest area, so only its middle ${2 * RADII_KM.at(-1)} km is covered.`);
+  setArea(center, (km || RADII_KM.at(-1)) * 1000);
+}
+function clearRoute() {
+  app.route.drawing = false;
+  keepRoute();
+  setRoute([], null);
+}
+
+async function importGpx(file) {
+  try {
+    const points = parseGpx(await file.text());
+    app.route.drawing = false;
+    keepRoute();
+    setRoute(points, file.name.replace(/\.gpx$/i, ''));
+    routeLayer.fit();
+  } catch (error) {
+    app.route.error = `Could not import ${file.name}: ${error.message}.`;
+    panel.render('route');
+  }
+}
+
+function exportGpx() {
+  const name = app.route.name || 'Route';
+  download(`${name}.gpx`, 'application/gpx+xml', toGpx(app.route.points, name));
+}
+
+// --- Satellite picture of the area ------------------------------------------------------------------
+
+let sceneRequest;
+/** The picture with this id, or the one of the same day: two of them can cover the same place. */
+const sceneLike = (scenes, id) => {
+  const [day] = id.match(/_\d{8}_/) || [];
+  return scenes.find((scene) => scene.id === id) || scenes.find((scene) => day && scene.id.includes(day));
+};
+const sceneDate = (scene) => new Date(scene.time).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** The picture of the area, kept until the area changes. */
+async function scenePicture(scene, signal) {
+  if (scenePictures.has(scene.id)) return scenePictures.get(scene.id);
+  const { center, radius } = app;
+  const picture = await drawScene(scene, center, radius, signal);
+  if (signal?.aborted || app.center !== center || app.radius !== radius) {
+    URL.revokeObjectURL(picture.url);
+    throw signal?.reason || new Error('the area has changed');
+  }
+  scenePictures.set(scene.id, picture);
+  return picture;
+}
+function clearScene() {
+  sceneRequest?.abort();
+  sceneLayer.set(null);
+  app.scene = { id: null, loading: null, error: null };
+}
+async function toggleScene(scene) {
+  const wasShown = app.scene.id === scene.id;
+  clearScene();
+  if (!wasShown) {
+    const { signal } = sceneRequest = new AbortController();
+    app.scene.loading = scene.id;
+    panel.render('images');
+    try {
+      const picture = await scenePicture(scene, signal);
+      if (signal.aborted) return;
+      sceneLayer.set(scene.id, picture);
+      app.scene = { id: scene.id, loading: null, error: null };
+    } catch (error) {
+      if (signal.aborted) return;
+      console.error('Showing the satellite picture failed', error);
+      app.scene = { id: null, loading: null, error: error.message };
+    }
+  }
+  panel.render('images');
+  compare.refresh();
+}
+
+/** Starts with what differs from the map now: satellite or the plain map, or a picture from another season. */
+function startCompare(dates = false) {
+  const scenes = app.sources.scenes.data || [];
+  if (dates && scenes.length < 2) return flash('There is only one clear picture of this area, so nothing to compare it with.');
+  if (dates) {
+    const first = scenes.find(({ id }) => id === app.scene.id) || scenes[0];
+    if (app.scene.id !== first.id) toggleScene(first);
+    compare.set(unlikeDate(scenes, first).id);
+  } else compare.set(app.base === 'satellite' ? 'osm' : 'satellite');
+  setLayerMenu(false);
+  return showMapOnPhone();
+}
+
+// --- Public posts: only when asked for ----------------------------------------------------------------
+
+function noPosts() { return { state: 'idle', name: null, list: [], error: null }; }
+async function loadPosts(name) {
+  const mine = app.posts = { ...noPosts(), state: 'loading', name };
+  panel.render('posts');
+  try {
+    mine.list = await fetchPosts(name);
+  } catch (error) {
+    mine.error = error.message;
+  }
+  mine.state = 'ready';
+  // Another area may have been chosen meanwhile.
+  if (app.posts === mine) panel.render('posts');
+}
+
+// --- Sharing the view -------------------------------------------------------------------------------
+
+const notesInView = () => app.notes.filter((note) => map.getBounds().contains([note.lat, note.lon]));
+/** brief: a shorter link for a QR code, with a simpler shape of the route. */
+function shareLink({ route = true, notes = false, brief = false, plan = null } = {}) {
+  const bounds = map.getBounds();
+  const tab = tabs.find((other) => other.getAttribute('aria-selected') === 'true').dataset.tab;
+  const usual = ACTIVITIES[app.activity].places;
+  // With a trip plan, the link opens on that and shows the whole route.
+  if (plan) {
+    const box = app.route.points.length > 1 ? widen(boxOf(app.route.points), 300) : null;
+    return location.href.replace(/([#&]b=)saved(?=&|$)/, '$1osm') + writeShare({ view: box && [box.south, box.west, box.north, box.east], tab: 'plan', section: 'tripplan', name: app.placeName, route: app.route.points, plan });
+  }
+  const extras = writeShare({
+    view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
+    day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters],
+    camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, compare: compare.link, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
+  });
+  // A saved area is only in this browser.
+  return location.href.replace(/([#&]b=)saved(?=&|$)/, '$1osm') + extras;
+}
+
+let viewBefore = null;
+const report = createReport(app, { head: $('report-head'), body: $('report'), bar: $('report-bar'), map: document.querySelector('.map-wrap') }, {
+  facts: () => panel.facts(),
+  makeLink() {
+    const link = shareLink({ brief: true });
+    // A long route would make a code that is too dense to read from paper.
+    return link.length > 700 ? shareLink({ route: false }) : link;
+  },
+  resized(open) {
+    if (open) viewBefore = { center: map.getCenter(), zoom: map.getZoom() };
+    map.closePopup();
+    setLayerMenu(false);
+    map.invalidateSize({ animate: false });
+    if (open) map.fitBounds(area.bounds(), { animate: false, padding: [4, 4] });
+    else map.setView(viewBefore.center, viewBefore.zoom, { animate: false });
+    wake();
+  },
+  closed: () => $('query').blur(),
+});
+
+/** Things that can only be shown once their data has arrived. Each is tried once. */
+const waiting = { cameras: shared.camera, imagery: shared.image, scenes: shared.scene };
+function showShared(key) {
+  const wanted = waiting[key];
+  if (!wanted || app.sources[key].state !== 'ready') return;
+  waiting[key] = null;
+  const { data } = app.sources[key];
+  if (key === 'cameras') {
+    const camera = data.find((other) => other.presets.includes(wanted.preset));
+    if (camera) app.openCamera(camera, wanted.preset, wanted.time);
+    else flash('The camera in this link is not available now.');
+  }
+  if (key === 'imagery') {
+    const image = data.images.find((other) => other.id === wanted && other.tiles);
+    if (image) app.toggleImage(image);
+    if (shared.view) map.fitBounds(shared.view, { animate: false });
+  }
+  if (key === 'scenes') {
+    const scene = sceneLike(data, wanted);
+    if (scene) toggleScene(scene);
+    else flash('The satellite picture in this link has been replaced by newer ones. See the News tab.');
+  }
+}
+
+/** Keeps a section in sight while the ones above it fill up, until somebody takes over. */
+function holdSection(tab, key) {
+  const section = panel.bodies[key]?.section;
+  const view = $(`view-${tab}`);
+  if (!section || !view.contains(section)) return;
+  if (!hasSection(key, app.center, app.radius)) {
+    flash(`${LAYOUT[tab].find(([name]) => name === key)[1]}: known only ${whereSection(key)}.`);
+    panel.showAway(tab);
+    return;
+  }
+  panel.unfold(key);
+  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - panel.covered(tab) - 10; });
+  const stop = () => watcher.disconnect();
+  watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, stop, { once: true, capture: true, passive: true }));
+  setTimeout(stop, 15000);
+}
+
+// --- Drone zones ----------------------------------------------------------------------------------
+
+async function importZones(file) {
+  try {
+    const parsed = parseZones(JSON.parse(await file.text()));
+    app.zones = parsed;
+    app.zoneFile = { name: file.name, time: Date.now() };
+    app.zoneError = store.set('zones', { zones: parsed, file: app.zoneFile }) ? null : 'The zones are shown now, but the file is too big for this browser to remember. Import it again next time.';
+    zones.set(parsed);
+    setLayer('zones', true);
+  } catch (error) {
+    app.zoneError = `Could not import ${file.name}: ${error instanceof SyntaxError ? 'it is not a JSON file' : error.message}.`;
+  }
+  panel.render('drone');
+}
+
+function clearZones() {
+  Object.assign(app, { zones: [], zoneFile: null, zoneError: null });
+  store.set('zones', null);
+  zones.set([]);
+  panel.render('drone');
+}
+
+// --- Controls -------------------------------------------------------------------------------------
+
+const notices = {};
+function setNotice(key, message) {
+  notices[key] = message;
+  $('notice').replaceChildren(...Object.values(notices).filter(Boolean).map((text) => el('p', {}, text)));
+}
+let flashTimer;
+function flash(message) {
+  clearTimeout(flashTimer);
+  setNotice('flash', message);
+  flashTimer = setTimeout(() => setNotice('flash', null), 5000);
+}
+
+function toggleCategory(key) {
+  app.categories[app.categories.has(key) ? 'delete' : 'add'](key);
+  placesChanged();
+}
+function placesChanged() {
+  wake();
+  drawPlaces();
+  panel.render('places', 'glance', 'along');
+}
+
+function setActivity(key) {
+  const before = ACTIVITIES[app.activity].overlays;
+  app.activity = key;
+  $('activity').value = key;
+  app.categories = new Set(ACTIVITIES[key].places);
+  before.forEach((overlay) => setLayer(overlay, false));
+  ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
+  saveState();
+  wake();
+  drawPlaces();
+  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'lakes', 'sea', 'drone', 'flying', 'space', 'route', 'loops', 'onway', 'along', 'summary');
+}
+
+const option = (value, label, selected) => el('option', { value, selected }, label);
+
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+/** Everything the search box can find on the page itself. */
+function features() {
+  const flip = (key, label) => {
+    const on = !app.layers.has(key);
+    setLayer(key, on);
+    if (on) showMapOnPhone();
+    flash(`${label}: ${on ? 'on' : 'off'}.`);
+    if (on) tellReach(key);
+  };
+  const named = (key, label, where, run, more) => ({ label, where, run, words: FEATURE_WORDS[key], ...more });
+  const all = [
+    ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
+    ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
+    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
+    ...SERVICES.map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: 'Services', run: () => app.showServices(key) })),
+    ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
+    ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
+    { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
+    { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },
+    { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
+    { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print naapurusto asuminen neighbourhood report', run: () => report.open() },
+    { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
+    { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
+    { label: 'Turn back in time', where: 'While following a route', words: 'time limit turnaround back by sunset aikaraja takaisin kaannos home before dark', run: () => { if (follower.active) follower.openMore(); else { app.jump('plan', 'route'); flash('Follow a route first. The limit is under More in its bar.'); } } },
+    { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else if (app.route.points.length > 1) app.jump('plan', 'along'); else { app.directionsTo(null); flash('First choose where you are going, or draw a route.'); } } },
+    { label: app.car ? 'Back to the car' : 'Remember where the car is', where: 'Plan tab', words: 'missa auto on parkissa pysakointi parkkipaikka parked car find my car', run: () => { if (app.car) app.backToCar(); else { app.directionsTo(null); app.carIsHere(); } } },
+    { label: 'Parking at the destination', where: 'Plan tab', words: 'pysakointi parkkipaikka parkki parkkihalli park the car', run: () => { if (!app.trip.to) { app.directionsTo(null); return flash('First choose where you are going.'); } app.jump('plan', 'directions'); if (app.trip.mode === 'car' && app.trip.state === 'ready') app.findParking(); else flash('Choose Drive first.'); } },
+    { label: 'Take me home', where: 'Plan tab', words: 'koti kotiin kotimatka vie minut home way home last bus viimeinen bussi juna illan viimeinen', run: () => app.goHome() },
+    { label: 'Guide me on a bus or train trip', where: 'Plan tab', words: 'get off alert milloin jaan pois pysakki bussi juna opastus halytys follow transit trip', run: () => { app.directionsTo(null); if (app.trip.mode === 'transit' && app.trip.list?.length) app.goAlong(); else flash('Choose where to go and Bus or train, then press Guide me.'); } },
+    { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
+    { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
+    { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
+    { label: 'Compass', where: 'Tools', words: 'kompassi suunta ilmansuunta pohjoinen north heading bearing', run: () => app.openTools('compass') },
+    { label: 'GPS position and height', where: 'Tools', words: 'gps sijainti koordinaatit coordinates altitude elevation korkeus nopeus speed accuracy tarkkuus', run: () => app.openTools('position') },
+    { label: 'Slope and level', where: 'Tools', words: 'kaltevuus jyrkkyys vatupassi level inclinometer avalanche lumivyory angle kulma', run: () => app.openTools('slope') },
+    { label: 'Height of a tree or a building', where: 'Tools', words: 'korkeus mittaa puu clinometer hypsometer measure tall', run: () => app.openTools('height') },
+    { label: 'Flashlight, SOS and whistle', where: 'Tools', words: 'taskulamppu valo torch light signal morse pilli hata sos', run: () => app.openTools('signal') },
+    { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
+    { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
+    { label: compare.active ? 'Stop comparing' : 'Compare two maps', where: 'Map', words: 'compare swipe before after split vertaa vertailu ennen jalkeen', run: () => (compare.active ? compare.set(null) : startCompare()) },
+    { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
+  ];
+  // The ones written out above are all things to do.
+  return all.map((item) => (item.id || !item.words || item.where === 'Map mode' ? item : { ...item, id: `do/${item.label}`, group: item.where === 'Tools' ? 'Tools' : 'Do' }));
+}
+
+/** What of the area can be found by name or kind, with what has been loaded so far. */
+function thingsHere() {
+  const { rescue: help, cameras: roads, articles } = app.sources;
+  const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
+  return [
+    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: p.service ? p.kind : PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
+    ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
+    ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', run: () => app.openCamera(c) })),
+    ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
+    ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
+    ...happeningsNear().filter((one) => one.lat !== undefined).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: KINDS[one.kind].one, words: `${KINDS[one.kind].label} ${whenText(one)}`, run: () => showHappening(one) })),
+  ];
+}
+
+const TAB_COLUMNS = 5; // as in style.css
+function openTab(name, showPanel = true) {
+  for (const tab of tabs) {
+    const active = tab.dataset.tab === name;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  store.tab.set('tab', name);
+  if (showPanel) setPanel(true);
+  if (name === 'area') panel.render('offline');
+  wake();
+  if (teamTabOpen()) setUnread(0);
+}
+
+function setLayerMenu(open) {
+  $('layer-menu').hidden = !open;
+  $('layers').setAttribute('aria-expanded', String(open));
+}
+
+function buildControls() {
+  const activity = $('activity');
+  activity.append(...Object.entries(ACTIVITIES).map(([key, a]) => option(key, a.label, key === app.activity)));
+  activity.addEventListener('change', () => setActivity(activity.value));
+
+  const radius = $('radius');
+  radius.append(...RADII_KM.map((km) => option(String(km), `${km} km`, km * 1000 === app.radius)));
+  radius.addEventListener('change', () => setArea(app.center, Number(radius.value) * 1000, app.placeName));
+
+  $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', {},
+    el('input', { type: 'radio', name: 'base', value: key, checked: key === app.base, onchange: () => { setBasemap(key); saveState(); } }), el('span', {}, base.label))));
+
+  $('mml-key').value = app.mmlKey;
+  $('mml-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    app.mmlKey = $('mml-key').value.trim();
+    store.set('mmlKey', app.mmlKey);
+    setBasemap(document.querySelector('[name="base"]:checked').value);
+    saveState();
+  });
+
+  const groups = Object.groupBy(Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }), ([, layer]) => layer.group);
+  for (const [name, layers] of Object.entries(groups)) {
+    $('overlays').append(el('fieldset', {}, el('legend', {}, name), layers.map(([key, layer]) => el('label', { class: 'check' },
+      el('input', { type: 'checkbox', id: `layer-${key}`, checked: app.layers.has(key), onchange: (e) => { setLayer(key, e.target.checked); if (e.target.checked) tellReach(key); } }), layer.label))));
+  }
+
+  const metric = $('metric');
+  metric.append(...Object.entries(STATION_METRICS).map(([key, m]) => option(key, m.label, key === app.metric)));
+  metric.addEventListener('change', () => {
+    app.metric = metric.value;
+    saveState();
+    drawStations();
+  });
+
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => openTab(tab.dataset.tab));
+    tab.addEventListener('keydown', (event) => {
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -TAB_COLUMNS, ArrowDown: TAB_COLUMNS }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      const next = Math.abs(step) === 1 ? tabs[(i + step + tabs.length) % tabs.length] : tabs[i + step];
+      if (!next) return;
+      openTab(next.dataset.tab);
+      next.focus();
+    });
+  });
+
+  $('radar-time').max = String(STEPS);
+  $('radar-time').addEventListener('input', () => radar.seek(Number($('radar-time').value)));
+  $('radar-play').addEventListener('click', radar.togglePlay);
+  const swatch = (color) => el('i', { style: `background:${color}` });
+  $('radar-legend').append(LEGENDS.radar.from, el('span', { class: 'ramp' }, LEGENDS.radar.colors.map(swatch)), LEGENDS.radar.to);
+  $('steep-legend').append('Steeper than', ...STEEP_STEPS.map(([degrees, color]) => el('span', { class: 'legend' }, swatch(color), `${degrees}°`)), el('span', { id: 'steep-far', class: 'hint' }, 'Zoom in: small slopes disappear from this far.'));
+  const showFar = () => {
+    $('steep-far').hidden = map.getZoom() >= 12;
+    const step = curveStep(map.getZoom());
+    $('curves-legend').textContent = step ? `Height curves every ${step} m, thick ones every ${step * THICK_EVERY} m` : 'Zoom in to see the height curves';
+  };
+  map.on('zoomend', showFar);
+  showFar();
+  $('residents-legend').append('People per km²', ...LEGENDS.residents.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
+  $('fire-legend').append('Fire danger', ...LEGENDS.fireRisk.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
+  $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
+
+  $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
+  $('compare-start').addEventListener('click', () => startCompare());
+  $('layers-close').addEventListener('click', () => setLayerMenu(false));
+  $('draw').addEventListener('click', () => {
+    if (!app.route.drawing) openTab('plan', false);
+    setDrawing(!app.route.drawing);
+  });
+  $('measure').addEventListener('click', () => measure.set(!measure.active()));
+  $('draw-follow').checked = app.follow;
+  $('draw-follow').addEventListener('change', () => { app.follow = $('draw-follow').checked; store.set('follow', app.follow); });
+  $('draw-undo').addEventListener('click', undoPoint);
+  $('draw-done').addEventListener('click', () => {
+    setDrawing(false);
+    openTab('plan');
+  });
+  createSheet({
+    main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tab-row')], active: onPhone,
+    state: sheetState, set: setSheet, grow: () => map.invalidateSize({ pan: false }),
+  });
+  $('grip').setAttribute('aria-label', GRIP[sheetState()]);
+  $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
+  $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
+  $('locate').addEventListener('click', () => {
+    if (!navigator.geolocation) return flash('This browser cannot tell where you are.');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => setArea({ lat: coords.latitude, lon: coords.longitude }),
+      () => flash('Your location is not available. Allow it in the browser, or search for a place.'),
+      { timeout: 15000 },
+    );
+  });
+  $('look-here').addEventListener('click', () => {
+    const { lat, lng } = map.getCenter().wrap();
+    setArea({ lat, lon: lng });
+  });
+  $('skip').addEventListener('click', (event) => {
+    event.preventDefault();
+    setPanel(true);
+    $('panel').querySelector('[role="tab"][aria-selected="true"]').focus();
+  });
+  $('share').addEventListener('click', openShare);
+  $('sos').addEventListener('click', app.openEmergency);
+  $('directions').addEventListener('click', () => app.directionsTo(null));
+  $('model').addEventListener('click', () => { setLayerMenu(false); app.openModel(); });
+  $('tools').addEventListener('click', () => app.openTools());
+  $('menu-draw').addEventListener('click', () => { setLayerMenu(false); setDrawing(true); });
+  $('menu-measure').addEventListener('click', () => measure.set(true));
+  // The buttons in the popup of whatever is open on the map.
+  map.on('popupopen', ({ popup }) => { opened = popup; });
+  map.getContainer().addEventListener('popupgrown', showWhole);
+  document.addEventListener('click', ({ target }) => {
+    const go = target.closest?.('[data-go]')?.dataset.go;
+    if (!go || !opened) return;
+    const { lat, lng } = opened.getLatLng().wrap();
+    const point = { lat, lon: lng };
+    const content = target.closest('.popup');
+    const thing = { id: 'chosen', kind: 'place', ...point, name: content.dataset.name || content.querySelector('strong').textContent };
+    if (go === 'share') return sharePlace(thing, content.dataset.kind);
+    map.closePopup();
+    if (go === 'look') app.look(thing);
+    else if (go === 'save') editNote({ ...point, kind: NOTE_FOR[content.dataset.kind], text: thing.name === spotName(point) ? '' : thing.name });
+    else if (go === 'home') app.setHome(point);
+    else if (go === 'research') setArea(point);
+    else if (go === 'measure') measure.set(true, [point]);
+    else if (go === 'team') app.teamwork.point(point);
+    else if (go === 'start') { setDrawing(true); setRoute([point]); }
+    else if (go === 'directions') app.directionsTo(thing);
+    else if (app.ahead?.list.some((one) => distance(one, point) < 1)) app.addAhead({ ...app.ahead.list.find((one) => distance(one, point) < 1), name: thing.name });
+    else if (app.trip.to) app.addVia(thing);
+    else follower.newWay('stop', { stop: { lat, lon: lng, name: thing.name } });
+  });
+  $('alert-open').addEventListener('click', openAlertsNow);
+  $('watch').addEventListener('click', () => watch.start());
+
+  const results = $('results');
+  const line = (label, where, onclick) => el('button', { type: 'button', onclick }, el('span', {}, label), where && el('span', { class: 'dim' }, where));
+  const choose = (place) => {
+    results.replaceChildren();
+    $('query').value = '';
+    if (place.name) store.set('recent', [{ lat: place.lat, lon: place.lon, name: place.name }, ...store.get('recent', []).filter((other) => other.name !== place.name)].slice(0, 5));
+    setArea(place, app.radius, place.name?.split(',')[0]);
+  };
+  const run = (item) => {
+    results.replaceChildren();
+    $('query').value = '';
+    if (item.id) store.set('used', [item.id, ...store.get('used', []).filter((id) => id !== item.id)].slice(0, 4));
+    item.run();
+  };
+  const chips = (title, items) => items.length > 0 && el('div', { class: 'result-group' }, el('h3', {}, title), el('div', { class: 'chips' }, items.map((item) => el('button', { type: 'button', class: 'chip', 'aria-pressed': item.on === undefined ? null : String(item.on), onclick: () => run(item) }, item.label))));
+  const show = (...lines) => results.replaceChildren(...lines.flat().filter(Boolean));
+  const say = (text) => el('p', { role: 'status' }, text);
+
+  /** Everything the page does, by tab. Layers and map modes have their own menu. */
+  function browse() {
+    const groups = Object.groupBy(features().filter((item) => item.group), (item) => item.group);
+    const { Do, Tools, ...sections } = groups;
+    show(chips('Do', Do), chips('Tools', Tools), Object.entries(sections).map(([name, items]) => chips(name, items)), line('Layers and map modes', 'Layers', () => { show(); setLayerMenu(true); showMapOnPhone(); }));
+    results.scrollTop = 0;
+    results.querySelector('button').focus();
+  }
+
+  /** While somebody types: what the page does and what is in the area. When the box is empty: what they used, shortcuts and where they went. */
+  const suggest = () => {
+    const query = $('query').value.trim();
+    if (!query) {
+      const all = features();
+      const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
+      const used = store.get('used', []);
+      const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
+      return show(chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+    }
+    if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
+    const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
+    const things = findThings(query, thingsHere()).map((thing) => line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)));
+    // A feature that has the word in its name comes before the things, one that only has it as a keyword after them.
+    return show(found.filter(([rank]) => rank < 3).map(([, node]) => node), things, found.filter(([rank]) => rank >= 3).map(([, node]) => node), line(`Search places for “${query}”`, 'Everywhere', () => $('search').requestSubmit()));
+  };
+  $('query').addEventListener('input', suggest);
+  $('query').addEventListener('focus', suggest);
+  $('search').addEventListener('keydown', (event) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    const choices = [$('query'), ...results.querySelectorAll('button')];
+    if (!step || choices.length < 2 || !choices.includes(document.activeElement)) return;
+    event.preventDefault();
+    choices[(choices.indexOf(document.activeElement) + step + choices.length) % choices.length].focus();
+  });
+  $('search').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const query = $('query').value.trim();
+    if (!query) return;
+    const point = parseCoordinates(query);
+    if (point) return choose(point);
+    show(say('Searching…'));
+    try {
+      const found = await searchPlace(query);
+      if (found.length) results.replaceChildren(...found.map((place) => el('button', { type: 'button', onclick: () => choose(place) }, place.name)));
+      else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
+    } catch (error) {
+      show(say(`The search did not work: ${error.message}.`));
+    }
+  });
+  $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
+  // By its path: a button in the results may have been replaced by what it did.
+  document.addEventListener('click', (event) => { if (!event.composedPath().includes($('search'))) results.replaceChildren(); });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      report.close();
+      results.replaceChildren();
+      setLayerMenu(false);
+      if (app.route.drawing) setDrawing(false);
+      measure.set(false);
+    }
+    if (event.key === '/' && !event.target.closest('input, select, textarea')) {
+      event.preventDefault();
+      $('query').focus();
+    }
+  });
+}
+
+/** From the bar: the worst alert of here, opened, and on a phone nothing else on the screen. */
+function openAlertsNow() {
+  const worst = app.watching.alerts.find((a) => a.here && a.level >= 1);
+  if (worst) app.openAlerts.add(worst.id);
+  app.jump('safety', 'hazards');
+  panel.render('hazards');
+  if (onPhone.matches) setSheet('full');
+  $('view-safety').scrollTop = 0;
+}
+
+/** The panel: 'half' beside the map, 'map' without it, and on a phone 'full' over the map. */
+const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'map' : document.body.classList.contains('panel-full') ? 'full' : 'half');
+const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
+function setSheet(state, { still = false } = {}) {
+  const before = sheetState();
+  document.body.classList.toggle('panel-hidden', state === 'map');
+  document.body.classList.toggle('panel-full', state === 'full');
+  $('grip').setAttribute('aria-label', GRIP[state]);
+  $('panel-toggle').setAttribute('aria-expanded', String(state !== 'map'));
+  $('panel-toggle').textContent = state === 'map' ? 'Show panel' : 'Hide panel';
+  // Behind a full sheet nobody sees the map.
+  if (state !== 'full') map.invalidateSize({ pan: !still });
+  if (state === before) return;
+  if (before === 'map') wake();
+  if (teamTabOpen()) setUnread(0);
+}
+const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
+const onPhone = matchMedia('(max-width: 760px)');
+const showMapOnPhone = () => { if (onPhone.matches) setPanel(false); };
+onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
+
+// --- Start ----------------------------------------------------------------------------------------
+
+app.player = createPlayer($('player'), () => { panel.render('radio'); panel.render('hazards'); });
+const panel = createPanel(app);
+panel.day = shared.day;
+const teamPanel = createTeamPanel(app, panel.bodies);
+buildControls();
+if ((BASEMAPS[app.base].needsKey && !app.mmlKey) || (BASEMAPS[app.base].saved && !packs().length)) setBasemap('osm');
+setBasemap(app.base);
+zones.set(app.zones);
+notesLayer.set(app.allNotes());
+teamPanel.mode();
+[...app.layers].forEach((key) => setLayer(key, true));
+// Not animated: the animation would end after, and undo, the view that a link asks for below.
+setArea(app.center, app.radius, shared.name, { animate: false });
+if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
+panel.welcome(store.get('welcome', null) === 'open');
+createPinKeys(map);
+Object.keys(NATIONAL).forEach((key) => load(key));
+map.on('moveend', askInSight);
+map.on('moveend', offerSpot);
+if (shared.view) map.fitBounds(shared.view, { animate: false });
+if (shared.route.length) {
+  const own = app.route.points.length > 1;
+  setRoute(shared.route, null, !own);
+  if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
+} else {
+  setStops(app.route.stops, app.route.name, true, null, app.route.guide);
+}
+follower.resume();
+ride.resume();
+// From the icon on the home screen.
+if (/(^|&)go=home(&|$)/.test(sharedLink)) app.goHome();
+recorder.resume();
+panel.render('tracks', 'loops');
+
+const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
+if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));
+if (shared.section && lastTab === shared.tab) holdSection(shared.tab, shared.section);
+if (shared.hidden) setPanel(false);
+if (app.linkNotes.length) {
+  setLayer('notes', true);
+  // One note in the very centre is somebody showing a place: open it.
+  if (app.linkNotes.length === 1 && distance(app.linkNotes[0], app.center) < 20) { focus(app.linkNotes[0]); notesLayer.show(app.linkNotes[0].id); }
+  else flash(app.linkNotes.length > 1 ? `This link came with ${app.linkNotes.length} notes. Keep them on the Plan tab, or they are gone when you close the page.` : 'This link came with a note. Keep it on the Plan tab, or it is gone when you close the page.');
+}
+app.teamwork.resume();
+startOffline((text) => setNotice('offline', text));
+
+// A picture that its server does not give leaves words instead of an empty frame.
+document.addEventListener('error', ({ target }) => {
+  if (target instanceof HTMLImageElement && target.closest('.thumb, .popup')) target.replaceWith(el('span', { class: 'no-picture' }, 'No picture'));
+}, true);
+window.addEventListener('hashchange', () => location.reload());
+// Leaving frees the team's meeting point at once, so that somebody else can host.
+window.addEventListener('pagehide', () => app.teamwork.closing());
+window.addEventListener('pageshow', (event) => { if (event.persisted && app.teamwork.team) location.reload(); });
+
+let lastRefresh = Date.now();
+function refresh() {
+  if (!document.hidden) radar.refresh();
+  if (document.hidden || Date.now() - lastRefresh < REFRESH_MS) return;
+  lastRefresh = Date.now();
+  ['warnings', 'stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
+  for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
+  if (app.layers.has('rainWorld')) overlayLayers.rainWorld.reload();
+  if (app.allPlaces().length) placesChanged(); // what is open changes with the clock
+}
+setInterval(refresh, 30000);
+let nowDrawn = Date.now();
+/** What is said about now goes stale by itself, also without a connection. Not while somebody is on a button in it. */
+function redrawNow() {
+  if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
+  nowDrawn = Date.now();
+  for (const key of ['glance', 'now', 'roadsnow']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
+}
+setInterval(redrawNow, 10000);
+setInterval(() => panel.tripPlan.tick(), 20000);
+setInterval(wake, 5000);
+setInterval(recheckDrive, 20000);
+if (navigator.onLine === false) panel.unfold('offline');
+window.addEventListener('offline', () => panel.unfold('offline'));
+document.addEventListener('visibilitychange', () => { refresh(); wake(); redrawNow(); recheckDrive(); });

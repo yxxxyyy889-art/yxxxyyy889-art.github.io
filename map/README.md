@@ -1,0 +1,219 @@
+# Area Research Map
+
+Pick an area and an activity; the map gathers what is known about it. Static files, no build step.
+
+| Data | Source | Coverage |
+| --- | --- | --- |
+| Road cameras, road weather, traffic notices and speeds, road conditions, ploughs, trains, ships | Fintraffic / digitraffic.fi | Finland |
+| Forecast | Open-Meteo, then the Finnish Meteorological Institute (Nordic area), then MET Norway | World |
+| Elevation, line of sight | Mapterhorn (in Finland the National Land Survey's 2 m ground model), then Open-Meteo, then Terrain Tiles on AWS | World |
+| Hill shading, steep slopes | Mapterhorn, painted in the browser by `js/terrain.js` | World |
+| Weather stations, rain radar | Finnish Meteorological Institute | Finland |
+| Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
+| Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
+| Weather, sea, wildfire and flood warnings | Finnish Meteorological Institute and the Flood Centre, from the map server behind FMI's warnings page | Finland |
+| Warnings in Norway and Sweden, with outlines | MET Norway (metalerts) and SMHI (ibww), both CC BY 4.0, read by `js/nordic.js` | Norway, Sweden |
+| Warnings in Germany and Austria (`js/spot-warnings.js`): at the centre of the area, in saved areas and along a route or trip. Germany has outlines, from the map server of Deutscher Wetterdienst; Austria is asked about up to ten places on a route | Deutscher Wetterdienst through [Bright Sky](https://brightsky.dev/), and GeoSphere Austria (CC BY 4.0). Both say themselves when a place is not theirs, and an answer that is not understood counts as not read | Germany, Austria |
+| Outlines of the warning areas | FMI, saved in `data/regions.json` by `tools/update-regions.mjs` (run it once a year) | Finland |
+| Disasters abroad | GDACS (UN and European Commission) | World |
+| Clouds, day and night | EUMETSAT, with the credit it asks for | Europe, Africa |
+| Rain radar outside Finland | RainViewer: personal use only, with a link, up to zoom 7 | World |
+| Fires seen from space | NASA GIBS (VIIRS). Also shows factories and flares | World |
+| Fire danger today | EFFIS, Copernicus | Europe |
+| Wind and temperature grid | Open-Meteo | World |
+| Security news | The same two sources as News, matched by words in `js/security.js`. Leads to read, never counted as alerts | World |
+| Military areas | OpenStreetMap (Postpass) | World |
+| Defibrillators, hospitals, pharmacies, rescue points | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
+| Lightning, last 6 h | Finnish Meteorological Institute | Northern Europe |
+| Radiation | STUK, through the Finnish Meteorological Institute's open data | Finland |
+| Earthquakes | U.S. Geological Survey | World |
+| Phone numbers | `EMERGENCY_NUMBERS` in `js/config.js`, checked on the official pages in December 2026 | Finland |
+| Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
+| Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
+| Food shops, cafés, fuel, EV charging, beds, cash, libraries | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
+| Everyday life nearby: food shop, daycare, school, pharmacy, health care, playground, library, café | OpenStreetMap, as above (`js/daily.js`) | World |
+| Saved areas side by side: everyday places, residents, homes, road accidents | The sources above, counted in the same way around each centre (`js/side-by-side.js`) | World; people and accidents Finland |
+| "Nearest" in the Places tab | The loaded places: for each chosen kind the nearest that is not known to be closed or private (`nearestOfKinds` in `js/facts.js`) | World |
+| "Now" in the Traffic tab | Fintraffic's road condition forecast, notices and counters with the next departure, in four lines (`js/roads-now.js`; what a notice means is in `js/notices.js`). An answer that is old says when it was read and has no colour | Finland, departures worldwide |
+| Where a departure goes | Transitous again, one request when a departure is opened: its stops with times, the line on the map, service notices, wheelchair access and bikes (`normalizeRun` in `js/transit.js`) | World |
+| Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |
+| Car charging with what is free now, and prices | Digitraffic's charging network (AFIR), CC BY 4.0. `js/charging-worker.js` reads all of Finland (42 MB unpacked, about 2 MB over the network) away from the page and keeps a compact copy for a day; after that it asks only for changes. OpenStreetMap when it fails | Finland; elsewhere OpenStreetMap, without what is free |
+| Trips by shared scooter or bike | Transitous' planner for the way, checked against its list of vehicles (`realHires` in `js/rentals.js`), because the planner also offers bikes in winter storage and scooters at "stations" that are only places to park. Rental cars are not asked for: that took 20 s in Oslo | As shared bikes and scooters |
+| Bus or train with a scooter, or with one's own bike along | The same planner (`ACCESS` in `js/directions.js`). Scooters are checked as above around every place where a ride starts; for one's own bike only lines whose timetable says they take bikes are used, with up to 30 minutes of cycling at each end | Where the timetables tell |
+| Guide on a bus or train trip | `js/ride.js`: the part you are on by position, or by the timetable without one; times again about once a minute from Transitous (`v5/trip`), cancelled and missed connections, when to get off. Only while the page is open on the screen | As departures |
+| Now, and rain in the next hour and a half | MET Norway nowcast (`js/nowcast.js`), in five-minute steps from the weather radars, for the Nordic countries. Northern Lapland has no radar cover, and the page says so and uses the forecast | CC BY 4.0, at most four decimals in the coordinates |
+| Rain ahead while following a route or a trip | The same nowcast (`js/rain-ahead.js`), read every five minutes for up to four places where you will be in the next hour and a half. On a bus or train trip only the walks and waits count | As above |
+| The way home and the last ride tonight | `js/home.js`: the planner is asked for trips that are there by 4 o'clock, and the one that leaves last is shown. The reminder is a calendar file, so it does not need the page. Home is kept in this browser and in the backup file, never in shared links | As departures |
+| Parking at the end of a drive | OpenStreetMap (`js/parking.js`; Postpass, then Overpass at Private.coffee), with walking times from Transitous. Asked for when wanted, within 3 km, private parking left out. How full it is cannot be read: Fintraffic's park-and-ride service (`parking.fintraffic.fi`) refuses other web pages, so it would need a scheduled job | World |
+| Ski tracks, ice rinks, sledding hills and water temperature | Service map of the cities (`js/sports.js`, CC BY 4.0). A good state older than 14 days counts as not known. Track conditions elsewhere belong to the municipalities, some of which have asked other sites to take them down, so there is only a link | Helsinki, Espoo, Vantaa, Kauniainen, Kirkkonummi |
+| When walkways and cycleways were last maintained | Oulunliikenne (`js/upkeep.js`, CC BY 4.0). The times are live, the shapes are saved in `data/oulu-paths.json`, because the service fails when asked for both after snowfall. What was done comes as numbers without an explanation, so only the time is shown | Oulu region |
+| Where one can ski, skate, sledge and swim | LIPAS (`js/facilities.js`, CC BY 4.0): lengths, lights and style, but not whether a place is in use now. Near Helsinki the cities tell that too (`js/sports.js`). Oulu shows it in its own service (Fluent Outdoors), which has no published interface, so the page links to it | Finland |
+| Electronic road signs: messages, limits, temperatures | [Digitraffic](https://www.digitraffic.fi/en/road-traffic/) (`js/road-signs.js`, CC BY 4.0). Known Finnish messages are translated, others are shown as they are. Which direction of the road a sign is for cannot be told from the data, so a drive in Directions says that | Finland, on some of the busiest main roads |
+| Waiting times at traffic lights in and around Oulu | Oulunliikenne (`js/lights.js`, CC BY 4.0). The city knows the lights by codes only, so street names from OpenStreetMap are saved in `data/oulu-lights.json`. Lights silent for half an hour and impossible waits are left out | Oulu and its neighbours |
+| Changes to local buses and trams: closed stops, detours, holiday timetables | Oulunliikenne's journey planner (`js/transit-notices.js`), which collects them from Oulu and 17 other Finnish cities. Directions and the ride guide look for them on the lines and stops of a trip. A trip with a closed stop at its start or end can be planned again from open ones close by (`js/open-stop.js`). Texts are only in Finnish. Notices about lines have no place, so they are shown around their city. Helsinki is not among them | Finnish cities outside the Helsinki region |
+| Closed streets and paths, street works, and weather on the cycleways | Oulunliikenne (`js/street-works.js`, CC BY 4.0), added to Fintraffic's notices and stations. Texts are only in Finnish; "closed" is said only when both the code and the title say so. Routes and directions are checked against them. The page’s own path-finder (drawn routes, round trips, new ways while following) goes around what is closed, and a planned way on foot or by bike can be led around it. What runs less than 30 m along a closed shape only crosses it and stays open. Counts of walkers and cyclists were tried in December 2026 and are empty, and the wind of the cycleway stations is left out, as one said 51 m/s on a calm day | Oulu region |
+| Free spaces in parking garages, and the city's own street cameras | Oulunliikenne (`js/oulu.js`, CC BY 4.0). Camera views without a new picture in 3 hours are left out. Helsinki's open parking counts were tried in December 2026: the list did not answer and 30 areas in the centre all said 0 cars at 11 on a weekday, so they are not used | Oulu |
+| Shared bikes and scooters | Transitous (`js/rentals.js`), from the operators' open feeds; within 3 km of the centre. Scooter "stations" are places to park whose counts do not match what stands there, so they are left out | World, in Finland Dott's scooters for now and city bikes in season |
+| Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
+| Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
+| Underfoot and lighting on a route | OpenStreetMap from the same servers, only the ways next to the route; read in the browser by `js/journey.js` | World |
+| Weather on the way | The same three forecast sources, read at up to five places on the route, and every start in the next three days compared | World |
+| Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
+| Place search and names | Nominatim, then Photon | World |
+| News | GDELT, one question every 5.5 s and asked again once when it refuses, joined with stories that public Mastodon posts tagged with the municipality link to (in Finland also `#suomi`, `#finland`, `#uutiset` and `#yle`). Only links to the news sites and authorities listed in `js/headlines.js` count, never the words of the posts. Links to news searches | World |
+| Public posts, on request | Mastodon | World |
+| What’s on: festivals, motorsport, International Grand Markets, Oulu’s yearly events | Saved in `data/happenings.json` by `tools/update-happenings.mjs` from [Finland Festivals](https://festivals.fi/en/festivals/), [AKK](https://www.autourheilu.fi/kalenterit/kilpailukalenteri/) (six disciplines that draw a crowd), and two lists written by hand in the tool | Finland |
+| What’s on: city events by day | Linked Events | Helsinki region |
+| What’s on: concerts, sports, theatre | [Ticketmaster Discovery API](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/), only with the user’s own free key, which stays in the browser | Finland and many other countries |
+| What’s on: any calendar | An `.ics` file the user picks (`js/happenings.js`) | Anywhere |
+| Nautical chart, for looking and planning only | [Traficom](https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces), CC BY 4.0. The outlines of the sheets are saved in `data/charts.json` by `tools/update-charts.mjs` (run it once a year), because the server sends white squares outside them (`js/charts.js`) | Finnish coast and big lakes |
+| Navigational warnings, faulty sea marks | Traficom and Fintraffic / digitraffic.fi (`js/boating.js`), CC BY 4.0 | Finland |
+| Residents, homes, jobs, road accidents in the area and on a route | [Statistics Finland](https://geo.stat.fi/geoserver/) (`js/people.js`, `js/accidents.js`), CC BY 4.0. The newest editions are named by year: raise `POPULATION_YEAR` each spring, `POSTAL_YEAR` each January and `LAST_YEAR` when the accidents of a new year are out | Finland |
+| Nature reserves and bird areas within 5 km, for drones | [Finnish Environment Institute](https://www.syke.fi/en/environmental-data) (`js/reserves.js`), CC BY 4.0 | Finland |
+| Articles | Wikipedia, then Wikidata | World |
+| Ancient sites, other old places, protected buildings, in the area and along a route | [Finnish Heritage Agency](https://www.museovirasto.fi/en/) (`js/heritage.js`), CC BY 4.0, within 15 km at most. Common Finnish words of the register are put into English, the rest stays as it is | Finland |
+| Nature reserves | Finnish Environment Institute (Syke), CC BY 4.0: a map layer, and which reserve the centre lies in | Finland |
+| Radio | Radio Browser; in Finland also Yle's regional streams, with the towns of local stations from `js/radio.js` | World |
+| Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist, Panoramax | World |
+| Kp index | NOAA | World |
+| Wind, temperature and icing at 30, 60 and 120 m, visibility and cloud base | Harmonie model of the Finnish Meteorological Institute, 66 hours ahead (`js/aloft.js`) | Nordic countries |
+| Open drone and aerial imagery | OpenAerialMap, saved in `data/imagery.json` | Finland |
+| Drone zones | A GeoJSON or ED-269 file the user imports | The file |
+
+- Map modes, layers, place types and activity limits: `js/config.js`
+- The activity limits are rules of thumb. The heat limits lean on the steps FMI warns at, the cold ones on wind chill, and the drone ones on what makers of small drones state
+- One function per data source: `js/sources.js`
+- Things that move: `js/live.js`. News, pictures and articles: `js/media.js`, radio: `js/radio.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
+- “Send the trip” on the Plan tab holds the summary for companions and the trip plan. Trip plan: `js/trip-plan.js` (the message, checking, calendar file), `js/trip-plan-panel.js`. The link holds the whole plan (`t=`), and nothing is stored on a server, so the page cannot know whether somebody came back
+- Share link: `js/share.js` (what goes in and how it is checked), `js/share-dialog.js`. A camera, imagery or satellite picture in a link opens once its source has loaded, see `showShared` in `js/app.js`
+- Satellite picture of the area: `js/scene.js` reads a piece of the Sentinel-2 file with geotiff.js
+- Measuring: `js/measure.js`. The line of sight uses ground heights from the elevation sources
+- Printable report: `js/report.js`, with the `.reporting` styles. `open('living')` or `open('compare')` starts with that part alone and leaves the usual choice of parts as it was
+- Search box: `js/find.js` finds the page's own sections, layers and map modes, and what has been loaded in the area by name or kind. Extra search words are in `FEATURE_WORDS` and `PLACE_WORDS` in `js/config.js`, and `SHORTCUTS` there is what an empty box offers for each activity. Only pressing Search asks a server, because Nominatim does not allow asking while somebody types
+- Saved areas: `js/packs.js`, drawn by `js/saved-map.js`
+- Road stations: `createReadings` in `js/sources.js` asks for the few in sight one by one, because the answer for all of them is 7 MB to unpack
+- A new file in `js/` goes into both `sw.js` and the `modulepreload` list in `index.html`; the tests check both
+- Comparing two maps or satellite dates: `js/compare.js`; the right side is a map pane that is cut off at the divider
+- Pins from the keyboard: `js/pins.js`: one Tab stop, arrow keys between pins, Enter opens and Escape comes back
+- Round trips: `js/loops.js`, on the same paths as drawn routes (`js/paths.js`)
+- Recording tracks: `js/tracks.js`; they are kept in this browser and are part of the backup file
+- Directions (Plan tab, and the button in every pin's popup): `js/directions.js` asks Transitous for a way on foot, by bike, by car or by public transport, and works out the turns from the shape of the way, because the service does not name them. When it does not answer, short walks and rides are found along OpenStreetMap paths instead. The start and the destination are sent to Transitous
+- "Look around": `js/look.js` shows what is in which direction over the camera's picture, or over a skyline drawn from ground heights. `js/heading.js` turns the motion sensors into a view, and `js/magnetism.js` (World Magnetic Model 2025, public domain, good until the end of 2029) corrects the compass, which is 10 to 16° off in Finland. The picture never leaves the device. Trees and buildings are not in the heights
+- "Tools" (over the map): `js/instruments.js` has a compass that can point at a place, the GPS position with heights and speed (it can be averaged, and a note keeps on how many visits it was measured), the steepness under the phone with a bubble level, the height of a tree or a building, and signals by light and whistle. All of it works without a connection, apart from the height of the ground. `watchMotion()` in `js/heading.js` reads the sensors for this and for "Look around"
+- "3D view" (under Layers, and "Fly along it in 3D" for a route): `js/model.js` draws the ground with a map on it, the route, pins, and the sun with its shadows for any day and time. `js/relief.js` has its numbers. Low land is stretched up to five times, and the light with it, so that shadows keep their true length. They come from hills only, not from trees or buildings
+- VR and AR: `js/model-xr.js` puts the same model on a table, or lets somebody in a headset stand in it at full size. The buttons only show where the browser offers WebXR: headsets, and Chrome on Android phones with AR
+- Without a connection: `js/packs.js` saves an area, or a band 1 km wide on both sides of a route with the route itself. The paths around a route that is being followed, and the stops within 1.5 km of it (`stopsToKeep` in `js/on-the-way.js`), are kept too (only the last one), so that new ways and places ahead are found when the connection drops. What was kept in the last 30 days is used first, also with a connection, because it answers at once. Fuel, charging and beaches are not kept. When no server answers, `js/sources.js` uses whatever saved paths there are, even with gaps
+- Changing course: `js/reroute.js` has the maths for getting back to a route that was left, stops on the way, going back the way you came, and when to turn back for a time limit. The limit counts your own pace and the climbing, and keeps a tenth of the way (at least 10 minutes) to spare. `newWay()` in `js/app.js` puts the new route in place
+- Following a route on the move: `js/follow.js`, with the position from `js/position.js`, which team sharing uses too. In Oulu, what the city has closed ahead is told in time to go around it, and read again every ten minutes
+- Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`
+- Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
+- The panel on a phone is a sheet with three heights (`js/sheet.js`): the map alone with a strip at the bottom, half, and full. It is pulled by its grip or by the row of tabs.
+- Folded sections: `js/folds.js`. Those in `SELDOM` are needed now and then. Those in `QUIET` say all there is in their heading (`calm()`), and open by themselves when there is more to see or when they could not be read. A heading must never say "none" where nobody has looked, and says when its answer is an old copy.
+- What each tab shows, and in which order: `LAYOUT` in `js/panel.js`. Long lists go through `shortList()` there: a few rows and "Show all". Where everything is normal (traffic speed, road conditions, radiation) one sentence says so, and the list stays closed
+- Rain radar timeline: `js/radar.js`
+- Team: `js/net.js` (PeerJS connections), `js/secret.js` (encryption), `js/team.js` (who is here), `js/log.js` (what is shared), `js/teamwork.js` and `js/team-panel.js` (the app's side)
+- Route maths and GPX: `js/route.js`
+- What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
+- Refresh the imagery list: `node map/tools/update-imagery.mjs`
+- Refresh the list of happenings, a few times a year: `node map/tools/update-happenings.mjs`. Add what it does not know to `BY_HAND` in it.
+- Add new walkways and cycleways of Oulu: `node map/tools/update-paths.mjs` (once a winter is enough)
+- Name new traffic lights of Oulu: `node map/tools/update-lights.mjs` (once a year is enough; an unnamed one is shown as "Traffic lights")
+- "On this drive" (`js/drive.js`, `js/drive-panel.js`): for a drive in Finland, Fintraffic's notices, roadworks, road condition forecast, traffic counters and cameras along the way, each for the time one gets there. A notice counts when the way runs along it (`shared()`), not when it only crosses. How far beside the way it lies tells which carriageway it is on, so works for the other direction are left out. A source that fails is named, and then nothing is said about there being no roadworks.
+- While a drive lasts, `recheckDrive()` in `js/app.js` checks it again every five minutes, from where one is if the trip was planned from there. A closed road or an accident ahead becomes an alert (`driveAlerts()`, level Moderate), which watch mode rings for. What a check could not read stays from the last one, and the page says that it is older.
+- Electricity (`js/power.js`): prices from [spot-hinta.fi](https://api.spot-hinta.fi/swagger/ui), which allows one request a minute, so an answer is kept for half an hour. Power cuts are only linked to: Sähkökatkokartta has no published service. Fingrid's shortage status (data set 336) needs a personal key and cannot be read by a web page, so it would need a scheduled job.
+- "Find a way around" (`js/around.js`), offered for a closed road or an accident on the drive: the trip planner cannot avoid a road, so up to 40 spots on roads nearby (Postpass) are tried as a stop. Travel times to and from the closed part tell which are reached without it; the best are then checked by the shape of the way. The one or two stops found are kept in `trip.via` with `around`, and go away when the start, the destination or the way of travelling changes. One search takes about ten requests to Transitous, at most about thirty, so it only runs when somebody asks.
+- The planner answers for drives of up to six hours. A longer one within Finland is put together from parts by `js/long-drive.js`: by way of the towns where the main roads meet, joined 15 km past each so that the drive does not turn into the town. Elsewhere the page asks for a stop on the way.
+- `js/way-facts.js` shows accidents and old places along a way, for a route in the Plan tab and for a trip in Directions. For a trip they are read when somebody opens them.
+- `js/on-the-way.js` finds stops along a trip in Directions: the places of a kind near the line, from the same two servers, and the time each adds. The time comes from Transitous in two requests for up to 24 places (from the start to all of them, and from all of them to the end), so it knows about one-way roads and the far side of a motorway. Opening hours are read for the time you get there. "Along the route" uses the same search for a drawn route, or for what is ahead of you while you follow it. A stop added there becomes a side trip (`sideTrip` in `js/reroute.js`): there and back the same way, so the rest of the route stays as it was. `js/side-trips.js` measures how far each place is along the paths, from where it is best to leave the route (`findSide` in `js/paths.js`). Where it is clearly shorter, the route goes on from the stop and joins again later. The piece left out is then named in the list; it never holds another stop, a loop or a spur. Paths saved for the route are used first. If the paths take over two seconds, the list comes with straight distances and gets the others later
+- `js/services.js` fetches everyday services (food shops, cafés, markets and second-hand shops, fuel, charging, beds, cash) from the same two OpenStreetMap servers, but only once a kind of them is chosen, because a town has thousands. It takes the nearest 400 of each kind, and looks 30 km around so that it can name the nearest one when the area has none. On Finnish public holidays "open" is only said when the hours mention holidays
+- `js/facts.js` turns OpenStreetMap's tags into the facts in a place's popup (access, price, season, water, wheelchair) and reads the common part of the opening hours notation. What it does not understand is shown as written, and a spring is only called drinking water when the map says so. Its `FILTERS` narrow the places down everywhere: map, lists, report and "Look around". Each weekday is one too ("Open on Saturday"): lists then show the hours of that day, and places that tell no hours stay. "Hide closed" only hides what is known to be closed, because few places tell their hours
+- The place servers lock out heavy users, so `fetchPlaces` remembers answers and waits when told to
+- Tests: `node --test map/tests/*.mjs`
+- Try it locally: `python3 -m http.server` in the repository root, then open `/map/`
+
+Offline, the map shows the parts looked at before and the last answer of each source. Map pictures are never downloaded ahead, because OpenStreetMap's tile rules forbid that. Instead, "Save this area" (Area tab) stores map data within 10 km: paths, water and names from Postpass, places, and ground heights from Mapterhorn, which allows it. The page then draws its own map from them and finds routes in them.
+
+Saved areas, notes, the route, recorded tracks, imported zones, the last team and the map key are kept in the browser's local storage. The Area tab exports and imports areas, notes, the route and tracks.
+
+## Where each thing works
+
+`js/coverage.js` lists the regions. A section that knows nothing about the chosen area is left out, together with its link and
+its requests, and one line at the end of the tab names it and says where it works. A new source that covers only some places
+needs a line in `SECTIONS`, `LAYERS` or `SOURCES`, and in `EXTRAS` if it is special to one city.
+
+## Team
+
+One browser hosts and the others connect to it; when it goes, another takes over. The design follows `msgroom` in aleksiklasila.github.io. The secret in the invite link gives both the meeting point's name and the AES-GCM key, so PeerJS's public connection server never sees anything readable.
+
+- Anyone with the link is fully trusted: they can read everything, and could pose as another member.
+- There is no relay (TURN) server, so two strict networks may not reach each other. Add one to `ICE_SERVERS` in `js/config.js`.
+- After any change to the messages, raise the number in `PREFIX` in `js/net.js`.
+
+## Alerts and watch mode
+
+`js/alerts.js` puts everything urgent into one list: official warnings, disasters abroad, and what the page reads out of the forecast, lightning, radiation, earthquakes, solar storms and accidents. `weight()` decides what comes first: level, then whether it is here, then whether it is now. The bar at the top shows the worst alert for the area.
+
+### How serious is it?
+
+Everything is on one scale of five, by what it can do to people here. The words are those of the international alert format (CAP).
+
+| Level | What is on it | What the page does |
+| --- | --- | --- |
+| Info | Yellow warnings of slippery roads, cold, heat, waves or fire weather, accidents, one raised radiation reading, solar storms up to G4 | In the list only |
+| Minor | Yellow warnings of wind, rain, snow, thunder or flood, orange ones of the kinds above, lightning within 50 km | A calm bar |
+| Moderate | Orange warnings, lightning within 10 km, a G5 solar storm, an orange disaster nearby | The bar with what to do, a chime in watch mode |
+| Severe | Red warnings of wind, rain, snow, thunder or flood, an earthquake of 5 nearby, radiation of 10 µSv/h | The same with a stronger alarm |
+| Extreme | A red disaster within 150 km, an earthquake of 6 nearby, radiation of 100 µSv/h on several stations | A window comes up by itself |
+
+- An official colour compares a warning with others of its own kind, so it is told on the card ("red warning, the highest of three colours") but does not decide the level alone. `WEIGHTS` in `js/alerts.js` holds what each kind comes to. Warnings at sea count in full when the activity is on the water
+- Red disasters far away are news, not an alarm (`GDACS_LEVELS`)
+- Radiation follows what the authority has said: a station reports itself at 0.4 µSv/h, staying indoors is advised from 10 and needed from 100. One station alone never makes it Extreme, because it can be broken
+- The page cannot read Finnish emergency warnings (vaaratiedote), so its silence never means that there is none
+
+
+- A source that does not answer keeps its last answer, with its time, and is named as not read. The page must never look as if all is well because something failed, so these sources are never answered from the offline cache.
+- `COVERED` in `js/nordic.js` is a rough outline of Finland, Sweden and Norway. Outside it the page never says "no official warnings", because it does not know. Inside, `partsFor()` tells which services must have answered first.
+- Each service is shown as soon as it answers, so a slow neighbour does not hold up the Finnish warnings.
+- The same alert gives another alarm when its level rises. A radiation reading older than three hours is not used, and answers saved for offline use count as not read.
+- Watch mode (`js/watch.js`) keeps the screen on, reads the sources every two minutes and gives an alarm for new alerts from the chosen level. A warning that is sent again with new words gives no second alarm. After ten minutes without fresh warnings it says so.
+- The Alerts tab shows the list in parts (`groupAlerts()`): here, on your way, in saved areas, elsewhere in Finland, abroad. Ordered by time it is one list. The drawn route and the trip in Directions count as places as far as they leave the area (`routePlace()`), and while a route is followed, watch mode treats it like the area.
+- Saved areas count too: `atPlaces()` marks the official warnings and disasters that hold there, and the Alerts tab shows the next five days for each. Watch mode can cover them, or move the area along with the phone (at most once a minute). Coming into a warned area gives an alarm; choosing another area by hand does not.
+- "Try to go on with the screen off" plays a nearly silent sound, since phones stop pages that make none. Phones may still stop it.
+
+## Later: needs a scheduled job
+
+These sources do not let web pages read them (no CORS header), or need a key that must stay secret. A scheduled GitHub Action could fetch them and save small JSON files in `data/`, which the page would then read. Nothing here is set up.
+
+| What | Source | How often | Notes |
+| --- | --- | --- | --- |
+| Alarms while the phone is locked | Web Push | - | Needs a server that checks the warnings and sends the message. Watch mode only works while the page runs |
+| Emergency warnings (vaaratiedote) | 112.fi | 2 min | The site refused automated requests when tried, so ask the Emergency Response Centre Agency first |
+| Free spaces at park and ride | parking.fintraffic.fi | 5 min | Open data (CC BY 4.0), but it answers other web pages with "Invalid CORS request" |
+| Shooting and noise notices | puolustusvoimat.fi | daily | Refused automated requests too. Now a link |
+| GPS disturbance by day | gpsjam.org CSV files | daily | Readable, but not from a web page. Now a link |
+| Military aircraft | adsb.lol `/v2/mil` | 1 min | 500 requests a day per address, and web pages may not read it (no CORS header, checked December 2026). Now a link to ADS-B Exchange |
+| Weather warnings in Estonia | `www.ilmateenistus.ee/ilma_andmed/xml/hoiatus.php`, with English texts | 15 min | No CORS header (checked December 2026). Areas come by name, without outlines |
+| Weather warnings in Latvia | [data.gov.lv](https://data.gov.lv/dati/lv/dataset/hidrometeorologiskie-bridinajumi), CC0, with outlines | 15 min | No CORS header |
+| Weather warnings (rest of Europe, world) | `feeds.meteoalarm.org`, `severeweather.wmo.int` | 30 min | No CORS header. Meteoalarm's newer interface needs a personal key |
+| Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
+| List of happenings | Finland Festivals, AKK, by hand | Monthly | `tools/update-happenings.mjs` does this by hand now |
+| Event calendars of Oulu, Tampere and Kerava | LocalHub, their provider | Daily | They have no published interface and turn away automated readers, so the page only links to them. The cities could be asked for one |
+| Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |
+| Shapes of Oulu's maintained paths | Oulunliikenne | Once a winter | `tools/update-paths.mjs` does this by hand now |
+| Aircraft positions | adsb.fi (works, no CORS), airplanes.live (key) | - | Too live for saved files: would need a small server |
+| Finnish photo and museum archives | Finna | - | Refused automated requests when tried |
+
+## Aggregators looked at
+
+| Aggregator | Verdict |
+| --- | --- |
+| Transitous, Postpass, Wikidata, Linked Events, Panoramax, Open-Meteo Air Quality, FMI open data, Syke hydrology | In use |
+| CityBikes | Works. Worth adding in spring: the Helsinki stations were all empty in December |
+| GBIF | Works, but its recent photos are mostly the iNaturalist ones that are already here |
+| NASA EONET | Works, but slow (9 s) and mostly storms far away |
+| QLever | Works. A possible third source of OpenStreetMap places, up to two weeks old |
+| OpenAQ, WAQI, IQAir | Need a key, and add little to the above |
+
+The code is under the MIT licence in the repository's `LICENSE`. Libraries in `vendor/` keep their own licences, and the data keeps the terms of its sources.
+
+Leaflet 1.9.4 and Leaflet.markercluster 1.5.3, PeerJS 1.5.5, qrcode-generator 2.0.4 geotiff.js 3.0.5 and three.js 0.188.0 (the parts that `js/model.js` and `js/model-xr.js` use, built with esbuild) are bundled in `vendor/`.

@@ -1,0 +1,640 @@
+// One function per outside source: fetch, then normalise to plain objects with lat/lon.
+// The normalise* functions are pure and covered by the tests.
+import { groundFromPostpass, groundQuery, groundSql } from './journey.js';
+import { PLACE_CATEGORIES } from './config.js';
+import { isSunUp } from './sun.js';
+import { boxOf, meets, savedPlaces, savedWays, savedWaysAlong, savedWaysNear, searchSaved } from './packs.js';
+import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
+import { readFacts } from './facts.js';
+import { readNotices } from './notices.js';
+import { readBackupHeights, readHeights } from './terrain.js';
+import { fetchPathStations, fetchStreetWorks } from './street-works.js';
+import { hasOulu } from './oulu.js';
+import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
+
+const ROAD = 'https://tie.digitraffic.fi/api';
+export const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
+
+const text = (value) => (value == null ? '' : String(value));
+/** "vt1_Espoo_Nupuri" -> "vt1 Espoo Nupuri" */
+const roadName = (value) => text(value).replaceAll('_', ' ');
+
+function pointOf(feature) {
+  const [lon, lat] = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : [];
+  return validPoint(lat, lon) ? { lat, lon } : null;
+}
+
+const MOST = 25; // stations to ask for one by one; for more, one answer with all of them costs less
+const KNOWN_MS = 4 * 60000;
+
+/**
+ * Readings of measuring stations by the road. Those of all stations are 7 MB to unpack, so a few are asked for one
+ * by one. -> ask(wanted, signal) with wanted(point), giving [list of stations, {stations: [{id, sensorValues}]}].
+ */
+export function createReadings(path, needs, ask = roadJson) {
+  let list;
+  const known = new Map(); // id -> {id, sensorValues, at}
+  const learn = ({ id, sensorValues = [] }) => known.set(id, { id, sensorValues: sensorValues.filter(({ name }) => needs(name)), at: Date.now() });
+  return async function readings(wanted, signal) {
+    list ??= ask(path).catch((error) => {
+      list = undefined;
+      throw error;
+    });
+    const stations = await list;
+    const near = stations.features.filter((feature) => { const point = pointOf(feature); return point && wanted(point); }).map((feature) => feature.properties.id);
+    const missing = near.filter((id) => !(Date.now() - known.get(id)?.at < KNOWN_MS));
+    if (missing.length > MOST) (await ask(`${path}/data`, { signal })).stations.forEach(learn);
+    else {
+      const answers = await Promise.allSettled(missing.map((id) => ask(`${path}/${id}/data`, { signal })));
+      answers.forEach(({ value }) => value && learn(value));
+      if (missing.length && missing.length === near.length && answers.every(({ status }) => status === 'rejected')) throw answers[0].reason;
+    }
+    return [stations, { stations: [...known.values()] }];
+  };
+}
+
+// --- Road cameras -----------------------------------------------------------------------------
+
+export function normalizeCameras(data) {
+  return data.features.flatMap((feature) => {
+    const point = pointOf(feature);
+    const p = feature.properties;
+    const presets = (p.presets || []).filter((preset) => preset.inCollection !== false).map((preset) => text(preset.id));
+    if (!point || !presets.length || (p.collectionStatus && p.collectionStatus !== 'GATHERING')) return [];
+    return [{ ...point, id: text(p.id ?? feature.id), name: roadName(p.name), presets }];
+  });
+}
+
+export const fetchCameras = async () => normalizeCameras(await roadJson('/weathercam/v1/stations'));
+/** A view of the city of Oulu has the camera in its id too, and comes in one size. */
+export const cameraImage = (presetId, thumbnail) => (presetId.includes('/') ? `https://d2gakb5f3pwfh0.cloudfront.net/images/cameras/${presetId.split('/').map(encodeURIComponent).join('/')}.jpg` : `https://weathercam.digitraffic.fi/${encodeURIComponent(presetId)}.jpg${thumbnail ? '?thumbnail=true' : ''}`);
+
+/** Names of the camera's views, by preset id. */
+export async function fetchCameraViews(stationId, signal) {
+  const data = await roadJson(`/weathercam/v1/stations/${encodeURIComponent(stationId)}`, { signal });
+  return Object.fromEntries((data.properties?.presets || []).map((p) => [p.id, text(p.presentationName)]));
+}
+
+/** Last 24 h of images by preset id, oldest first: [{time, url}]. */
+export async function fetchCameraHistory(stationId, signal) {
+  const data = await roadJson(`/weathercam/v1/stations/${encodeURIComponent(stationId)}/history`, { signal });
+  return Object.fromEntries((data.presets || []).map((preset) => [
+    preset.id,
+    (preset.history || [])
+      .map((h) => ({ time: h.lastModified, url: safeUrl(h.imageUrl) }))
+      .filter((h) => h.url)
+      .sort((a, b) => new Date(a.time) - new Date(b.time)),
+  ]));
+}
+
+// --- Road weather stations --------------------------------------------------------------------
+
+const SENSORS = { ILMA: 'air', TIE_1: 'road', KESKITUULI: 'wind', MAKSIMITUULI: 'gust', ILMAN_KOSTEUS: 'humidity' };
+const STALE_MS = 2 * 3600 * 1000;
+
+export function normalizeStations(list, data, now = Date.now()) {
+  const readings = new Map(data.stations.map((station) => {
+    const values = {};
+    for (const sensor of station.sensorValues || []) {
+      const key = SENSORS[sensor.name];
+      // Broken sensors keep reporting their last value for months, so old readings are dropped.
+      if (!key || !Number.isFinite(sensor.value) || !(now - new Date(sensor.measuredTime) < STALE_MS)) continue;
+      values[key] = sensor.value;
+      if (!values.time || sensor.measuredTime > values.time) values.time = sensor.measuredTime;
+    }
+    return [String(station.id), values];
+  }));
+  return list.features.flatMap((feature) => {
+    const point = pointOf(feature);
+    const id = String(feature.properties.id ?? feature.id);
+    const values = readings.get(id);
+    return point && values?.time ? [{ ...point, id, name: roadName(feature.properties.name), ...values }] : [];
+  });
+}
+
+const roadStations = createReadings('/weather/v2/stations', (name) => Object.hasOwn(SENSORS, name));
+/** Those of the roads, and around Oulu those beside the cycleways too. */
+export async function fetchStations(wanted, center, signal) {
+  const [roads, city] = await Promise.all([roadStations(wanted, signal), hasOulu(center) ? fetchPathStations(signal).catch(() => []) : []]);
+  return [...normalizeStations(...roads), ...city];
+}
+
+// --- Traffic notices --------------------------------------------------------------------------
+
+/** First coordinate of any GeoJSON geometry. */
+function firstPosition(coordinates) {
+  while (Array.isArray(coordinates?.[0])) coordinates = coordinates[0];
+  return coordinates || [];
+}
+
+export function normalizeTraffic(data) {
+  return data.features.flatMap((feature) => {
+    const [lon, lat] = firstPosition(feature.geometry?.coordinates);
+    const notice = feature.properties?.announcements?.[0];
+    if (!validPoint(lat, lon) || !notice) return [];
+    return [{
+      lat, lon,
+      id: text(feature.properties.situationId),
+      type: /road.work/i.test(feature.properties.situationType) ? 'Road work' : 'Traffic notice',
+      accident: /accident/i.test(feature.properties.trafficAnnouncementType),
+      title: text(notice.title),
+      notice: readNotices({ features: [feature] })[0] || null,
+      where: text(notice.location?.description),
+      start: notice.timeAndDuration?.startTime,
+      end: notice.timeAndDuration?.endTime,
+    }];
+  });
+}
+
+const WORKS_REACH = 30000; // roadworks this far around are on the map too
+/** Announcements of all Finland, which are few, and the roadworks around here. Around Oulu the city's own too; `cityFailed` tells when those did not come. */
+export async function fetchTraffic(center, radius, signal) {
+  if (!inFinland(center)) return [];
+  const { west, south, east, north } = boxAround(center, Math.max(radius * 1.2, WORKS_REACH));
+  const box = new URLSearchParams({ xMin: west.toFixed(3), yMin: south.toFixed(3), xMax: east.toFixed(3), yMax: north.toFixed(3) });
+  let cityFailed = false;
+  const [works, ...answers] = await Promise.all([
+    fetchStreetWorks(center, signal).catch(() => { cityFailed = true; return []; }),
+    roadJson('/traffic-message/v2/traffic-announcements', { signal }), roadJson(`/traffic-message/v2/roadworks?${box}`, { signal }),
+  ]);
+  return Object.assign([...answers.flatMap(normalizeTraffic), ...works], { cityFailed });
+}
+
+// --- Finnish Meteorological Institute -----------------------------------------------------------
+
+export const FMI_WFS = 'https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=';
+const FMI = `${FMI_WFS}fmi::`;
+
+/**
+ * FMI's "multipointcoverage" XML: a block of "lat lon time" lines and a block of value lines in the
+ * same order. Returns [{lat, lon, time, <field>: number | null}].
+ */
+export function parseCoverage(xml, names) {
+  const block = (tag) => (new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml)?.[1] || '').trim().split('\n').filter(Boolean).map((line) => line.trim().split(/\s+/).map(Number));
+  const fields = [...xml.matchAll(/<swe:field name="([^"]+)"/g)].map((match) => match[1]);
+  const values = block('gml:doubleOrNilReasonTupleList');
+  return block('gmlcov:positions').map(([lat, lon, time], i) => {
+    const row = { lat, lon, time: time * 1000 };
+    fields.forEach((field, k) => { if (names[field]) row[names[field]] = Number.isFinite(values[i]?.[k]) ? values[i][k] : null; });
+    return row;
+  });
+}
+
+const OBSERVED = { t2m: 'air', ws_10min: 'wind', wg_10min: 'gust', rh: 'humidity', snow_aws: 'snow', vis: 'visibility' };
+
+/** The newest reading of each quantity at every station: [{lat, lon, id, name, time, <field>: number}]. */
+export function readStations(xml, fields, unnamed) {
+  const names = new Map();
+  for (const [, id, body] of xml.matchAll(/<gml:Point gml:id="point-(\d+)"[^>]*>([\s\S]*?)<\/gml:Point>/g)) {
+    const position = /<gml:pos>\s*(\S+)\s+(\S+)/.exec(body);
+    if (position) names.set(position.slice(1).map((v) => Number(v).toFixed(4)).join(), { id, name: /<gml:name>([^<]*)/.exec(body)?.[1] || unnamed });
+  }
+  const stations = new Map();
+  for (const { time, lat, lon, ...values } of parseCoverage(xml, fields)) {
+    const key = [lat, lon].map((v) => v.toFixed(4)).join();
+    // Rows are oldest first, so the newest reading of each quantity wins.
+    const station = stations.get(key) || { lat, lon, id: `fmi-${names.get(key)?.id || key}`, name: names.get(key)?.name || unnamed };
+    for (const [field, value] of Object.entries(values)) if (value != null) Object.assign(station, { [field]: value, time });
+    stations.set(key, station);
+  }
+  return [...stations.values()].filter((s) => s.time);
+}
+
+// Snow depth -1 means bare ground.
+export const normalizeObservations = (xml) => readStations(xml, OBSERVED, 'Weather station').map((s) => ({ ...s, fmi: true, ...(s.snow < 0 && { snow: 0 }) }));
+
+export async function fetchObservations() {
+  const start = `${new Date(Date.now() - 40 * 60000).toISOString().slice(0, 16)}:00Z`;
+  return normalizeObservations(await fetchText(`${FMI}observations::weather::multipointcoverage&bbox=19,59.4,31.7,70.2&timestep=10&starttime=${start}&parameters=${Object.keys(OBSERVED)}`));
+}
+
+// --- Forecast ---------------------------------------------------------------------------------
+
+const HOURLY = {
+  temp: 'temperature_2m', rain: 'precipitation', rainChance: 'precipitation_probability', wind: 'wind_speed_10m',
+  gust: 'wind_gusts_10m', wind120: 'wind_speed_120m', cloud: 'cloud_cover', visibility: 'visibility', from: 'wind_direction_10m',
+};
+const METEO = 'https://api.open-meteo.com/v1/forecast';
+const HOUR = 3600000;
+
+/** "2026-01-31T13:00" as the clock shows it at the place. */
+export const localText = (ms, offset) => new Date(ms + offset).toISOString().slice(0, 16);
+
+const withDaylight = (hours, point) => hours.map((hour) => ({
+  ...hour, isDay: isSunUp(hour.t + HOUR / 2, point), isLight: isSunUp(hour.t + HOUR / 2, point, -6), isDark: !isSunUp(hour.t + HOUR / 2, point, -9),
+}));
+
+export function normalizeForecast(data, point) {
+  const offset = (data.utc_offset_seconds || 0) * 1000;
+  const toMs = (time) => Date.parse(`${time}Z`) - offset;
+  const from = Math.floor(toMs(data.current.time) / HOUR) * HOUR;
+  const hours = data.hourly.time.map((time, i) => ({
+    time, t: toMs(time), ...Object.fromEntries(Object.entries(HOURLY).map(([key, name]) => [key, data.hourly[name]?.[i] ?? null])),
+  }));
+  return {
+    now: { temp: data.current.temperature_2m, feels: data.current.apparent_temperature, wind: data.current.wind_speed_10m },
+    hours: withDaylight(hours.filter((hour) => hour.t >= from), point),
+    offset, timezone: text(data.timezone), source: { name: 'Open-Meteo', url: 'https://open-meteo.com/' },
+  };
+}
+
+const FMI_HOURLY = { Temperature: 'temp', WindSpeedMS: 'wind', HourlyMaximumGust: 'gust', Precipitation1h: 'rain', PoP: 'rainChance', TotalCloudCover: 'cloud', Visibility: 'visibility', WindDirection: 'from' };
+
+export function normalizeFmiForecast(xml, point) {
+  const rows = parseCoverage(xml, FMI_HOURLY).filter((row) => row.temp != null);
+  if (!rows.length) throw new Error('no forecast for this place');
+  const timezone = 'Europe/Helsinki';
+  const clock = new Date(rows[0].time).toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T');
+  const offset = Date.parse(`${clock}Z`) - rows[0].time;
+  const hours = rows.map(({ time, lat, lon, ...values }) => ({ time: localText(time, offset), t: time, wind120: null, ...values, rainChance: values.rainChance == null ? null : Math.round(values.rainChance) }));
+  return {
+    now: { temp: hours[0].temp, feels: null, wind: hours[0].wind },
+    hours: withDaylight(hours, point), offset, timezone,
+    source: { name: 'Finnish Meteorological Institute', url: 'https://en.ilmatieteenlaitos.fi/open-data' },
+  };
+}
+
+async function fetchOpenMeteo(point, signal, fresh) {
+  const query = new URLSearchParams({
+    latitude: point.lat.toFixed(4), longitude: point.lon.toFixed(4), timezone: 'auto', forecast_days: 7, wind_speed_unit: 'ms',
+    current: 'temperature_2m,apparent_temperature,wind_speed_10m', hourly: Object.values(HOURLY).join(','),
+  });
+  return normalizeForecast(await fetchJson(`${METEO}?${query}`, { signal, fresh }), point);
+}
+
+async function fetchFmiForecast(point, signal, fresh) {
+  const until = `${new Date(Date.now() + 7 * 24 * HOUR).toISOString().slice(0, 13)}:00:00Z`;
+  return normalizeFmiForecast(await fetchText(`${FMI}forecast::edited::weather::scandinavia::point::multipointcoverage&latlon=${point.lat.toFixed(4)},${point.lon.toFixed(4)}&timestep=60&endtime=${until}&parameters=${Object.keys(FMI_HOURLY)}`, { signal, fresh }), point);
+}
+
+/** MET Norway: hourly for two to three days, then every six hours, which is left out here. */
+export function normalizeMetForecast(data, point) {
+  const timezone = inFinland(point) ? 'Europe/Helsinki' : Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const steps = data.properties.timeseries.filter((step) => step.data.next_1_hours);
+  if (!steps.length) throw new Error('no forecast for this place');
+  const first = Date.parse(steps[0].time);
+  const offset = Date.parse(`${new Date(first).toLocaleString('sv-SE', { timeZone: timezone }).replace(' ', 'T')}Z`) - first;
+  const hours = steps.map((step) => {
+    const now = step.data.instant.details;
+    const next = step.data.next_1_hours.details;
+    const t = Date.parse(step.time);
+    return {
+      time: localText(t, offset), t, temp: now.air_temperature ?? null, wind: now.wind_speed ?? null, from: now.wind_from_direction ?? null, gust: now.wind_speed_of_gust ?? null, cloud: now.cloud_area_fraction ?? null,
+      rain: next.precipitation_amount ?? null, rainChance: next.probability_of_precipitation == null ? null : Math.round(next.probability_of_precipitation), wind120: null, visibility: null,
+    };
+  });
+  const { details } = steps[0].data.instant;
+  return {
+    now: { temp: hours[0].temp, feels: details.apparent_air_temperature ?? null, wind: hours[0].wind },
+    hours: withDaylight(hours, point), offset, timezone, source: { name: 'MET Norway', url: 'https://www.met.no/en' },
+  };
+}
+// They ask for at most four decimals, so that answers can be shared between users.
+const fetchMetForecast = async (point, signal, fresh) => normalizeMetForecast(await fetchJson(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${point.lat.toFixed(3)}&lon=${point.lon.toFixed(3)}`, { signal, fresh }), point);
+
+/**
+ * Tries each source in turn for a fresh answer, and only then settles for one that was saved earlier.
+ * Gives the first one's error when none of them works.
+ */
+async function firstOf(attempts, signal) {
+  let problem;
+  const saved = [];
+  for (const attempt of attempts) {
+    try {
+      return await attempt(true);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error.saved) saved.push(attempt);
+      problem ??= error;
+    }
+  }
+  for (const attempt of saved) {
+    try {
+      return await attempt(false);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+    }
+  }
+  throw problem;
+}
+
+/** A forecast that was saved some hours ago starts in the past: drop that part. */
+export function fromNow(forecast, now = Date.now()) {
+  const start = Math.floor(now / HOUR) * HOUR;
+  if (forecast.hours[0]?.t >= start) return forecast;
+  const hours = forecast.hours.filter((hour) => hour.t >= start);
+  if (!hours.length) throw new Error('the saved forecast is too old');
+  return { ...forecast, hours, now: { temp: hours[0].temp, feels: null, wind: hours[0].wind } };
+}
+
+/** Open-Meteo covers the world and has the most detail. FMI is next for the Nordic area, then MET Norway for the world. */
+export const fetchForecast = (point, signal) => firstOf([fetchOpenMeteo, fetchFmiForecast, fetchMetForecast].map((source) => async (fresh) => fromNow(await source(point, signal, fresh))), signal);
+
+/** Ground height in metres for up to 100 points. */
+/** For tens of thousands of points: only from pictures of the ground, which answer them all at once. */
+export const fetchGridHeights = (points, signal) => firstOf([readHeights, readBackupHeights].map((source) => () => source(points, signal)), signal);
+export const fetchElevations = (points, signal) => firstOf([readHeights, fetchMeteoHeights, readBackupHeights].map((source) => () => source(points, signal)), signal);
+
+async function fetchMeteoHeights(points, signal) {
+  const query = new URLSearchParams({ latitude: points.map((p) => p.lat.toFixed(5)).join(','), longitude: points.map((p) => p.lon.toFixed(5)).join(',') });
+  const { elevation } = await fetchJson(`https://api.open-meteo.com/v1/elevation?${query}`, { signal });
+  if (elevation?.length !== points.length) throw new Error('the server sent an unreadable answer');
+  return elevation;
+}
+
+/** Current temperature at several points at once. */
+export async function fetchTemperatures(points, signal) {
+  const query = new URLSearchParams({
+    latitude: points.map((p) => p.lat).join(','), longitude: points.map((p) => p.lon).join(','), current: 'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m', wind_speed_unit: 'ms',
+  });
+  const data = [await fetchJson(`${METEO}?${query}`, { signal })].flat();
+  return points.map((point, i) => {
+    const now = data[i]?.current || {};
+    return { ...point, temp: now.temperature_2m, wind: now.wind_speed_10m, from: now.wind_direction_10m, gust: now.wind_gusts_10m };
+  });
+}
+
+// --- Geomagnetic activity -----------------------------------------------------------------------
+
+/** NOAA's Kp index in three-hour steps, about a week back and three days ahead: [{t, kp}]. */
+export const normalizeKp = (data) => data
+  .map((row) => ({ t: Date.parse(`${row.time_tag}Z`), kp: Number(row.kp) }))
+  .filter((row) => Number.isFinite(row.t) && Number.isFinite(row.kp));
+
+export const fetchKp = async () => normalizeKp(await fetchJson('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json'));
+
+// --- OpenStreetMap places and airfields ---------------------------------------------------------
+
+/** Without the everyday services, which services.js fetches. */
+const OUTDOORS = Object.fromEntries(Object.entries(PLACE_CATEGORIES).filter(([, category]) => !category.service));
+const PLACE_CAP = 800;
+const PARKING_CAP = 200;
+/** Airfields matter for drones well outside a small area. */
+export const AIRFIELD_RADIUS = 15000;
+
+const selector = (tags) => Object.entries(tags).map(([k, v]) => `["${k}"="${v}"]`).join('');
+const isAirfield = (tags) => ['aerodrome', 'heliport', 'helipad'].includes(tags.aeroway);
+const matches = (tags, wanted) => Object.entries(wanted).every(([k, v]) => tags[k] === v);
+
+export function placesQuery({ lat, lon }, radius) {
+  const around = (r) => `(around:${Math.round(r)},${lat.toFixed(5)},${lon.toFixed(5)})`;
+  const { parking, ...others } = OUTDOORS;
+  const lines = Object.values(others).flatMap((c) => c.match).map((tags) => `nwr${selector(tags)}${around(radius)};`);
+  return `[out:json][timeout:25];
+nwr["aeroway"~"^(aerodrome|heliport|helipad)$"]${around(Math.max(radius, AIRFIELD_RADIUS))};out center 200;
+(${lines.join('\n')});out center ${PLACE_CAP};
+nwr${selector(parking.match[0])}["access"!~"^(private|no|customers|permit)$"]${around(radius)};out center ${PARKING_CAP};`;
+}
+
+export function normalizePlaces(data) {
+  // Overpass reports its own timeouts inside a successful answer.
+  if (data.remark && /error|timed out/i.test(data.remark)) throw new Error('the place search ran out of time, try a smaller radius');
+  const places = [];
+  const airfields = [];
+  const seen = new Set();
+  for (const item of data.elements) {
+    const tags = item.tags || {};
+    const lat = item.lat ?? item.center?.lat;
+    const lon = item.lon ?? item.center?.lon;
+    const id = `${item.type}/${item.id}`;
+    if (!validPoint(lat, lon) || seen.has(id)) continue;
+    seen.add(id);
+    const base = { lat, lon, id, name: text(tags['name:en'] || tags.name), url: `https://www.openstreetmap.org/${id}` };
+    if (isAirfield(tags)) {
+      airfields.push({ ...base, code: text(tags.icao), kind: tags.aeroway === 'aerodrome' ? 'Airfield' : 'Helipad' });
+      continue;
+    }
+    const category = Object.keys(OUTDOORS).find((key) => PLACE_CATEGORIES[key].match.some((wanted) => matches(tags, wanted)));
+    if (category) places.push({ ...base, category, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), ...readFacts(tags, category) });
+  }
+  const parking = places.filter((p) => p.category === 'parking').length;
+  return { places, airfields, truncated: places.length - parking >= PLACE_CAP || parking >= PARKING_CAP };
+}
+
+const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
+/** The same question as placesQuery, for Postpass, which takes SQL. It searches a box, so the corners are cut off later. */
+export function placesSql(center, radius) {
+  const inBox = (r) => {
+    const { west, south, east, north } = boxAround(center, r);
+    return `geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)`;
+  };
+  const has = (tags) => `(${Object.entries(tags).map(([k, v]) => `tags->>${quote(k)}=${quote(v)}`).join(' AND ')})`;
+  const { parking, ...others } = OUTDOORS;
+  const part = (r, where, limit) => `(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE ${inBox(r)} AND ${where} LIMIT ${limit})`;
+  return [
+    part(Math.max(radius, AIRFIELD_RADIUS), "tags->>'aeroway' IN ('aerodrome','heliport','helipad')", 200),
+    part(radius, `(${Object.values(others).flatMap((c) => c.match).map(has).join(' OR ')})`, PLACE_CAP),
+    part(radius, `${has(parking.match[0])} AND COALESCE(tags->>'access','') NOT IN ('private','no','customers','permit')`, PARKING_CAP),
+  ].join(' UNION ALL ');
+}
+
+const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' };
+/** Postpass's answer in the shape Overpass uses. */
+export const fromPostpass = (data, center, radius) => ({
+  elements: data.features.flatMap((feature) => {
+    const point = pointOf(feature);
+    const { osm_type: type, osm_id: id, tags } = feature.properties;
+    const reach = tags?.aeroway ? Math.max(radius, AIRFIELD_RADIUS) : radius;
+    return point && OSM_TYPES[type] && distance(center, point) <= reach ? [{ type: OSM_TYPES[type], id, tags, ...point }] : [];
+  }),
+});
+
+const overpass = (url, timeout) => ({ url, ask: (center, radius, signal) => fetchJson(url, { method: 'POST', body: new URLSearchParams({ data: placesQuery(center, radius) }), signal, timeout }) });
+const POSTPASS = 'https://postpass.geofabrik.de/api/interpreter';
+export const PRIVATE_COFFEE = 'https://overpass.private.coffee/api/interpreter';
+// Not overpass-api.de: its owner asks every site that uses it to show an e-mail address.
+const PLACE_SERVERS = [
+  { url: POSTPASS, ask: async (center, radius, signal) => fromPostpass(await fetchJson(POSTPASS, { method: 'POST', body: new URLSearchParams({ data: placesSql(center, radius) }), signal, timeout: 25000 }), center, radius) },
+  overpass(PRIVATE_COFFEE, 40000),
+];
+
+const ask = async (url, body, signal) => fetchJson(url, { method: 'POST', body: new URLSearchParams(body), signal, timeout: 25000 });
+/** Rows from the map database. */
+export const askMap = async (sql, signal) => (await fetchJson(POSTPASS, { method: 'POST', body: new URLSearchParams({ 'options[geojson]': 'false', data: sql }), signal, timeout: 60000 })).result;
+
+/** A saved area answers at once and without a connection; when it is old, it is only the last resort. */
+async function savedOr(box, signal, live) {
+  const saved = await savedWays(box);
+  if (saved?.fresh) return saved.ways;
+  try {
+    return await live();
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const ways = saved?.ways || await savedWaysNear(box).catch(() => null);
+    if (ways) return ways;
+    throw error;
+  }
+}
+/** Paths and roads in a box, for routes that follow them. */
+export const fetchWays = (box, signal, fewer) => savedOr(box, signal, () => firstOf([
+  async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box, fewer) }, signal)),
+  async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, signal)),
+], signal));
+/** Paths and roads in several boxes beside a route: {ways, reach}, whole within `reach` metres of the route. */
+export async function fetchWaysBeside(points, boxes, signal) {
+  const saved = await savedWaysAlong(points).catch(() => null);
+  const all = boxes.reduce((a, b) => ({ west: Math.min(a.west, b.west), east: Math.max(a.east, b.east), south: Math.min(a.south, b.south), north: Math.max(a.north, b.north) }));
+  const within = (ways) => ways.filter(({ line }) => { const box = boxOf(line); return boxes.some((one) => meets(one, box)); });
+  if (saved?.fresh) return { ways: within(saved.ways(all)), reach: saved.reach };
+  try {
+    return { ways: await firstOf([
+      async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(boxes) }, signal)),
+      async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(boxes) }, signal)),
+    ], signal) };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const ways = saved?.ways(all) || await savedWaysNear(all).catch(() => null);
+    if (ways) return { ways: within(ways), reach: saved?.reach || 0 };
+    throw error;
+  }
+}
+/** The paths and roads that a route follows or touches, with what they are made of. */
+export const fetchGround = (points, signal) => savedOr(boxOf(points), signal, () => firstOf([
+  async () => groundFromPostpass(await ask(POSTPASS, { 'options[geojson]': 'false', data: groundSql(points) }, signal)),
+  async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: groundQuery(points) }, signal)),
+], signal));
+
+/**
+ * The place servers are free and shared, and lock out anyone who keeps asking. So: remember recent
+ * answers, and leave a server alone for as long as it is busy (504) or has had enough of us (429).
+ */
+const recentPlaces = [];
+const REUSE_MS = 12 * 3600000;
+const WAIT_MS = { 429: 30 * 60000, 504: 60000 };
+
+export async function fetchPlaces(center, radius, signal) {
+  // An answer for a bigger circle around this one will do, unless it was cut short.
+  const reach = (r) => Math.max(r, AIRFIELD_RADIUS);
+  const known = recentPlaces.find((r) => {
+    const shift = distance(r.center, center);
+    return r.data.truncated ? r.radius === radius && shift < 1 : shift + radius <= r.radius && shift + reach(radius) <= reach(r.radius);
+  });
+  if (known) return known.data;
+
+  const pauses = store.get('pauses', {});
+  let lastError;
+  const saved = store.get('places', []);
+  // The same area as earlier today: nothing has changed that is worth another 200 kB.
+  const earlier = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
+  if (Date.now() - earlier?.time < REUSE_MS) return earlier.data;
+  for (const { url, ask } of PLACE_SERVERS) {
+    if (pauses[url] > Date.now()) continue;
+    try {
+      const data = normalizePlaces(await ask(center, radius, signal));
+      recentPlaces.unshift({ center, radius, data });
+      recentPlaces.length = Math.min(recentPlaces.length, 10);
+      store.set('places', [{ center, radius, data, time: Date.now() }, ...saved.filter((s) => distance(s.center, center) > 1 || s.radius !== radius)].slice(0, 4));
+      return data;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      lastError = error;
+      if (WAIT_MS[error.status]) store.set('pauses', { ...store.get('pauses', {}), [url]: Date.now() + WAIT_MS[error.status] });
+    }
+  }
+  // Places do not change much, so an older answer for the same area beats none.
+  if (earlier) return { ...earlier.data, saved: earlier.time };
+  const pack = await savedPlaces(center, radius);
+  if (pack?.places) return { ...pack.places, saved: pack.time };
+  const minutes = Math.ceil((Math.min(...PLACE_SERVERS.map(({ url }) => store.get('pauses', {})[url] || 0)) - Date.now()) / 60000);
+  if (minutes > 0) throw new Error(`the place servers are busy and ask for a pause of ${minutes} min`);
+  throw lastError || new Error('the place servers are busy');
+}
+
+// --- LIPAS: Finland's national register of sports and outdoor facilities -----------------------------
+
+const LIPAS_CAP = 3000;
+const LIPAS = 'https://lipas.fi/geoserver/lipas/ows';
+const LIPAS_CATEGORY = new Map(Object.entries(PLACE_CATEGORIES).flatMap(([key, { lipas = [] }]) => lipas.map((code) => [code, key])));
+
+export const normalizeLipas = (data) => data.features.flatMap((feature) => {
+  const point = pointOf(feature);
+  const p = feature.properties;
+  const category = LIPAS_CATEGORY.get(p.tyyppikoodi);
+  return point && category ? [{ ...point, id: `lipas/${p.id}`, lipasId: p.id, category, name: text(p.nimi_fi), kind: text(p.tyyppi_nimi_en).trim(), about: text(p.lisatieto_fi).trim().replace(/^([\s\S]{300}\S*)\s[\s\S]+$/, '$1…'), website: safeUrl(p.www), town: text(p.kunta_nimi_fi), lipas: true }] : [];
+});
+
+export async function fetchLipas(center, radius, signal) {
+  if (!inFinland(center)) return [];
+  const { west, south, east, north } = boxAround(center, radius);
+  const query = new URLSearchParams({
+    service: 'WFS', version: '2.0.0', request: 'GetFeature', outputFormat: 'application/json', srsName: 'EPSG:4326', typeNames: 'lipas:lipas_kaikki_pisteet', count: LIPAS_CAP,
+    propertyName: 'the_geom,id,tyyppikoodi,tyyppi_nimi_en,nimi_fi,lisatieto_fi,www,kunta_nimi_fi',
+    cql_filter: `BBOX(the_geom,${west},${south},${east},${north},'EPSG:4326') AND tyyppikoodi IN (${[...LIPAS_CATEGORY.keys()]})`,
+  });
+  return normalizeLipas(await fetchJson(`${LIPAS}?${query}`, { signal }));
+}
+
+/** One list from both sources. A place that both know is kept once, with what either says about it. */
+export function mergePlaces(osm, lipas) {
+  const merged = osm.map((place) => ({ ...place }));
+  const byCategory = Object.groupBy(merged, (place) => place.category);
+  for (const place of lipas) {
+    const twin = (byCategory[place.category] || []).find((other) => !other.lipas && distance(other, place) < 120);
+    if (twin) Object.assign(twin, { lipas: true, lipasId: place.lipasId, kind: place.kind, name: twin.name || place.name, about: place.about || twin.about, website: twin.website || place.website });
+    else merged.push(place);
+  }
+  return merged;
+}
+
+/**
+ * Both place sources together. `show` gets the first one's places while the other is still working.
+ * airfields is null when OpenStreetMap, the only source for them, did not answer.
+ */
+export async function fetchAllPlaces(center, radius, signal, show) {
+  let osm = null;
+  let lipas = null;
+  const combine = (more) => ({ places: mergePlaces(osm?.places || [], lipas || []), airfields: osm?.airfields ?? null, truncated: osm?.truncated || lipas?.length >= LIPAS_CAP, saved: osm?.saved, ...more });
+  const problems = {};
+  await Promise.all([
+    fetchPlaces(center, radius, signal).then((data) => { osm = data; if (!lipas && !problems.lipas) show(combine({ waiting: true })); }, (error) => { problems.osm = error; }),
+    fetchLipas(center, radius, signal).catch(async (error) => (await savedPlaces(center, radius))?.lipas || Promise.reject(error)).then((data) => { lipas = data; if (data.length && !osm && !problems.osm) show(combine({ waiting: true })); }, (error) => { problems.lipas = error; }),
+  ]);
+  if (!osm && !lipas?.length) throw problems.osm;
+  return combine({ osmError: problems.osm?.message, lipasError: problems.lipas?.message });
+}
+
+// --- OpenAerialMap: openly licensed drone and other aerial imagery --------------------------------
+
+/** Reads the saved catalogue; see tools/update-imagery.mjs for why it is saved. */
+export function normalizeImagery(data) {
+  const images = data.results.flatMap((item) => {
+    if (!['Polygon', 'MultiPolygon'].includes(item.geojson?.type)) return [];
+    const tiles = text(item.properties?.tms).replace(/^http:/, 'https:');
+    return [{
+      id: text(item._id), title: text(item.title) || 'Untitled',
+      outline: { type: item.geojson.type, coordinates: item.geojson.coordinates },
+      drone: item.platform === 'uav', platform: text(item.platform), provider: text(item.provider),
+      date: text(item.acquisition_end).slice(0, 10), gsd: item.gsd,
+      tiles: safeUrl(tiles) && ['{z}', '{x}', '{y}'].every((part) => tiles.includes(part)) ? tiles : null,
+    }];
+  });
+  return { updated: data.updated, images: images.sort((a, b) => b.drone - a.drone || b.date.localeCompare(a.date)) };
+}
+
+export const fetchImagery = async () => normalizeImagery(await fetchJson(new URL('../data/imagery.json', import.meta.url).href, { priority: 'low' }));
+
+// --- Place search -----------------------------------------------------------------------------
+
+async function searchNominatim(query) {
+  const params = new URLSearchParams({ format: 'jsonv2', limit: 5, q: query });
+  const results = await fetchJson(`https://nominatim.openstreetmap.org/search?${params}`, { timeout: 12000 });
+  return results.map((r) => ({ lat: Number(r.lat), lon: Number(r.lon), name: text(r.display_name) }));
+}
+export const normalizePhoton = (data) => data.features.flatMap((feature) => {
+  const point = pointOf(feature);
+  const { name, street, city, state, country } = feature.properties;
+  const parts = [...new Set([name || street, city, state, country].filter(Boolean))];
+  return point && parts.length ? [{ ...point, name: parts.join(', ') }] : [];
+});
+const searchPhoton = async (query) => normalizePhoton(await fetchJson(`https://photon.komoot.io/api/?${new URLSearchParams({ q: query, limit: 5 })}`, { timeout: 12000 }));
+/** The world's place names, or those of the saved areas when no search service can be reached. */
+export async function searchPlace(query) {
+  try {
+    const found = await firstOf([() => searchNominatim(query), () => searchPhoton(query)]);
+    return found.length ? found : await searchSaved(query);
+  } catch (error) {
+    const saved = await searchSaved(query);
+    if (saved.length) return saved;
+    throw error;
+  }
+}
