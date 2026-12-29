@@ -795,7 +795,7 @@ export function createTripLayer(map, popupOf) {
         if (hire) group.addLayer(L.marker(hire, { icon: badge(hire.kind === 'scooter' ? 'Sc' : 'Bi', 'trip'), title: hire.name, alt: `Take it here: ${hire.name}`, zIndexOffset: 2550 }).bindPopup(() => (hire.one ? rentalPopup(hire.one) : popup(hire.name, 'Could not be checked'))));
       }
       for (const leg of trip?.legs || []) {
-        const dash = leg.ride || leg.hire || !['transit', 'hire'].includes(trip.mode) ? null : '2 9';
+        const dash = leg.mode !== 'Walk' || !['transit', 'hire'].includes(trip.mode) ? null : '2 9';
         for (const [weight, color] of [[9, '#fff'], [5, '#1f6feb']]) group.addLayer(L.polyline(leg.points, { color, weight, dashArray: dash, interactive: false }));
       }
     },

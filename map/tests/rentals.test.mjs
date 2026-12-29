@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byName, normalizeRentals, stationText, takeable, realHires } from '../js/rentals.js';
+import { byName, normalizeRentals, stationText, takeable, realHires, checkHires } from '../js/rentals.js';
 
 const HERE = { lat: 60, lon: 24 };
 const north = (metres) => ({ lat: 60 + metres / 111195, lon: 24 });
@@ -46,10 +46,20 @@ test('a trip is only offered with a vehicle that is really there', () => {
   const found = { vehicles: [dott], stations: [{ kind: 'station', name: 'Kiosk', bikes: 2, lat: 60.18, lon: 24.94 }, { kind: 'station', name: 'Empty', bikes: 0, lat: 60.19, lon: 24.94 }] };
   assert.deepEqual(realHires([trip('scooter', ''), trip('scooter', '')], found).map((one) => one.legs[1].mode), ['Dott scooter']);
   assert.equal(realHires([trip('scooter', '')], found)[0].legs[1].hire.one, dott);
-  assert.equal(realHires([trip('scooter', 'Zone 1')], found).length, 0);
+  assert.equal(realHires([trip('scooter', 'Zone 1')], found)[0].legs[1].hire.station, '');
+  assert.equal(realHires([trip('scooter', 'Zone 1')], null).length, 0);
   assert.equal(realHires([trip('bike', '')], found).length, 0);
   assert.equal(realHires([trip('bike', 'Kiosk', { lat: 60.18, lon: 24.94 })], found)[0].legs[1].mode, 'Shared bike');
   assert.equal(realHires([trip('bike', 'Empty', { lat: 60.19, lon: 24.94 })], found).length, 0);
   assert.equal(realHires([{ mode: 'hire', legs: [{ mode: 'Walk' }] }], found).length, 0);
   assert.equal(realHires([trip('scooter', '')], null)[0].legs[1].mode, 'Shared scooter');
+});
+
+test('on the way to a stop every vehicle has to be there, and trips without one stay', () => {
+  const found = { vehicles: [{ kind: 'scooter', name: 'Dott scooter', lat: 60.17, lon: 24.94 }], stations: [] };
+  const hire = (lat) => ({ mode: 'Shared scooter', hire: { kind: 'scooter', station: '', name: 'Shared scooter', lat, lon: 24.94 } });
+  const bus = { ride: true, mode: 'Bus' };
+  const trips = [{ legs: [bus] }, { legs: [hire(60.17), bus] }, { legs: [hire(60.17), bus, hire(60.2)] }];
+  assert.deepEqual(checkHires(trips, found).map((trip) => trip.legs.map((leg) => leg.mode)), [['Bus'], ['Dott scooter', 'Bus']]);
+  assert.equal(checkHires(trips, null).length, 3);
 });

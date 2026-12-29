@@ -63,23 +63,38 @@ export const stationText = ({ bikes, docks }) => [bikes ? `${bikes} bike${bikes 
 const AT = 25; // metres; the planner's vehicle has to stand this close to where it says
 const MOST = 3;
 /**
- * Trips with a shared bike or scooter -> those whose vehicle is really there to take, one for each name, with the
- * vehicle in `leg.hire.one`. found: what normalizeRentals gave, or null when it could not be read; then only the
- * scooters that claim to stand at a "station", which is a place to park, can be told apart.
+ * Trips -> those whose shared bikes and scooters are really there to take, with the vehicle in `leg.hire.one`.
+ * found: what normalizeRentals gave, or null when it could not be read; then only the scooters that claim to stand
+ * at a "station", which is a place to park, can be told apart.
  */
-export function realHires(trips, found) {
-  const names = new Set();
+export function checkHires(trips, found) {
   return trips.flatMap((trip) => {
-    const hire = trip.legs.find((leg) => leg.hire)?.hire;
-    if (!hire || (hire.kind === 'scooter' && hire.station)) return [];
-    const fits = (one) => (hire.kind === 'scooter' ? one.kind === 'scooter' : one.kind.endsWith('bike') || one.bikes > 0) && distance(one, hire) <= AT;
-    const one = found && [...found.vehicles, ...found.stations].filter(fits).sort((a, b) => distance(a, hire) - distance(b, hire))[0];
-    if (found && !one) return [];
-    const name = !one || one.kind === 'station' ? hire.name : one.name;
-    if (names.has(name)) return [];
-    names.add(name);
-    return [{ ...trip, legs: trip.legs.map((leg) => (leg.hire ? { ...leg, mode: name, hire: { ...hire, name, one } } : leg)) }];
-  }).slice(0, MOST);
+    const legs = trip.legs.map((leg) => {
+      const { hire } = leg;
+      if (!hire) return leg;
+      if (!found) return hire.kind === 'scooter' && hire.station ? null : leg;
+      const fits = (one) => (hire.kind === 'scooter' ? one.kind === 'scooter' : one.kind.endsWith('bike') || one.bikes > 0) && distance(one, hire) <= AT;
+      const one = [...found.vehicles, ...found.stations].filter(fits).sort((a, b) => distance(a, hire) - distance(b, hire))[0];
+      if (!one) return null;
+      const name = one.kind === 'station' ? hire.name : one.name;
+      return { ...leg, mode: name, hire: { ...hire, name, one, ...(hire.kind === 'scooter' && { station: '' }) } };
+    });
+    return legs.every(Boolean) ? [{ ...trip, legs }] : [];
+  });
+}
+/** Of the trips by scooter or bike all the way: the fastest with each name. */
+export function realHires(trips, found) {
+  const nameOf = (trip) => trip.legs.find((leg) => leg.hire)?.hire.name;
+  const real = checkHires(trips.filter(nameOf), found);
+  return real.filter((trip, i) => real.findIndex((other) => nameOf(other) === nameOf(trip)) === i).slice(0, MOST);
+}
+const NEAR = 1500; // metres; vehicles this close to one another are asked for together
+/** What can be taken around all the places where the trips start a ride. */
+export async function rentalsFor(trips, signal) {
+  const spots = trips.flatMap((trip) => trip.legs.flatMap((leg) => (leg.hire ? [leg.hire] : [])));
+  const asked = spots.reduce((kept, spot) => (kept.some((one) => distance(one, spot) < NEAR) ? kept : [...kept, spot]), []);
+  const parts = await Promise.all(asked.map((spot) => fetchRentals(spot, RENTAL_REACH, signal)));
+  return { vehicles: parts.flatMap((part) => part.vehicles), stations: parts.flatMap((part) => part.stations) };
 }
 export const HIRE_FORMS = Object.keys(KINDS).filter((form) => form !== 'MOPED').join(',');
 export const hireKind = (form) => KINDS[form] || 'bike';

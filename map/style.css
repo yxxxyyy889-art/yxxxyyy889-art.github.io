@@ -355,6 +355,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .modes { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .modes .chip { padding: 6px 10px; font-size: 12px; }
 .trips .picked { box-shadow: inset 3px 0 0 #1f6feb; padding-left: 8px; }
+.trips .split > span { grid-column: 1; }
 .trip { margin-top: 8px; }
 .drive { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-inner); }
 .drive h3 { margin: 0 0 6px; font-size: 13px; }

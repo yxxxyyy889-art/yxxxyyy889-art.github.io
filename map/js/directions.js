@@ -1,7 +1,7 @@
 // Ways from one place to another: on foot, by bike, by car or by public transport, with the turns on the way.
 import { bearing } from './measure.js';
 import { decodeRoute, routeLength } from './route.js';
-import { HIRE_FORMS, RENTAL_REACH, fetchRentals, hireKind, realHires } from './rentals.js';
+import { HIRE_FORMS, RENTAL_REACH, checkHires, fetchRentals, hireKind, realHires, rentalsFor } from './rentals.js';
 import { askTransit, departureTime, modeOf } from './transit.js';
 import { distance } from './util.js';
 
@@ -104,11 +104,27 @@ export function joinTrips(trips, via) {
   return { ...whole, end: joined.end, seconds, legs: [joined] };
 }
 
+/** How to get to the first stop and on from the last one. */
+export const ACCESS = {
+  walk: { label: 'Walk to the stop' },
+  hire: { label: 'Scooter or bike to the stop', modes: 'WALK,RENTAL' },
+  bike: { label: 'Take my bike along', modes: 'BIKE', most: 1800 },
+};
+function accessQuery(access) {
+  const { modes, most } = ACCESS[access] || ACCESS.walk;
+  if (!modes) return {};
+  return {
+    preTransitModes: modes, postTransitModes: modes,
+    ...(access === 'hire' && { preTransitRentalFormFactors: HIRE_FORMS, postTransitRentalFormFactors: HIRE_FORMS }),
+    ...(access === 'bike' && { requireBikeTransport: true, maxPreTransitTime: most, maxPostTransitTime: most }),
+  };
+}
+
 const place = ({ lat, lon }) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
-/** when: {time, arrive} for a trip that leaves, or gets there, at a time other than now. */
-export async function fetchTrips(from, to, mode, { time = null, arrive = false } = {}, signal) {
+/** when: {time, arrive} for a trip that leaves, or gets there, at a time other than now. access: a key of ACCESS, for public transport. */
+export async function fetchTrips(from, to, mode, { time = null, arrive = false, access = 'walk' } = {}, signal) {
   const { ask, hours } = TRAVEL[mode];
-  const query = { fromPlace: place(from), toPlace: place(to), ...(time && { time: new Date(time).toISOString(), arriveBy: arrive }), ...(ask ? { directModes: ask, transitModes: '', maxDirectTime: hours * 3600 } : { maxDirectTime: 0 }) };
+  const query = { fromPlace: place(from), toPlace: place(to), ...(time && { time: new Date(time).toISOString(), arriveBy: arrive }), ...(ask ? { directModes: ask, transitModes: '', maxDirectTime: hours * 3600 } : { maxDirectTime: 0, ...accessQuery(access) }) };
   if (mode === 'hire') {
     // The planner knows of bikes in winter storage and of scooters that are gone, so what stands there is asked too.
     const [data, found] = await Promise.all([
@@ -117,7 +133,9 @@ export async function fetchTrips(from, to, mode, { time = null, arrive = false }
     ]);
     return realHires(normalizeTrips(data, mode), found);
   }
-  return normalizeTrips(await askTransit('v5/plan', query, signal), mode);
+  const trips = normalizeTrips(await askTransit('v5/plan', query, signal), mode);
+  if (!trips.some((trip) => trip.legs.some((leg) => leg.hire))) return trips;
+  return checkHires(trips, await rentalsFor(trips, signal).catch((error) => { if (signal?.aborted) throw error; return null; }));
 }
 
 /** "Bus 245 to Espoon keskus" */

@@ -1342,7 +1342,7 @@ async function readyOffline() {
 /** Trips without stops in between. */
 async function tripsBetween(from, to, trip, when, signal) {
   try {
-    return await fetchTrips(from, to, trip.mode, when || {}, signal);
+    return await fetchTrips(from, to, trip.mode, { ...when, access: trip.access }, signal);
   } catch (error) {
     // Without the planner, a short way can still be found along the paths themselves.
     if (signal.aborted || !['foot', 'bike'].includes(trip.mode)) throw error;
@@ -1392,7 +1392,7 @@ function clearAhead() {
 }
 Object.assign(app, {
   /** {to, mode, from: 'me' | 'center', when, start, state, list, picked, error, saved, found} */
-  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), when: null, state: 'idle' },
+  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle' },
   routeBefore: store.get('routeBefore', null),
   directionsTo(place) {
     app.jump('plan', 'directions');
@@ -1593,6 +1593,7 @@ Object.assign(app, {
     const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null });
     driveRequest?.abort();
     store.set('tripFrom', trip.from);
+    store.set('tripAccess', trip.access);
     tripLayer.set(null, trip.to, trip.via);
     document.body.classList.toggle('has-trip', Boolean(trip.to));
     panel.render('directions');
