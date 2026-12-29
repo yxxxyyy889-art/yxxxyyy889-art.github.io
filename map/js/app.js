@@ -2036,7 +2036,7 @@ Object.assign(app, {
     Object.assign(old, { seeking: true, problem: null });
     panel.render('directions');
     try {
-      const next = await tripFromOpenStop(old, trip.start, trip.to, trip.when, signal);
+      const next = await tripFromOpenStop(old, trip.start, trip.to, trip.when, trip.access, signal);
       if (signal.aborted) return;
       if (!next) old.problem = 'No bus or train found from an open stop near it.';
       else if (trip.list[trip.picked] === shown) {

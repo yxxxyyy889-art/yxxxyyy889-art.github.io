@@ -13,7 +13,7 @@ import { formatHours } from './route.js';
 import { createWayFacts, oldPlacesText, worksOnTheWay } from './way-facts.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
-import { closedEnds, passedOver } from './open-stop.js';
+import { allByBike, closedEnds, passedOver } from './open-stop.js';
 import { closedStopText, hasClosedStop } from './transit-notices.js';
 import { el, formatDay, formatDistance, formatTime } from './util.js';
 
@@ -125,10 +125,16 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       !gone.length && ride && el('p', { class: 'first-ride' }, el('b', {}, departureTime({ time: ride.start, zone: ride.zone })), ` ${legName(ride)}, from ${ride.from.name}${ride.from.track ? `, track ${ride.from.track}` : ''}${ride.late !== null ? ` (${lateness(ride)})` : ''}`),
     ];
   }
+  /** A short way: with the bike along, the bus saves nothing. */
+  function cycleInstead() {
+    const { mode, access, via, list, picked, start, to } = app.trip;
+    const time = mode === 'transit' && access === 'bike' && !via.length && list[picked] && start && allByBike(list[picked], start, to);
+    return time ? [el('p', {}, `Cycling all the way takes about ${formatHours(time / 3600000)}, so the ride saves little. `, button('Cycle all the way', () => app.planTrip({ mode: 'bike' })))] : [];
+  }
   /** The way out of a closed stop: a trip from one that is open. */
   function openStop(trip, closed) {
     if (trip.instead) return [el('p', {}, `Uses ${trip.instead.map(({ closed: shut, open }) => `${open} instead of ${shut}, which is not in use`).join(', and ')}.`)];
-    const plain = app.trip.access === 'walk' && !app.trip.via.length;
+    const plain = !app.trip.via.length;
     const sooner = plain && passedOver(app.trip.list, trip);
     if (!closed.length && !sooner) return [];
     const { from, until } = closedEnds(trip);
@@ -258,6 +264,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `${error} `, button('Try again', () => app.planTrip({}))),
       state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? (app.trip.access === 'walk' ? 'No bus or train found for this time.' : 'No bus or train found this way. Try walking to the stop.') : mode === 'hire' ? 'No shared bike or scooter that can be taken now gets you there within an hour. Many city bikes are away for the winter.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most the trip planner answers for. ${mode === 'car' ? 'Add a stop on the way' : 'Try another way of travelling'}.`),
       state === 'ready' && list.length > 0 && [
+        ...cycleInstead(),
         el('ul', { class: 'rows trips' }, few.map((trip) => [trip, list.indexOf(trip)]).map(([trip, i]) => el('li', { class: `split${i === picked ? ' picked' : ''}` },
           el('span', {}, el('b', {}, formatHours(trip.seconds / 3600)), mode === 'transit'
             ? ` ${departureTime({ time: trip.start, zone: trip.legs[0].zone })} to ${departureTime({ time: trip.end, zone: trip.legs[0].zone })}`
