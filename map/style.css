@@ -158,9 +158,14 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 .brief-row .link { padding: 4px 0; }
 button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
 .near-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--border-inner); }
-.near-place { flex: 1; min-width: 0; display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 8px 2px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
-.near-place .open, .near-place .warn { display: block; }
-.near-all { flex: none; padding: 0 4px 0 12px; background: none; border: 0; color: var(--link); font: inherit; font-size: 12px; }
+.near-place { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; width: 100%; padding: 8px 2px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
+.near-row > .near-place:last-child { padding-right: 64px; }
+.place-is { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
+.place-is b { font-size: 13px; }
+.rows li:has(> .near-place) { justify-items: stretch; padding: 0; }
+.near-place .open { color: var(--good); }
+.near-place .warn { color: var(--marginal); }
+.near-all { flex: none; min-width: 62px; padding: 0 4px 0 12px; text-align: right; background: none; border: 0; color: var(--link); font: inherit; font-size: 12px; }
 .near-place:hover, .near-all:hover { background: rgba(255, 255, 255, 0.04); }
 .list-kind { margin: 12px 0 2px; }
 .list-kind select { scroll-margin-top: 12px; width: 100%; min-height: 36px; color: var(--text); font-size: 13px; }
@@ -248,6 +253,8 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .chips { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .chip { padding: 3px 8px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; text-align: left; }
 .filters { gap: 5px 8px; }
+.kind-chips { flex-wrap: nowrap; margin: 0 0 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.kind-chips .chip { flex: none; }
 .chips-label { flex: 100%; margin: 2px 0 0; }
 .chip:hover { border-color: var(--border); color: var(--text); }
 .chip[aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--text); }

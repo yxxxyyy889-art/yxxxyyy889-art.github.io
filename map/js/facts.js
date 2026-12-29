@@ -103,7 +103,7 @@ export function stateNow(place, local) {
 /** The same said about a later time, when somebody gets there. */
 export const stateThen = (place, local) => {
   const state = stateNow(place, local);
-  return state && { ...state, text: state.text.replace(/^(Open|Closed) now/, '$1 when you get there').replace('holiday today', 'holiday then') };
+  return state && { ...state, text: state.text.replace(/^(Open|Closed) now/, '$1 when you get there').replace(/^Closes in (\d+ min)/, 'Closes $1 after you get there').replace('holiday today', 'holiday then') };
 };
 
 const LONG_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -154,6 +154,7 @@ const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 86400000;
+const SOON = 45; // minutes before it closes
 const MONTH = MONTHS.join('|');
 const DATE = ' \\d{1,2}(?!\\d|:\\d)'; // "Oct 08:00" is a time, not the 8th
 const RULE = new RegExp(`^(?:((?:${MONTH})(?:${DATE})?(?:-(?:(?:${MONTH})(?:${DATE})?|\\d{1,2}))?):? ?)?((?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)(?:[-, ]+(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH))*)?:? ?(.*)$`);
@@ -257,7 +258,10 @@ export function openState(hours, local, holidays = () => false) {
   const now = joined.find(([from, to]) => local >= from && local < to);
   if (now && now[1] - local > 6 * DAY_MS) return { open: true, text: 'Open all the time' };
   if (known.unsure(new Date(local))) return { open: null, text: 'Public holiday today: check the hours' };
-  if (now) return { open: true, text: `Open now, closes ${at(now[1])}` };
+  if (now) {
+    const left = Math.ceil((now[1] - local) / 60000);
+    return left <= SOON ? { open: true, soon: true, text: `Closes in ${left} min, ${at(now[1])}` } : { open: true, text: `Open now, closes ${at(now[1])}` };
+  }
   const next = joined.find(([from]) => from > local);
   return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };
 }

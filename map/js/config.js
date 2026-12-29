@@ -176,6 +176,11 @@ export const placeKind = (place) => place.kind || PLACE_CATEGORIES[place.categor
 export const placeName = (place) => place.name || placeKind(place);
 
 /** `match` lists OSM tag sets, `lipas` type codes of the Finnish register; a place belongs to the first category with a match. `*` means any value. */
+/** For the row of kinds to swipe through on a phone. The others are short already. */
+export const SHORT_KINDS = {
+  shelter: 'Shelters', fire: 'Fire spots', view: 'Views', nature: 'Nature', camp: 'Camping', swim: 'Swimming', ski: 'Winter sports', bike: 'Bike repair', model: 'Model aircraft', water: 'Water',
+  info: 'Information', food: 'Cafés', gear: 'Sports shops', health: 'Health care', market: 'Markets', school: 'Schools',
+};
 export const PLACE_CATEGORIES = {
   shelter: { label: 'Shelters and huts', one: 'Shelter or hut', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }], lipas: [301, 302, 304] },
   fire: { label: 'Fire and barbecue spots', one: 'Fire or barbecue spot', badge: 'Fi', match: [{ leisure: 'firepit' }, { amenity: 'bbq' }], lipas: [206] },

@@ -6,7 +6,7 @@ import { sumPaths } from './upkeep.js';
 import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
-import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, START_CITIES, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
+import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_CITIES, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
@@ -48,7 +48,7 @@ const NEAREST_KINDS = 4;
 const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 /** Offered for every activity. */
-const EVERYDAY = ['grocery', 'food'];
+const EVERYDAY = ['grocery', 'food', 'toilet', 'water'];
 const kindOf = placeKind;
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -736,6 +736,40 @@ export function createPanel(app) {
 
   // --- Places ---
 
+  /** A place in a list: what it is and whether it is open, and at the end how far away it is. */
+  function placeRow(p, show, local, more) {
+    const kind = p.offer || kindOf(p);
+    return el('button', { type: 'button', class: 'near-place', onclick: () => show(p) },
+      el('span', { class: 'place-is' }, el('b', {}, placeName(p)), (p.name || more) && el('span', { class: 'dim' }, [p.name && kind, more].filter(Boolean).join(', ')), placeState(p, local)),
+      el('span', { class: 'ride-in' }, el('b', {}, formatDistance(p.distance)), el('span', { class: 'dim' }, direction(app.center, p))));
+  }
+
+  /** The kinds that suit the activity, the everyday ones and those that are on, to swipe through. The rest is one press away. */
+  function kindChips() {
+    const { waiting } = app.sources.places.data;
+    const { services } = app.sources;
+    const totals = Object.groupBy(near(app.allPlaces()), (p) => p.category);
+    const allKinds = Object.keys(PLACE_CATEGORIES);
+    const more = opened.has('kinds');
+    const suits = ACTIVITIES[app.activity].places;
+    const offered = more ? allKinds : [...new Set([...EVERYDAY, ...suits, ...app.categories])].filter((key) => allKinds.includes(key));
+    // Services are only counted once they have been asked for.
+    const isCounted = (key) => !isService(key) || (key === 'charging' && app.officialCharging() ? app.sources.charging : services).state === 'ready';
+    const none = waiting ? [] : offered.filter((key) => isCounted(key) && !totals[key]?.length && !app.categories.has(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
+    const chip = (id, label, change, props) => el('button', { type: 'button', class: 'chip', 'data-chip': id, ...props, onclick: () => {
+      change();
+      bodies.nearby.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
+    } }, label);
+    const group = (keys, label, ...rest) => el('div', { class: more ? 'chips' : 'chips kind-chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label),
+      keys.filter((key) => !isCounted(key) || totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [(!more && SHORT_KINDS[key]) || PLACE_CATEGORIES[key].label, isCounted(key) && el('span', { class: 'dim' }, ` ${howMany(key, totals[key]?.length || 0)}`)].filter(Boolean), () => { justAsked = app.categories.has(key) ? null : key; app.toggleCategory(key); }, { 'aria-pressed': String(app.categories.has(key)) })), rest);
+    const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', () => { opened[more ? 'delete' : 'add']('kinds'); nearby(); }, { 'aria-expanded': String(more) });
+    return { none, chips: more ? [group(offered.filter((key) => !isService(key)), 'Outdoors'), group(offered.filter(isService), 'Everyday', turner)] : [group(offered, null, turner)] };
+  }
+
+  /** Of shops and other services only the nearest are read. */
+  const howMany = (key, n) => `${n}${isService(key) && n >= SERVICE_CAP ? '+' : ''}`;
+  let justAsked = null; // the kind that was turned on last, whose nearest one comes first
   /** One line for each chosen kind: the nearest one, and the way to all of that kind. */
   function nearby() {
     const wait = pending('places');
@@ -745,12 +779,14 @@ export function createPanel(app) {
     const found = nearestOfKinds(near(app.allPlaces()).filter(app.isWanted), local);
     const has = new Set(found.map(({ place }) => place.category));
     const far = (app.sources.services.data?.beyond || []).filter((p) => app.categories.has(p.category) && !has.has(p.category) && !(p.category === 'charging' && app.officialCharging()));
-    const rowOf = (p, show, more, all) => el('div', { class: 'near-row' },
-      el('button', { type: 'button', class: 'near-place', onclick: () => show(p) }, el('span', { class: 'dim' }, placeKind(p)),
-        el('span', {}, `${p.name ? `${p.name}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, more && el('span', { class: 'dim' }, more), placeState(p, local))), all);
+    const rowOf = (p, show, more, all) => el('div', { class: 'near-row' }, placeRow(p, show, local, more), all);
     // Only said of what was asked for and answered.
-    const none = waiting || osmError || app.filters.size ? [] : [...app.categories].filter((key) => !has.has(key) && !isService(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
-    return bodies.nearby('', found.map(({ place, count, nearer }) => rowOf(place, app.showPlace, nearer > 0 && `. ${nearer === 1 ? 'A nearer one is' : `${nearer} nearer ones are`} closed or private`, count > 1 && el('button', {
+    const missing = waiting || osmError || app.filters.size ? [] : [...app.categories].filter((key) => !has.has(key) && !isService(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    const { chips, none } = kindChips();
+    const swiped = bodies.nearby.body.querySelector('.kind-chips')?.scrollLeft || 0;
+    const asked = [...app.categories].filter((key) => isService(key) && !has.has(key));
+    const focused = bodies.nearby.body.contains(document.activeElement) && document.activeElement.dataset.chip;
+    bodies.nearby('', chips, asked.length > 0 && app.sources.services.state === 'loading' && hint('Looking for shops and services…'), [...found.map(({ place, count, nearer }) => ({ of: place.category, node: rowOf(place, app.showPlace, nearer > 0 && `${nearer} nearer ${nearer === 1 ? 'one' : 'ones'} closed or private`, count > 1 && el('button', {
       type: 'button', class: 'near-all', 'aria-label': `List all ${count}: ${PLACE_CATEGORIES[place.category].label.toLowerCase()}`, onclick: () => { listed = place.category;
         places();
         // Straight to the list, past the switches.
@@ -760,10 +796,13 @@ export function createPanel(app) {
         list?.scrollIntoView({ block: 'start' });
         list?.focus({ preventScroll: true });
       },
-    }, `All ${count}`))),
-    far.map((p) => rowOf(p, app.showBeyond, ', none nearer')),
-    !found.length && !far.length && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose kinds of places below.'),
-    found.length > 0 && none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`));
+    }, `All ${howMany(place.category, count)}`)) })),
+    ...far.map((p) => ({ of: p.category, node: rowOf(p, app.showBeyond, 'none nearer') }))].sort((a, b) => (b.of === justAsked) - (a.of === justAsked)).map(({ node }) => node),
+    !found.length && !far.length && app.sources.services.state !== 'loading' && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose what to look for.'),
+    missing.length + none.length > 0 && hint(`None mapped here: ${[...missing, ...none].join(', ')}.`));
+    const strip = bodies.nearby.body.querySelector('.kind-chips');
+    if (strip) strip.scrollLeft = swiped;
+    if (focused) bodies.nearby.body.querySelector(`[data-chip="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   let listed = null; // the one kind that the list shows, or all chosen ones
@@ -791,16 +830,10 @@ export function createPanel(app) {
     } }, el('option', { value: '' }, 'Open on any day'),
     Object.entries(FILTERS).filter(([, { weekday }]) => weekday !== undefined).map(([key, { weekday }]) => ({ key, weekday, ...comingWeekday(weekday, local) })).sort((a, b) => a.ahead - b.ahead)
       .map(({ key, weekday, ahead, name }) => el('option', { value: key, selected: weekday === day }, `Open ${ahead > 1 ? 'on ' : ''}${name}`)));
-    // The kinds that suit the activity and those that are on. The rest is one press away.
-    const allKinds = Object.keys(PLACE_CATEGORIES);
-    const usual = allKinds.filter((key) => ACTIVITIES[app.activity].places.includes(key) || EVERYDAY.includes(key) || app.categories.has(key));
     // Services are only counted once they have been asked for.
     const official = app.officialCharging();
     const isCounted = (key) => !isService(key) || (key === 'charging' && official ? app.sources.charging : services).state === 'ready';
     const isMapped = (key) => !(key === 'charging' && official); // told by the operators instead
-    const more = opened.has('kinds');
-    const offered = more ? allKinds : usual;
-    const none = waiting ? [] : offered.filter((key) => isCounted(key) && !totals[key]?.length && !app.categories.has(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
     // Prices and access are only known for some places. Say so, or "no toilets" could be read as a fact.
     const silent = [...app.filters].filter((key) => FILTERS[key].missing).map((key) => [FILTERS[key].missing, ofKinds.filter((p) => !isKnown(p, key)).length]).filter(([, n]) => n);
     // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
@@ -808,15 +841,9 @@ export function createPanel(app) {
       change();
       bodies.places.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
     } }, label);
-    const kindChips = (keys, label, ...rest) => el('div', { class: 'chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label),
-      keys.filter((key) => !isCounted(key) || totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [el('b', {}, PLACE_CATEGORIES[key].badge), ` ${PLACE_CATEGORIES[key].label}${isCounted(key) ? ` (${totals[key]?.length || 0})` : ''}`], () => app.toggleCategory(key), { 'aria-pressed': String(app.categories.has(key)) })), rest);
-    const turnKinds = () => { opened[more ? 'delete' : 'add']('kinds'); places(); };
-    const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', turnKinds, { 'aria-expanded': String(more) });
     const beyond = (services.data?.beyond || []).filter((p) => app.categories.has(p.category) && isMapped(p.category));
     const nothingFar = services.data?.beyond && !services.data.saved ? [...app.categories].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
-      more ? [kindChips(offered.filter((key) => !isService(key)), 'Outdoors'), kindChips(offered.filter(isService), 'Everyday', turner)] : kindChips(offered, null, turner),
-      none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
       chosen.length > 0 && el('div', { class: 'actions' }, button(app.layers.has('places') ? 'Hide from the map' : `Show ${chosen.length > 1 ? `all ${chosen.length}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) })),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
         Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
@@ -835,10 +862,9 @@ export function createPanel(app) {
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       inList.length
-        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => row(linkButton(placeName(p), () => app.showPlace(p)),
-          `${p.name ? `${p.offer || kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: listed ? 8 : 5 })]
+        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => el('li', {}, placeRow(p, app.showPlace, local)), { limit: listed ? 8 : 5 })]
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.categories].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
-      beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => row(linkButton(placeName(p), () => app.showBeyond(p)), `${kindOf(p)}, ${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local))))],
+      beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => el('li', {}, placeRow(p, app.showBeyond, local))))],
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
   }
 
@@ -848,7 +874,7 @@ export function createPanel(app) {
     const state = day === null ? stateNow(place, local) : stateOn(place, day, local) || (place.service ? { open: null, text: 'Hours not known' } : null);
     if (day === null && place.live && place.live.open !== null) return el('span', { class: place.live.open ? 'open' : 'warn' }, place.live.text);
     const text = [place.warn, state && (place.service || state.text !== 'Open all the time') && state.text].filter(Boolean).join('. ');
-    return text && el('span', { class: place.warn || state.open === false ? 'warn' : state.open ? 'open' : 'dim' }, text);
+    return text && el('span', { class: place.warn || state.open === false || state.soon ? 'warn' : state.open ? 'open' : 'dim' }, text);
   }
 
   // --- Drone ---
