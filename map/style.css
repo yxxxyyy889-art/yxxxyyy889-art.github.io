@@ -240,7 +240,7 @@ div.happening:hover { background: none; }
 section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 /* On a phone the weather speaks for itself. The heading is there for screen readers and the keyboard. */
 @media (pointer: coarse) {
-  .self-evident > :has(> .fold[aria-expanded="true"]):not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .self-evident:not(section:not([hidden]) ~ section) > :has(> .fold[aria-expanded="true"]):not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .now span { color: var(--text-muted); }
 .soon { margin: 6px 0; }
@@ -332,6 +332,7 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .filters { gap: 5px 8px; }
 .kind-chips { flex-wrap: nowrap; margin: 0 0 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .kind-chips .chip { flex: none; }
+.kind-chips .chips-label { flex: none; align-self: center; margin: 0 2px 0 0; }
 .chips-label { flex: 100%; margin: 2px 0 0; }
 .chip:hover { border-color: var(--border); color: var(--text); }
 .chip[aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--text); }

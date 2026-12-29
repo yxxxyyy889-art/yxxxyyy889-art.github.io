@@ -49,7 +49,7 @@ const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 /** Offered for every activity. */
 /** What stands first in its tab and says by itself what it is: a phone needs no heading there. */
-const SELF_EVIDENT = ['now', 'roadsnow', 'nearby', 'newsnow', 'flying'];
+const SELF_EVIDENT = ['now', 'roadsnow', 'nearby', 'newsnow', 'flying', 'directions'];
 const EVERYDAY = ['grocery', 'food', 'toilet', 'water'];
 const kindOf = placeKind;
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
@@ -70,7 +70,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['loops', 'Round trips', 'suggested walks and rides'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['loops', 'Round trips', 'suggested walks and rides'], ['myroutes', 'Saved routes', 'none yet'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -1026,14 +1026,16 @@ export function createPanel(app) {
     const { points, drawing, elevation, name } = app.route;
     const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
     const long = points.length > 1;
+    const kept = long && app.keptRoute();
+    if (!long || kept) naming = false;
     const importing = button(long ? 'Import another GPX' : 'Import GPX', () => file.click());
     const actions = el('div', { class: 'actions' }, file,
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       long && button('Show whole route', () => app.fitRoute()),
+      long && !kept && !naming && button('Save this route', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }),
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
-      !long && !drawing && button('Round trip', () => app.jump('plan', 'loops'), { title: 'Suggests walks or rides that end where they start' }),
       !long && importing,
-      app.routeBefore && button('Bring back the route I had', () => app.restoreRoute()),
+      app.routeBefore && !app.isKept(app.routeBefore) && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute(), { 'aria-label': 'Clear the route' }));
     const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),
       el('div', { class: 'actions' }, button('Fly along it in 3D', () => app.openModel({ flying: true })),
@@ -1041,7 +1043,11 @@ export function createPanel(app) {
         button('Export GPX', () => app.exportGpx()), importing));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
     if (points.length < 2) {
-      return bodies.route('', drawing && hint('Tap or click the map to add points.'), problem, actions);
+      return bodies.route('', drawing && hint('Tap or click the map to add points.'), problem, actions,
+        !drawing && app.myRoutes.length > 0 && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Saved routes' }, el('h3', { class: 'chips-label' }, 'Saved'),
+          app.myRoutes.slice(0, 12).map((one) => el('button', { type: 'button', class: 'chip', onclick: () => app.openMyRoute(one) }, one.name, ' ', el('span', { class: 'dim' }, formatDistance(one.metres))))),
+        !drawing && folds.isFolded('loops') && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Suggest a round trip of' }, el('h3', { class: 'chips-label' }, 'Round trip'),
+          lengthsFor(app.activity).map((km) => el('button', { type: 'button', class: 'chip', onclick: () => { app.jump('plan', 'loops'); app.suggestLoops(km); } }, `${km} km`))));
     }
     const metres = routeLength(points);
     const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];
@@ -1049,11 +1055,27 @@ export function createPanel(app) {
     return bodies.route(formatDistance(metres),
       name && el('p', { class: 'verdict' }, name),
       el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
-      ...routeWorks(), journey.glance, problem, actions,
+      ...routeWorks(), journey.glance, problem, actions, naming && nameForm(),
       elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), finePrint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
       more);
+  }
+
+  let naming = false; // is a name being asked for the route
+  function nameForm() {
+    const name = el('input', { id: 'route-name', type: 'text', maxlength: '60', value: app.route.name || '', placeholder: 'Name this route', 'aria-label': 'Name for this route' });
+    return el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); naming = false; app.saveRoute(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
+  }
+  /** The routes that were kept, to open again. */
+  function myroutes() {
+    const { myRoutes: list } = app;
+    const open = list.length > 0 && app.keptRoute();
+    bodies.myroutes(list.length ? String(list.length) : calm('none yet'),
+      list.length > 0 ? el('ul', { class: 'rows' }, list.map((one) => el('li', { class: 'split' }, linkButton(one.name, () => app.openMyRoute(one)),
+        el('span', { class: 'dim' }, `${formatDistance(one.metres)}${one === open ? ', on the map' : ''}`), button('Delete', () => app.deleteMyRoute(one), { 'aria-label': `Delete ${one.name}` }))))
+        : hint('Draw a route, take a round trip or import a GPX file, and then choose “Save this route”.'),
+      list.length > 0 && hint('They are only in this browser. A backup (Area tab) takes them along.'));
   }
 
   /** Chosen kinds of places near the route, in the order you pass them. Kept until something changes. */
@@ -1175,7 +1197,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { nearby, glance, offline, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
+  const renderers = { nearby, glance, offline, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });

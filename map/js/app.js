@@ -16,6 +16,7 @@ import { fetchFacilities } from './facilities.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
+import { openRoute, packRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
@@ -1379,7 +1380,7 @@ function exportNotes() {
   download('Notes.gpx', 'application/gpx+xml', notesToGpx(app.allNotes().map((note) => ({ ...note, title: NOTE_KINDS[note.kind].label }))));
 }
 function exportData() {
-  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list }));
+  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list, myRoutes: app.myRoutes }));
 }
 /** Adds to what is here; nothing is overwritten, except notes that are newer in the file. */
 async function importData(file) {
@@ -1397,9 +1398,11 @@ async function importData(file) {
     store.set('keptCameras', app.keptCameras);
     app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
     keepNotes();
+    const lines = data.myRoutes.filter((route) => !app.myRoutes.some((other) => other.path === route.path));
+    keepMyRoutes([...app.myRoutes, ...lines]);
     const route = data.route.points.length > 1 && !app.route.points.length;
     if (route) { keepRoute(); setRoute(data.route.points, data.route.name); }
-    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}, tracks: ${tracks}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
+    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}, tracks: ${tracks}, saved routes: ${lines.length}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
   } catch (error) {
     flash(`Could not import ${file.name}: ${error.message}.`);
   }
@@ -1727,6 +1730,11 @@ function remember({ points, stops, name, guide = null }) {
   const { before: _, ...earlier } = app.routeBefore || {};
   app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
   store.set('routeBefore', app.routeBefore);
+}
+function keepMyRoutes(list) {
+  app.myRoutes = list;
+  store.set('myRoutes', list.map(packRoute));
+  panel.render('route', 'myroutes');
 }
 /** Keeps your own route when another takes its place. A planned trip is easy to ask for again. */
 function keepRoute() {
@@ -2388,6 +2396,24 @@ Object.assign(app, {
     app.useTrip();
     if (follower.active) follower.routeChanged(); else follower.start();
   },
+  myRoutes: store.get('myRoutes', []).map(openRoute).filter(Boolean),
+  isKept({ points }) { const { path } = packRoute({ points }); return app.myRoutes.find((one) => one.path === path); },
+  /** The kept route that is on the map now, or undefined. */
+  keptRoute() { return app.route.points.length > 1 ? app.isKept(app.route) : undefined; },
+  saveRoute(name) {
+    const { points, stops } = app.route;
+    const route = openRoute(packRoute({ name: name || `${app.placeName || 'Route'}, ${formatDistance(routeLength(points))}`, points, stops: stopIndexes(stops) }));
+    app.route.name = route.name;
+    store.set('route', { points, name: route.name, stops: stopIndexes(stops), guide: app.route.guide });
+    keepMyRoutes(withRoute(app.myRoutes, route));
+    flash(`Saved as “${route.name}”. It is under Saved routes in the Plan tab.`);
+  },
+  openMyRoute(route) {
+    if (route !== app.keptRoute()) { if (!app.keptRoute()) keepRoute(); setStops(toStops(route.points, route.stops), route.name); }
+    app.jump('plan', 'route');
+    routeLayer.fit();
+  },
+  deleteMyRoute(route) { keepMyRoutes(app.myRoutes.filter((one) => one !== route)); },
   restoreRoute() {
     const { points, stops, name, guide = null, before = null } = app.routeBefore;
     app.routeBefore = before;
@@ -3376,7 +3402,7 @@ ride.resume();
 // From the icon on the home screen.
 if (/(^|&)go=home(&|$)/.test(sharedLink)) app.goHome();
 recorder.resume();
-panel.render('tracks', 'loops');
+panel.render('tracks', 'loops', 'myroutes');
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));

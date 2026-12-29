@@ -90,11 +90,6 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       ]);
   }
   /** Where the car was left, when nothing else is being looked for. */
-  const carLine = () => app.car && (
-     el('div', { class: 'actions' }, button('Back to the car', () => app.backToCar()), el('span', { class: 'dim' }, `${app.car.name === 'The car' ? '' : `${app.car.name}, `}left ${formatTime(app.car.time)}`), button('Forget', () => app.setCar(null), { 'aria-label': 'Forget where the car is' })));
-
-  const chipsOf = (label, places, go, after) => places.length > 0 && el('div', { class: 'chips', role: 'group', 'aria-label': label }, el('h3', { class: 'chips-label' }, label),
-    places.map((place) => el('button', { type: 'button', class: 'chip', onclick: () => go(place) }, place.name)), after);
   /** While somebody types: what is known here already. The rest of the world is asked with Find. */
   function offers(text) {
     const name = text.trim();
@@ -102,15 +97,24 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     return el('ul', { class: 'rows' }, app.targetsLike(name).map(({ place, about }) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name), el('span', { class: 'dim' }, about))), el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.findTarget(name) }, `Search everywhere for “${name}”`)));
   }
 
-  /** Home, the saved areas and where somebody went lately, to go to with one press. */
-  const quickTargets = () => [
-    el('div', { class: 'actions' }, app.home
-      ? [button('Take me home', () => app.goHome(), { class: 'btn main' }), button('Forget home', () => app.setHome(null))]
-      : button('My home is here', () => app.homeIsHere(), { title: 'Saves where you are now as your home, in this browser' }),
-      !app.car && button('My car is here', () => app.carIsHere(), { title: 'Remembers where you are now, to find back to the car' })),
-chipsOf('Saved areas', app.saved.slice(0, 6), (area) => app.directionsTo(area)),
-    chipsOf('Lately', app.targets, (place) => app.directionsTo(place), app.targets.length > 0 && button('Forget these', () => app.forgetTargets(), { class: 'link' })),
-  ];
+  const chip = (label, go, more = {}) => el('button', { type: 'button', class: 'chip', onclick: go, ...more }, label);
+  let lists = false; // are the buttons for forgetting shown
+  /** Home, the car, where somebody went lately and the saved areas, to go to with one press. What can be forgotten is folded away. */
+  function quickTargets() {
+    const { home, car, targets } = app;
+    const known = new Set(targets.map((place) => place.name));
+    return [
+      el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Go to' },
+        home && chip('Take me home', () => app.goHome()), car && chip('Back to the car', () => app.backToCar()),
+        targets.map((place) => chip(place.name, () => app.directionsTo(place), { title: 'You went there lately' })),
+        app.saved.filter((area) => !known.has(area.name)).slice(0, 6).map((area) => chip(area.name, () => app.directionsTo(area), { title: 'A saved area' })),
+        !home && chip('My home is here', () => app.homeIsHere(), { title: 'Saves where you are now as your home, in this browser' }),
+        !car && chip('My car is here', () => app.carIsHere(), { title: 'Remembers where you are now, to find back to the car' })),
+      (home || car || targets.length > 0) && el('details', { class: 'fold-out', open: lists, ontoggle: (event) => { lists = event.target.open; } },
+        el('summary', {}, car ? `The car was left ${formatTime(car.time)}${car.name === 'The car' ? '' : `, ${car.name}`}` : 'What this browser remembers'),
+        el('div', { class: 'actions' }, home && button('Forget home', () => app.setHome(null)), car && button('Forget the car', () => app.setCar(null)), targets.length > 0 && button('Forget where I went', () => app.forgetTargets()))),
+    ];
+  }
   /** The last bus or train of the night. */
   function lastRide() {
     const { last } = app.trip;
@@ -229,7 +233,7 @@ chipsOf('Saved areas', app.saved.slice(0, 6), (area) => app.directionsTo(area)),
   function directions() {
     const focused = document.activeElement?.dataset?.kind;
     const { to, via, adding, onFoot, mode, from, state, list = [], picked, error, saved, known } = app.trip;
-    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Place or coordinates', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '', oninput: () => offered.replaceChildren(...[offers(input.value)].filter(Boolean)) });
+    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Where to?', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '', oninput: () => offered.replaceChildren(...[offers(input.value)].filter(Boolean)) });
     const offered = el('div', { class: 'offers' });
     const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
@@ -248,7 +252,7 @@ chipsOf('Saved areas', app.saved.slice(0, 6), (area) => app.directionsTo(area)),
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search, offered,
       app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.title || place.name), el('span', { class: 'dim' }, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '))))),
-      !to && !app.trip.found && [quickTargets(), carLine(), app.route.points.length < 2 && [hint('You can also tap a pin on the map and choose Directions.'), !app.home && finePrint('Not at home now? Tap your home on the map, choose More and then Set as home. Home, the car and these lists stay in this browser.')]].flat(),
+      !to && !app.trip.found && [quickTargets(), app.route.points.length < 2 && [finePrint('You can also tap a pin on the map and choose Directions. ', !app.home && 'Not at home now? Tap your home on the map, choose More and then Set as home. Home, the car and these lists stay in this browser.')]].flat(),
       to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
         el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),
         stop.around.extra !== null && el('span', { class: 'dim' }, extra(stop.around.extra)),

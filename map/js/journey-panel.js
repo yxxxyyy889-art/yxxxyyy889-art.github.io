@@ -223,7 +223,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
       now && el('li', {}, goTo('onway', `Start ${clock(start, offset)}, finish about ${clock(end, offset, start)}`), el('span', { class: `fit-${now.level}` }, fitText(now)), el('span', { class: 'dim' }, factsText(now, dark)),
         noteOnGround(rows.map(({ hour }) => hour)) && el('span', { class: 'warn' }, noteOnGround(rows.map(({ hour }) => hour)))),
       better && el('li', { class: 'split' }, el('span', { class: `fit-${better.level}` }, `${now.lamp && !better.lamp ? 'In daylight' : 'Better'} ${clock(better.start, offset)}: ${lower(fitText(better))}`),
-        button('Start then', () => app.setRouteStart(better.start), { 'aria-label': `Start ${clock(better.start, offset)} instead` }),
+        button('Start then', () => app.setRouteStart(better.start), { 'aria-label': `Start then, ${clock(better.start, offset)}` }),
         el('span', { class: 'dim' }, factsText(better, darkHours(better.start, hours, points[0])))),
     ]);
   }
