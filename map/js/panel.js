@@ -15,6 +15,7 @@ import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText } from './brief.js';
 import { createJourneySections } from './journey-panel.js';
+import { worksOnTheWay } from './way-facts.js';
 import { withAloft } from './aloft.js';
 import { createFlightSection } from './flight-panel.js';
 import { createMoreSections } from './more-panel.js';
@@ -805,6 +806,11 @@ export function createPanel(app) {
   // --- Plan ---
 
   let moreOpen = false; // the route's less used buttons, as somebody left them
+  const routeWorks = () => {
+    const { state, data, busy, problem } = app.route.works;
+    if (!['ready', 'error'].includes(state)) return [];
+    return worksOnTheWay(app, { button, hint }, { works: state === 'error' ? null : data, busy, problem }, { find: () => app.roundRouteWorks() });
+  };
   function route() {
     showRouteSections();
     const { points, drawing, elevation, name } = app.route;
@@ -832,7 +838,7 @@ export function createPanel(app) {
     return bodies.route(formatDistance(metres),
       name && el('p', { class: 'verdict' }, name),
       el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
-      journey.glance, problem, actions,
+      ...routeWorks(), journey.glance, problem, actions,
       elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),

@@ -31,7 +31,8 @@ export function costOf(tags, mode) {
   return { forward: oneway === '-1' ? 0 : feel, back: oneway === 'yes' ? 0 : feel };
 }
 
-/** ways: [{tags, line: [{lat, lon}]}]. Ways meet where they share a point. */
+const SHUT = 1000; // a closed piece is used only when nothing else leads there
+/** ways: [{tags, line: [{lat, lon}], shut: [whether each piece is closed now]}]. Ways meet where they share a point. */
 export function buildNetwork(ways, mode) {
   const nodes = [];
   const links = [];
@@ -44,10 +45,11 @@ export function buildNetwork(ways, mode) {
     if (!ids.has(key)) { ids.set(key, nodes.length); nodes.push(point); links.push([]); if (into !== links) into.push([]); }
     return ids.get(key);
   };
-  for (const { tags, line } of ways) {
-    const { forward, back } = costOf(tags, mode);
-    if (!forward && !back) continue;
+  for (const { tags, line, shut } of ways) {
+    const cost = costOf(tags, mode);
+    if (!cost.forward && !cost.back) continue;
     for (let i = 1; i < line.length; i++) {
+      const [forward, back] = [cost.forward, cost.back].map((feel) => feel * (shut?.[i - 1] ? SHUT : 1));
       const [a, b] = [idOf(line[i - 1]), idOf(line[i])];
       const metres = distance(line[i - 1], line[i]);
       if (forward) links[a].push([b, metres * forward, metres]);
@@ -265,8 +267,10 @@ export const fromPostpassLines = (data) => data.result.map(({ p, t }) => {
 });
 export const fromOverpassWays = (data) => data.elements.map(({ tags, geometry = [] }) => ({ tags, line: geometry.filter(Boolean).map(({ lat, lon }) => ({ lat, lon })) }));
 
-/** fetchWays(box, signal) -> ways; isSaved(box): whether a long step costs no server anything. Remembers the last boxes, so that moving a point a little needs no new ones. */
-export function createPathfinder(fetchWays, isSaved = async () => false) {
+/**
+ * fetchWays(box, signal) -> ways; isSaved(box): whether a long step costs no server anything. Remembers the last boxes, so that moving a point a little needs no new ones.
+ * closures(point) -> what is closed around it, and mark(ways, closures, mode) puts it on the ways. */
+export function createPathfinder(fetchWays, isSaved = async () => false, closures = async () => null, mark = (ways) => ways) {
   const recent = []; // {box, ways: Promise, networks: {mode: network}}
   return async function between(from, to, mode, signal) {
     const box = boxAroundLeg(from, to);
@@ -279,11 +283,12 @@ export function createPathfinder(fetchWays, isSaved = async () => false) {
       recent.length = Math.min(recent.length, 5);
       area.ways.catch(() => recent.splice(recent.indexOf(area), 1));
     }
-    const ways = await area.ways;
+    const [ways, closed] = await Promise.all([area.ways, closures(from)]);
+    if (closed !== area.closed) Object.assign(area, { closed, networks: {} });
     // Saved paths with gaps are only for now.
     if (ways.partial && recent.includes(area)) recent.splice(recent.indexOf(area), 1);
     if (ways.length >= MAX_WAYS) throw new Error('there are too many paths here. Add a point closer by');
-    const way = findWay(area.networks[mode] ??= buildNetwork(ways, mode), from, to);
+    const way = findWay(area.networks[mode] ??= buildNetwork(closed?.length ? mark(ways, closed, mode) : ways, mode), from, to);
     if (!way) throw new Error(ways.partial ? 'there is no connection, and no saved path leads there' : 'no path was found between the points');
     return way;
   };

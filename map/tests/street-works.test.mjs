@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { noticeNow } from '../js/notices.js';
 import { closuresText, pathsText, sortNotices } from '../js/roads-now.js';
-import { finnishTime, normalizePathStations, normalizeStreetWorks, shortTitle, worksOnWay } from '../js/street-works.js';
+import { buildNetwork, createPathfinder, findWay } from '../js/paths.js';
+import { routeLength } from '../js/route.js';
+import { finnishTime, goAround, normalizePathStations, normalizeStreetWorks, shortTitle, shutWays, worksOnWay } from '../js/street-works.js';
+import { distance } from '../js/util.js';
 
 const NOW = Date.parse('2026-12-29T12:00:00Z');
 const FOOT = ['BICYCLE', 'PEDESTRIAN'];
@@ -68,4 +71,49 @@ test('stations beside the cycleways, without old readings', () => {
     { weatherStationId: '02', name: 'Kembaana', lat: 64.99, lon: 25.46, sensorValues: [value('AIR_TEMPERATURE', 0.8), value('ROAD_SURFACE_TEMPERATURE', -0.6), value('SNOW_DEPTH', 8), value('WIND_SPEED', 51.2)] },
     { weatherStationId: '03', name: 'Old', lat: 65, lon: 25.4, sensorValues: [value('AIR_TEMPERATURE', 1, '2026-12-01T00:00:00Z')] }] }, NOW);
   assert.deepEqual(stations, [{ id: 'oulu/02', city: true, name: 'Kembaana', lat: 64.99, lon: 25.46, air: 0.8, road: -0.6, onPath: 8, time: '2026-12-29T11:50:00.000Z' }]);
+});
+
+// Two ways east, 220 m apart, joined at both ends and in the middle; the southern one is the short one.
+const at = (east, north) => ({ lat: 65 + north / 111320, lon: 25.5 + east / 47050 });
+const [W, M, E, NW, NM, NE] = [at(0, 0), at(600, 0), at(1200, 0), at(0, 220), at(600, 220), at(1200, 220)];
+const path = (highway, ...line) => ({ tags: { highway }, line });
+const PATHS = [path('cycleway', W, M), path('cycleway', M, E), path('cycleway', NW, NM), path('cycleway', NM, NE), path('path', W, NW), path('cycleway', M, NM), path('path', E, NE)];
+const strip = (from, to) => ({ features: [{ geometry: { type: 'Polygon', coordinates: [[at(from, -6), at(to, -6), at(to, 6), at(from, 6), at(from, -6)].map(({ lat, lon }) => [lon, lat])] } }] });
+const shut = (from, to, more = {}) => read(one('Pyörätie suljettu', ['RCD'], { geojson: strip(from, to), ...more }));
+const north = (points) => Math.max(...points.map(({ lat }) => (lat - 65) * 111320));
+
+test('a way is found around a closed path, and only around that', () => {
+  const way = (items, from = W, to = E) => findWay(buildNetwork(shutWays(PATHS, items, 'bike', NOW), 'bike'), from, to);
+  assert.ok(north(way([])) < 1);
+  const around = way(shut(700, 900));
+  assert.ok(north(around) > 200);
+  assert.equal(around.filter((spot) => distance(spot, M) < 1).length, 1, 'still along the open half');
+  // What only crosses a closed path stays open, and so does a street beside a closed walkway.
+  assert.equal(shutWays([path('path', at(800, -50), at(800, 50))], shut(700, 900), 'foot', NOW)[0].shut, undefined);
+  assert.equal(shutWays([path('residential', M, E)], shut(700, 900), 'foot', NOW)[0].shut, undefined);
+  assert.ok(shutWays([path('residential', M, E)], shut(700, 900, { modesOfTransport: ['CAR', ...FOOT] }), 'foot', NOW)[0].shut.some(Boolean));
+  // Somebody who starts inside gets out.
+  assert.ok(way(shut(700, 900), at(800, 0), E).length > 1);
+  // Not yet, and not for sure.
+  assert.equal(shutWays(PATHS, shut(700, 900, { startTime: '2027-01-07T06:00:00' }), 'bike', NOW), PATHS);
+  assert.equal(shutWays(PATHS, read(one('Työ haittaa', ['RCD'], { geojson: strip(700, 900) })), 'bike', NOW), PATHS);
+});
+
+test('a planned way is led around, and keeps its stops and turns', async () => {
+  const items = shut(700, 900);
+  const between = createPathfinder(async () => [...PATHS, path('cycleway', E, at(3000, 0))], undefined, async () => items, (ways, list, mode) => shutWays(ways, list, mode, NOW));
+  const long = [at(-3000, 0), W, M, E, at(3000, 0)];
+  const route = { points: long, indexes: [0, 2, 4], turns: [{ at: 1000, angle: 90 }, { at: 5500, angle: -90 }], named: [{ name: 'Kahvila', at: routeLength(long.slice(0, 3)), index: 2 }] };
+  const [works] = worksOnWay(long, items, 'bike', NOW);
+  assert.ok(Math.abs(works.at - 3700) < 20 && Math.abs(works.gone - 3900) < 20);
+  const next = await goAround(route, items, 'bike', between, NOW);
+  assert.equal(worksOnWay(next.points, items, 'bike', NOW).length, 0);
+  assert.deepEqual(next.named.map(({ name }) => name), ['Kahvila']);
+  assert.ok(distance(next.points[next.named[0].index], M) < 1);
+  assert.equal(next.indexes.length, 3);
+  assert.equal(next.turns[0].at, 1000);
+  const more = routeLength(next.points) - routeLength(long);
+  assert.ok(more > 400 && more < 460, String(more));
+  assert.ok(Math.abs(next.turns.at(-1).at - 5500 - more) < 1);
+  await assert.rejects(goAround({ points: [M, E] }, shut(560, 1240), 'bike', async (a, b) => [a, b], NOW), /no other way/);
 });

@@ -161,14 +161,14 @@ function thirds(points, metres) {
 }
 
 /** suggest(start, metres, mode, turn, signal) -> round trips. Keeps the last network for asking again. */
-export function createLoopFinder(fetchWays) {
+export function createLoopFinder(fetchWays, closures = async () => null, mark = (ways) => ways) {
   let last = null;
   return async function suggest(start, metres, mode, turn, signal) {
     const same = last && last.mode === mode && last.metres >= metres && distance(last.start, start) < 50;
     if (!same) {
       // In a big city the server leaves some ways out. That means fewer choices, but no wrong ones.
-      const ways = await fetchWays(loopBox(start, metres), signal, mode);
-      last = { start, metres, mode, network: buildNetwork(ways, mode) };
+      const [ways, closed] = await Promise.all([fetchWays(loopBox(start, metres), signal, mode), closures(start)]);
+      last = { start, metres, mode, network: buildNetwork(closed?.length ? mark(ways, closed, mode) : ways, mode) };
     }
     return findLoops(last.network, start, metres, { turn, signal });
   };

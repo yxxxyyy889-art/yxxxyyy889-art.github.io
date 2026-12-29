@@ -1,9 +1,32 @@
 // What happened and what is old along a way: the same for a route in the Plan tab and for a trip in Directions.
 import { BESIDE_ROUTE, HERITAGE, heritageText, ofHeritage } from './heritage.js';
 import { ACCIDENT_KINDS, YEARS, harmText, ofAccidents, ownKind, repeatedPlaces } from './accidents.js';
-import { el, formatDistance } from './util.js';
+import { isClosed } from './street-works.js';
+import { el, formatDay, formatDistance } from './util.js';
 
 const MOST = 5; // shown at first
+
+/**
+ * Closed paths and street works that a way runs into. way: {works: a list, or null when the city did not answer, mode,
+ * around: {metres, names} once the way goes around them, busy, problem}.
+ */
+export function worksOnTheWay(app, { button, hint }, { works, mode, around, busy, problem }, { find, back }) {
+  const year = new Date().getFullYear();
+  const closed = works?.some(isClosed);
+  return [
+    around && el('p', {}, el('b', {}, 'Goes around what is closed'), `, ${around.metres < 10 ? 'about as long' : `${formatDistance(Math.abs(around.metres))} ${around.metres > 0 ? 'longer' : 'shorter'}`}: `, el('span', { lang: 'fi' }, around.names.join('; ')), '. ', button('Bring the old way back', back)),
+    works === null && hint('The city of Oulu’s notices of closed paths did not load, so there may be some on the way.'),
+    works?.length > 0 && el('div', { class: closed ? 'drive-warning' : '' },
+      el('p', {}, el('b', {}, closed ? 'Closed on the way' : 'Street works on the way'), closed ? '. Go another way, or follow the signs there.' : '. Follow the signs there.'),
+      el('ul', { class: 'rows' }, works.slice(0, MOST).map((one) => el('li', {},
+        el('button', { type: 'button', class: 'link', lang: 'fi', onclick: () => app.showHere('traffic', one) }, one.notice.name),
+        el('span', {}, one.crosses ? 'Closed, but the way only crosses it' : one.notice.effects.join(', ').replace(/^./, (c) => c.toUpperCase())),
+        el('span', { class: 'dim' }, `${one.at < 100 ? 'At the start' : `After ${formatDistance(one.at)}`}${one.end ? `, until ${formatDay(Date.parse(one.end))}${new Date(one.end).getFullYear() === year ? '' : ` ${new Date(one.end).getFullYear()}`}` : ''}`)))),
+      works.length > MOST && hint(`And ${works.length - MOST} more.`),
+      closed && mode !== 'car' && el('div', { class: 'actions' }, button(busy ? 'Looking…' : 'Find a way around', find, { disabled: Boolean(busy), 'data-kind': 'round-works' })),
+      problem && el('p', { class: 'error', role: 'alert' }, `Could not go around it: ${problem}.`)),
+  ];
+}
 
 export const oldPlacesText = ({ sites, more }) => (sites.length ? `${sites.length}${more ? ' or more' : ''} old ${sites.length === 1 ? 'place' : 'places'}` : 'none known');
 

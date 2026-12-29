@@ -1,6 +1,8 @@
 // Works and closures on the streets, walkways and cycleways of Oulu, as the city announces them (oulunliikenne.fi, CC BY 4.0).
 // Fintraffic's notices are about highways, and do not have these.
 import { askOulu, hasOulu } from './oulu.js';
+import { spotAt, splice } from './reroute.js';
+import { routeLength } from './route.js';
 import { distance, finnishOffset, nearestOnSegment, validPoint } from './util.js';
 
 const QUERY = '{trafficAnnouncements{announcementId startTime endTime title{fi} description{fi} class{class subclass} modesOfTransport temporarySpeedLimit url geojson}}';
@@ -107,9 +109,16 @@ function inside({ lat, lon }, ring) {
 const away = (spot, line) => (line.length < 2 ? distance(spot, line[0]) : Math.min(...line.slice(1).map((b, i) => nearestOnSegment(spot, line[i], b).distance)));
 
 const WAYS = { foot: 'PEDESTRIAN', bike: 'BICYCLE', car: 'CAR' };
-/** Works and closures a trip runs into: [{...item, at}] with metres from the start, in the order they are met. */
+const holding = (items, mode, now) => items.filter((one) => one.city && one.ways.includes(WAYS[mode]) && Date.parse(one.start) <= now && !(Date.parse(one.end) < now));
+const CROSSING = 60; // metres, as the shapes are wider than what they mean
+/** Of a notice, or of one that a way runs into. */
+export const isClosed = (one) => one.notice.weight === 3 && !one.crosses;
+/**
+ * Works and closures a trip runs into, in the order they are met: [{...item, at, gone, crosses}] with the first and
+ * last metres from the start. crosses: the way only goes over something closed, not along it.
+ */
 export function worksOnWay(points, items, mode, now = Date.now()) {
-  const mine = items.filter((one) => one.city && one.ways.includes(WAYS[mode]) && Date.parse(one.start) <= now && !(Date.parse(one.end) < now));
+  const mine = holding(items, mode, now);
   const met = new Map();
   if (!mine.length) return [];
   let gone = 0;
@@ -120,11 +129,86 @@ export function worksOnWay(points, items, mode, now = Date.now()) {
     for (let k = 0; k <= parts; k++) {
       const spot = { lat: a.lat + ((b.lat - a.lat) * k) / parts, lon: a.lon + ((b.lon - a.lon) * k) / parts };
       for (const one of mine) {
-        if (met.has(one) || Math.abs(one.lat - spot.lat) > 0.1 || Math.abs(one.lon - spot.lon) > 0.2) continue;
-        if (one.shapes.some(({ area, points: line }) => (area && inside(spot, line)) || away(spot, line) < REACH)) met.set(one, gone + (length * k) / parts);
+        if (Math.abs(one.lat - spot.lat) > 0.1 || Math.abs(one.lon - spot.lon) > 0.2) continue;
+        if (one.shapes.some(({ area, points: line }) => (area && inside(spot, line)) || away(spot, line) < REACH)) {
+          const at = gone + (length * k) / parts;
+          const { at: first = at, inside: before = 0 } = met.get(one) || {};
+          met.set(one, { at: first, gone: at, inside: before + (k ? length / parts : 0) });
+        }
       }
     }
     gone += length;
   }
-  return [...met].map(([one, at]) => ({ ...one, at })).sort((a, b) => a.at - b.at);
+  return [...met].map(([one, { at, gone: until, inside: metres }]) => ({ ...one, at, gone: until, crosses: one.notice.weight === 3 && metres < CROSSING })).sort((a, b) => a.at - b.at);
+}
+
+const FOR_FEET = /^(path|footway|cycleway|pedestrian|steps|track|bridleway)$/;
+const PIECE = 10; // metres
+const ALONG = 30; // a way with less than this inside a closure only crosses it
+const BESIDE = 3; // metres a way may lie outside the drawn shape
+/**
+ * Marks what is closed for js/paths.js: ways that run along a closure are cut into short pieces, and `shut` says
+ * which of them are closed. A closed walkway does not close the street beside it.
+ */
+export function shutWays(ways, items, mode, now = Date.now()) {
+  const closures = holding(items, mode, now).filter(isClosed).map((one) => {
+    const spots = one.shapes.flatMap(({ points }) => points);
+    const [lats, lons] = [spots.map(({ lat }) => lat), spots.map(({ lon }) => lon)];
+    return { ...one, south: Math.min(...lats) - 0.0001, north: Math.max(...lats) + 0.0001, west: Math.min(...lons) - 0.0002, east: Math.max(...lons) + 0.0002 };
+  });
+  if (!closures.length) return ways;
+  const marked = ways.map((way) => {
+    const near = closures.filter((one) => (!one.foot || FOR_FEET.test(way.tags.highway)) && way.line.some((b, i) => {
+      const a = way.line[i - 1] || b;
+      return Math.max(a.lat, b.lat) > one.south && Math.min(a.lat, b.lat) < one.north && Math.max(a.lon, b.lon) > one.west && Math.min(a.lon, b.lon) < one.east;
+    }));
+    if (!near.length) return way;
+    const line = [way.line[0]];
+    const shut = [];
+    let metres = 0;
+    for (let i = 1; i < way.line.length; i++) {
+      const [a, b] = [way.line[i - 1], way.line[i]];
+      const length = distance(a, b);
+      const parts = Math.max(1, Math.ceil(length / PIECE));
+      const on = (t) => ({ lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t });
+      for (let k = 1; k <= parts; k++) {
+        const middle = on((k - 0.5) / parts);
+        const closed = near.some((one) => one.shapes.some(({ area, points }) => (area && inside(middle, points)) || away(middle, points) < BESIDE));
+        if (closed) metres += length / parts;
+        shut.push(closed);
+        line.push(k === parts ? b : on(k / parts));
+      }
+    }
+    return metres < ALONG ? way : { ...way, line, shut };
+  });
+  if (ways.partial) marked.partial = ways.partial;
+  return marked;
+}
+
+/** Metres from the start to each point. */
+const along = (points) => { let sum = 0; return points.map((point, i) => (sum += i ? distance(points[i - 1], point) : 0)); };
+const ROOM = 800; // metres before and after a closure where the way may leave and come back
+/**
+ * A way on foot or by bike with its closed parts gone around. route: {points, indexes, turns, named}, where indexes are
+ * the stops that somebody chose, and are kept unless they lie on the closed part;
+ * between(from, to, mode) finds a way that knows what is closed.
+ */
+export async function goAround(route, items, mode, between, now = Date.now()) {
+  const total = routeLength(route.points);
+  const metres = along(route.points);
+  const stops = [0, total, ...(route.indexes || []).map((i) => metres[i]), ...(route.named || []).map((stop) => stop.at)];
+  const parts = [];
+  for (const { at, gone } of worksOnWay(route.points, items, mode, now).filter(isClosed)) {
+    const last = parts.at(-1);
+    if (last && at - last.gone < 2 * ROOM) last.gone = Math.max(last.gone, gone); else parts.push({ at, gone });
+  }
+  let next = route;
+  // From the end, so that what comes before stays where it was measured.
+  for (const { at, gone } of parts.toReversed()) {
+    const [from, to] = [Math.max(at - ROOM, ...stops.filter((stop) => stop <= at)), Math.min(gone + ROOM, ...stops.filter((stop) => stop >= gone))].map((where) => spotAt(next.points, where));
+    next = splice(next, from, to, await between(from, to, mode));
+  }
+  if (worksOnWay(next.points, items, mode, now).some(isClosed)) throw new Error('no other way was found close by');
+  const ends = along(next.points);
+  return { ...next, named: (next.named || []).map((stop) => ({ ...stop, index: ends.reduce((best, end, i) => (Math.abs(end - stop.at) < Math.abs(ends[best] - stop.at) ? i : best), 0) })) };
 }

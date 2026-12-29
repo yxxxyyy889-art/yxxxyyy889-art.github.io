@@ -8,7 +8,7 @@ import { HERITAGE, fetchHeritage, fetchRouteHeritage, ofHeritage } from './herit
 import { asksSpot, fetchSpotWarnings, fetchAway, joinSpot, plansAway } from './spot-warnings.js';
 import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
-import { fetchStreetWorks, worksOnWay } from './street-works.js';
+import { fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
@@ -217,7 +217,7 @@ const app = {
   loadPosts,
   placeName: null,
   follow: store.get('follow', true),
-  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
+  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
   endWelcome() {
     store.set('welcome', 'done');
     panel.welcome(false);
@@ -1342,7 +1342,7 @@ const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points
 function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
   const points = flatten(stops);
   clearAhead();
-  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' } });
+  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' } });
   drawAccidents();
   drawHeritage();
   Object.values(journeyRequests).forEach((request) => request.abort());
@@ -1356,7 +1356,9 @@ function setStops(stops, name = app.route.name, keep = true, straight = null, gu
 
 // Steps whose path is being looked for. A step is drawn straight until its path is known.
 const seeking = new Set();
-const pathBetween = createPathfinder(fetchWays, async (box) => Boolean(await savedWays(box)));
+/** What the city has closed, for finding ways that go around it. Null when that is not known in time. */
+const closedAround = (point) => fetchStreetWorks(point, AbortSignal.timeout(8000)).catch(() => null);
+const pathBetween = createPathfinder(fetchWays, async (box) => Boolean(await savedWays(box)), closedAround, shutWays);
 async function followPath(stop) {
   const start = app.route.stops[app.route.stops.indexOf(stop) - 1];
   if (!app.follow || !start) return;
@@ -1422,6 +1424,7 @@ const JOURNEY = {
     if (routeLength(points) > MAX_GROUND) throw new Error(`the route is longer than ${MAX_GROUND / 1000} km`);
     return { data: readGround(points, await fetchGround(points, signal)) };
   },
+  works: async (points, signal) => ({ data: worksOnWay(points, await fetchStreetWorks(points.find(hasOulu), signal), pathMode()) }),
   risks: async (points, signal) => ({ data: await fetchRouteAccidents(points, signal) }),
   past: async (points, signal) => ({ data: await fetchRouteHeritage(points, signal) }),
   ahead: async (points, signal) => ({ places: await Promise.all(forecastSpots(points).map(async (spot) => ({ ...spot, forecast: await fetchForecast(spot, signal) }))) }),
@@ -1433,6 +1436,7 @@ async function loadJourney(key) {
     if (signal.aborted) return;
     app.route[key] = { time: Date.now(), ...state };
     if (key === 'ground' && state.state === 'ready') creditPaths(true);
+    if (key === 'works') return panel.render('route');
     if (key === 'risks') { drawAccidents(); return panel.render('risks'); }
     if (key === 'past') { drawHeritage(); return panel.render('past'); }
     panel.render('underfoot', 'onway', 'summary');
@@ -1448,6 +1452,7 @@ async function loadJourney(key) {
 function wakeJourney() {
   if (app.route.points.length < 2 || seeking.size || !(tabOpen('plan') || report.wants('journey'))) return;
   if (app.route.ground.state === 'idle') loadJourney('ground');
+  if (app.route.works.state === 'idle' && tabOpen('plan') && app.route.points.some(hasOulu)) loadJourney('works');
   if (app.route.risks.state === 'idle' && tabOpen('plan') && app.route.points.some((point) => hasSource('accidents', point))) loadJourney('risks');
   if (app.route.past.state === 'idle' && tabOpen('plan') && app.route.points.some((point) => hasSource('heritage', point))) loadJourney('past');
   const { state, time } = app.route.ahead;
@@ -1985,6 +1990,53 @@ Object.assign(app, {
       show({ state: 'error', error: error.message });
     }
   },
+  /** The shown trip or the route, on foot or by bike, without its closed parts. */
+  async roundTripWorks() {
+    const { trip } = app;
+    const old = trip.list[trip.picked];
+    const [leg] = old.legs;
+    old.busy = true;
+    panel.render('directions');
+    try {
+      const closed = old.works.filter(isClosed);
+      const next = await goAround(leg, closed, old.mode, pathBetween);
+      if (trip.list[trip.picked] !== old) return;
+      const metres = routeLength(next.points);
+      const seconds = old.seconds * (metres / old.metres);
+      const end = old.start + seconds * 1000;
+      trip.list = trip.list.with(trip.picked, { ...old, before: old, works: undefined, problem: null, metres, seconds, end, legs: [{ ...leg, ...next, metres, end }], around: { metres: metres - old.metres, names: closed.map((one) => one.notice.name) } });
+      app.pickTrip(trip.picked);
+    } catch (error) {
+      old.problem = error.message;
+    } finally {
+      old.busy = false;
+      panel.render('directions');
+    }
+  },
+  oldTripWay() {
+    const { trip } = app;
+    trip.list = trip.list.with(trip.picked, trip.list[trip.picked].before);
+    app.pickTrip(trip.picked);
+    panel.render('directions');
+  },
+  async roundRouteWorks() {
+    const { points, stops, name, guide, works } = app.route;
+    works.busy = true;
+    panel.render('route');
+    try {
+      const closed = works.data.filter(isClosed);
+      const next = await goAround({ points, indexes: stopIndexes(stops) || (routeLength(points) / points.length > 100 ? points.map((_, i) => i) : undefined), turns: guide?.turns || null, named: guide?.named || [] }, closed, pathMode(), pathBetween);
+      if (app.route.points !== points) return;
+      remember(app.route);
+      setStops(toStops(next.points, next.indexes), name, true, null, guide && { ...guide, turns: next.turns, named: next.named });
+      flash('The route now goes around what is closed.');
+    } catch (error) {
+      works.problem = error.message;
+    } finally {
+      works.busy = false;
+      panel.render('route');
+    }
+  },
   /** Works and closed paths on a trip through Oulu. trip.works: a list, or null when the city did not answer. */
   async checkWorks(trip) {
     if (!trip || trip.works || !['foot', 'bike', 'car'].includes(trip.mode)) return;
@@ -2178,7 +2230,7 @@ Object.assign(app, { openTools: (key) => instruments.start(key), openModel: (opt
 
 // --- Round trips ----------------------------------------------------------------------------------
 
-const findRoundTrips = createLoopFinder(fetchWays);
+const findRoundTrips = createLoopFinder(fetchWays, closedAround, shutWays);
 const loopLayer = createLoopLayer(map, (index) => app.pickLoop(index));
 let loopRequest;
 Object.assign(app, {

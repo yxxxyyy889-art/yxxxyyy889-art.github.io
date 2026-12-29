@@ -67,6 +67,16 @@ export function spotAt(points, at) {
     start += length;
   }
 }
+/** Puts another way, both ends included, between two spots of a route. route and answer as in joinRoute(). */
+export function splice(route, from, to, way) {
+  const line = [from, ...way, to].map(({ lat, lon, fork }) => ({ lat, lon, ...(fork && { fork }) }));
+  const next = sideTrip(route, from, line.slice(0, -1), '', { spot: to, way: line.slice(-2) });
+  // A stop right where the new way begins stays one. What was only a corner of the new way is none.
+  const starts = route.indexes?.some((i) => distance(route.points[i], from) < 0.5);
+  const stop = next.named.find((one) => one.name === '');
+  const corner = spotAt(next.points, stop.at);
+  return { ...next, named: next.named.filter((one) => one !== stop), indexes: [...new Set([...next.indexes.filter((i) => distance(next.points[i], corner) > 0.5 || i === 0 || i === next.points.length - 1), ...(starts ? [from.segment + 1] : [])])].sort((a, b) => a - b) };
+}
 /** What is left of a route from `at` metres on. route and answer as in joinRoute(). */
 export function routeFrom(route, at) {
   const spot = spotAt(route.points, at);
