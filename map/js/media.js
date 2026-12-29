@@ -1,6 +1,6 @@
 // What people write, broadcast and photograph about a place: articles, news, radio, pictures.
 import { askGdelt, fetchFinland, fetchLinks, joinStories } from './headlines.js';
-import { boxAround, distance, fetchJson, inFinland, safeUrl, validPoint } from './util.js';
+import { calendarDayKey, boxAround, distance, fetchJson, inFinland, safeUrl, validPoint } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
 
@@ -231,12 +231,14 @@ export function normalizeEvents(data, now = Date.now()) {
     return [{ id: text(event.id), lat, lon, name, start, end: end || null, place: say(event.location.name), free: Boolean(event.offers?.some((offer) => offer.is_free)), url: safeUrl(say(event.info_url)) }];
   });
 }
-/** Today and the next two days. Exhibitions and other things that last longer than a day are left out. */
-export async function fetchEvents(center, radius, signal) {
-  if (!hasEvents(center)) return [];
-  const day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
-  const query = new URLSearchParams({ dwithin_origin: `${center.lon.toFixed(4)},${center.lat.toFixed(4)}`, dwithin_metres: Math.round(radius), start: day(0), end: day(2), max_duration: 86400, include: 'location', sort: 'start_time', page_size: 80 });
-  return normalizeEvents(await fetchJson(`https://api.hel.fi/linkedevents/v1/event/?${query}`, { signal }));
+/** One day, or today and the next two. Exhibitions and other things that last longer than a day are left out. -> {items, total: how many there are, read: how many of them came} */
+export async function fetchEvents(center, radius, signal, only = null) {
+  if (!hasEvents(center)) return { items: [], total: 0, read: 0 };
+  const day = (n) => only || calendarDayKey(Date.now() + n * 86400000);
+  const query = new URLSearchParams({ dwithin_origin: `${center.lon.toFixed(4)},${center.lat.toFixed(4)}`, dwithin_metres: Math.round(radius), start: day(0), end: day(2), max_duration: 86400, include: 'location', sort: 'start_time', page_size: 100 });
+  const data = await fetchJson(`https://api.hel.fi/linkedevents/v1/event/?${query}`, { signal });
+  const items = normalizeEvents(data);
+  return { items, total: data.meta.count, read: data.data.length };
 }
 
 // --- Wikipedia ------------------------------------------------------------------------------------

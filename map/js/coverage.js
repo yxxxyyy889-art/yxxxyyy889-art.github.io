@@ -28,12 +28,12 @@ export const REGIONS = {
 /** Section -> its region. A section that is not here works everywhere, or says itself what is missing. */
 const SECTIONS = {
   residents: 'finland', accidents: 'finland', heritage: 'finland', boating: 'finland', roadcond: 'finland', traffic: 'finland', flow: 'finland', cameras: 'finland', maintenance: 'finland', transit: 'baltic', garages: 'oulu',
-  measured: 'stations', lakes: 'stations', sea: 'stations', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'sports', events: 'events', imagery: 'finland',
+  measured: 'stations', lakes: 'stations', sea: 'stations', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'sports', imagery: 'finland',
 };
 /** Layers that are not named like their section. */
 const LAYERS = { stations: 'stations', ice: 'stations', trains: 'finland', ships: 'baltic', paths: 'oulu', radar: 'finland', rainDay: 'finland', reserves: 'finland', chart: 'finland', trails: 'finland' };
 /** Sources that only their section shows. */
-const SOURCES = { protected: 'finland', paths: 'oulu', trains: 'baltic', ships: 'baltic', levels: 'stations', ice: 'stations', prices: 'finland' };
+const SOURCES = { events: 'events', happenings: 'finland', protected: 'finland', paths: 'oulu', trains: 'baltic', ships: 'baltic', levels: 'stations', ice: 'stations', prices: 'finland' };
 
 const regionOf = (key, kind) => REGIONS[(kind && kind[key]) || SECTIONS[key]];
 export const hasSection = (key, center, radius = 0) => regionOf(key)?.covers(center, radius) ?? true;
@@ -61,15 +61,15 @@ const EXTRAS = {
     ['roads', 'maintenance', 'Maintained paths', 'when walkways and cycleways were last worked on'],
   ],
   sports: [['places', 'sports', 'Ski tracks, rinks and water', 'which are in use, and how warm the water is']],
-  events: [['news', 'events', 'Events', 'what is on in the next days']],
+  events: [['news', 'events', 'City events', 'the cities’ own events, day by day']],
 };
 export const extrasHere = (center, radius = 0) => Object.entries(EXTRAS).filter(([region]) => REGIONS[region].covers(center, radius)).flatMap(([, list]) => list);
 
 /** For the overview of what is known where: [place, what]. */
 export const EVERYWHERE = [
-  ['Helsinki region', 'ski tracks, rinks and swimming water, events'],
+  ['Helsinki region', 'ski tracks, rinks and swimming water, city events day by day'],
   ['Oulu region', 'free parking spaces, street cameras, maintained walkways and cycleways'],
-  ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings'],
+  ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings, festivals, races and markets'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
   ['Germany and Austria', 'official weather warnings, in Austria for single places'],
   ['Northern Europe', 'lightning'],

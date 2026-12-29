@@ -46,7 +46,7 @@ test('the regions agree with what each source asks for', () => {
   for (let lat = 53; lat < 73; lat += 0.13) {
     for (let lon = 2; lon < 38; lon += 0.27) {
       const point = at(lat, lon);
-      assert.deepEqual([hasSection('garages', point), hasSection('sports', point), hasSection('events', point), hasSection('lightning', point)], [hasOulu(point), hasSports(point), hasEvents(point), seesLightning(point)], `${lat}, ${lon}`);
+      assert.deepEqual([hasSection('garages', point), hasSection('sports', point), hasSource('events', point), hasSection('lightning', point)], [hasOulu(point), hasSports(point), hasEvents(point), seesLightning(point)], `${lat}, ${lon}`);
     }
   }
 });

@@ -57,7 +57,10 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Place search and names | Nominatim, then Photon | World |
 | News | GDELT, one question every 5.5 s and asked again once when it refuses, joined with stories that public Mastodon posts tagged with the municipality link to (in Finland also `#suomi`, `#finland`, `#uutiset` and `#yle`). Only links to the news sites and authorities listed in `js/headlines.js` count, never the words of the posts. Links to news searches | World |
 | Public posts, on request | Mastodon | World |
-| Events | Linked Events | Helsinki region |
+| What’s on: festivals, motorsport, International Grand Markets, Oulu’s yearly events | Saved in `data/happenings.json` by `tools/update-happenings.mjs` from [Finland Festivals](https://festivals.fi/en/festivals/), [AKK](https://www.autourheilu.fi/kalenterit/kilpailukalenteri/) (six disciplines that draw a crowd), and two lists written by hand in the tool | Finland |
+| What’s on: city events by day | Linked Events | Helsinki region |
+| What’s on: concerts, sports, theatre | [Ticketmaster Discovery API](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/), only with the user’s own free key, which stays in the browser | Finland and many other countries |
+| What’s on: any calendar | An `.ics` file the user picks (`js/happenings.js`) | Anywhere |
 | Nautical chart, for looking and planning only | [Traficom](https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces), CC BY 4.0. The outlines of the sheets are saved in `data/charts.json` by `tools/update-charts.mjs` (run it once a year), because the server sends white squares outside them (`js/charts.js`) | Finnish coast and big lakes |
 | Navigational warnings, faulty sea marks | Traficom and Fintraffic / digitraffic.fi (`js/boating.js`), CC BY 4.0 | Finland |
 | Residents, homes, jobs, road accidents in the area and on a route | [Statistics Finland](https://geo.stat.fi/geoserver/) (`js/people.js`, `js/accidents.js`), CC BY 4.0. The newest editions are named by year: raise `POPULATION_YEAR` each spring, `POSTAL_YEAR` each January and `LAST_YEAR` when the accidents of a new year are out | Finland |
@@ -107,6 +110,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Route maths and GPX: `js/route.js`
 - What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
+- Refresh the list of happenings, a few times a year: `node map/tools/update-happenings.mjs`. Add what it does not know to `BY_HAND` in it.
 - Add new walkways and cycleways of Oulu: `node map/tools/update-paths.mjs` (once a winter is enough)
 - "On this drive" (`js/drive.js`, `js/drive-panel.js`): for a drive in Finland, Fintraffic's notices, roadworks, road condition forecast, traffic counters and cameras along the way, each for the time one gets there. A notice counts when the way runs along it (`shared()`), not when it only crosses. How far beside the way it lies tells which carriageway it is on, so works for the other direction are left out. A source that fails is named, and then nothing is said about there being no roadworks.
 - While a drive lasts, `recheckDrive()` in `js/app.js` checks it again every five minutes, from where one is if the trip was planned from there. A closed road or an accident ahead becomes an alert (`driveAlerts()`, level Moderate), which watch mode rings for. What a check could not read stays from the last one, and the page says that it is older.
@@ -184,6 +188,8 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 | Weather warnings in Latvia | [data.gov.lv](https://data.gov.lv/dati/lv/dataset/hidrometeorologiskie-bridinajumi), CC0, with outlines | 15 min | No CORS header |
 | Weather warnings (rest of Europe, world) | `feeds.meteoalarm.org`, `severeweather.wmo.int` | 30 min | No CORS header. Meteoalarm's newer interface needs a personal key |
 | Local news in Finnish | Yle RSS, main and regional, for example `yle.fi/rss/t/18-146831/fi` | 15–30 min | Now only a search link. Check Yle's terms for republishing |
+| List of happenings | Finland Festivals, AKK, by hand | Monthly | `tools/update-happenings.mjs` does this by hand now |
+| Event calendars of Oulu, Tampere and Kerava | LocalHub, their provider | Daily | They have no published interface and turn away automated readers, so the page only links to them. The cities could be asked for one |
 | Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |
 | Shapes of Oulu's maintained paths | Oulunliikenne | Once a winter | `tools/update-paths.mjs` does this by hand now |
 | Aircraft positions | adsb.fi (works, no CORS), airplanes.live (key) | - | Too live for saved files: would need a small server |

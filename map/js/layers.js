@@ -364,7 +364,11 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
 export const noticePopup = (n) => plain(`${n.type}: ${n.name}`, [...n.effects, ...n.other].join(', '), n.title, link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
 export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
 export const shipPopup = (s) => plain(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
-export const eventPopup = (e) => popup(e.name, `${formatComing(e.start)}${e.end ? ` to ${formatClock(e.end)}` : ''}`, e.place, e.free && 'Free entry', link(e.url, 'More about it'));
+export function eventPopup(e, when, kind, keep) {
+  const box = popup(e.name, e.cancelled && el('strong', { class: 'warn' }, 'Cancelled'), when, [kind, e.place].filter(Boolean).join(', '), e.about, e.rough && el('span', { class: 'dim' }, 'The pin shows the town, not the exact spot.'), link(e.url, 'More about it'));
+  if (!e.cancelled) box.querySelector('.actions')?.before(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: keep }, 'Add to my calendar')));
+  return box;
+}
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
 export const rescuePopup = (r) => popup(r.name || r.what, r.name && r.name !== r.what && r.what, r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
 

@@ -812,3 +812,20 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 }
 .on-foot { margin: 0 0 8px; }
 .on-foot .btn { margin: 4px 4px 0 0; }
+
+/* What's on: a month to tap */
+.calendar { margin-bottom: 8px; }
+.calendar-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.calendar table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.calendar th { padding: 3px 0; color: var(--text-muted); font-size: 11px; font-weight: 400; }
+.calendar td { padding: 1px; }
+.day { display: grid; width: 100%; min-height: 40px; padding: 4px 2px; justify-items: center; align-content: start; gap: 1px; background: none; border: 1px solid var(--border-inner); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.day .many { min-height: 13px; color: var(--link); font-size: 11px; font-weight: 700; line-height: 13px; }
+.day.busy { background: var(--field-bg); }
+.day.outside, .day:disabled { color: var(--text-muted); }
+.day:disabled { opacity: 0.45; cursor: default; }
+.day.today { border-color: var(--text); }
+.day:hover:not(:disabled), .day[aria-pressed="true"] { border-color: var(--link); background: var(--btn-grad-active); }
+.more-calendars { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border-inner); }
+.more-calendars input[type="text"] { flex: 1; min-width: 140px; }
+.more-calendars input[type="text"] { min-height: 32px; padding: 0 8px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text); }

@@ -60,7 +60,7 @@ export const LAYOUT = {
   roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles'], ['heritage', 'History and protected nature']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
-  news: [['news', 'News'], ['events', 'Events'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
+  news: [['events', 'What’s on'], ['news', 'News'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
   plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['tripplan', 'Send the trip'], ['loops', 'Round trips'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
@@ -298,6 +298,7 @@ export function createPanel(app) {
         ['skiing', 'swimming'].includes(app.activity) && hasSports(app.center) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : 'Water', trackText, 'places', 'sports'),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
+        inFinland(app.center) && from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events'),
         observations.state === 'ready' && from(observations, 'Snow', snowText, 'weather', 'measured'),
         (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),
         isFlying && from(found, 'Airfields', airfieldText, 'drone', 'drone'),
@@ -307,7 +308,7 @@ export function createPanel(app) {
         link(points.length > 1 ? `Route, ${formatDistance(routeLength(points))}` : 'Draw a route', 'plan', 'route'),
         link(notesHere ? plural(notesHere, 'note') : 'Notes', 'plan', 'notes'),
         link(team ? `Team, ${1 + [...team.people.values()].filter((p) => p.online).length} here` : 'Team', 'team'),
-        link('Help nearby', 'safety', 'rescue'), link('News, pictures and radio', 'news')));
+        link('Help nearby', 'safety', 'rescue'), link('What’s on', 'news', 'events'), link('News, pictures and radio', 'news', 'news')));
   }
 
   function notes() {

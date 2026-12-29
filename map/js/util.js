@@ -120,6 +120,11 @@ export function formatComing(value, now = Date.now()) {
 /** "29 Dec 2026 05:02", which still tells the day when it is read later. */
 export const formatMoment = (value) => `${new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })} ${formatClock(value)}`;
 
+/** The day as 2026-12-29, where this device is. */
+export function calendarDayKey(value) {
+  const date = new Date(value);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 export const formatDay = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
 
 export function formatAgo(ms) {

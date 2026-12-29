@@ -38,6 +38,8 @@ import { fetchRentals, takeable } from './rentals.js';
 import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
+import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { whenText } from './happenings-panel.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
 import { THICK_EVERY, curveStep } from './contours.js';
 import { clearStoredMaps, startOffline } from './offline.js';
@@ -73,7 +75,7 @@ import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, f
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { debounce, direction, distance, el, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
+import { calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
 import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
@@ -165,7 +167,15 @@ const ON_DEMAND = {
   sports: { tab: 'places', every: 900 * SECOND, wanted: () => tabOpen('area') && ['skiing', 'swimming'].includes(app.activity), fetch: (signal) => fetchSports(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
-  events: { tab: 'news', fetch: (signal) => fetchEvents(app.center, app.radius, signal) },
+  happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: async (signal) => readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal })) },
+  // The days that were read before stay, so that the month keeps their numbers.
+  events: { tab: 'news', fetch: async (signal) => {
+    const before = app.sources.events.data?.items || [];
+    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day);
+    const ids = new Set(found.items.map(({ id }) => id));
+    return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))] };
+  } },
+  tickets: { tab: 'news', fetch: fetchTickets },
   radio: { tab: 'news', fetch: (signal) => fetchRadio(app.center, signal) },
   scenes: { tab: 'news', fetch: (signal) => fetchScenes(app.center, signal) },
   nature: { tab: 'news', fetch: (signal) => fetchNature(app.center, app.radius, signal) },
@@ -192,6 +202,9 @@ const app = {
   zoneError: null,
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
+  calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
+  calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
+  happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
@@ -515,7 +528,7 @@ const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) =
 const boating = createMovingLayer('boating', (b) => (b.kind === 'fault' ? 'F' : '!'), (b) => b.title, boatingPopup);
 const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
 const articles = createArticleLayer();
-const events = createMovingLayer('event', 'E', (e) => e.name, eventPopup, true);
+const events = createMovingLayer('event', (e) => KINDS[e.kind].badge, (e) => e.name, (e) => eventPopup(e, whenText(e), KINDS[e.kind].one, () => keepHappening(e)), true);
 const street = createMovingLayer('street', 'Ph', () => 'Street photo', streetPopup, true);
 const rescue = createMovingLayer('rescue', (r) => RESCUE_KINDS[r.kind].badge, (r) => `${RESCUE_KINDS[r.kind].one}${r.name ? `: ${r.name}` : ''}`, rescuePopup, true);
 const lightning = createLightningLayer(map);
@@ -741,7 +754,7 @@ const draw = {
   military: (data) => military.set(data),
   warnings: () => nameRegions(),
   scenes: () => compare.refresh(),
-  events: (data) => events.set(data),
+  events: () => drawHappenings(), happenings: () => drawHappenings(), tickets: () => drawHappenings(),
   street: (data) => street.set(data),
 };
 // FMI's stations come first: there are fewer of them, so they would otherwise be crowded out.
@@ -1054,6 +1067,78 @@ async function compareLife() {
 function openSaved(saved) {
   if (Object.hasOwn(ACTIVITIES, saved.activity)) setActivity(saved.activity);
   setArea(saved, saved.radius, saved.name);
+}
+
+// --- What is on -----------------------------------------------------------------------------------
+
+const reachMetres = () => REACHES[app.calendar.reach][1] ?? app.radius;
+function happeningsNear() {
+  const { happenings: list, events: city, tickets } = app.sources;
+  return comingNear([...app.calendars.flatMap(({ items }) => items), ...(list.data?.items || []), ...(tickets.data?.items || []), ...(city.data?.items || []).map(fromCity)], app.center, reachMetres());
+}
+/** The pins are what the list shows. */
+function drawHappenings() {
+  const { day, kind } = app.calendar;
+  const wanted = happeningsNear().filter((item) => item.lat !== undefined && (!kind || item.kind === kind));
+  events.set(day ? onDay(wanted, day) : wanted);
+}
+/** The next one worth a trip, in the coming two weeks, for the overview. */
+function nextHappening() {
+  const [first, ...others] = comingNear([...app.calendars.flatMap(({ items }) => items), ...app.sources.happenings.data.items], app.center, 50000).filter((item) => !isLong(item) && !item.cancelled && item.start < Date.now() + 14 * 86400000);
+  return first && `${first.name}, ${whenText(first)}${others.length ? `, and ${others.length} more in two weeks` : ''}`;
+}
+/** change: {month, day, kind, reach}. Asks again only where the answer depends on it. */
+function chooseCalendar(change) {
+  const before = { ...app.calendar };
+  Object.assign(app.calendar, change);
+  if (change.reach) store.set('reach', change.reach);
+  const { day, month, reach } = app.calendar;
+  if (day !== before.day && hasSource('events', app.center, app.radius)) load('events');
+  if (app.ticketKey && (month !== before.month || reach !== before.reach)) load('tickets');
+  drawHappenings();
+  panel.render('events');
+}
+/** The month on the screen and the one after it, or nothing without a key. */
+async function fetchTickets(signal) {
+  if (!app.ticketKey) return { items: [], total: 0 };
+  const { month } = app.calendar;
+  return normalizeTickets(await fetchJson(ticketUrl(app.ticketKey, app.center, reachMetres(), Math.max(Date.now(), monthStart(month)), monthStart(addMonths(month, 2))), { signal }));
+}
+function setTicketKey(key) {
+  app.ticketKey = key.trim();
+  store.set('ticketKey', app.ticketKey);
+  load('tickets');
+}
+function showHappening(item) {
+  if (!app.happeningsNear().some(({ id }) => id === item.id)) return;
+  const { day, kind } = app.calendar;
+  // Found by a search, it may be hidden by what is chosen in the calendar.
+  if ((kind && kind !== item.kind) || (day && (item.first > day || item.last < day))) chooseCalendar({ day: null, kind: '' });
+  app.showMoving('events', item);
+}
+function keepHappening(item) {
+  download(`${item.name.replace(/[^\p{L}\d ]/gu, '').slice(0, 40)}.ics`, 'text/calendar', calendarFile([{ at: item.start, title: item.name, text: [item.about, item.url].filter(Boolean).join('\n'), place: item.place, until: item.end || item.start + 2 * 3600000, before: 60, ...(item.allDay && { days: [item.first, addDays(item.last, 1)] }) }]));
+}
+function keepCalendars() {
+  if (!store.set('calendars', app.calendars)) flash('The calendar does not fit in this browser’s storage, so it is here only until you close the page.');
+  drawHappenings();
+  panel.render('events', 'glance');
+}
+async function importCalendar(file) {
+  try {
+    const { items, repeating } = readCalendarFile(await file.text());
+    if (!items.length) return flash(`${file.name} has nothing ahead.`);
+    const name = file.name.replace(/\.ics$/i, '').slice(0, 60);
+    app.calendars = [...app.calendars.filter((one) => one.name !== name), { name, items }];
+    keepCalendars();
+    flash(`${items.length} coming events from ${name}.${repeating ? ` ${repeating} repeat: only their first time is shown.` : ''}`);
+  } catch (error) {
+    flash(`${file.name} could not be read: ${error.message}.`);
+  }
+}
+function removeCalendar(index) {
+  app.calendars.splice(index, 1);
+  keepCalendars();
 }
 
 // --- Notes: the user's own in this browser, or shared with the team ---------------------------------
@@ -2517,7 +2602,7 @@ function features() {
 
 /** What of the area can be found by name or kind, with what has been loaded so far. */
 function thingsHere() {
-  const { rescue: help, cameras: roads, articles, events: coming } = app.sources;
+  const { rescue: help, cameras: roads, articles } = app.sources;
   const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
   return [
     ...of(app.allPlaces(), (p) => ({ name: p.name, kind: p.service ? p.kind : PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
@@ -2525,7 +2610,7 @@ function thingsHere() {
     ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', run: () => app.openCamera(c) })),
     ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
     ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
-    ...of(coming.data, (one) => ({ name: one.name, kind: 'Event', run: () => app.showMoving('events', one) })),
+    ...happeningsNear().filter((one) => one.lat !== undefined).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: KINDS[one.kind].one, words: `${KINDS[one.kind].label} ${whenText(one)}`, run: () => showHappening(one) })),
   ];
 }
 

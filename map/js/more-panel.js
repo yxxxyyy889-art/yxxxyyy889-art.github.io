@@ -11,12 +11,13 @@ import { HERITAGE, HERITAGE_REACH, heritageText, ofHeritage } from './heritage.j
 import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
+import { createHappeningsSection } from './happenings-panel.js';
 import { calm } from './folds.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
 import { closuresText, drivingText, poorTimes, sortNotices, speedText } from './roads-now.js';
 import { byWeight } from './headlines.js';
-import { hasEvents, newsLinks, tagOf } from './media.js';
+import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing } from './util.js';
@@ -376,15 +377,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       `${formatDistance(s.distance)}, ${formatTime(s.time)}`))) : hint('No tide gauge or wave buoy within 100 km. These cover the Finnish coast.'));
   }
 
-  function events() {
-    if (!hasEvents(app.center)) return bodies.events(calm('not listed here'), hint('Events are listed for Helsinki and its neighbours only.'));
-    const wait = pending('events');
-    if (wait) return bodies.events('', wait);
-    const found = app.sources.events.data.filter((e) => (e.end || e.start) > Date.now());
-    return bodies.events(found.length ? String(found.length) : calm('none in the next days'), found.length > 0 && el('div', { class: 'actions' }, onMap('events')),
-      found.length ? list('events', found, (e) => row(linkButton(e.name, () => app.showMoving('events', e)), [e.start < Date.now() ? `on now, until ${formatClock(e.end)}` : formatComing(e.start), e.place, e.free && 'free'].filter(Boolean).join(', ')), 4) : hint('Nothing listed here in the next days.'),
-      hint('One-day events from the cities’ shared ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' list (CC BY 4.0).'));
-  }
+  const happenings = createHappeningsSection(app, bodies, { hint, button, linkButton, row, outside, shortList });
 
   const picture = (src, title, detail, href, credit) => el('a', { class: 'thumb', href, target: '_blank', rel: 'noopener', title: credit || null }, el('img', { src, alt: '', loading: 'lazy' }), el('span', {}, title), el('span', { class: 'dim' }, detail));
 
@@ -466,7 +459,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, ...happenings.renderers, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }
