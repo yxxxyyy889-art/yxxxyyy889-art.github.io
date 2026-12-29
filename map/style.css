@@ -356,6 +356,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .leaflet-popup-content { margin: 10px 14px; font-size: 12px; line-height: 1.45; }
 .leaflet-container a { color: var(--link); }
 .popup { display: grid; gap: 3px; justify-items: start; }
+.checks { margin: 0 0 8px; padding-left: 18px; font-weight: 600; }
 .popup .plain-list { margin: 0; padding-left: 16px; }
 .popup .actions { gap: 5px; margin: 5px 0 0; }
 .popup:has(> .actions) { min-width: 248px; }

@@ -1,5 +1,6 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
-import { EVERYWHERE, extrasHere, hasSection, missingText } from './coverage.js';
+import { easternBorder, flightChecks } from './reserves.js';
+import { EVERYWHERE, extrasHere, hasSection, hasSource, missingText } from './coverage.js';
 import { hasOulu } from './oulu.js';
 import { sumPaths } from './upkeep.js';
 import { hasSports } from './sports.js';
@@ -708,13 +709,30 @@ export function createPanel(app) {
       : el('p', { class: 'error' }, 'OpenStreetMap did not answer, so nearby airfields are unknown. ', button('Try again', () => app.load('places'))));
     const zones = zonesInArea(app.zones, app.center, app.radius);
     const file = el('input', { type: 'file', accept: '.json,.geojson,application/json', hidden: true, id: 'zone-file', onchange: () => file.files[0] && app.importZones(file.files[0]) });
-    return bodies.drone('',
+    const { protected: guarded, military } = app.sources;
+    const reserves = guarded.data?.areas || [];
+    const checks = flightChecks({ center: app.center, zones, airfields: airfields.filter((a) => a.kind !== 'Helipad' || a.name), military: military.data || [], reserves });
+    const month = new Date().getMonth();
+    return bodies.drone(checks.length ? `${plural(checks.length, 'thing')} to check` : '',
+      checks.length > 0 && el('ul', { class: 'checks' }, checks.map((line) => el('li', {}, line))),
       el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight: ',
         outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
         ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))
         : hint('None mapped in OpenStreetMap.')),
+      hasSource('protected', app.center) && [
+        el('h3', {}, 'Nature reserves'),
+        pending('protected') || (reserves.length
+          ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? formatDistance(one.distance) : 'around the centre'}`), { limit: 4, id: 'nature' }),
+            hint('Flying is allowed in many reserves if it disturbs neither people nor animals, but some have closed parts or rules of their own, and strict nature reserves are mostly closed. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.')]
+          : hint(`None within ${formatDistance(guarded.data.reach)}.`)),
+      ],
+      el('h3', {}, 'Military areas'),
+      pending('military') || (military.data.length
+        ? shortList('drone', military.data, (a) => row(linkButton(a.name, () => app.showMoving('military', a)), [a.what !== a.name && a.what, `${a.km2} km²`, formatDistance(a.distance)].filter(Boolean).join(', ')), { limit: 3, id: 'drone-military' })
+        : hint('None on OpenStreetMap in this area.')),
+      easternBorder(app.center) && hint('Along the eastern border every drone flight needs a flight plan in the ADIZ border zone, and the border zone itself needs a permit. Look up on the official map whether you are in one. ', outside('https://www.fintraffic.fi/en/ansfinland/lomakkeet/rpas', 'Fintraffic on drone flights'), '.'),
       el('h3', {}, 'Drone zones'),
       app.zones.length
         ? [
@@ -920,7 +938,7 @@ export function createPanel(app) {
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
     nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
-    places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
+    protected: ['drone'], places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];
   return {

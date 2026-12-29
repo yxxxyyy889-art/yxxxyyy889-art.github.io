@@ -1,6 +1,7 @@
 // Ancient sites, other old places and protected buildings, from the registers of the Finnish Heritage Agency, and the
 // nature reserve the centre lies in, from the Finnish Environment Institute. The registers are in Finnish, so what is
 // common in them is named in English here, and the rest stays as it is.
+import { reserveType } from './reserves.js';
 import { distance, fetchJson, safeUrl } from './util.js';
 
 const REGISTER = 'https://geoserver.museovirasto.fi/geoserver/rajapinta_suojellut/wfs';
@@ -81,11 +82,10 @@ export const ofHeritage = (sites, kind) => (kind ? sites.filter((site) => site.k
 /** 'charcoal kiln, historical time' */
 export const heritageText = ({ about, ages, underwater }) => [about, ages.join(' and '), underwater && 'under water'].filter(Boolean).join(', ');
 
-const RESERVE_TYPES = { KPU: 'national park', LPU: 'strict nature reserve', YSA: 'private nature reserve', ERA: 'wilderness area', SSA: 'mire reserve', VMA: 'old-growth forest reserve', LHA: 'herb-rich forest reserve', HYL: 'seal reserve' };
 /** What the point lies in: [{name, type}] */
 export const normalizeReserves = ({ features }) => (Array.isArray(features) ? features : []).flatMap(({ id, properties: p }) => {
   const name = clean(p.nimi);
-  const type = RESERVE_TYPES[clean(p.tyyppilyhenne)] || (String(id).includes('EramaaAlue') ? 'wilderness area' : 'nature reserve');
+  const type = reserveType(p.tyyppilyhenne, String(id));
   return p.olotila && p.olotila !== 'Voimassa' ? [] : [{ name: name || 'Unnamed', type }];
 }).filter((one, i, all) => all.findIndex((other) => other.name === one.name) === i);
 

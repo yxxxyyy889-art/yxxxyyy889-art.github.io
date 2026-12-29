@@ -1,4 +1,5 @@
 // Ties state, sources, map layers and the panel together.
+import { fetchReserves } from './reserves.js';
 import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
 import { fetchPeople } from './people.js';
 import { loadSheets } from './charts.js';
@@ -154,7 +155,8 @@ const ON_DEMAND = {
   quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
   prices: { tab: 'safety', every: 1800 * SECOND, fetch: async (signal) => (inFinland(app.center) ? fetchPrices(signal) : []) },
   security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: (signal, show) => fetchSecurity(signal, show) },
-  military: { tab: 'safety', fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
+  protected: { tab: 'drone', fetch: (signal) => fetchReserves(app.center, app.radius, signal) },
+  military: { tab: 'safety', wanted: () => tabOpen('drone'), fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
   charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
   services: { wanted: () => [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
   residents: { tab: 'area', fetch: (signal) => fetchPeople(app.center, app.radius, signal) },

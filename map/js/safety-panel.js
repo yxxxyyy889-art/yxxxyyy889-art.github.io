@@ -175,6 +175,6 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   return {
     renderers: { emergency, hazards, security, rescue, power, lightning, radiation, quakes },
     // The alerts themselves are drawn by app.js, which puts them together from many sources.
-    uses: { warnings: ['hazards'], security: ['security'], military: ['security'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'], prices: ['power'] },
+    uses: { warnings: ['hazards'], security: ['security'], military: ['security', 'drone'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'], prices: ['power'] },
   };
 }
