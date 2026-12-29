@@ -111,9 +111,9 @@ export function joinTrips(trips, via) {
 
 /** How to get to the first stop and on from the last one. */
 export const ACCESS = {
-  walk: { label: 'Walk to the stop' },
-  hire: { label: 'Scooter or bike to the stop', modes: 'WALK,RENTAL' },
-  bike: { label: 'Take my bike along', modes: 'BIKE', most: 1800 },
+  walk: { label: 'Walk to stop' },
+  hire: { label: 'Hire to stop', modes: 'WALK,RENTAL' },
+  bike: { label: 'With my bike', modes: 'BIKE', most: 1800 },
 };
 function accessQuery(access) {
   const { modes, most } = ACCESS[access] || ACCESS.walk;

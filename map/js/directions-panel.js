@@ -11,11 +11,15 @@ import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
 import { el, formatDistance, formatTime } from './util.js';
 
-const link = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
+const link = (href, words, props = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...props }, words);
+const FEW = 3; // trips to choose from at first
 
 export function createDirectionsPanel({ app, bodies, button, hint }) {
   let when = 'now';
   let time = '';
+  let more = false; // the seldom used buttons of the trip
+  let steps = false; // the legs of the trip
+  let whole = null; // the list of trips that is shown in full
   const onThisDrive = createDrivePanel({ app, button, hint });
 
   const extra = (seconds) => (seconds < 60 ? 'About as fast as the closed way' : `${formatHours(seconds / 3600)} more than the closed way`);
@@ -94,7 +98,6 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
   /** The last bus or train of the night. */
   function lastRide() {
     const { last } = app.trip;
-    if (!last) return el('div', { class: 'actions' }, button('Last one tonight', () => app.lastTonight()));
     if (last.state === 'loading') return hint('Looking for the last one tonight…');
     if (last.state === 'error') return el('p', { class: 'error' }, `The last one tonight could not be read: ${last.error}. `, button('Try again', () => app.lastTonight()));
     const { trip } = last;
@@ -107,13 +110,55 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       !last.gone && hint(`The reminder goes to your calendar, ${REMIND} minutes before you need to leave.`));
   }
 
+  /** The first thing to board, which has to be known at a glance. */
+  function firstRide(trip) {
+    const ride = trip.legs.find((part) => part.ride && !part.cancelled);
+    const gone = trip.legs.filter((part) => part.cancelled);
+    return [
+      gone.length > 0 && el('p', { class: 'error' }, `Cancelled: ${gone.map(legName).join(', ')}.`),
+      !gone.length && ride && el('p', { class: 'first-ride' }, el('b', {}, departureTime({ time: ride.start, zone: ride.zone })), ` ${legName(ride)}, from ${ride.from.name}${ride.from.track ? `, track ${ride.from.track}` : ''}${ride.late !== null ? ` (${lateness(ride)})` : ''}`),
+    ];
+  }
+  const google = (main) => {
+    const { to, via, mode, from } = app.trip;
+    return link(googleLink(to, mode, from === 'center' ? app.center : null, via), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps', { class: main ? 'btn main' : 'btn' });
+  };
+  /** The chosen trip opens in its own row: what to press first, then the steps. */
+  function details(trip) {
+    const { to, mode } = app.trip;
+    const closed = worstNotice(app.trip.drive?.view);
+    const warning = closed && driveHeadline(closed);
+    const self = ['foot', 'bike'].includes(mode);
+    const notices = trip.legs.reduce((sum, part) => sum + (part.notices?.length || 0), 0);
+    const legs = trip.legs.length > 1 || trip.legs[0].ride;
+    return el('div', { class: 'trip' },
+      warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. ', onThisDrive.around(closed)),
+      ...firstRide(trip),
+      el('div', { class: 'actions' },
+        self && button('Follow', () => app.followTrip(), { class: 'btn main' }),
+        ['transit', 'hire'].includes(mode) && !app.ride?.active && !trip.legs.some((part) => part.cancelled) && button('Guide me', () => app.goAlong(), { class: 'btn main' }),
+        mode === 'car' && google(true),
+        button('Show on the map', () => app.fitTrip()),
+        button('More', () => { more = !more; directions(); }, { 'aria-expanded': String(more), 'data-kind': 'trip-more' })),
+      more && el('div', { class: 'actions' },
+        self && button('Use as my route', () => app.useTrip()),
+        mode === 'transit' && trip.start > Date.now() + 5 * 60000 && button('Add to calendar', () => app.tripToCalendar(trip)),
+        button('Point the way', () => app.look(to)),
+        !to.home && button('Set as home', () => app.setHome(to)),
+        mode !== 'car' && google(false)),
+      legs ? el('details', { class: 'steps', open: steps, ontoggle: ({ currentTarget }) => { steps = currentTarget.open; } },
+        el('summary', {}, `${trip.legs.length} ${trip.legs.length === 1 ? 'step' : 'steps'}${notices ? `, ${notices} ${notices === 1 ? 'notice' : 'notices'}` : ''}`),
+        el('ul', { class: 'rows' }, trip.legs.flatMap((part) => [leg(part), part.stop && el('li', {}, el('b', {}, `Stop: ${part.stop}`))]).filter(Boolean)))
+        : turns(trip.legs[0]));
+  }
+
   function directions() {
     const focused = document.activeElement?.dataset?.kind;
     const { to, via, adding, onFoot, mode, from, state, list = [], picked, error, saved, known } = app.trip;
     const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Place or coordinates', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '' });
     const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
-      [['me', 'From where I am'], ['center', 'From the centre of the area']].map(([value, label]) => el('option', { value, selected: value === from }, label)));
+      [['me', 'From me'], ['center', 'From centre']].map(([value, label]) => el('option', { value, selected: value === from }, label)));
     const at = el('input', { type: 'datetime-local', 'aria-label': 'Time', id: 'trip-time', value: time, hidden: when === 'now', onchange: () => { time = at.value; ask(); } });
     const ask = () => app.planTrip({ when: when === 'now' || !time ? null : { time: new Date(time).getTime(), arrive: when === 'arrive' } });
     const choice = el('select', { 'aria-label': 'When', id: 'trip-when', onchange: () => { when = choice.value; at.hidden = when === 'now'; if (when === 'now' || time) ask(); } },
@@ -123,8 +168,8 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       Object.entries(ACCESS).map(([value, { label }]) => el('option', { value, selected: value === app.trip.access }, label)));
     const later = when !== 'now' && time && new Date(time).getTime() - Date.now() > 3600000;
 
-    const closed = chosen && worstNotice(app.trip.drive?.view);
-    const warning = closed && driveHeadline(closed);
+    // The chosen one always shows, also when it is further down.
+    const few = whole === list || list.length <= FEW + 1 ? list : list.filter((trip, i) => i < FEW || i === picked);
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search,
       app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
@@ -140,7 +185,8 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       to && !adding && el('div', { class: 'actions' },
         button('Add a stop', () => app.addingStop()),
         mode === 'car' && state === 'ready' && list.length > 0 && !app.trip.parking && button(onFoot ? 'Other parking' : 'Find parking there', () => app.findParking()),
-        via.length > 1 && !via.some((stop) => stop.around) && button('Shortest order', () => app.sortVia())),
+        via.length > 1 && !via.some((stop) => stop.around) && button('Shortest order', () => app.sortVia()),
+        button('Clear', () => app.clearTrip(), { 'aria-label': 'Clear the directions' })),
       to && onFoot && el('p', { class: 'on-foot' }, `Then ${formatHours(onFoot.walk / 3600)} on foot to `, el('b', {}, onFoot.to.name), '. ',
         button('Parked, walk on', () => app.walkOn()), ' ', button('Drive to the door', () => app.planTrip({ to: onFoot.to }))),
       adding && hint('Search, or tap a pin on the map and choose Add as a stop.'),
@@ -148,35 +194,28 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       mode === 'car' && to && parkingList(),
       to && [
         el('div', { class: 'modes', role: 'group', 'aria-label': 'How to get there' }, Object.entries(TRAVEL).map(([key, { label }]) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(key === mode), onclick: () => app.planTrip({ mode: key }) }, label))),
-        el('div', { class: 'actions' }, start, choice, at, mode === 'transit' && access),
+        el('div', { class: 'trip-options' }, start, choice, mode === 'transit' && access, at),
       ],
       state === 'loading' && hint(from === 'me' && !app.trip.start ? 'Finding where you are…' : 'Looking for the way…'),
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `${error} `, button('Try again', () => app.planTrip({}))),
       state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? (app.trip.access === 'walk' ? 'No bus or train found for this time.' : 'No bus or train found this way. Try walking to the stop.') : mode === 'hire' ? 'No shared bike or scooter that can be taken now gets you there within an hour. Many city bikes are away for the winter.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most this page asks for. Try another way of travelling.`),
       state === 'ready' && list.length > 0 && [
-        el('ul', { class: 'rows trips' }, list.map((trip, i) => el('li', { class: `split${i === picked ? ' picked' : ''}` },
+        el('ul', { class: 'rows trips' }, few.map((trip) => [trip, list.indexOf(trip)]).map(([trip, i]) => el('li', { class: `split${i === picked ? ' picked' : ''}` },
           el('span', {}, el('b', {}, formatHours(trip.seconds / 3600)), mode === 'transit'
             ? ` ${departureTime({ time: trip.start, zone: trip.legs[0].zone })} to ${departureTime({ time: trip.end, zone: trip.legs[0].zone })}`
             : `, ${formatDistance(trip.metres)}`),
-          mode === 'transit' && el('span', { class: 'dim' }, ridesOf(trip) || 'on foot'),
+          mode === 'transit' && el('span', { class: 'dim' }, trip.legs.some((part) => part.cancelled) && el('b', { class: 'warn' }, 'Cancelled '), ridesOf(trip) || 'on foot'),
           mode === 'hire' && el('span', { class: 'dim' }, `${trip.legs.find((part) => part.hire).mode}, ${formatDistance(trip.legs[0].hire ? 0 : trip.legs[0].metres)} from the start`),
-          list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` })))),
-        mode === 'transit' && !via.length && lastRide(),
-        chosen && el('div', { class: 'trip' },
-          warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. ', onThisDrive.around(closed)),
-          el('div', { class: 'actions' },
-            ['foot', 'bike'].includes(mode) && button('Follow', () => app.followTrip(), { class: 'btn main' }),
-            ['foot', 'bike'].includes(mode) && button('Use as my route', () => app.useTrip()),
-            ['transit', 'hire'].includes(mode) && !app.ride?.active && button('Guide me', () => app.goAlong(), { class: 'btn main' }),
-            mode === 'transit' && chosen.start > Date.now() + 5 * 60000 && button('Add to calendar', () => app.tripToCalendar(chosen)),
-            button('Show on the map', () => app.fitTrip()),
-            button('Point the way', () => app.look(to))),
-          (chosen.legs.length > 1 || chosen.legs[0].ride) && el('ul', { class: 'rows' }, chosen.legs.flatMap((part) => [leg(part), part.stop && el('li', {}, el('b', {}, `Stop: ${part.stop}`))]).filter(Boolean)),
-          chosen.legs.length === 1 && turns(chosen.legs[0]),
-          onThisDrive()),
+          list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` }),
+          i === picked && details(trip)))),
+        el('div', { class: 'actions' },
+          few.length < list.length && button(`Show all ${list.length}`, () => { whole = list; directions(); }, { 'aria-label': `Show all ${list.length} trips` }),
+          mode === 'transit' && !via.length && !app.trip.last && button('Last one tonight', () => app.lastTonight())),
+        app.trip.last && lastRide(),
+        chosen && onThisDrive(),
       ],
-      to && el('div', { class: 'actions' }, link(googleLink(to, mode, from === 'center' ? app.center : null, via), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps'), !to.home && button('Set as home', () => app.setHome(to)), button('Clear', () => app.clearTrip())),
-      to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : `${known === 'me' ? 'Your location and the place are' : 'The two places are'} sent to Transitous to find the way. It does not know about closures, ice or snow.`),
+      to && !list.length && ['ready', 'error'].includes(state) && el('div', { class: 'actions' }, google(false)),
+      to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : `${known === 'me' ? 'Your location and the place were' : 'The two places were'} sent to Transitous to find the way. It does not know about closures, ice or snow.`),
       mode === 'transit' && app.trip.access === 'bike' && list.length > 0 && hint('Not every train or bus takes bikes at busy times, and some want a ticket or a booking for it. Check with the operator.'),
       chosen?.legs.some((part) => part.hire) && hint(`${later ? 'Scooters and bikes move, so look again closer to the time.' : chosen.legs.some((part) => part.hire?.one) ? 'Free a moment ago, so somebody else may take it first.' : 'Whether it is still there could not be checked.'} The operator’s app tells the price and where you may ride and park.`),
       to && via.length > 0 && ['transit', 'hire'].includes(mode) && hint('No time is kept for the stops themselves.'),

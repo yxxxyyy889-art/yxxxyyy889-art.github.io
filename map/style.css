@@ -356,7 +356,13 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .modes .chip { padding: 6px 10px; font-size: 12px; }
 .trips .picked { box-shadow: inset 3px 0 0 #1f6feb; padding-left: 8px; }
 .trips .split > span { grid-column: 1; }
-.trip { margin-top: 8px; }
+.trips .trip { grid-column: 1 / -1; min-width: 0; }
+.trip .first-ride, .trip .error { margin: 4px 0; }
+.actions:empty { display: none; }
+.actions a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.trip-options { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+.trip-options > * { flex: 1 1 105px; min-width: 0; text-overflow: ellipsis; }
+.trip-options input { flex-basis: 100%; }
 .drive { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-inner); }
 .drive h3 { margin: 0 0 6px; font-size: 13px; }
 .drive-warning { margin: 8px 0; padding: 8px 10px; background: var(--field-bg); border-left: 4px solid #fb923c; }

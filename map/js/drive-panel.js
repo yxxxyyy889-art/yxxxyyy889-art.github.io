@@ -71,8 +71,8 @@ export function createDrivePanel({ app, button, hint }) {
       slow?.length > 0 && el('ul', { class: 'rows' }, slow.map((one) => el('li', {}, el('span', {}, el('b', {}, 'Slow traffic '), one.name), el('span', { class: 'dim' }, `${where(one)} · ${one.speed} km/h now, ${one.free} % of normal, in one direction at least`)))),
       cameras?.length > 0 && fold('cameras', plural(cameras.length, 'camera'), el('div', { class: 'thumbs' }, cameras.map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }), el('span', {}, camera.name), el('span', { class: 'dim' }, where(camera)))))),
-      el('p', { class: 'hint' }, `Checked ${formatClock(checked)} from Fintraffic. Finland only, and few city streets. `, !failed.length && again('Check again')),
-      el('p', { class: 'hint' }, 'Checked every 5 minutes while this page is open and the drive lasts. Watch mode keeps the screen on and sounds an alarm for a new closure or accident ahead. ', button('Watch and alarm', app.startWatch)));
+      el('p', { class: 'hint' }, `Checked ${formatClock(checked)} from Fintraffic. Finland only, and few city streets. Checked every 5 minutes while this page is open. Watch mode keeps the screen on and sounds an alarm for a new closure or accident ahead.`),
+      el('div', { class: 'actions' }, button('Watch and alarm', app.startWatch), !failed.length && again('Check again')));
   }
   onThisDrive.around = around;
   return onThisDrive;
