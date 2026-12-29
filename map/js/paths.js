@@ -1,5 +1,5 @@
 // Finds the way along paths and roads, in the browser. The paths come from OpenStreetMap, one small box at a time.
-import { decodeRoute } from './route.js';
+import { decodeRoute, routeLength } from './route.js';
 import { boxAround, distance, nearestOnSegment } from './util.js';
 
 /** Longer steps would need too many paths at once. */
@@ -61,16 +61,16 @@ export function buildNetwork(ways, mode) {
 }
 
 /** The closest spot on each connected set of paths within reach. */
-function nearby({ nodes, segments, root }, point) {
+function nearby({ nodes, segments, root }, point, reach = REACH) {
   const best = new Map();
-  const reachLat = REACH / 111000;
+  const reachLat = reach / 111000;
   const reachLon = reachLat / Math.cos(point.lat * Math.PI / 180);
   for (const segment of segments) {
     const [a, b] = [nodes[segment.a], nodes[segment.b]];
     if (Math.min(a.lat, b.lat) > point.lat + reachLat || Math.max(a.lat, b.lat) < point.lat - reachLat || Math.min(a.lon, b.lon) > point.lon + reachLon || Math.max(a.lon, b.lon) < point.lon - reachLon) continue;
     const { t, distance: away } = nearestOnSegment(point, a, b);
     const key = root(segment.a);
-    if (away <= REACH && away < (best.get(key)?.away ?? Infinity)) best.set(key, { segment, t, away, lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t });
+    if (away <= reach && away < (best.get(key)?.away ?? Infinity)) best.set(key, { segment, t, away, lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t });
   }
   return best;
 }
@@ -110,13 +110,14 @@ export function findWay(network, from, to) {
   const shared = [...starts].filter(([key]) => ends.has(key)).map(([key, start]) => ({ start, end: ends.get(key) }))
     .sort((a, b) => a.start.away + a.end.away - b.start.away - b.end.away);
   for (const { start, end } of shared) {
-    const way = search(network, start, end);
-    if (way) return way;
+    const found = search(network, [start], end);
+    if (found) return found.way;
   }
   return null;
 }
 
-function search({ nodes, links }, start, end) {
+/** From whichever of the starts is the easiest: {way, start}, or null. */
+function search({ nodes, links }, starts, end) {
   const spot = ({ lat, lon }) => ({ lat, lon });
   const cost = new Map();
   const before = new Map();
@@ -129,27 +130,54 @@ function search({ nodes, links }, start, end) {
     before.set(id, parent);
     queue.push([total + guess(id), id]);
   };
-  const { segment: s } = start;
   const { segment: e } = end;
-  if (s === e && (end.t >= start.t ? s.forward : s.back)) return [spot(start), spot(end)];
-  if (s.forward) reach(s.b, s.metres * (1 - start.t) * s.forward, -1);
-  if (s.back) reach(s.a, s.metres * start.t * s.back, -1);
   let finish = { total: Infinity, id: -1 };
+  const offer = (found) => { if (found.total < finish.total) finish = found; };
+  // Nodes that come right after a start point back to it: -1 for the first start, -2 for the second.
+  starts.forEach((start, i) => {
+    const { segment: s, t } = start;
+    const along = s === e && (end.t >= t ? s.forward : s.back);
+    if (along) offer({ total: s.metres * Math.abs(end.t - t) * along, id: -1 - i, direct: true });
+    if (s.forward) reach(s.b, s.metres * (1 - t) * s.forward, -1 - i);
+    if (s.back) reach(s.a, s.metres * t * s.back, -1 - i);
+  });
   for (let next = queue.pop(); next; next = queue.pop()) {
     const [estimate, id] = next;
     if (estimate >= finish.total) break;
     if (done.has(id)) continue;
     done.add(id);
     const total = cost.get(id);
-    if (id === e.a && e.forward) finish = [finish, { total: total + e.metres * end.t * e.forward, id }].sort((a, b) => a.total - b.total)[0];
-    if (id === e.b && e.back) finish = [finish, { total: total + e.metres * (1 - end.t) * e.back, id }].sort((a, b) => a.total - b.total)[0];
+    if (id === e.a && e.forward) offer({ total: total + e.metres * end.t * e.forward, id });
+    if (id === e.b && e.back) offer({ total: total + e.metres * (1 - end.t) * e.back, id });
     for (const [other, step] of links[id]) if (!done.has(other)) reach(other, total + step, id);
   }
-  if (finish.id < 0) return null;
+  if (finish.total === Infinity) return null;
   const way = [spot(end)];
-  for (let id = finish.id; id !== -1; id = before.get(id)) way.push(links[id].length > 2 ? { ...nodes[id], fork: true } : nodes[id]);
+  let { id } = finish;
+  for (; id >= 0; id = before.get(id)) way.push(links[id].length > 2 ? { ...nodes[id], fork: true } : nodes[id]);
+  const start = starts[-1 - id];
   way.push(spot(start));
-  return way.reverse();
+  return { way: way.reverse(), start };
+}
+
+const ON_ROUTE = 25; // how far a path may run from the line of the route and still be the same
+/**
+ * The shortest side trip from a route to a place. line: spots of the route close to the place, [{lat, lon, at}].
+ * Gives {at: where to leave the route, way: from there to the place, metres, off: how much of it has no path}, or null.
+ */
+export function findSide(network, line, place) {
+  const starts = new Map();
+  for (const { lat, lon, at } of line) for (const [key, start] of nearby(network, { lat, lon }, ON_ROUTE)) {
+    if (!starts.has(key)) starts.set(key, []);
+    starts.get(key).push({ ...start, at, from: { lat, lon } });
+  }
+  for (const [key, end] of [...nearby(network, place)].sort(([, a], [, b]) => a.away - b.away)) {
+    const found = starts.has(key) && search(network, starts.get(key), end);
+    if (!found) continue;
+    const way = [found.start.from, ...found.way, { lat: place.lat, lon: place.lon }];
+    return { at: found.start.at, way, metres: routeLength(way), off: end.away };
+  }
+  return null;
 }
 
 // --- Loading the paths -------------------------------------------------------------------------------
@@ -165,8 +193,9 @@ const holds = (outer, inner) => outer.west <= inner.west && outer.east >= inner.
 // For round trips, which need a much wider box: without the small ways that no round trip needs.
 const FEWER = { foot: " AND coalesce(tags->>'service', '') NOT IN ('driveway', 'parking_aisle')" };
 FEWER.bike = `${FEWER.foot} AND tags->>'highway' NOT IN ('footway', 'steps', 'pedestrian', 'corridor')`;
-export const pathsSql = ({ west, south, east, north }, fewer) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${WAY_KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway'${FEWER[fewer] || ''} AND geom && ST_MakeEnvelope(${[west, south, east, north].map((n) => n.toFixed(5)).join(', ')}, 4326) LIMIT ${MAX_WAYS}`;
-export const pathsQuery = ({ west, south, east, north }) => `[out:json][timeout:25];way[highway](${[south, west, north, east].map((n) => n.toFixed(5)).join(',')});out tags geom;`;
+/** For one box or several. */
+export const pathsSql = (boxes, fewer) => `SELECT ST_AsEncodedPolyline(ST_GeometryN(geom, 1), 6) AS p, array_to_string(ARRAY[${WAY_KEYS.map((key) => `tags->>'${key}'`).join(', ')}], '|', '') AS t FROM postpass_line WHERE tags ? 'highway'${FEWER[fewer] || ''} AND (${[].concat(boxes).map(({ west, south, east, north }) => `geom && ST_MakeEnvelope(${[west, south, east, north].map((n) => n.toFixed(5)).join(', ')}, 4326)`).join(' OR ')}) LIMIT ${MAX_WAYS}`;
+export const pathsQuery = (boxes) => `[out:json][timeout:25];(${[].concat(boxes).map(({ west, south, east, north }) => `way[highway](${[south, west, north, east].map((n) => n.toFixed(5)).join(',')});`).join('')});out tags geom;`;
 
 export const fromPostpassLines = (data) => data.result.map(({ p, t }) => {
   const values = t.split('|');

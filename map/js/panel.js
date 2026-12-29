@@ -21,6 +21,7 @@ import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
+import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
 import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store, wholeDegrees } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
@@ -676,6 +677,14 @@ export function createPanel(app) {
       hint('They start and end at the centre of the area. Paths are from OpenStreetMap, so check that they suit you and are open.'));
   }
 
+  /** How far a place is from the route: along the paths where that is known. */
+  function besides({ distance: away, side, detour }) {
+    if (away <= BESIDE) return 'next to the route';
+    if (!side) return `${formatDistance(away)} off the route${side === null ? ' in a straight line, no short path found' : ''}`;
+    // Close, yet far by path: across a railway or a fence, or the path is missing from the map.
+    if (side.metres > away * 4) return `${formatDistance(away)} off the route, but ${formatDistance(side.metres)} each way by path`;
+    return `${formatDistance(side.metres)} each way (+${formatHours(detour / 3600)})${side.off > 60 ? `, ${side.off > side.metres * 0.8 ? 'without a path' : `the last ${formatDistance(side.off)} without a path`}` : ''}`;
+  }
   function along() {
     const { points } = app.route;
     if (points.length < 2) return bodies.along('', hint('Draw or import a route to see the places and cameras on the way.'));
@@ -689,7 +698,7 @@ export function createPanel(app) {
     const { at } = app.follower;
     const finder = stopFinder({
       title: active ? 'Find ahead' : 'Find on the way', mode: app.pathMode(), found: ahead, find: app.findAhead, show: app.showStop, add: app.addAhead, redraw: along, offset: app.localOffset(), button, hint,
-      where: (place) => [el('b', {}, !active ? `at ${formatDistance(place.at)}` : place.at < at - 20 ? `${formatDistance(at - place.at)} behind you` : `in ${formatDistance(Math.max(0, place.at - at))}`), `, ${place.distance < 20 ? 'next to the route' : `${formatDistance(place.distance)} off the route`}`],
+      where: (place) => [el('b', {}, !active ? `at ${formatDistance(place.at)}` : place.at < at - 20 ? `${formatDistance(at - place.at)} behind you` : `in ${formatDistance(Math.max(0, place.at - at))}`), `, ${besides(place)}`],
       note: `${ahead?.adding ? 'Looking for the way there…' : 'Add makes a side trip there and back.'}${active || !(app.route.start > Date.now()) ? '' : ` Opening hours are for a start at ${formatTime(app.route.start)}.`}`,
     });
     // One list at a time: what was looked for, or else what is chosen in the Places tab.

@@ -165,7 +165,12 @@ export async function addDetours(trip, spots, places, signal) {
 }
 
 /** For a drawn route, which goes its own way: when you pass each place, at `speed` metres a second from `from` metres on. */
-export const passing = (places, { from = 0, start, speed }) => places.map((place) => ({ ...place, at: place.at + from, detour: 2 * place.distance / speed, arrival: start + place.at / speed * 1000 }));
+export const passing = (places, { from = 0, start, speed }) => places.map((place) => {
+  // Measured along the paths, the best place to leave the route can be another than the nearest one.
+  const at = place.side?.at ?? place.at;
+  const metres = place.side?.metres ?? place.distance;
+  return { ...place, at: at + from, detour: place.side === null ? 1e9 : 2 * metres / speed, arrival: start + (at + metres) / speed * 1000 };
+});
 
 /** The few to show first, in the order you pass them: open by then if possible, and with a short detour. */
 export function bestStops(places, total, offset, size = SHOWN) {

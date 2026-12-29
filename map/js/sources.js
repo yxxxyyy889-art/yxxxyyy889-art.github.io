@@ -3,7 +3,7 @@
 import { groundFromPostpass, groundQuery, groundSql } from './journey.js';
 import { PLACE_CATEGORIES } from './config.js';
 import { isSunUp } from './sun.js';
-import { boxOf, savedPlaces, savedWays, savedWaysNear, searchSaved } from './packs.js';
+import { boxOf, meets, savedPlaces, savedWays, savedWaysAlong, savedWaysNear, searchSaved } from './packs.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
 import { readFacts } from './facts.js';
 import { readBackupHeights, readHeights } from './terrain.js';
@@ -457,6 +457,24 @@ export const fetchWays = (box, signal, fewer) => savedOr(box, signal, () => firs
   async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box, fewer) }, signal)),
   async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, signal)),
 ], signal));
+/** Paths and roads in several boxes beside a route: {ways, reach}, whole within `reach` metres of the route. */
+export async function fetchWaysBeside(points, boxes, signal) {
+  const saved = await savedWaysAlong(points).catch(() => null);
+  const all = boxes.reduce((a, b) => ({ west: Math.min(a.west, b.west), east: Math.max(a.east, b.east), south: Math.min(a.south, b.south), north: Math.max(a.north, b.north) }));
+  const within = (ways) => ways.filter(({ line }) => { const box = boxOf(line); return boxes.some((one) => meets(one, box)); });
+  if (saved?.fresh) return { ways: within(saved.ways(all)), reach: saved.reach };
+  try {
+    return { ways: await firstOf([
+      async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(boxes) }, signal)),
+      async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(boxes) }, signal)),
+    ], signal) };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    const ways = saved?.ways(all) || await savedWaysNear(all).catch(() => null);
+    if (ways) return { ways: within(ways), reach: saved?.reach || 0 };
+    throw error;
+  }
+}
 /** The paths and roads that a route follows or touches, with what they are made of. */
 export const fetchGround = (points, signal) => savedOr(boxOf(points), signal, () => firstOf([
   async () => groundFromPostpass(await ask(POSTPASS, { 'options[geojson]': 'false', data: groundSql(points) }, signal)),

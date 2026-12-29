@@ -258,6 +258,21 @@ export async function savedWaysNear(box) {
   return ways.length ? Object.assign(ways, { partial: true }) : null;
 }
 
+/** Paths saved around this very route, or in an area that holds it: {ways(box), fresh, reach} or null. */
+export async function savedWaysAlong(points) {
+  const trail = store.get('trail', null);
+  const box = boxOf(points);
+  const known = [
+    ...packs().filter((pack) => (pack.line ? follows(points, pack.line) : holds(packBox(pack), box))),
+    ...(trail && trail.ways !== false && follows(points, JSON.parse(trail.key)) ? [{ id: TRAIL, line: true, time: trail.time }] : []),
+  ].sort((a, b) => b.time - a.time);
+  for (const { id, line, time } of known) {
+    const content = await openPack(id).catch(() => null);
+    if (content) return { ways: content.ways, fresh: Date.now() - time < FRESH, reach: line ? ROUTE_REACH : 0 };
+  }
+  return null;
+}
+
 /** {ways, fresh} when a saved area covers the whole box, or null. */
 export async function savedWays(box) {
   const pack = packs().find((one) => !one.line && holds(packBox(one), box));

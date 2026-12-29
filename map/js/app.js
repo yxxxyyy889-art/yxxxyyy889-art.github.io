@@ -39,6 +39,7 @@ import { createLook } from './look.js';
 import { createModel } from './model.js';
 import { readHeights } from './terrain.js';
 import { createFollower, routeUntil } from './follow.js';
+import { measureSides } from './side-trips.js';
 import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
 import { createRecorder, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
@@ -46,7 +47,7 @@ import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleR
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
 import { createShareDialog } from './share-dialog.js';
-import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
+import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
@@ -1240,7 +1241,8 @@ async function newWay(kind, { place: here, at, behind, stop }) {
   let next;
   if (kind === 'side') {
     const spot = spotAt(points, Math.max(since, stop.at));
-    const way = await wayAside(spot, stop, mode);
+    // The measured way starts where it was best to leave the route, which may be behind you by now.
+    const way = (stop.at >= since && stop.side?.way) || await wayAside(spot, stop, mode);
     next = routeFrom(sideTrip({ ...old, turns: turnsNow() }, spot, way, stop.name), since);
   } else if (kind === 'home') {
     const line = [...behind, ...(at === null ? [] : routeUntil(points, at))].reverse();
@@ -1386,11 +1388,23 @@ Object.assign(app, {
       const { places, partial, saved } = await findStops(points, kind, mode, signal, app.allPlaces());
       if (signal.aborted) return;
       const speed = (app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED) / 3.6;
-      const list = passing(places, { from, start: Math.max(Date.now(), follower.active ? 0 : app.route.start || 0), speed }).sort((a, b) => a.at - b.at);
+      const pass = (some) => passing(some, { from, start: Math.max(Date.now(), follower.active ? 0 : app.route.start || 0), speed }).sort((a, b) => a.at - b.at);
+      const measuring = mode === 'car' ? null : measureSides(points, places, mode, (boxes) => fetchWaysBeside(points, boxes, signal)).then(pass, () => null);
+      // Worth a moment, but not a long wait: the list comes without the distances then, and gets them later.
+      const measured = await Promise.race([measuring, new Promise((resolve) => { setTimeout(resolve, 2000); })]);
+      if (signal.aborted) return;
+      const list = measured || pass(places);
       // On the way the next ones matter most, before it those from all along the route.
       Object.assign(found, { state: 'ready', list, partial, saved, best: follower.active ? list.slice(0, 8) : bestStops(list, routeLength(points), app.localOffset()) });
       tripLayer.offer(list);
       document.body.classList.toggle('has-finds', list.length > 0);
+      if (!measured) measuring?.then((later) => {
+        if (!later || signal.aborted || app.ahead !== found) return;
+        const known = new Map(later.map((place) => [place.id, place]));
+        for (const place of list) Object.assign(place, known.get(place.id));
+        for (const some of [list, found.best]) some.sort((a, b) => a.at - b.at);
+        panel.render('along');
+      });
     } catch (error) {
       if (signal.aborted) return;
       Object.assign(found, { state: 'error', error: error.message });
@@ -1405,7 +1419,7 @@ Object.assign(app, {
     app.ahead.adding = place.id;
     panel.render('along');
     try {
-      const way = await wayAside(spot, place, pathMode());
+      const way = place.side?.way || await wayAside(spot, place, pathMode());
       if (app.route.points !== points) return;
       const next = sideTrip({ points, indexes: stopIndexes(stops), turns: turnsNow(), named: guide?.named }, spot, way, place.name);
       const mode = pathMode();
