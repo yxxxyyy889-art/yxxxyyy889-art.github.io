@@ -93,7 +93,9 @@ export function ridesFor(list, { mode, line, to }, now = Date.now()) {
     const other = d.id && nearest.get(d.id);
     if (!other || d.distance < other.distance) nearest.set(d.id || d, d);
   }
-  return [...nearest.values()].sort((a, b) => a.time - b.time);
+  // A train in a minute is no use from the other side of the city: only the stops about as near as the nearest.
+  const far = Math.max(2000, 1.5 * Math.min(...[...nearest.values()].map((d) => d.distance ?? 0)));
+  return [...nearest.values()].filter((d) => (d.distance ?? 0) <= far).sort((a, b) => a.time - b.time);
 }
 
 const SHOWN = 3;

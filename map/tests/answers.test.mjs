@@ -25,6 +25,8 @@ test('buses by number and by where they go', () => {
   assert.equal(ridesFor(list, ask('bus kaukovainio'), 1000000).length, 2);
   const train = [{ mode: 'Train', line: 'IC 28', to: 'Helsinki', time: 1000000 }];
   assert.equal(ridesFor(train, ask('juna Helsinkiin'), 1000000).length, 1);
+  const stations = [at('K', 'Kerava', { distance: 8500 }), at('A', 'Leppävaara', { distance: 440, time: 1200000 })];
+  assert.deepEqual(ridesFor(stations, { mode: 'Bus' }, 1000000).map((d) => d.line), ['A']);
   const trip = [at('21', 'Kaukovainio', { id: 'x', distance: 900 }), at('21', 'Kaukovainio', { id: 'x', distance: 300, time: 1100000 })];
   assert.deepEqual(ridesFor(trip, ask('bus 21'), 1000000).map((d) => d.distance), [300]);
   assert.equal(ridesFor(list, ask('train'), 1000000).length, 0);
