@@ -560,10 +560,9 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .leaflet-card-pane .leaflet-popup.leaving, .leaflet-card-pane .leaflet-popup-tip-container { display: none; }
 .leaflet-card-pane .leaflet-popup-content-wrapper { padding: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; box-shadow: none; }
 .leaflet-card-pane .leaflet-popup-content { box-sizing: border-box; width: auto !important; max-height: min(44dvh, var(--card-room, 44dvh)); margin: 0; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; white-space: normal !important; font-size: 14px; }
-.leaflet-card-pane :is(.popup, .run, .departures, .note-form) { width: 100%; }
+.leaflet-card-pane :is(.popup, .run, .departures, .note-form), .leaflet-card-pane .popup > div:has(> .run, > .departures) { width: 100%; }
 .leaflet-card-pane .popup > .actions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); width: 100%; }
 .leaflet-card-pane .run-stops { max-height: 136px; }
-.leaflet-card-pane :is(.departures, .run) { width: 100%; }
 .leaflet-card-pane .leaflet-popup-close-button { top: 3px; right: 3px; }
 .popup { display: grid; gap: 3px; justify-items: start; }
 .checks { margin: 0 0 8px; padding-left: 18px; font-weight: 600; }
