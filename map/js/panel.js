@@ -3,7 +3,7 @@ import { easternBorder, flightChecks } from './reserves.js';
 import { EVERYWHERE, extrasHere, hasSection, hasSource, missingText } from './coverage.js';
 import { hasOulu } from './oulu.js';
 import { sumPaths } from './upkeep.js';
-import { hasSports } from './sports.js';
+import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
@@ -167,7 +167,7 @@ export function createPanel(app) {
       if (missing && !away[tab]) document.getElementById(`sections-${tab}`).append(away[tab] = el('p', { class: 'hint away', tabindex: '-1' }));
       if (away[tab]) {
         away[tab].hidden = !missing;
-        away[tab].replaceChildren(missing, tab === 'places' && missing && inFinland(app.center) ? el('span', {}, ' For ski tracks elsewhere in Finland, see ', outside('https://ladulle.fi/', 'Ladulle.fi'), '.') : '');
+        away[tab].replaceChildren(missing);
       }
     }
   }
@@ -251,6 +251,10 @@ export function createPanel(app) {
     };
     const trackText = (items) => {
       const [kind, on] = app.activity === 'skiing' ? ['ski', (item) => item.state?.usable] : ['swim', (item) => item.water];
+      if (items?.listed) {
+        const all = inSeason(items.filter((item) => item.kind === kind));
+        return all.length ? `${kind === 'ski' ? `${plural(all.length, 'track')}, nearest ${all[0].name}` : `${all[0].name} (${all[0].what})`}, ${formatDistance(all[0].distance)} away` : 'None registered near here';
+      }
       const found = (items || []).filter((item) => item.kind === kind && on(item));
       if (!found.length) return kind === 'ski' ? 'No open track reported near here' : null;
       return `${kind === 'ski' ? `${plural(found.length, 'track')} open, nearest` : `${found[0].water.text} at`} ${found[0].name}, ${formatDistance(found[0].distance)} away`;
@@ -297,7 +301,7 @@ export function createPanel(app) {
         from(forecast, 'Now', weatherText, 'weather', 'now'),
         from(forecast, label, goodText, 'weather', 'outlook'),
         app.activity === 'cycling' && hasOulu(app.center) && from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance'),
-        ['skiing', 'swimming'].includes(app.activity) && hasSports(app.center) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : 'Water', trackText, 'places', 'sports'),
+        ['skiing', 'swimming'].includes(app.activity) && hasSection('sports', app.center, app.radius) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : app.sources.sports.data?.listed ? 'Swim at' : 'Water', trackText, 'places', 'sports'),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
         inFinland(app.center) && from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events'),
@@ -609,7 +613,7 @@ export function createPanel(app) {
     const wait = pending('traffic');
     if (wait) return bodies.traffic('', wait);
     const inside = sortNotices(near(app.sources.traffic.data), Date.now());
-    const failed = app.sources.traffic.data.cityFailed && el('p', { class: 'error' }, 'The city of Oulu’s own notices did not load. ', el('button', { type: 'button', class: 'link', onclick: () => app.load('traffic') }, 'Try again'));
+    const failed = app.sources.traffic.data.cityFailed && el('p', { class: 'warn' }, 'The city of Oulu’s own notices did not load. ', el('button', { type: 'button', class: 'link', onclick: () => app.load('traffic') }, 'Try again'));
     if (!inside.length) return bodies.traffic(failed ? 'city not read' : calm(inFinland(app.center) ? 'none here' : 'not shown here'), failed, hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length), failed,
       hasOulu(app.center) && !failed && hint('Main roads from Fintraffic, streets and paths from the City of Oulu, in Finnish.'),

@@ -9,7 +9,8 @@ import { asksSpot, fetchSpotWarnings, fetchAway, joinSpot, plansAway } from './s
 import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { fetchStreetWorks, worksOnWay } from './street-works.js';
-import { SPORTS, fetchSports, isOn } from './sports.js';
+import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
+import { fetchFacilities } from './facilities.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
@@ -165,7 +166,7 @@ const ON_DEMAND = {
   residents: { tab: 'area', fetch: (signal) => fetchPeople(app.center, app.radius, signal) },
   accidents: { tab: 'roads', fetch: (signal) => fetchAccidents(app.center, app.radius, signal) },
   heritage: { tab: 'places', fetch: (signal) => fetchHeritage(app.center, app.radius, signal) },
-  sports: { tab: 'places', every: 900 * SECOND, wanted: () => tabOpen('area') && ['skiing', 'swimming'].includes(app.activity), fetch: (signal) => fetchSports(app.center, app.radius, signal) },
+  sports: { tab: 'places', every: 900 * SECOND, wanted: () => tabOpen('area') && ['skiing', 'swimming'].includes(app.activity), fetch: (signal) => (hasSports(app.center) ? fetchSports : fetchFacilities)(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: async (signal) => readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal })) },
@@ -510,7 +511,7 @@ stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Tra
 const runLayer = createRunLayer(map);
 const rentals = createMovingLayer('rental', (r) => (r.kind === 'scooter' ? 'Sc' : r.kind === 'moped' ? 'Mo' : 'Bi'), (r) => r.name, rentalPopup, true);
 const sports = createMovingLayer('sport', (s) => SPORTS[s.kind].badge, (s) => s.name, sportPopup, true);
-sports.layer.options.attribution = '<a href="https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta">Helsinki metropolitan area Service Map</a> (CC BY 4.0)';
+sports.layer.options.attribution = '<a href="https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta">Helsinki metropolitan area Service Map</a>, <a href="https://www.lipas.fi/">LIPAS</a> (CC BY 4.0)';
 const accidents = createMovingLayer('accident', (a) => (a.walk ? 'P' : a.bike ? 'B' : a.moped ? 'M' : 'C'), (a) => `${HARM_TEXT[a.harm]}: ${a.who}`, accidentPopup, true);
 /** Those in the area and those on the route, which can reach outside it. */
 function drawAccidents() {
@@ -640,6 +641,7 @@ function setLayer(key, on) {
   if (key === 'accidents') panel.render('risks', 'directions');
   if (key === 'heritage') panel.render('past', 'directions');
   if (key === 'reserves') panel.render('heritage');
+  if (key === 'trails') panel.render('sports');
   if (key === 'chart') {
     panel.render('boating');
     if (on) loadSheets().then((sheets) => flash(sheets.has(app.center) ? 'Nautical chart from Traficom. Not for navigation: use an official, updated chart on the water.' : 'The nautical charts cover the coast and the big lakes, but not the centre of this area.'), () => flash('The nautical chart did not load.'));
@@ -743,7 +745,7 @@ const draw = {
   paths: (data) => paths.set(data || []),
   stops: (data) => stops.set(data),
   rentals: (data) => rentals.set(takeable(data)),
-  sports: (data) => sports.set((data || []).filter(isOn)),
+  sports: (data) => sports.set((data || []).filter((item) => item.listed || isOn(item))),
   accidents: () => drawAccidents(),
   heritage: () => drawHeritage(),
   trains: (data) => trains.set(data),

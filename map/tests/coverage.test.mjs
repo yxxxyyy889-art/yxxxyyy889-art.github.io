@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extrasHere, hasLayer, hasSection, hasSource, missingText, whereSection } from '../js/coverage.js';
+import { REGIONS, extrasHere, hasLayer, hasSection, hasSource, missingText, whereSection } from '../js/coverage.js';
 import { hasOulu } from '../js/oulu.js';
 import { hasSports } from '../js/sports.js';
 import { hasEvents } from '../js/media.js';
@@ -31,7 +31,7 @@ test('what is missing is named by region, and nothing when all is there', () => 
 });
 
 test('sections, layers and sources with names of their own', () => {
-  assert.equal(whereSection('sports'), 'in the Helsinki region');
+  assert.equal(whereSection('sports'), 'in Finland');
   assert.deepEqual([hasLayer('places', PARIS), hasLayer('trails', PARIS), hasLayer('rentals', PARIS), hasLayer('ships', HELSINKI)], [true, false, true, true]);
   assert.deepEqual([hasSource('news', PARIS), hasSource('flow', PARIS), hasSource('paths', HELSINKI), hasSource('paths', OULU)], [true, false, false, true]);
 });
@@ -46,7 +46,7 @@ test('the regions agree with what each source asks for', () => {
   for (let lat = 53; lat < 73; lat += 0.13) {
     for (let lon = 2; lon < 38; lon += 0.27) {
       const point = at(lat, lon);
-      assert.deepEqual([hasSection('garages', point), hasSection('sports', point), hasSource('events', point), hasSection('lightning', point)], [hasOulu(point), hasSports(point), hasEvents(point), seesLightning(point)], `${lat}, ${lon}`);
+      assert.deepEqual([hasSection('garages', point), REGIONS.sports.covers(point), hasSource('events', point), hasSection('lightning', point)], [hasOulu(point), hasSports(point), hasEvents(point), seesLightning(point)], `${lat}, ${lon}`);
     }
   }
 });

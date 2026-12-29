@@ -109,7 +109,7 @@ export const DATA_OVERLAYS = {
   paths: { label: 'Maintained walkways and cycleways (Oulu)', group: 'Live' },
   stops: { label: 'Public transport stops', group: 'Live' },
   rentals: { label: 'Shared bikes and scooters', group: 'Live' },
-  sports: { label: 'Ski tracks, rinks and water (Helsinki region)', group: 'Live' },
+  sports: { label: 'Ski tracks, rinks and swimming (Finland)', group: 'Live' },
   trains: { label: 'Trains (Finland)', group: 'Live' },
   ships: { label: 'Ships (Finland)', group: 'Live' },
   boating: { label: 'Boating warnings and faulty sea marks (Finland)', group: 'Live' },

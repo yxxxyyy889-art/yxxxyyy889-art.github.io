@@ -1,8 +1,8 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
 import { HARM_TEXT } from './accidents.js';
-import { spacesText } from './oulu.js';
+import { hasOulu, spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
-import { sportWords } from './sports.js';
+import { SPORTS, sportWords } from './sports.js';
 import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
 import { CONDITIONS } from './live.js';
@@ -206,10 +206,10 @@ export function trafficPopup(n) {
     new Date(n.start) > new Date() && `Starts ${formatComing(n.start)}`, n.end && `Until ${formatComing(n.end)}`, el('span', { class: 'dim', lang: 'fi' }, [!n.city && n.title, n.where].filter(Boolean).join(' ')), n.url && link(n.url, 'More about it'),
     n.city ? link('https://www.oulunliikenne.fi/', 'City of Oulu / Oulunliikenne') : link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
 }
-/** Draws where a notice holds, for as long as its popup is open. */
-export function outlineNotice(n, box, map) {
+/** Draws where a notice holds or how a ski track goes, for as long as its popup is open. */
+export function outlineNotice(n, box, map, color = '#fb923c') {
   const shapes = n.shapes || (n.notice?.lines || []).map((points) => ({ area: false, points }));
-  const drawn = L.layerGroup(shapes.filter(({ points }) => points.length > 1).map(({ area, points }) => L[area ? 'polygon' : 'polyline'](points, { color: '#fb923c', weight: area ? 3 : 6, opacity: 0.9, fillOpacity: 0.25, interactive: false }))).addTo(map);
+  const drawn = L.layerGroup(shapes.filter(({ points }) => points.length > 1).map(({ area, points }) => L[area ? 'polygon' : 'polyline'](points, { color, weight: area ? 3 : 6, opacity: 0.9, fillOpacity: 0.25, interactive: false }))).addTo(map);
   box.once('remove', () => drawn.remove());
 }
 export function createTrafficLayer() {
@@ -353,6 +353,7 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
         else {
           marker = L.marker(item, { icon: badge(typeof letter === 'function' ? letter(item) : letter, kind), title: titleOf(item), alt: titleOf(item), zIndexOffset: 500 });
           marker.bindPopup(() => contentOf(marker.item));
+          marker.on('popupopen', ({ popup: box }) => { if (marker.item.shapes) outlineNotice(marker.item, box, marker._map, '#2563eb'); });
           markers.set(item.id, marker);
           group.addLayer(marker);
         }
@@ -472,7 +473,8 @@ export function rentalLink(one) {
   return href ? link(href, one.brand ? `Open in ${one.brand}` : 'Open in the operator’s app') : null;
 }
 export const garagePopup = (garage) => popup(garage.name, upper(spacesText(garage)), 'Parking garage', 'City of Oulu / Oulunliikenne');
-export const sportPopup = (s) => popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities'));
+export const sportPopup = (s) => (s.listed ? popup(s.name, upper(s.facts || SPORTS[s.kind].label), s.about && el('span', { class: 'dim', lang: 'fi' }, s.about), 'Whether it is in use now is not known here',
+  link(hasOulu(s) && ['ski', 'ice'].includes(s.kind) ? 'https://oulu.fluentprogress.fi/outdoors/' : '', 'Maintenance now (City of Oulu)'), link(s.url, 'Website'), link(`https://www.lipas.fi/liikuntapaikat/${s.lipasId}`, 'LIPAS')) : popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities')));
 export const boatingPopup = (b) => popup(b.title, b.kind === 'fault' ? upper(b.text) : b.text, [b.place, b.area].filter(Boolean).join(', '), b.time && `${b.kind === 'fault' ? 'Reported' : `Warning ${b.number}, given`} ${formatDay(b.time)}`, b.kind === 'fault' ? 'Fintraffic / digitraffic.fi' : 'Traficom');
 export const accidentPopup = (a) => popup(HARM_TEXT[a.harm], upper(a.who), `${a.when}${a.hour == null ? '' : `, between ${a.hour} and ${a.hour + 1} o’clock`}`, 'Known to the police. Statistics Finland');
 /** All that happened at one place, newest first. */

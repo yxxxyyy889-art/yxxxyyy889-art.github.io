@@ -8,7 +8,8 @@ import { ACCIDENT_KINDS, harmText, ofAccidents, repeatedPlaces, YEARS } from './
 import { peopleText, POPULATION_YEAR, POSTAL_YEAR, thousands } from './people.js';
 import { BOATING_REACH } from './boating.js';
 import { HERITAGE, HERITAGE_REACH, heritageText, ofHeritage } from './heritage.js';
-import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
+import { facilitiesText, inSeason } from './facilities.js';
+import { SPORTS, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { createHappeningsSection } from './happenings-panel.js';
@@ -165,11 +166,34 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       hint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
   }
 
+  /** Outside the Helsinki region: where the places are, and who tells whether they are in use. */
+  function registered(items) {
+    const isMain = ['skiing', 'swimming'].includes(app.activity);
+    const text = facilitiesText(items);
+    const kinds = ['ski', 'ice', 'swim', 'sled'].sort((a, b) => (app.activity === 'swimming' ? (b === 'swim') - (a === 'swim') : 0));
+    const city = hasOulu(app.center);
+    return bodies.sports(isMain ? text : calm(text),
+      el('p', {}, 'Where they are, not whether they are in use now. ', city
+        ? ['For that, see the city’s own ', outside('https://oulu.fluentprogress.fi/outdoors/', 'map of maintained tracks and rinks'), ' and its ', outside('https://www.ouka.fi/latukamerat', 'ski track cameras'), '.']
+        : ['For ski tracks, see ', outside('https://ladulle.fi/', 'Ladulle.fi'), ' or the municipality’s own pages.']),
+      items.partly && el('p', { class: 'warn' }, 'A part of the register did not answer, so some are missing. ', button('Try again', () => app.load('sports'))),
+      kinds.flatMap((kind) => {
+        const all = items.filter((item) => item.kind === kind);
+        if (!all.length) return [];
+        return [el('h3', {}, { ski: 'Ski tracks', ice: 'Skating', swim: 'Swimming places', sled: 'Sledding hills' }[kind], ` (${all.length})`),
+          list('sports', kind === 'swim' ? inSeason(all) : all, (item) => row(linkButton(item.name, () => app.showMoving('sports', item)), [item.facts, `${formatDistance(item.distance)} away`].filter(Boolean).join(', ')), 4, `sports-${kind}`)];
+      }),
+      items.length > 0 && el('div', { class: 'actions' }, onMap('sports'),
+        button(app.layers.has('trails') ? 'Hide trails and tracks' : 'Draw all trails and tracks', () => app.toggleLayer('trails'), { 'aria-pressed': String(app.layers.has('trails')) })),
+      hint(`Within ${formatDistance(items.reach)}. The distance to a track is to its nearest point. From Finland’s register of sports facilities, `, outside('https://www.lipas.fi/', 'LIPAS'), ', University of Jyväskylä (CC BY 4.0).'));
+  }
+
   function sports() {
-    if (!hasSports(app.center)) return bodies.sports(calm('not known here'), hint('Known in the Helsinki region only.'));
+    if (!hasSection('sports', app.center, app.radius)) return bodies.sports(calm('not known here'), hint('Known in Finland only.'));
     const wait = pending('sports');
     if (wait) return bodies.sports('', wait);
     const items = app.sources.sports.data;
+    if (items.listed) return registered(items);
     const isMain = ['skiing', 'swimming'].includes(app.activity);
     const kinds = Object.keys(SPORTS).sort((a, b) => (app.activity === 'swimming' ? (b === 'swim') - (a === 'swim') : 0));
     const text = sportsText(items);

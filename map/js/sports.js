@@ -1,5 +1,5 @@
 // Is the ski track groomed, the rink frozen, the water warm? As the cities of the Helsinki region tell it themselves, in
-// their service map. Elsewhere in Finland these are the municipalities' own, and not free to use.
+// their service map. Elsewhere in Finland the state is the municipalities' own and not free to use: js/facilities.js tells only where they are.
 import { fetchJson, safeUrl } from './util.js';
 
 const DAY = 86400000;

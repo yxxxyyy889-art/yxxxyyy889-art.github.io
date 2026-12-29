@@ -28,7 +28,7 @@ export const REGIONS = {
 /** Section -> its region. A section that is not here works everywhere, or says itself what is missing. */
 const SECTIONS = {
   residents: 'finland', accidents: 'finland', heritage: 'finland', boating: 'finland', roadcond: 'finland', traffic: 'finland', flow: 'finland', cameras: 'finland', maintenance: 'finland', transit: 'baltic', garages: 'oulu',
-  measured: 'stations', lakes: 'stations', sea: 'stations', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'sports', imagery: 'finland',
+  measured: 'stations', lakes: 'stations', sea: 'stations', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'finland', imagery: 'finland',
 };
 /** Layers that are not named like their section. */
 const LAYERS = { stations: 'stations', ice: 'stations', trains: 'finland', ships: 'baltic', paths: 'oulu', radar: 'finland', rainDay: 'finland', reserves: 'finland', chart: 'finland', trails: 'finland' };
@@ -69,9 +69,9 @@ export const extrasHere = (center, radius = 0) => Object.entries(EXTRAS).filter(
 
 /** For the overview of what is known where: [place, what]. */
 export const EVERYWHERE = [
-  ['Helsinki region', 'ski tracks, rinks and swimming water, city events day by day'],
+  ['Helsinki region', 'which ski tracks and rinks are in use and how warm the water is, city events day by day'],
   ['Oulu region', 'free parking spaces, street cameras, closed streets and paths, weather on the cycleways, maintained walkways and cycleways'],
-  ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings, festivals, races and markets'],
+  ['Finland', 'ski tracks, rinks and swimming places, road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings, festivals, races and markets'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
   ['Germany and Austria', 'official weather warnings, in Austria for single places'],
   ['Northern Europe', 'lightning'],
