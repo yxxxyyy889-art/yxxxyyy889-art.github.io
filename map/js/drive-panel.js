@@ -1,5 +1,5 @@
 // "On this drive": what the road network says about the drive that Directions shows.
-import { hoursText } from './drive.js';
+import { hoursText } from './notices.js';
 import { CONDITIONS } from './live.js';
 import { cameraImage } from './sources.js';
 import { el, formatClock, formatDistance, formatTemp } from './util.js';

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alongDrive, atWork, driveAlerts, hoursText, lineOf, noticeAt, readNotices, shared } from '../js/drive.js';
+import { alongDrive, driveAlerts, lineOf, shared } from '../js/drive.js';
+import { atWork, hoursText, noticeAt, noticeNow, readNotices } from '../js/notices.js';
 import { groupAlerts, placeAlerts, placeText } from '../js/alerts.js';
 import { newAlerts, remember } from '../js/watch.js';
 

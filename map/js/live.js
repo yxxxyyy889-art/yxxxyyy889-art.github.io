@@ -1,7 +1,7 @@
 // Things that move or change by the minute: traffic speeds, road conditions, maintenance, trains, ships.
 // All from Fintraffic's Digitraffic. Fetched only while somebody is looking; see ON_DEMAND in app.js.
 import { createReadings, roadJson } from './sources.js';
-import { boxAround, distance, fetchJson, validPoint } from './util.js';
+import { boxAround, distance, fetchJson, validPoint, inFinland } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
 const names = (value) => text(value).replaceAll('_', ' ');
@@ -66,6 +66,7 @@ export function normalizeRoads(shapes, data) {
   });
 }
 export async function fetchRoads(center, radius, signal) {
+  if (!inFinland(center)) return [];
   const box = boxQuery(center, radius);
   return normalizeRoads(...await Promise.all([roadJson(`/weather/v2/forecast-sections-simple?${box}`, { signal }), roadJson(`/weather/v2/forecast-sections-simple/forecasts?${box}`, { signal })]));
 }
@@ -76,7 +77,7 @@ export const normalizeMaintenance = (data) => data.features.flatMap(({ geometry,
   const [lon, lat] = geometry?.type === 'Point' ? geometry.coordinates : geometry?.coordinates?.at(-1) || [];
   return validPoint(lat, lon) ? [{ id: properties.id, lat, lon, tasks: (properties.tasks || []).map(sentence).join(', '), time: properties.time }] : [];
 }).sort((a, b) => new Date(b.time) - new Date(a.time));
-export const fetchMaintenance = async (center, radius, signal) => normalizeMaintenance(await roadJson(`/maintenance/v1/tracking/routes/latest?${boxQuery(center, radius)}`, { signal }));
+export const fetchMaintenance = async (center, radius, signal) => (inFinland(center) ? normalizeMaintenance(await roadJson(`/maintenance/v1/tracking/routes/latest?${boxQuery(center, radius)}`, { signal })) : []);
 
 // --- Trains ----------------------------------------------------------------------------------------
 

@@ -75,7 +75,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
     },
     traffic() {
       const found = within(app.sources.traffic.data || [], app.center, app.radius).slice(0, 6);
-      return part('Traffic notices', missing('traffic', 'Traffic notices'), found.length > 0 && list(found.map((n) => `${n.title || n.type}${n.end ? `, until ${formatTime(n.end)}` : ''}`)));
+      return part('Traffic notices', missing('traffic', 'Traffic notices'), found.length > 0 && list(found.map((n) => `${n.notice?.name || n.title || n.type}${n.notice?.effects.length ? `: ${n.notice.effects.join(', ')}` : ''}${n.end ? `, until ${formatTime(n.end)}` : ''}`)));
     },
     route() {
       const { points, name, elevation } = app.route;

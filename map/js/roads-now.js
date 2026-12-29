@@ -1,0 +1,54 @@
+// What a driver or a passenger needs to know first, in a few lines. Pure functions.
+import { CONDITIONS, isSlow } from './live.js';
+import { noticeNow } from './notices.js';
+
+const level = (step) => CONDITIONS[step.condition].level;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** When a road is poor to drive on: {level, words}, or null when it stays normal. clock(ms) names a time. */
+export function poorTimes(steps, clock) {
+  const first = steps.findIndex((step) => level(step) > 0);
+  if (first < 0) return null;
+  const at = (i) => clock(Date.parse(steps[i].time));
+  const end = steps.findIndex((step, i) => i > first && level(step) === 0);
+  const again = end < 0 ? -1 : steps.findIndex((step, i) => i > end && level(step) > 0);
+  const spell = steps.slice(first, end < 0 ? undefined : end);
+  const worst = spell.reduce((a, b) => (level(b) > level(a) ? b : a));
+  const start = steps[first].observed ? 'now' : `from ${at(first)}`;
+  const until = end < 0 ? (steps[first].observed ? ` and until at least ${at(steps.length - 1)}` : ' on') : `${steps[first].observed ? ', until' : ' to'} ${at(end)}`;
+  return { level: Math.max(...steps.map(level)), start: Date.parse(steps[first].time), label: CONDITIONS[worst.condition].label, words: `${start}${until}${worst.surface ? ` (${worst.surface})` : ''}${again < 0 ? '' : `, and again from ${at(again)}`}` };
+}
+
+/** The main roads together: {level, text}. The worst road is named, and of equally bad ones the one that is bad first. */
+export function drivingText(all, clock, now = 0) {
+  const roads = all.filter((road) => Date.parse(road.steps.at(-1).time) > now);
+  if (!roads.length) return all.length ? { text: 'The saved road forecast has run out' } : null;
+  const poor = roads.flatMap((road) => { const times = poorTimes(road.steps, clock); return times ? [{ name: road.name, ...times }] : []; }).sort((a, b) => b.level - a.level || a.start - b.start);
+  if (!poor.length) return { level: 0, text: `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${clock(Math.min(...roads.map((road) => Date.parse(road.steps.at(-1).time))))}` };
+  const [{ name, label, words }] = poor;
+  return { level: poor[0].level, text: `${label} on ${poor.length} of ${plural(roads.length, 'main road')}. ${name}: ${words}` };
+}
+
+/** Notices with what they mean now, those that matter most first. notices: with `distance`. */
+export const sortNotices = (notices, now) => notices.map((one) => ({ ...one, now: one.notice && noticeNow(one.notice, now) }))
+  .sort((a, b) => (b.now?.weight ?? -1) - (a.now?.weight ?? -1) || a.distance - b.distance);
+
+/** Closures and accidents: {level, text}. sorted: from sortNotices */
+export function closuresText(sorted, distanceText) {
+  const inForce = sorted.filter((one) => one.now);
+  const hard = inForce.filter((one) => one.now.weight === 3);
+  const waits = inForce.filter((one) => one.now.weight === 2).length;
+  // What could not be read as anything known is still something.
+  const unclear = inForce.filter((one) => one.now.finnish && one.now.weight === 0).length;
+  const rest = [waits && `${plural(waits, 'place')} where you may have to wait`, unclear && plural(unclear, 'other notice')].filter(Boolean).join(', ');
+  if (!hard.length) return { level: 0, text: `No closures or accidents${rest ? `. ${rest}` : ''}` };
+  const [{ now, distance }] = hard;
+  return { level: 1, text: `${now.kind === 'Accident' ? 'Accident' : now.words.split(', ')[0].replace(/^./, (c) => c.toUpperCase())}: ${now.name}, ${distanceText(distance)}${hard.length > 1 ? `, and ${hard.length - 1} more` : ''}` };
+}
+
+/** How the traffic runs: {level, text}, or null without counters. */
+export function speedText(counters) {
+  if (!counters.length) return null;
+  const slow = counters.filter(isSlow).sort((a, b) => a.free - b.free);
+  return slow.length ? { level: 1, text: `Slow at ${slow.length} of ${plural(counters.length, 'counter')}, the most at ${slow[0].name}` } : { level: 0, text: `Flows normally at ${counters.length === 1 ? 'the only counter' : `all ${counters.length} counters`}` };
+}

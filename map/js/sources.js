@@ -6,6 +6,7 @@ import { isSunUp } from './sun.js';
 import { boxOf, meets, savedPlaces, savedWays, savedWaysAlong, savedWaysNear, searchSaved } from './packs.js';
 import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './paths.js';
 import { readFacts } from './facts.js';
+import { readNotices } from './notices.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
 
@@ -130,6 +131,7 @@ export function normalizeTraffic(data) {
       type: /road.work/i.test(feature.properties.situationType) ? 'Road work' : 'Traffic notice',
       accident: /accident/i.test(feature.properties.trafficAnnouncementType),
       title: text(notice.title),
+      notice: readNotices({ features: [feature] })[0] || null,
       where: text(notice.location?.description),
       start: notice.timeAndDuration?.startTime,
       end: notice.timeAndDuration?.endTime,

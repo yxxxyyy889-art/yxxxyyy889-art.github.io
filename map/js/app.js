@@ -685,7 +685,7 @@ async function load(key, { quiet = false } = {}) {
   try {
     const show = (data) => {
       if (request.signal.aborted) return;
-      Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now() });
+      Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now(), read: Date.now() });
       draw[key]?.(data);
       if (ALERT_SOURCES.includes(key)) updateAlerts();
     };
@@ -2717,7 +2717,7 @@ let nowDrawn = Date.now();
 function redrawNow() {
   if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
   nowDrawn = Date.now();
-  for (const key of ['glance', 'now']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
+  for (const key of ['glance', 'now', 'roadsnow']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
 }
 setInterval(redrawNow, 10000);
 setInterval(() => panel.tripPlan.tick(), 20000);

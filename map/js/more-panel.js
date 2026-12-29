@@ -4,6 +4,7 @@ import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { calm } from './folds.js';
 import { describeIce, flowColor } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
+import { closuresText, drivingText, poorTimes, sortNotices, speedText } from './roads-now.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
@@ -39,6 +40,34 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         : hint('No traffic counters in this area. These cover main roads in Finland only.'));
   }
 
+  const at = (ms) => formatClock(ms);
+  const poorLine = (road) => {
+    const { level, label, words } = poorTimes(road.steps, at);
+    return el('span', { class: 'dim' }, dot(Object.values(CONDITIONS)[level].color), `${label} ${words}`);
+  };
+
+  /** The Traffic tab in four lines, each the way to its section. */
+  function roadsnow() {
+    const { roadcond: roads, traffic: notices, flow: counters, departures: rides } = app.sources;
+    const line = (label, section, source, read) => {
+      const { state, data } = source;
+      // Saved for use offline, or the refresh fails: what it says may no longer hold, so it says how old it is and wears no colour.
+      const old = source.oldFrom ?? (source.failing ? source.read : null);
+      const said = state === 'ready' ? read(data) : { text: state === 'error' ? 'did not load' : 'loading…' };
+      return said && el('button', { type: 'button', class: 'brief-row', onclick: () => app.jump('roads', section) }, el('span', { class: 'dim' }, label),
+        el('span', {}, said.level >= 0 && dot(old ? 'var(--text-muted)' : Object.values(CONDITIONS)[said.level].color), said.text, old && el('span', { class: 'warn' }, ` (old: read ${formatTime(old)})`)));
+    };
+    const local = inFinland(app.center);
+    bodies.roadsnow('', el('div', { class: 'brief' },
+      local && [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now()) || { text: 'No road forecast here' }),
+        line('Closures', 'traffic', notices, (data) => closuresText(sortNotices(near(data), Date.now()), formatDistance)),
+        line('Speed', 'flow', counters, (data) => speedText(near(data)))],
+      line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
+        const next = coming.find((d) => !d.cancelled && d.time > Date.now() - 60000);
+        return { text: next ? `${departureTime(next)} ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
+      })), !local && hint('Road conditions, closures and speeds are known in Finland only.'));
+  }
+
   function roadcond() {
     const wait = pending('roadcond');
     if (wait) return bodies.roadcond('', wait);
@@ -49,7 +78,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return bodies.roadcond(bad ? `${bad} of ${roads.length} poor` : calm(roads.length ? 'all normal' : 'no forecast here'),
       roads.length ? [!bad && el('p', {}, `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${formatClock(Math.min(...roads.map((road) => new Date(road.steps.at(-1).time).getTime())))}.`), list('roadcond', sorted, (road) => row(linkButton(road.name, () => app.showRoad(road)),
         worst(road) === 0 ? el('span', { class: 'dim' }, dot(CONDITIONS.NORMAL_CONDITION.color), `Normal until ${formatClock(new Date(road.steps.at(-1).time).getTime())}, road ${formatTemp(road.steps[0].road)}, then ${formatTemp(road.steps.at(-1).road)}`)
-        : el('span', { class: 'steps' }, road.steps.map((step) => el('span', { class: 'dim' }, dot(CONDITIONS[step.condition].color), `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())} ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? ` (${step.surface})` : ''}, ${formatTemp(step.road)}`)))), Math.min(5, bad))]
+        : poorLine(road)), Math.min(5, bad))]
         : hint('No road forecasts in this area. These cover main roads in Finland only.'));
   }
 
@@ -68,7 +97,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const { list: coming, reach } = app.sources.departures.data;
     const source = el('p', { class: 'hint' }, 'Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     return bodies.departures(coming.length ? `within ${formatDistance(reach)}` : '',
-      coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}`, () => app.focus(d)), d.to && `to ${d.to}`,
+      coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, () => app.focus(d)),
         el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`)), 4)
         : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source);
   }
@@ -114,12 +143,13 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   function transit() {
     const waiting = [pending('trains'), pending('ships')];
-    const trains = app.sources.trains.data ? near(app.sources.trains.data) : [];
+    // Those on the move first: at a big station many stand still.
+    const trains = app.sources.trains.data ? near(app.sources.trains.data).sort((a, b) => (b.speed > 0) - (a.speed > 0)) : [];
     const ships = app.sources.ships.data || [];
     const moving = ships.filter((ship) => ship.knots > 0.5);
-    return bodies.transit(waiting.some(Boolean) ? '' : trains.length + moving.length ? `${trains.length} trains, ${ships.length} ships` : calm(ships.length ? `no trains, ${ships.length} ships at rest` : nothing()),
+    return bodies.transit(waiting.some(Boolean) ? '' : trains.length + moving.length ? calm(`${plural(trains.length, 'train')}, ${plural(ships.length, 'ship')}`) : calm(ships.length ? `no trains, ${ships.length} ships at rest` : nothing()),
       el('h3', {}, 'Trains'), waiting[0] || (trains.length
-        ? list('transit', trains, (t) => row(linkButton(`Train ${t.number}`, () => app.showMoving('trains', t)), `${t.speed} km/h, ${formatDistance(t.distance)}`), 3, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
+        ? list('transit', trains, (t) => row(linkButton(`Train ${t.number}`, () => app.showMoving('trains', t)), `${t.speed > 0 ? `${t.speed} km/h` : 'standing'}, ${formatDistance(t.distance)}`), 3, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
       el('h3', {}, 'Ships'), waiting[1] || (ships.length
         ? list('transit', moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 3, 'ships') : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
   }
@@ -258,7 +288,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, departures, rentals, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures'], rentals: ['rentals'], charging: ['charging', 'places'], flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

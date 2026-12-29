@@ -18,6 +18,7 @@ import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
+import { closuresText, sortNotices } from './roads-now.js';
 import { dayParts, isFresh, partFacts, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
@@ -49,7 +50,7 @@ const clock = (time) => time.slice(11, 16);
 export const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
-  roads: [['onmap'], ['departures', 'Departures'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
+  roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
@@ -226,7 +227,8 @@ export function createPanel(app) {
     };
     const roadText = () => {
       const [cams, news] = [near(roads.data || []), near(notices.data || [])];
-      return (news.length > 0 || cams.length > 0) && [news.length > 0 && plural(news.length, 'traffic notice'), cams.length > 0 && `${plural(cams.length, 'camera')}, nearest ${formatDistance(cams[0].distance)}`].filter(Boolean).join(', ');
+      const { level, text } = closuresText(sortNotices(news, Date.now()), formatDistance);
+      return (news.length > 0 || cams.length > 0) && [level > 0 ? `${text}.` : news.length > 0 && `${plural(news.length, 'traffic notice')},`, cams.length > 0 && `${plural(cams.length, 'camera')}, nearest ${formatDistance(cams[0].distance)}`].filter(Boolean).join(' ').replace(/,$/, '');
     };
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
@@ -522,14 +524,18 @@ export function createPanel(app) {
         el('span', {}, camera.name), el('span', { class: 'dim' }, formatDistance(camera.distance))), { kind: 'thumbs' }));
   }
 
+  /** With the year when it is another one, as long roadworks last for years. */
+  const dayOf = (time) => `${formatDay(time)}${new Date(time).getFullYear() === new Date().getFullYear() ? '' : ` ${new Date(time).getFullYear()}`}`;
+
   function traffic() {
     const wait = pending('traffic');
     if (wait) return bodies.traffic('', wait);
-    const inside = near(app.sources.traffic.data);
+    const inside = sortNotices(near(app.sources.traffic.data), Date.now());
     if (!inside.length) return bodies.traffic(calm(inFinland(app.center) ? 'none here' : 'not shown here'), hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length),
-      shortList('traffic', inside, (n) => row(linkButton(n.title || n.type, () => app.focus(n)),
-        [n.type, formatDistance(n.distance), new Date(n.start) > new Date() && `from ${formatTime(n.start)}`, n.end && `until ${formatTime(n.end)}`].filter(Boolean).join(', '))));
+      shortList('traffic', inside, (n) => row(linkButton(n.notice?.name || n.title || n.type, () => app.focus(n)),
+        n.now?.words && el('span', n.now.finnish ? { lang: 'fi' } : {}, n.now.words.replace(/^./, (c) => c.toUpperCase())),
+        [n.notice?.type || n.type, formatDistance(n.distance), !n.now && 'not now', new Date(n.start) > new Date() && `from ${dayOf(n.start)}`, n.end && `until ${dayOf(n.end)}`].filter(Boolean).join(', '))));
   }
 
   // --- Places ---
@@ -816,7 +822,7 @@ export function createPanel(app) {
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
   uses = {
     nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
-    places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'], ...more.uses,
+    places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of Object.entries(safety.uses)) uses[source] = [...(uses[source] || []), ...names];
   return {
