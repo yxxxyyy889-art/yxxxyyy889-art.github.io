@@ -1,7 +1,7 @@
 // Which sections are open. Each tab starts with what it is for; the rest is one line each that says its main fact and opens with a tap.
 
 /** Open from the start. */
-const LEADS = ['glance', 'hazards', 'now', 'roadsnow', 'nearby', 'events', 'flying', 'route', 'directions', 'team', 'people', 'messages', 'routes'];
+const LEADS = ['glance', 'hazards', 'now', 'roadsnow', 'nearby', 'newsnow', 'flying', 'route', 'directions', 'team', 'people', 'messages', 'routes'];
 /** Their heading always states something, so an empty one means that the answer has not come yet. */
 const STATES = ['residents', 'risks', 'past', 'boating', 'heritage', 'sports', 'rescue', 'power', 'garages', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'signs', 'flow', 'roadcond', 'maintenance', 'cameras', 'departures', 'outlook'];
 /** Worth a look as soon as they are not calm: their heading stands out then. */

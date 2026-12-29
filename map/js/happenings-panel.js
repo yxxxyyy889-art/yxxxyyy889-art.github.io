@@ -147,5 +147,5 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
         ' and, by day in the Helsinki region, ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' (CC BY 4.0).'));
     if (pick || picked) bodies.events.body.querySelector(pick ? `[data-pick="${pick}"]` : `[data-day="${picked}"]`)?.focus({ preventScroll: true });
   }
-  return { renderers: { events }, uses: { events: ['events'], happenings: ['events', 'glance'], tickets: ['events'] } };
+  return { renderers: { events }, uses: { events: ['events', 'newsnow'], happenings: ['events', 'newsnow', 'glance'], tickets: ['events', 'newsnow'] } };
 }

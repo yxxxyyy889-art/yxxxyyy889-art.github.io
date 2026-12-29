@@ -49,7 +49,7 @@ const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 /** Offered for every activity. */
 /** What stands first in its tab and says by itself what it is: a phone needs no heading there. */
-const SELF_EVIDENT = ['now', 'roadsnow', 'nearby'];
+const SELF_EVIDENT = ['now', 'roadsnow', 'nearby', 'newsnow'];
 const EVERYDAY = ['grocery', 'food', 'toilet', 'water'];
 const kindOf = placeKind;
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
@@ -68,7 +68,7 @@ export const LAYOUT = {
   roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
-  news: [['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
+  news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
   plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['loops', 'Round trips', 'suggested walks and rides'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],

@@ -12,7 +12,7 @@ import { facilitiesText, inSeason } from './facilities.js';
 import { SPORTS, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
-import { createHappeningsSection } from './happenings-panel.js';
+import { createHappeningsSection, whenParts } from './happenings-panel.js';
 import { calm } from './folds.js';
 import { shortReading } from './camera.js';
 import { cameraImage } from './sources.js';
@@ -77,31 +77,43 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   };
 
   /** What needs a look, a line each, and in one line everything that is as it should be. Each is the way to its section. */
-  /** The nearest cameras as a row of small pictures, the kept ones first. The row lives on between redraws, so the pictures do not flicker. */
-  let cameraRow = null;
-  function camerasNow() {
-    const { state, data } = app.sources.cameras;
-    const all = state === 'ready' ? near(data) : [];
-    if (!all.length) return null;
-    const kept = app.keptCameras.flatMap((id) => all.filter((camera) => camera.id === id));
-    const some = [...kept, ...all.filter((camera) => !kept.includes(camera))].slice(0, 10);
-    const stations = app.sources.stations.data || [];
-    const words = some.map((camera) => shortReading(camera, stations));
-    const key = [Math.floor(Date.now() / 600000), ...some.map((camera, i) => `${camera.id} ${kept.includes(camera)} ${words[i]}`)].join('|');
-    if (cameraRow?.dataset.key !== key) {
-      cameraRow?.querySelectorAll('img').forEach((img) => inView.unobserve(img));
-      cameraRow = el('div', { class: 'camera-strip road-strip', role: 'group', 'aria-label': 'Nearest road cameras', 'data-key': key }, some.map((camera, i) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera, undefined, 0, all) },
-        el('img', { 'data-src': cameraImage(camera.presets[0], true), alt: '' }), el('span', {}, `${kept.includes(camera) ? '★ ' : ''}${camera.name}`), el('span', { class: 'dim' }, words[i] || formatDistance(camera.distance)))));
-      cameraRow.querySelectorAll('img').forEach((img) => inView.observe(img));
-    }
-    return cameraRow;
-  }
   /** A picture is read once it is swiped into view: those of the city of Oulu come in full size only. */
   const inView = new IntersectionObserver((seen) => seen.forEach(({ isIntersecting, target }) => {
     if (!isIntersecting) return;
     target.src = target.dataset.src;
     inView.unobserve(target);
   }), { rootMargin: '0px 30px' });
+  const pictureRows = {};
+  /** Small pictures to swipe through. The row lives on between redraws while nothing changes, so the pictures do not flicker. items: {src, title, detail, run or href, credit} */
+  function pictureRow(name, label, items) {
+    if (!items.length) return null;
+    const key = [Math.floor(Date.now() / 600000), ...items.map((item) => `${item.src} ${item.title} ${item.detail}`)].join('|');
+    if (pictureRows[name]?.key !== key) {
+      pictureRows[name]?.node.querySelectorAll('img').forEach((img) => inView.unobserve(img));
+      const node = el('div', { class: 'camera-strip road-strip', role: 'group', 'aria-label': label }, items.map(({ src, title, detail, run, href, credit }) => el(href ? 'a' : 'button', { class: 'thumb', title: credit || null, ...(href ? { href, target: '_blank', rel: 'noopener' } : { type: 'button', onclick: run }) },
+        el('img', { 'data-src': src, alt: '' }), el('span', {}, title), el('span', { class: 'dim' }, detail))));
+      node.querySelectorAll('img').forEach((img) => inView.observe(img));
+      pictureRows[name] = { key, node };
+    }
+    return pictureRows[name].node;
+  }
+  /** Draws a section with rows to swipe through: they stay where they were, and so does the keyboard. */
+  function redraw(key, draw) {
+    const { body } = bodies[key];
+    const held = body.contains(document.activeElement) && document.activeElement;
+    const swiped = ['.road-strip', '.next-rides'].map((one) => [one, body.querySelector(one)?.scrollLeft || 0]);
+    draw();
+    for (const [one, left] of swiped) if (left && body.querySelector(one)) body.querySelector(one).scrollLeft = left;
+    if (held && !body.contains(document.activeElement)) (held.isConnected ? held : held.dataset.ride && body.querySelector(`[data-ride="${CSS.escape(held.dataset.ride)}"]`))?.focus?.({ preventScroll: true });
+  }
+  /** The nearest cameras, the kept ones first. */
+  function camerasNow() {
+    const { state, data } = app.sources.cameras;
+    const all = state === 'ready' ? near(data) : [];
+    const kept = app.keptCameras.flatMap((id) => all.filter((camera) => camera.id === id));
+    return pictureRow('cameras', 'Nearest road cameras', [...kept, ...all.filter((camera) => !kept.includes(camera))].slice(0, 10).map((camera) => ({
+      src: cameraImage(camera.presets[0], true), title: `${kept.includes(camera) ? '★ ' : ''}${camera.name}`, detail: shortReading(camera, app.sources.stations.data || []) || formatDistance(camera.distance), run: () => app.openCamera(camera, undefined, 0, near(app.sources.cameras.data)) })));
+  }
   const rideRow = (rides) => el('div', { class: 'next-rides', role: 'group', 'aria-label': 'Next departures' }, rides.map((d) => el('button', { type: 'button', 'data-ride': `${d.line}|${d.to}`, onclick: () => app.showHere('departure', d) },
     el('span', {}, el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode), ' ', el('b', {}, leavesIn(d))),
     el('span', { class: 'to' }, d.to || d.mode), el('span', { class: 'dim' }, `${d.stop}, ${formatDistance(d.distance)}`))));
@@ -137,15 +149,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const quiet = lines.filter((one) => one.quiet);
     const together = quiet.length > 1;
     const cams = camerasNow();
-    const { body } = bodies.roadsnow;
-    const held = body.contains(document.activeElement) && document.activeElement;
-    const swiped = ['.road-strip', '.next-rides'].map((one) => [one, body.querySelector(one)?.scrollLeft || 0]);
     const first = lines[0]?.label === 'Driving' && !(together && lines[0].quiet) ? lines.shift().node() : null;
-    bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 && rideRow(soon), lines.filter((one) => !together || !one.quiet).map((one) => one.node()),
+    redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 && rideRow(soon), lines.filter((one) => !together || !one.quiet).map((one) => one.node()),
       together && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'All fine'),
-        el('span', {}, dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })])))));
-    for (const [one, left] of swiped) if (left && body.querySelector(one)) body.querySelector(one).scrollLeft = left;
-    if (held && !body.contains(document.activeElement)) (held.isConnected ? held : held.dataset.ride && body.querySelector(`[data-ride="${CSS.escape(held.dataset.ride)}"]`))?.focus?.({ preventScroll: true });
+        el('span', {}, dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })]))))));
   }
 
   /** What the screens beside the main roads say. The same words on many signs are one row. */
@@ -561,6 +568,31 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         : hint('No Wikipedia articles about places here.'));
   }
 
+  /** The first screen of the News tab: a few headlines, what is on next and the latest pictures. Everything else is folded below. */
+  function newsnow() {
+    const { news: stories, scenes, nature, street } = app.sources;
+    const { place, articles: found = [], finland, waiting, error, linksError } = stories.data || {};
+    const local = new Set(found.map((a) => a.url));
+    const top = [...found.slice(0, 3), ...byWeight((finland || []).filter((a) => !local.has(a.url))).map((a) => ({ ...a, wide: true }))].slice(0, 3);
+    const more = (words, section) => el('button', { type: 'button', class: 'link', onclick: () => app.jump('news', section) }, words);
+    const quiet = stories.state === 'loading' || stories.state === 'idle' || waiting ? 'Looking for news…' : stories.state === 'error' || (error && linksError) ? 'The news did not load.' : `Nothing about ${place?.name || 'this area'} in the last seven days.`;
+    const coming = app.happeningsNear().filter((item) => !item.cancelled).slice(0, 8);
+    const lists = ['happenings', 'events'].map((key) => app.sources[key].state);
+    const thisYear = new Date().getUTCFullYear();
+    const day = (time) => { const date = new Date(time); return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC', year: date.getUTCFullYear() === thisYear ? undefined : 'numeric' }) : String(time); };
+    const species = (nature.data || []).filter((n, i, all) => all.findIndex((other) => other.name === n.name) === i);
+    const pictures = [...(scenes.data || []).slice(0, 2).map((s) => ({ src: s.picture, title: `Satellite, ${day(s.time)}`, detail: app.scene.loading === s.id ? 'Loading…' : app.scene.id === s.id ? 'On the map' : `${s.cloud} % cloud`, run: () => app.toggleScene(s) })),
+      ...species.slice(0, 5).map((n) => ({ src: n.picture, title: n.name, detail: `Seen ${day(n.date)}`, href: n.url, credit: n.credit })),
+      ...(street.data || []).slice(0, 3).map((s) => ({ src: s.picture, title: 'Street photo', detail: day(s.date), credit: s.credit, run: () => app.showMoving('street', s) }))];
+    redraw('newsnow', () => bodies.newsnow('', el('div', { class: 'brief latest' },
+      el('ul', { class: 'headlines' }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.wide && 'elsewhere in Finland'].filter(Boolean).join(', ')))),
+        el('li', {}, top.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
+      el('div', { class: 'next-rides next-events', role: 'group', 'aria-label': 'What’s on next' }, coming.map((item) => {
+        const { top: over, big, rest } = whenParts(item);
+        return el('button', { type: 'button', 'data-ride': item.id || item.name, onclick: () => (item.lat === undefined ? app.jump('news', 'events') : app.showHappening(item)) }, el('b', {}, [over, big].filter(Boolean).join(' ')), el('span', { class: 'to' }, item.name), el('span', { class: 'dim' }, [rest, item.distance != null && !(item.rough && item.distance < 10000) ? formatDistance(item.distance) : item.place].filter(Boolean).join(', ')));
+      }), el('button', { type: 'button', 'data-ride': 'all', onclick: () => app.jump('news', 'events') }, el('b', {}, 'What’s on'), el('span', { class: 'to' }, coming.length ? 'All, day by day' : lists.includes('loading') ? 'Loading…' : lists.includes('error') ? 'Did not load' : 'Nothing listed ahead'), el('span', { class: 'dim' }, 'Calendar'))),
+      pictureRow('latest', 'Latest pictures', pictures))));
+  }
   function news() {
     const wait = pending('news');
     if (wait) return bodies.news('', wait);
@@ -636,7 +668,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, ...happenings.renderers, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, signs, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], trainRides: ['departures'], changes: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, ...happenings.renderers, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, signs, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, newsnow, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], trainRides: ['departures'], changes: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts', 'newsnow'], radio: ['radio'], scenes: ['images', 'newsnow'], nature: ['images', 'newsnow'], street: ['images', 'newsnow'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

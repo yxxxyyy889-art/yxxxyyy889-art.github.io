@@ -657,7 +657,7 @@ const compare = createCompare({
       if (Object.hasOwn(BASEMAPS, key)) {
         clearScene();
         chooseBasemap(key);
-        panel.render('images');
+        panel.render('images', 'newsnow');
       } else toggleScene(app.sources.scenes.data.find((scene) => scene.id === key));
     },
     async picture(key) {
@@ -669,7 +669,7 @@ const compare = createCompare({
       return scenePicture(scene);
     },
     basemap: (key, pane) => createBasemap(key || app.base, app.mmlKey, pane),
-    changed: () => { wake(); panel.render('images'); },
+    changed: () => { wake(); panel.render('images', 'newsnow'); },
   },
 });
 let basemap = null;
@@ -1274,7 +1274,7 @@ function keepHappening(item) {
 function keepCalendars() {
   if (!store.set('calendars', app.calendars)) flash('The calendar does not fit in this browser’s storage, so it is here only until you close the page.');
   drawHappenings();
-  panel.render('events', 'glance');
+  panel.render('events', 'newsnow', 'glance');
 }
 async function importCalendar(file) {
   try {
@@ -2700,7 +2700,7 @@ async function toggleScene(scene) {
   if (!wasShown) {
     const { signal } = sceneRequest = new AbortController();
     app.scene.loading = scene.id;
-    panel.render('images');
+    panel.render('images', 'newsnow');
     try {
       const picture = await scenePicture(scene, signal);
       if (signal.aborted) return;
@@ -2712,7 +2712,7 @@ async function toggleScene(scene) {
       app.scene = { id: null, loading: null, error: error.message };
     }
   }
-  panel.render('images');
+  panel.render('images', 'newsnow');
   compare.refresh();
 }
 
@@ -2982,6 +2982,8 @@ function offerBases() {
 }
 function setLayerMenu(open) {
   if (open) setMoreMenu(false);
+  // Closing it hides what has the focus, which then goes back to the button.
+  if (!open && $('layer-menu').contains(document.activeElement)) $('layers').focus({ preventScroll: true });
   $('layer-menu').hidden = !open;
   if (open) { updateSwitches(); offerBases(); }
   $('layers').setAttribute('aria-expanded', String(open));
