@@ -231,24 +231,36 @@ export function createTrafficLayer() {
 export function createLabelLayer(map, kind = '', spacing = 46) {
   const group = L.layerGroup();
   let items = [];
-  let shown = new Map(); // item -> marker. Those that stay are left alone, or their open popup would close.
+  let shown = new Map(); // place and name -> {marker, item}. Those that stay are kept, also with newer data, or their open popup would close.
+  const nameOf = (item) => `${item.lat},${item.lon},${item.title}`;
   const draw = () => {
     if (!map.hasLayer(group)) return;
     const before = shown;
     shown = new Map();
     const bounds = map.getBounds().pad(0.1);
     const placed = [];
-    for (const item of items) {
-      if (!bounds.contains(item)) continue;
+    // The one that somebody is reading has its place first.
+    const read = [...before].find(([, { marker }]) => marker.isPopupOpen())?.[0];
+    const inOrder = read ? [...items].sort((a, b) => (nameOf(b) === read) - (nameOf(a) === read)) : items;
+    for (const item of inOrder) {
+      const name = nameOf(item);
+      if (name !== read && !bounds.contains(item)) continue;
       const point = map.latLngToLayerPoint(item);
       if (placed.some((other) => Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing / 2)) continue;
       placed.push(point);
-      if (before.has(item)) { shown.set(item, before.get(item)); continue; }
       const icon = L.divIcon({ className: `value-label ${kind}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
-      shown.set(item, L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup));
+      const known = before.get(name);
+      if (!known) { shown.set(name, { item, marker: L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup) }); continue; }
+      const { marker } = known;
+      shown.set(name, { item, marker });
+      if (known.item === item) continue;
+      if (!marker.isPopupOpen()) marker.getPopup().setContent(item.popup);
+      if (known.item.label === item.label && known.item.color === item.color) continue;
+      marker.setIcon(icon);
+      marker.getElement()?.setAttribute('aria-label', `${item.title}, ${item.label}`);
     }
-    before.forEach((marker, item) => { if (!shown.has(item)) group.removeLayer(marker); });
-    shown.forEach((marker) => group.addLayer(marker));
+    before.forEach(({ marker }, name) => { if (!shown.has(name)) group.removeLayer(marker); });
+    shown.forEach(({ marker }) => group.addLayer(marker));
   };
   map.on('moveend', draw);
   group.on('add', draw);

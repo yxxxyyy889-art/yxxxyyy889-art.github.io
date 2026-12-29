@@ -1,5 +1,6 @@
 // Ties state, sources, map layers and the panel together.
 import { createBackButton, createWayBack } from './back.js';
+import { createCard } from './card.js';
 import { fetchReserves } from './reserves.js';
 import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
 import { fetchPeople } from './people.js';
@@ -746,10 +747,20 @@ L.Popup.prototype.options.autoPanPaddingTopLeft = [8, POPUP_TOP];
 L.Popup.prototype.options.autoPanPaddingBottomRight = [60, 8]; // beside the buttons on the map
 /** Popups grow upwards. Move the map when the top of one went over the edge. */
 function showWhole() {
+  if (card.open) return card.settle();
   const box = document.querySelector('.leaflet-popup');
   if (!box) return;
   const over = map.getContainer().getBoundingClientRect().top + POPUP_TOP - box.getBoundingClientRect().top;
   if (over > 0) map.panBy([0, -over]);
+}
+
+/** Newer data draws the pins of a layer again. What somebody is reading stays as it is until they close it. */
+function keepReading(redraw) {
+  const reading = opened?.isOpen() ? opened : null;
+  redraw();
+  if (!reading || opened.isOpen()) return;
+  const [text] = reading.getElement().querySelectorAll('.leaflet-popup-content > *');
+  if (text) L.popup().setLatLng(reading.getLatLng()).setContent(text).openOn(map);
 }
 
 function focus(point, animate = undefined) {
@@ -791,10 +802,11 @@ map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
   if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return addStop({ lat, lon: lng });
+  if (card.dismissed) return null;
   const point = { lat, lon: lng };
   const found = el('div', { class: 'popup-found', 'aria-live': 'polite' });
   const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
-  const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
+  const box = L.popup().setLatLng(event.latlng);
   box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
     ...placeActions(...(app.route.points.length ? [] : [['start', 'Start a route here']]), ...(app.teamwork.team ? [['team', 'Point here for the team']] : []))));
   return box.openOn(map);
@@ -891,7 +903,7 @@ async function load(key, { quiet = false } = {}) {
     const show = (data) => {
       if (request.signal.aborted) return;
       Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now(), read: Date.now() });
-      draw[key]?.(data);
+      keepReading(() => draw[key]?.(data));
       if (ALERT_SOURCES.includes(key)) updateAlerts();
     };
     show(await (NATIONAL[key] || LOCAL[key] || ON_DEMAND[key].fetch)(request.signal, (data) => { show(data); if (!request.signal.aborted) panel.renderSource(key); }));
@@ -2543,7 +2555,7 @@ const measure = createMeasure({
 /** After moving the map well away from the area: a button for researching what is in view instead. */
 function offerSpot() {
   const middle = map.getCenter().wrap();
-  $('look-here').hidden = map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
+  $('look-here').hidden = Boolean(card.open) || map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
 }
 
 function setDrawing(on) {
@@ -3025,7 +3037,7 @@ function buildControls() {
   $('model').addEventListener('click', () => app.openModel());
   $('tools').addEventListener('click', () => app.openTools());
   // The buttons in the popup of whatever is open on the map.
-  map.on('popupopen', ({ popup }) => { opened = popup; backChanged(); });
+  map.on('popupopen', ({ popup }) => { opened = popup; popup.getElement().classList.remove('leaving'); backChanged(); });
   // Its box stays for a moment while it fades.
   map.on('popupclose', ({ popup }) => { popup.getElement()?.classList.add('leaving'); backChanged(); });
   map.getContainer().addEventListener('popupgrown', showWhole);
@@ -3193,10 +3205,11 @@ const backChanged = createBackButton(() => {
   if (!$('more-menu').hidden) return () => setMoreMenu(false);
   if (!onPhone.matches) return null;
   if (wayBack.name) return goBack;
-  if (document.querySelector('.leaflet-popup-pane > .leaflet-popup:not(.leaving)')) return () => map.closePopup();
+  if (document.querySelector('.leaflet-popup:not(.leaving)')) return () => map.closePopup();
   return sheetState() === 'full' ? () => setSheet('half') : null;
 }, matchMedia('(pointer: coarse)').matches ? globalThis.CloseWatcher : null);
 function setSheet(state, { still = false } = {}) {
+  lowered = null;
   const before = sheetState();
   document.body.classList.toggle('panel-hidden', state === 'map');
   document.body.classList.toggle('panel-full', state === 'full');
@@ -3207,6 +3220,7 @@ function setSheet(state, { still = false } = {}) {
   if (state !== 'full') map.invalidateSize({ pan: !still });
   if (state === before) return;
   if (before === 'map') {
+    if (card.open) map.closePopup();
     const last = wayBack.arrive();
     if (last?.view) map.setView(...last.view, { animate: false });
     nameGrip(state);
@@ -3219,11 +3233,27 @@ const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(ope
 /** The panel is a sheet over the map: upright phones. On its side it stands beside the map. As in style.css. */
 const onPhone = matchMedia('(max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px)');
 function showMapOnPhone(keepView = false) {
+  lowered = null;
   if (!onPhone.matches || sheetState() === 'map') return;
   wayBack.leave(keepView);
   setPanel(false);
 }
 onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
+let lowered = null; // how high the panel was before a card took its place
+const card = createCard(map, {
+  active: onPhone,
+  shown() {
+    offerSpot();
+    const height = sheetState();
+    if (height === 'map') return;
+    setSheet('map', { still: true });
+    lowered = height;
+  },
+  gone() {
+    if (lowered) setSheet(lowered, { still: true });
+    offerSpot();
+  },
+});
 
 // --- Start ----------------------------------------------------------------------------------------
 

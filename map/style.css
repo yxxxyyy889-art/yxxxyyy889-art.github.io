@@ -382,6 +382,15 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--box-bg); color: var(--text); border-radius: 0; }
 .leaflet-popup-content { margin: 10px 14px; font-size: 12px; line-height: 1.45; }
 .leaflet-container a { color: var(--link); }
+/* On an upright phone they are a card along the bottom edge: js/card.js. */
+.leaflet-card-pane { z-index: 1100; inset: auto 0 0; }
+.leaflet-card-pane .leaflet-popup { position: static; margin: 0; transform: none !important; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5); }
+.leaflet-card-pane .leaflet-popup.leaving, .leaflet-card-pane .leaflet-popup-tip-container { display: none; }
+.leaflet-card-pane .leaflet-popup-content-wrapper { padding: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; box-shadow: none; }
+.leaflet-card-pane .leaflet-popup-content { box-sizing: border-box; width: auto !important; max-height: 44dvh; margin: 0; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; white-space: normal !important; font-size: 14px; }
+.leaflet-card-pane :is(.popup, .run, .departures, .note-form) { width: 100%; }
+.leaflet-card-pane .run-stops { max-height: 136px; }
+.leaflet-card-pane .leaflet-popup-close-button { top: 3px; right: 3px; }
 .popup { display: grid; gap: 3px; justify-items: start; }
 .checks { margin: 0 0 8px; padding-left: 18px; font-weight: 600; }
 .popup .plain-list { margin: 0; padding-left: 16px; }
@@ -479,7 +488,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   .layer-menu .menu-head { font-size: 15px; }
   .layer-menu .btn { min-height: 42px; }
   .layer-menu select { min-height: 40px; }
-  .map-bars { bottom: 60px; }
+  .map-bars { bottom: calc(60px + var(--card, 0px)); }
   .legend i { width: 9px; }
   .days button { padding: 9px; }
   main { flex-direction: column; }
