@@ -13,7 +13,7 @@ import { formatHours } from './route.js';
 import { createWayFacts, oldPlacesText } from './way-facts.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
-import { el, formatDistance, formatTime } from './util.js';
+import { el, formatDay, formatDistance, formatTime } from './util.js';
 
 const link = (href, words, props = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...props }, words);
 const FEW = 3; // trips to choose from at first
@@ -146,6 +146,19 @@ export function createDirectionsPanel({ app, bodies, button, hint, outside }) {
     ];
   }
 
+  /** Closed paths and street works that the way runs into. The route planners do not know of them. */
+  function streetWorks({ works }) {
+    if (works === null) return hint('The city of Oulu’s notices of closed paths did not load, so there may be some on the way.');
+    if (!works?.length) return null;
+    return el('div', { class: works.some((one) => one.notice.weight === 3) ? 'drive-warning' : '' },
+      el('p', {}, el('b', {}, 'Street works on the way'), '. The way was found without knowing of them, so follow the signs there.'),
+      el('ul', { class: 'rows' }, works.slice(0, 5).map((one) => el('li', {},
+        el('button', { type: 'button', class: 'link', lang: 'fi', onclick: () => app.showHere('traffic', one) }, one.notice.name),
+        el('span', {}, one.notice.effects.join(', ').replace(/^./, (c) => c.toUpperCase())),
+        el('span', { class: 'dim' }, `${one.at < 100 ? 'At the start' : `After ${formatDistance(one.at)}`}${one.end ? `, until ${formatDay(Date.parse(one.end))}${new Date(one.end).getFullYear() === new Date().getFullYear() ? '' : ` ${new Date(one.end).getFullYear()}`}` : ''}`)))),
+      works.length > 5 && hint(`And ${works.length - 5} more.`));
+  }
+
   /** The chosen trip opens in its own row: what to press first, then the steps. */
   function details(trip) {
     const { to, mode } = app.trip;
@@ -156,6 +169,7 @@ export function createDirectionsPanel({ app, bodies, button, hint, outside }) {
     const legs = trip.legs.length > 1 || trip.legs[0].ride;
     return el('div', { class: 'trip' },
       warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. ', onThisDrive.around(closed)),
+      streetWorks(trip),
       ...firstRide(trip),
       el('div', { class: 'actions' },
         self && button('Follow', () => app.followTrip(), { class: 'btn main' }),

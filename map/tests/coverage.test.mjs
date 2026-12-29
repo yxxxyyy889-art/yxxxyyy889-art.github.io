@@ -37,7 +37,7 @@ test('sections, layers and sources with names of their own', () => {
 });
 
 test('local extras are told where they are', () => {
-  assert.deepEqual(extrasHere(OULU).map(([, key]) => key), ['garages', 'cameras', 'maintenance']);
+  assert.deepEqual(extrasHere(OULU).map(([, key]) => key), ['garages', 'cameras', 'maintenance', 'traffic', 'measured']);
   assert.deepEqual(extrasHere(HELSINKI).map(([, key]) => key), ['sports', 'events']);
   assert.deepEqual(extrasHere(at(61.5, 23.76)), []);
 });

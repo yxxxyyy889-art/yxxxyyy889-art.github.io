@@ -203,7 +203,14 @@ export function createCameraLayer(onOpen) {
 export function trafficPopup(n) {
   const now = n.notice && noticeNow(n.notice, Date.now());
   return popup(n.notice?.name || n.title || n.type, now?.words && el('span', now.finnish ? { lang: 'fi' } : {}, upper(now.words)), n.notice?.type || n.type, n.notice && !now && new Date(n.start) <= new Date() && 'Not in force right now',
-    new Date(n.start) > new Date() && `Starts ${formatComing(n.start)}`, n.end && `Until ${formatComing(n.end)}`, el('span', { class: 'dim', lang: 'fi' }, [n.title, n.where].filter(Boolean).join(' ')), link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
+    new Date(n.start) > new Date() && `Starts ${formatComing(n.start)}`, n.end && `Until ${formatComing(n.end)}`, el('span', { class: 'dim', lang: 'fi' }, [!n.city && n.title, n.where].filter(Boolean).join(' ')), n.url && link(n.url, 'More about it'),
+    n.city ? link('https://www.oulunliikenne.fi/', 'City of Oulu / Oulunliikenne') : link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
+}
+/** Draws where a notice holds, for as long as its popup is open. */
+export function outlineNotice(n, box, map) {
+  const shapes = n.shapes || (n.notice?.lines || []).map((points) => ({ area: false, points }));
+  const drawn = L.layerGroup(shapes.filter(({ points }) => points.length > 1).map(({ area, points }) => L[area ? 'polygon' : 'polyline'](points, { color: '#fb923c', weight: area ? 3 : 6, opacity: 0.9, fillOpacity: 0.25, interactive: false }))).addTo(map);
+  box.once('remove', () => drawn.remove());
 }
 export function createTrafficLayer() {
   const group = cluster('traffic');
@@ -212,7 +219,7 @@ export function createTrafficLayer() {
     set(notices) {
       group.clearLayers();
       group.addLayers(notices.map((n) => L.marker(n, { icon: badge('!', 'traffic'), title: n.title, alt: n.type })
-        .bindPopup(() => trafficPopup(n))));
+        .bindPopup(() => trafficPopup(n)).on('popupopen', ({ popup: box, target }) => outlineNotice(n, box, target._map))));
     },
   };
 }
@@ -262,8 +269,8 @@ export function stationLabels(stations, metric) {
   }));
 }
 export const stationPopup = (s) => popup(s.name, `Air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `Road ${formatTemp(s.road)}`, `Wind ${formatWind(s.wind)}, max ${formatWind(s.gust)}`,
-  Number.isFinite(s.snow) && `Snow ${s.snow.toFixed(0)} cm`, Number.isFinite(s.visibility) && `Visibility ${(s.visibility / 1000).toFixed(0)} km`,
-  Number.isFinite(s.humidity) && `Humidity ${s.humidity} %`, `Measured ${formatTime(s.time)}`);
+  Number.isFinite(s.snow) && `Snow ${s.snow.toFixed(0)} cm`, s.onPath > 0 && `${Math.round(s.onPath)} mm of snow on the cycleway`, Number.isFinite(s.visibility) && `Visibility ${(s.visibility / 1000).toFixed(0)} km`,
+  Number.isFinite(s.humidity) && `Humidity ${s.humidity} %`, `Measured ${formatTime(s.time)}`, s.city && 'City of Oulu / Oulunliikenne (CC BY 4.0)');
 
 /** Speed as a share of free traffic: green flows, red crawls. */
 export const flowColor = (free) => (free >= 80 ? '#4ade80' : free >= 50 ? '#facc15' : '#ef4444');

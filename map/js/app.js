@@ -8,12 +8,13 @@ import { HERITAGE, fetchHeritage, fetchRouteHeritage, ofHeritage } from './herit
 import { asksSpot, fetchSpotWarnings, fetchAway, joinSpot, plansAway } from './spot-warnings.js';
 import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
+import { fetchStreetWorks, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, isOn } from './sports.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -121,7 +122,7 @@ async function addCityCameras() {
 const NATIONAL = { cameras: fetchAllCameras, observations: fetchObservations, imagery: fetchImagery, kp: fetchKp, warnings: fetchWarnings };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
-  stations: (signal) => fetchStations(inSight, signal),
+  stations: (signal) => fetchStations(inSight, app.center, signal),
   traffic: (signal) => fetchTraffic(app.center, app.radius, signal),
   places: (signal, show) => fetchAllPlaces(app.center, app.radius, signal, show),
 };
@@ -368,6 +369,7 @@ const app = {
     const contents = { accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
     focus(item);
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
+    if (kind === 'traffic') outlineNotice(item, box, map);
   },
   /** A place outside the area, which has no pin. */
   showBeyond(place) {
@@ -1981,6 +1983,15 @@ Object.assign(app, {
       show({ state: 'error', error: error.message });
     }
   },
+  /** Works and closed paths on a trip through Oulu. trip.works: a list, or null when the city did not answer. */
+  async checkWorks(trip) {
+    if (!trip || trip.works || !['foot', 'bike', 'car'].includes(trip.mode)) return;
+    const points = trip.legs.flatMap((leg) => leg.points);
+    const there = points.find(hasOulu);
+    if (!there) return;
+    trip.works = await fetchStreetWorks(there, AbortSignal.timeout(20000)).then((all) => worksOnWay(points, all, trip.mode), () => null);
+    if (app.trip.list.includes(trip)) panel.render('directions');
+  },
   /** For the trip that shows now, if any: only what somebody has open is read. */
   newBeside() {
     app.trip.beside = nothingBeside();
@@ -1991,6 +2002,7 @@ Object.assign(app, {
   pickTrip(index) {
     app.trip.picked = index;
     app.newBeside();
+    app.checkWorks(app.trip.list[index]);
     tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
     creditPaths(true);
     app.checkDrive();

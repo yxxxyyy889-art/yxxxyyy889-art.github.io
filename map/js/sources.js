@@ -8,6 +8,8 @@ import { fromOverpassWays, fromPostpassLines, pathsQuery, pathsSql } from './pat
 import { readFacts } from './facts.js';
 import { readNotices } from './notices.js';
 import { readBackupHeights, readHeights } from './terrain.js';
+import { fetchPathStations, fetchStreetWorks } from './street-works.js';
+import { hasOulu } from './oulu.js';
 import { boxAround, distance, fetchJson, fetchText, inFinland, safeUrl, store, validPoint } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
@@ -111,7 +113,11 @@ export function normalizeStations(list, data, now = Date.now()) {
 }
 
 const roadStations = createReadings('/weather/v2/stations', (name) => Object.hasOwn(SENSORS, name));
-export const fetchStations = async (wanted, signal) => normalizeStations(...await roadStations(wanted, signal));
+/** Those of the roads, and around Oulu those beside the cycleways too. */
+export async function fetchStations(wanted, center, signal) {
+  const [roads, city] = await Promise.all([roadStations(wanted, signal), hasOulu(center) ? fetchPathStations(signal).catch(() => []) : []]);
+  return [...normalizeStations(...roads), ...city];
+}
 
 // --- Traffic notices --------------------------------------------------------------------------
 
@@ -141,13 +147,17 @@ export function normalizeTraffic(data) {
 }
 
 const WORKS_REACH = 30000; // roadworks this far around are on the map too
-/** Announcements of all Finland, which are few, and the roadworks around here. */
+/** Announcements of all Finland, which are few, and the roadworks around here. Around Oulu the city's own too; `cityFailed` tells when those did not come. */
 export async function fetchTraffic(center, radius, signal) {
   if (!inFinland(center)) return [];
   const { west, south, east, north } = boxAround(center, Math.max(radius * 1.2, WORKS_REACH));
   const box = new URLSearchParams({ xMin: west.toFixed(3), yMin: south.toFixed(3), xMax: east.toFixed(3), yMax: north.toFixed(3) });
-  const answers = await Promise.all([roadJson('/traffic-message/v2/traffic-announcements', { signal }), roadJson(`/traffic-message/v2/roadworks?${box}`, { signal })]);
-  return answers.flatMap(normalizeTraffic);
+  let cityFailed = false;
+  const [works, ...answers] = await Promise.all([
+    fetchStreetWorks(center, signal).catch(() => { cityFailed = true; return []; }),
+    roadJson('/traffic-message/v2/traffic-announcements', { signal }), roadJson(`/traffic-message/v2/roadworks?${box}`, { signal }),
+  ]);
+  return Object.assign([...answers.flatMap(normalizeTraffic), ...works], { cityFailed });
 }
 
 // --- Finnish Meteorological Institute -----------------------------------------------------------

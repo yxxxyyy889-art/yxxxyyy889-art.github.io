@@ -59,6 +59,8 @@ const EXTRAS = {
     ['roads', 'garages', 'Free parking spaces', 'how full the garages are now'],
     ['roads', 'cameras', 'Street cameras', 'the city’s own, among the road cameras'],
     ['roads', 'maintenance', 'Maintained paths', 'when walkways and cycleways were last worked on'],
+    ['roads', 'traffic', 'Closed streets and paths', 'the city’s own notices, also on the way in Directions'],
+    ['weather', 'measured', 'Cycleway weather', 'surface temperature and snow on three main cycleways'],
   ],
   sports: [['places', 'sports', 'Ski tracks, rinks and water', 'which are in use, and how warm the water is']],
   events: [['news', 'events', 'City events', 'the cities’ own events, day by day']],
@@ -68,7 +70,7 @@ export const extrasHere = (center, radius = 0) => Object.entries(EXTRAS).filter(
 /** For the overview of what is known where: [place, what]. */
 export const EVERYWHERE = [
   ['Helsinki region', 'ski tracks, rinks and swimming water, city events day by day'],
-  ['Oulu region', 'free parking spaces, street cameras, maintained walkways and cycleways'],
+  ['Oulu region', 'free parking spaces, street cameras, closed streets and paths, weather on the cycleways, maintained walkways and cycleways'],
   ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings, festivals, races and markets'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
   ['Germany and Austria', 'official weather warnings, in Austria for single places'],

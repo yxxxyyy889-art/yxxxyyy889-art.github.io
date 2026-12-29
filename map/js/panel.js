@@ -25,7 +25,7 @@ import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
-import { closuresText, sortNotices } from './roads-now.js';
+import { closuresText, pathsText, sortNotices } from './roads-now.js';
 import { dayParts, isFresh, partFacts, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
@@ -258,7 +258,9 @@ export function createPanel(app) {
     const pathText = (paths) => {
       if (!paths?.length) return null;
       const { share, latest } = sumPaths(paths);
-      return latest ? `${share} % maintained in 24 h, latest ${formatTime(latest)}` : 'No maintenance reported in 3 days';
+      const station = near(app.sources.stations.data || []).find((s) => s.city && Number.isFinite(s.road));
+      const shut = notices.state === 'ready' ? pathsText(sortNotices(near(notices.data), Date.now()), formatDistance) : { level: 0 };
+      return [latest ? `${share} % maintained in 24 h, latest ${formatTime(latest)}` : 'No maintenance reported in 3 days', station && `surface ${formatTemp(station.road)}`, shut.level > 0 && shut.text].filter(Boolean).join('. ');
     };
     const kpText = (steps) => {
       const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
@@ -583,8 +585,8 @@ export function createPanel(app) {
       !shown.length && hint('No weather station within 100 km. These cover Finland only.'),
       shown.length > 0 && !inside.length && hint('None inside the area. The nearest one is:'),
       shortList('measured', shown, (s) => row(linkButton(s.name, () => app.showHere('station', s)),
-        el('span', {}, [`air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `road ${formatTemp(s.road)}`, Number.isFinite(s.wind) && `wind ${formatWind(s.wind)}`, Number.isFinite(s.snow) && `snow ${s.snow.toFixed(0)} cm`].filter(Boolean).join(', ')),
-        `${s.fmi ? 'Weather station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`)));
+        el('span', {}, [`air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `road ${formatTemp(s.road)}`, Number.isFinite(s.wind) && `wind ${formatWind(s.wind)}`, Number.isFinite(s.snow) && `snow ${s.snow.toFixed(0)} cm`, s.onPath > 0 && `${Math.round(s.onPath)} mm of snow on the cycleway`].filter(Boolean).join(', ')),
+        `${s.fmi ? 'Weather station' : s.city ? 'Cycleway station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`)));
   }
 
   // --- Roads ---
@@ -607,11 +609,13 @@ export function createPanel(app) {
     const wait = pending('traffic');
     if (wait) return bodies.traffic('', wait);
     const inside = sortNotices(near(app.sources.traffic.data), Date.now());
-    if (!inside.length) return bodies.traffic(calm(inFinland(app.center) ? 'none here' : 'not shown here'), hint('No notices in this area. These cover Finland only.'));
-    return bodies.traffic(String(inside.length),
+    const failed = app.sources.traffic.data.cityFailed && el('p', { class: 'error' }, 'The city of Oulu’s own notices did not load. ', el('button', { type: 'button', class: 'link', onclick: () => app.load('traffic') }, 'Try again'));
+    if (!inside.length) return bodies.traffic(failed ? 'city not read' : calm(inFinland(app.center) ? 'none here' : 'not shown here'), failed, hint('No notices in this area. These cover Finland only.'));
+    return bodies.traffic(String(inside.length), failed,
+      hasOulu(app.center) && !failed && hint('Main roads from Fintraffic, streets and paths from the City of Oulu, in Finnish.'),
       shortList('traffic', inside, (n) => row(linkButton(n.notice?.name || n.title || n.type, () => app.showHere('traffic', n)),
         n.now?.words && el('span', n.now.finnish ? { lang: 'fi' } : {}, n.now.words.replace(/^./, (c) => c.toUpperCase())),
-        [n.notice?.type || n.type, formatDistance(n.distance), !n.now && 'not now', new Date(n.start) > new Date() && `from ${dayOf(n.start)}`, n.end && `until ${dayOf(n.end)}`].filter(Boolean).join(', '))));
+        [n.notice?.type || n.type, n.foot && 'walking and cycling', formatDistance(n.distance), !n.now && 'not now', new Date(n.start) > new Date() && `from ${dayOf(n.start)}`, n.end && `until ${dayOf(n.end)}`].filter(Boolean).join(', '))));
   }
 
   // --- Places ---
@@ -957,7 +961,7 @@ export function createPanel(app) {
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
-    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
+    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
     protected: ['drone'], places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];

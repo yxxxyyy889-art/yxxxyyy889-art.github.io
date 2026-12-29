@@ -15,7 +15,7 @@ import { createHappeningsSection } from './happenings-panel.js';
 import { calm } from './folds.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
-import { closuresText, drivingText, poorTimes, sortNotices, speedText } from './roads-now.js';
+import { closuresText, drivingText, pathsText, poorTimes, sortNotices, speedText } from './roads-now.js';
 import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
@@ -72,8 +72,12 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const local = hasSection('roadcond', app.center, app.radius);
     bodies.roadsnow('', el('div', { class: 'brief' },
       local && [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now()) || { text: 'No road forecast here' }),
-        line('Closures', 'traffic', notices, (data) => closuresText(sortNotices(near(data), Date.now()), formatDistance)),
+        line('Closures', 'traffic', notices, (data) => {
+          const said = closuresText(sortNotices(near(data), Date.now()), formatDistance);
+          return data.cityFailed && !said.level ? { text: `${said.text} on the main roads. The city’s streets were not read` } : said;
+        }),
         line('Speed', 'flow', counters, (data) => speedText(near(data)))],
+      hasOulu(app.center) && line('Paths', 'traffic', notices, (data) => (data.cityFailed ? { text: 'The city’s notices did not load' } : pathsText(sortNotices(near(data), Date.now()), formatDistance))),
       line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = coming.find((d) => !d.cancelled && d.time > Date.now() - 60000);
         return { text: next ? `${departureTime(next)} ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };

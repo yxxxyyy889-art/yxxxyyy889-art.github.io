@@ -35,7 +35,7 @@ export const sortNotices = (notices, now) => notices.map((one) => ({ ...one, now
 
 /** Closures and accidents: {level, text}. sorted: from sortNotices */
 export function closuresText(sorted, distanceText) {
-  const inForce = sorted.filter((one) => one.now);
+  const inForce = sorted.filter((one) => one.now && !one.foot);
   const hard = inForce.filter((one) => one.now.weight === 3);
   const waits = inForce.filter((one) => one.now.weight === 2).length;
   // What could not be read as anything known is still something.
@@ -44,6 +44,15 @@ export function closuresText(sorted, distanceText) {
   if (!hard.length) return { level: 0, text: `No closures or accidents${rest ? `. ${rest}` : ''}` };
   const [{ now, distance }] = hard;
   return { level: 1, text: `${now.kind === 'Accident' ? 'Accident' : now.words.split(', ')[0].replace(/^./, (c) => c.toUpperCase())}: ${now.name}, ${distanceText(distance)}${hard.length > 1 ? `, and ${hard.length - 1} more` : ''}` };
+}
+
+/** Closed walkways and cycleways, which only Oulu tells: {level, text}. sorted: from sortNotices */
+export function pathsText(sorted, distanceText) {
+  const [closed, works] = [3, 1].map((weight) => sorted.filter((one) => one.foot && one.now?.weight === weight));
+  const more = works.length ? `. Works at ${plural(works.length, 'other place')}`.replace('other ', closed.length ? 'other ' : '') : '';
+  if (!closed.length) return { level: 0, text: `No closed paths${more}` };
+  const nearest = closed.reduce((a, b) => (b.distance < a.distance ? b : a));
+  return { level: 1, text: `${plural(closed.length, 'path')} closed, the nearest ${distanceText(nearest.distance)} away${more}` };
 }
 
 /** How the traffic runs: {level, text}, or null without counters. */
