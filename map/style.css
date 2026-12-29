@@ -838,7 +838,12 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .watch { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 14px max(14px, calc(50vw - 380px)); overflow-y: auto; background: #0b0d11; border: 0; color: var(--text); font-size: 15px; }
 .watch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .watch-head h2 { margin: 0; font-size: 15px; }
-.watch-clock { margin-right: auto; padding-left: 8px; font-size: 26px; font-variant-numeric: tabular-nums; }
+.watch-head h2 { margin-right: auto; }
+.watch-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin-top: 10px; }
+.watch-clock { font-size: 60px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.watch-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 14px; }
+.watch-chips .chip { min-height: 38px; padding: 6px 12px; font-size: 13px; color: var(--text); }
+.watch-wrong { display: block; margin-bottom: 4px; color: var(--marginal); font-size: 13px; }
 .watch-band, .watch-new { display: grid; gap: 4px; margin: 12px 0; padding: 16px; }
 .watch-band { border: 1px solid var(--border); }
 .watch-band b { font-size: 24px; line-height: 1.2; }
@@ -846,14 +851,29 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .watch-new { border: 3px solid #fff; }
 .watch-do { margin-top: 6px; font-weight: 700; }
 .watch-new .btn { justify-self: start; padding: 8px 18px; font-size: 14px; }
-.watch-weather { margin: 0 0 10px; font-size: 18px; }
+.watch-weather { margin: 0; font-size: 18px; }
 .watch-list { display: grid; gap: 6px; }
 .watch-options { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--border-inner); }
 .watch-options summary { cursor: pointer; }
 .watch-form { display: grid; gap: 6px; justify-items: start; margin-top: 8px; }
+.watch-form label:has(select) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 10px; align-items: center; width: 100%; }
 .watch .btn { font-size: 13px; padding: 7px 12px; }
-.watch.night > * { opacity: 0.45; }
-.watch.night .watch-new { opacity: 1; }
+.watch-others { margin-top: 8px; }
+.watch-others > .watch-list { margin-top: 8px; }
+/* Dimmed for the night: the time, the weather and the state in dark red. A tap brings the rest back. */
+.watch.dim { overflow: hidden; background: #000; color: #c9604c; }
+.watch.dim :is(.watch-head, .watch-chips, .watch-more) { visibility: hidden; }
+.watch.dim :is(.hint, .watch-wrong) { color: #c9604c; }
+.watch.dim .watch-band:not(.level-3, .level-4, .silent) { background: none; border-color: #4a221b; color: inherit; }
+.watch.dim .watch-band:not(.level-3, .level-4) .level { background: #2a120e; color: inherit; }
+@media (min-width: 560px) and (max-height: 480px) {
+  .watch[open] { display: grid; grid-template: auto auto 1fr / minmax(0, 1fr) minmax(0, 1fr); gap: 0 18px; }
+  .watch > :is(.watch-head, [role=alert]) { grid-column: 1 / -1; }
+  .watch-more { padding-top: 12px; }
+  .watch-clock { font-size: 44px; }
+  .watch-band { margin: 6px 0; padding: 10px 12px; }
+  .watch-band b { font-size: 19px; }
+}
 .reporting .alert-bar { display: none; }
 @media (max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px) {
   .alert-bar { font-size: 12.5px; }
