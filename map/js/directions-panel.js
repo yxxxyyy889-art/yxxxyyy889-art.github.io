@@ -1,5 +1,6 @@
 // The Directions section of the Plan tab.
 import { TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './directions.js';
+import { createDrivePanel, driveHeadline } from './drive-panel.js';
 import { ON_THE_WAY } from './on-the-way.js';
 import { formatHours } from './route.js';
 import { stopFinder } from './stops-panel.js';
@@ -11,6 +12,7 @@ const link = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' 
 export function createDirectionsPanel({ app, bodies, button, hint }) {
   let when = 'now';
   let time = '';
+  const onThisDrive = createDrivePanel({ app, button, hint });
 
   /** One leg: what it is, when, and the turns or stops on it. */
   function leg(part) {
@@ -46,6 +48,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       [['now', 'Leave now'], ['leave', 'Leave at'], ['arrive', 'Be there by']].map(([value, label]) => el('option', { value, selected: value === when }, label)));
     const chosen = list[picked];
 
+    const warning = chosen && driveHeadline(app.trip.drive?.view);
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search,
       app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
@@ -75,13 +78,15 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
           mode === 'transit' && el('span', { class: 'dim' }, trip.legs.filter((part) => part.ride).map((part) => `${part.mode} ${part.line}`).join(', then ') || 'on foot'),
           list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` })))),
         chosen && el('div', { class: 'trip' },
+          warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. See the notice below.'),
           (chosen.legs.length > 1 || chosen.legs[0].ride) && el('ul', { class: 'rows' }, chosen.legs.flatMap((part) => [leg(part), part.stop && el('li', {}, el('b', {}, `Stop: ${part.stop}`))]).filter(Boolean)),
           chosen.legs.length === 1 && turns(chosen.legs[0]),
           el('div', { class: 'actions' },
             ['foot', 'bike'].includes(mode) && button('Follow', () => app.followTrip(), { class: 'btn main' }),
             ['foot', 'bike'].includes(mode) && button('Use as my route', () => app.useTrip()),
             button('Show on the map', () => app.fitTrip()),
-            button('Point the way', () => app.look(to)))),
+            button('Point the way', () => app.look(to))),
+          onThisDrive()),
       ],
       to && el('div', { class: 'actions' }, link(googleLink(to, mode, from === 'center' ? app.center : null, via), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps'), button('Clear', () => app.clearTrip())),
       to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : `${known === 'me' ? 'Your location and the place are' : 'The two places are'} sent to Transitous to find the way. It does not know about closures, ice or snow.`),

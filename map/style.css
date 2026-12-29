@@ -346,6 +346,9 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .modes .chip { padding: 6px 10px; font-size: 12px; }
 .trips .picked { box-shadow: inset 3px 0 0 #1f6feb; padding-left: 8px; }
 .trip { margin-top: 8px; }
+.drive { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-inner); }
+.drive h3 { margin: 0 0 6px; font-size: 13px; }
+.drive-warning { margin: 8px 0; padding: 8px 10px; background: var(--field-bg); border-left: 4px solid #fb923c; }
 .turns summary { cursor: pointer; padding: 6px 0; }
 .turns ol { margin: 0; padding-left: 22px; }
 .turns li { padding: 3px 0; }

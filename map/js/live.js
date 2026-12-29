@@ -40,6 +40,8 @@ export function normalizeFlow(list, data, now = Date.now()) {
     }];
   });
 }
+/** Slow because of traffic: at night one lorry can be all that has passed. `cars` is how many pass in an hour. */
+export const isSlow = (counter) => counter.free < 80 && counter.cars >= 200;
 const counters = createReadings('/tms/v1/stations', (name) => /_5MIN_/.test(name));
 export const fetchFlow = async (wanted, signal) => normalizeFlow(...await counters(wanted, signal));
 

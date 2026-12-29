@@ -303,6 +303,8 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
   };
 }
 
+/** A notice on a planned drive, with the words of the notice itself, which are Finnish. */
+export const noticePopup = (n) => plain(`${n.type}: ${n.name}`, [...n.effects, ...n.other].join(', '), n.title, link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
 export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
 export const shipPopup = (s) => plain(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
 export const eventPopup = (e) => popup(e.name, `${formatTime(e.start)}${e.end ? ` to ${formatClock(e.end)}` : ''}`, e.place, e.free && 'Free entry', link(e.url, 'More about it'));

@@ -3,7 +3,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -16,6 +16,7 @@ import { SERVICES, fetchServices, isService } from './services.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
+import { alongDrive, drivesInFinland, fetchDrive } from './drive.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchRadio, fetchScenes, fetchStreet } from './media.js';
@@ -1321,6 +1322,7 @@ const MAX_VIA = 6; // few enough to try every order
 const tripLayer = createTripLayer(map, (place) => placePopup(place, { center: app.center, offset: app.localOffset(), arrival: place.arrival }));
 let tripRequest;
 let stopRequest;
+let driveRequest;
 let opened = null; // the popup on the map
 const whereAmI = () => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
@@ -1481,7 +1483,8 @@ Object.assign(app, {
     stopRequest?.abort();
     tripLayer.offer([]);
     const { signal } = tripRequest = new AbortController();
-    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null });
+    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null });
+    driveRequest?.abort();
     store.set('tripFrom', trip.from);
     tripLayer.set(null, trip.to, trip.via);
     document.body.classList.toggle('has-trip', Boolean(trip.to));
@@ -1522,16 +1525,38 @@ Object.assign(app, {
     app.trip.picked = index;
     tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
     creditPaths(true);
-    panel.render('directions');
+    app.checkDrive();
     updateAlerts();
+  },
+  /** Asks what the road network says about the shown drive. app.trip.drive: {state, view, failed, checked}. */
+  async checkDrive() {
+    const { trip } = app;
+    const shown = trip.list[trip.picked];
+    driveRequest?.abort();
+    trip.drive = null;
+    const points = shown?.mode === 'car' ? shown.legs.flatMap((leg) => leg.points) : [];
+    if (!drivesInFinland(points)) return panel.render('directions');
+    const { signal } = driveRequest = new AbortController();
+    const drive = trip.drive = { state: 'loading' };
+    panel.render('directions');
+    try {
+      const { failed, ...read } = await fetchDrive(points, async () => app.sources.cameras.data || fetchCameras(), signal);
+      Object.assign(drive, { state: 'ready', failed, checked: Date.now(), view: alongDrive(points, shown, read) });
+      panel.render('directions');
+    } catch (error) { if (!signal.aborted) throw error; }
+  },
+  showNotice(notice) {
+    focus(notice);
+    L.popup().setLatLng(notice).setContent(noticePopup(notice)).openOn(map);
   },
   fitTrip() { showMapOnPhone(); tripLayer.fit(); },
   clearTrip() {
     tripRequest?.abort();
     stopRequest?.abort();
+    driveRequest?.abort();
     document.body.classList.remove('has-trip');
     tripLayer.offer([]);
-    Object.assign(app.trip, { onWay: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
+    Object.assign(app.trip, { onWay: null, drive: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     panel.render('directions');
     updateAlerts();

@@ -1,7 +1,7 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
 import { STATION_AIR, airStep } from './air.js';
 import { describeIce, flowColor } from './layers.js';
-import { CONDITIONS } from './live.js';
+import { isSlow, CONDITIONS } from './live.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { departureTime, lateness } from './transit.js';
 import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime } from './util.js';
@@ -23,7 +23,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const wait = pending('flow');
     if (wait) return bodies.flow('', wait);
     const inside = near(app.sources.flow.data).sort((a, b) => a.free - b.free);
-    const slow = inside.filter((s) => s.free < 80).length;
+    const slow = inside.filter(isSlow).length;
     return bodies.flow(inside.length ? `${slow} of ${inside.length} slow` : '0',
       inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.focus(s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
         : hint('No traffic counters in this area. These cover main roads in Finland only.'));
