@@ -61,7 +61,7 @@ const clock = (time) => time.slice(11, 16);
 export const LAYOUT = {
   area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
-  roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
+  roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
@@ -342,9 +342,16 @@ export function createPanel(app) {
       return [latest ? `${share} % maintained in 24 h, latest ${formatTime(latest)}` : 'No maintenance reported in 3 days', station && `surface ${formatTemp(station.road)}`, shut.level > 0 && shut.text].filter(Boolean).join('. ');
     };
     const roadText = () => {
-      const [cams, news] = [near(roads.data || []), near(notices.data || [])];
+      const news = near(notices.data || []);
       const { level, text } = closuresText(sortNotices(news, Date.now()), formatDistance);
-      return (news.length > 0 || cams.length > 0) && [level > 0 ? `${text}.` : news.length > 0 && `${plural(news.length, 'traffic notice')},`, cams.length > 0 && `${plural(cams.length, 'camera')}, nearest ${formatDistance(cams[0].distance)}`].filter(Boolean).join(' ').replace(/,$/, '');
+      return news.length > 0 && (level > 0 ? text : plural(news.length, 'traffic notice'));
+    };
+    /** The nearest cameras open at once: their pictures say more than any line. */
+    const cameraLinks = () => {
+      const cams = near(roads.data || []);
+      return cams.length > 0 && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Cameras'), el('span', { class: 'brief-links' },
+        cams.slice(0, 2).map((camera) => el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(camera) }, `${camera.name} ${formatDistance(camera.distance)}`)),
+        cams.length > 2 && el('button', { type: 'button', class: 'link', onclick: () => app.jump('roads', 'cameras') }, `All ${cams.length}`)));
     };
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
@@ -379,7 +386,8 @@ export function createPanel(app) {
         (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),
         isFlying && from(found, 'Airfields', airfieldText, 'drone', 'drone'),
         nearest(),
-        [roads, notices].some((source) => source.state === 'error') ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(roads, 'Roads', roadText, 'roads')),
+        roads.state === 'error' ? line('Cameras', 'did not load', 'roads', 'cameras') : cameraLinks(),
+        notices.state === 'error' ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(notices, 'Roads', roadText, 'roads')),
       el('div', { class: 'chips' },
         // What is somebody's own. Everything else has its tab.
         points.length > 1 && link(`Route, ${formatDistance(routeLength(points))}`, 'plan', 'route'),
@@ -463,7 +471,7 @@ export function createPanel(app) {
   }
 
   function saved() {
-    const name = el('input', { type: 'text', maxlength: '60', value: app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
+    const name = el('input', { id: 'save-name', type: 'text', maxlength: '60', value: app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
     const worst = (area) => Math.max(0, ...app.watching.all.filter((a) => a.places?.includes(area.name)).map((a) => a.level));
     const form = el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); app.saveArea(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
     bodies.saved(app.saved.length ? String(app.saved.length) : '', form,

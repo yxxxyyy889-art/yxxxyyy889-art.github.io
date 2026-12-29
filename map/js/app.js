@@ -16,7 +16,7 @@ import { fetchFacilities } from './facilities.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
-import { createCameraViewer } from './camera.js';
+import { createCameraViewer, measuredAt } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
@@ -376,7 +376,12 @@ const app = {
     }
   },
   showRoutePoint: (point) => routeLayer.showPoint(point),
-  openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
+  /** With the ones around it to step through: the area's from its centre out, or those near a camera elsewhere. */
+  openCamera(camera, preset, time, list) {
+    const all = app.sources.cameras.data || [];
+    const here = within(all, app.center, app.radius);
+    cameraViewer.open(camera, preset, time, list || (here.some(({ id }) => id === camera.id) ? here : within(all, camera, 50000)));
+  },
   toggleScene, keepLinkNotes, openReport: (only) => report.open(only),
   jump(tab, key) {
     if (NEED_ROUTE.includes(key) && app.route.points.length < 2) {
@@ -471,7 +476,7 @@ const app = {
 };
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
-const cameraViewer = createCameraViewer(() => openShare());
+const cameraViewer = createCameraViewer(() => openShare(), (camera) => measuredAt(camera, app.sources.stations.data || []));
 const openShare = createShareDialog({
   makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
   offer: () => ({ route: app.route.points.length > 1 ? routeLength(app.route.points) : 0, notes: notesInView().length }),
@@ -3088,6 +3093,18 @@ function buildControls() {
   const show = (...lines) => results.replaceChildren(...lines.flat().filter(Boolean));
   const say = (text) => el('p', { role: 'status' }, text);
 
+  /** One tap to the areas somebody keeps, and to keep this one. */
+  function myPlaces() {
+    const isHere = (place) => distance(place, app.center) < 100;
+    const mine = [app.home && { label: 'Home', run: () => setArea(app.home, app.radius, 'Home') }, ...app.saved.slice(0, 6).map((saved) => ({ label: saved.name, run: () => openSaved(saved) }))].filter(Boolean);
+    if (app.saved.some(isHere)) return mine;
+    return [...mine, { label: 'Save this area',
+      run() {
+        if (app.placeName) { saveArea(app.placeName); return flash(`Saved as “${app.placeName}”. It is here in the search box and under Saved areas.`); }
+        app.jump('area', 'saved');
+        return document.getElementById('save-name')?.focus();
+      } }];
+  }
   /** Everything the page does, by tab. Layers and map modes have their own menu. */
   function browse() {
     const groups = Object.groupBy(features().filter((item) => item.group), (item) => item.group);
@@ -3106,7 +3123,7 @@ function buildControls() {
       const used = store.get('used', []);
       const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
       const examples = QUESTIONS.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
-      return show(chips('Used lately', pick(used)), chips('Ask', examples), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+      return show(chips('My places', myPlaces()), chips('Used lately', pick(used)), chips('Ask', examples), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
     }
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
     const answered = answers(query);
@@ -3126,6 +3143,8 @@ function buildControls() {
   answerAgain = () => { if (results.childElementCount && document.activeElement === $('query')) suggest(); };
   $('query').addEventListener('input', suggest);
   $('query').addEventListener('focus', suggest);
+  // The box keeps the focus after a choice, so the next tap in it is no new focus.
+  $('query').addEventListener('click', () => { if (!results.childElementCount) suggest(); });
   $('search').addEventListener('keydown', (event) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     const choices = [$('query'), ...results.querySelectorAll('button')];

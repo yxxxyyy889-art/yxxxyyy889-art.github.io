@@ -75,7 +75,7 @@ export function createDrivePanel({ app, button, linkButton, hint }) {
       signs?.length > 0 && el('ul', { class: 'rows' }, signs.map(({ words, level, foreign, signs: [first, ...others] }) => el('li', {},
         el('span', {}, dot(Object.values(CONDITIONS)[level].color), 'A sign says: ', el('b', foreign ? { lang: 'fi' } : {}, words)),
         el('span', { class: 'dim' }, `${where(first)}${others.length ? ` · ${others.length} more` : ''} · it can be for the other direction`)))),
-      cameras?.length > 0 && fold('cameras', plural(cameras.length, 'camera'), el('div', { class: 'thumbs' }, cameras.map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
+      cameras?.length > 0 && fold('cameras', plural(cameras.length, 'camera'), el('div', { class: 'thumbs' }, cameras.map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera, undefined, 0, cameras) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }), el('span', {}, camera.name), el('span', { class: 'dim' }, where(camera)))))),
       el('p', { class: 'hint' }, `Checked ${formatClock(checked)} from Fintraffic. Finland only, and few city streets. Checked every 5 minutes while this page is open. Watch mode keeps the screen on and sounds an alarm for a new closure or accident ahead.`),
       el('div', { class: 'actions' }, button('Watch and alarm', app.startWatch), !failed.length && again('Check again')));

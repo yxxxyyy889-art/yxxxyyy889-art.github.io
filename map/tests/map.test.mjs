@@ -283,3 +283,15 @@ test('times: one clock, words for the days close by, and the whole date in what 
     ['tomorrow to the end of Sat 2 Jan', 'now until the end of today', 'from Sun 3 Jan', 'today 18:00 to tomorrow 06:00']);
   assert.equal(formatMoment(at(2026, 11, 9, 5, 2)), '9 Dec 2026 05:02');
 });
+
+test('the cameras before and after one, and what was measured beside it', async () => {
+  const { besides, measuredAt } = await import('../js/camera.js');
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.deepEqual(besides({ id: 'a' }, list), { before: undefined, after: { id: 'b' }, place: 1, of: 3 });
+  assert.deepEqual(besides({ id: 'b' }, list), { before: { id: 'a' }, after: { id: 'c' }, place: 2, of: 3 });
+  assert.deepEqual(besides({ id: 'x' }, list), { of: 0 });
+  const camera = { lat: 65, lon: 25 };
+  assert.equal(measuredAt(camera, [{ lat: 65.01, lon: 25, air: 1, road: -0.6 }, { lat: 65.0001, lon: 25, air: null, road: 0.4 }]), 'Road 0.4 °C, measured here');
+  assert.equal(measuredAt(camera, [{ lat: 65.01, lon: 25, air: 1, road: -0.6 }]), 'Air 1.0 °C, road -0.6 °C, measured 1.1 km away');
+  assert.equal(measuredAt(camera, [{ lat: 65.1, lon: 25, air: 1, road: 0 }]), '');
+});
