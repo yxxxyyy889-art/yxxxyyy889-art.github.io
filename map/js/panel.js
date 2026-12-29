@@ -409,7 +409,7 @@ export function createPanel(app) {
           el('tbody', {}, rows.map(({ label, cells, best }) => el('tr', {}, el('th', { scope: 'row' }, label), cells.map((cell, i) => el('td', { class: best.includes(i) && areas.length > 1 ? 'fit-0 top' : null }, cell))))))),
         hint(note)]),
       more && hint(`Only the first ${areas.length} areas are compared.`),
-      el('p', {}, button('Compare again', () => app.compareLife())),
+      el('div', { class: 'actions' }, button('Print or save as PDF', () => app.openReport('compare')), button('Compare again', () => app.compareLife())),
     ];
   }
 

@@ -326,7 +326,7 @@ const app = {
   },
   showRoutePoint: (point) => routeLayer.showPoint(point),
   openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
-  toggleScene, keepLinkNotes, openReport: () => report.open(),
+  toggleScene, keepLinkNotes, openReport: (only) => report.open(only),
   jump(tab, key) {
     if (NEED_ROUTE.includes(key) && app.route.points.length < 2) {
       flash('Draw a route or open a GPX file first.');
@@ -1041,7 +1041,7 @@ let lifeRequest = null;
 async function compareLife() {
   lifeRequest?.abort();
   const { signal } = lifeRequest = new AbortController();
-  const show = (state) => { if (!signal.aborted) { app.sideBySide = state; panel.render('saved'); } };
+  const show = (state) => { if (!signal.aborted) { app.sideBySide = state; panel.render('saved'); report.draw(); } };
   const { MOST_AREAS, fetchSideBySide, sideTables } = await import('./side-by-side.js');
   const areas = areasToCompare().slice(0, MOST_AREAS);
   show({ state: 'loading' });
@@ -2489,7 +2489,7 @@ function features() {
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
     { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
-    { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print', run: () => report.open() },
+    { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print naapurusto asuminen neighbourhood report', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'Turn back in time', where: 'While following a route', words: 'time limit turnaround back by sunset aikaraja takaisin kaannos home before dark', run: () => { if (follower.active) follower.openMore(); else { app.jump('plan', 'route'); flash('Follow a route first. The limit is under More in its bar.'); } } },

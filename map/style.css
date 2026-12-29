@@ -495,6 +495,11 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .report table { width: 100%; margin: 6px 0; border-collapse: collapse; font-size: 12px; }
 .report th, .report td { padding: 3px 8px 3px 0; border-bottom: 1px solid var(--border-inner); text-align: left; vertical-align: top; }
 .report tbody th { width: 30%; font-weight: 400; }
+.report .best { background: #dff3e4; font-weight: 700; }
+.report .compared td { padding-left: 6px; }
+.report .compared thead th:not(:first-child) { padding-left: 6px; }
+.report .compared { break-inside: avoid; }
+.report .compared .small { margin: 2px 0 12px; }
 .report .small { margin-top: 14px; color: var(--text-muted); font-size: 10px; }
 @page { size: A4; margin: 12mm; }
 @media print {
