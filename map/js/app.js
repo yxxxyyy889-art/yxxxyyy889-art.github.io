@@ -1,4 +1,6 @@
 // Ties state, sources, map layers and the panel together.
+import { HARM_TEXT, fetchAccidents, ofAccidents } from './accidents.js';
+import { fetchPeople } from './people.js';
 import { loadSheets } from './charts.js';
 import { fetchBoating } from './boating.js';
 import { HERITAGE, fetchHeritage, ofHeritage } from './heritage.js';
@@ -10,7 +12,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -155,6 +157,8 @@ const ON_DEMAND = {
   military: { tab: 'safety', fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
   charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
   services: { wanted: () => [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
+  residents: { tab: 'area', fetch: (signal) => fetchPeople(app.center, app.radius, signal) },
+  accidents: { tab: 'roads', fetch: (signal) => fetchAccidents(app.center, app.radius, signal) },
   heritage: { tab: 'places', fetch: (signal) => fetchHeritage(app.center, app.radius, signal) },
   sports: { tab: 'places', every: 900 * SECOND, wanted: () => tabOpen('area') && ['skiing', 'swimming'].includes(app.activity), fetch: (signal) => fetchSports(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
@@ -207,6 +211,12 @@ const app = {
   },
   startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
   watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], weather: '' },
+  accidentKind: '',
+  chooseAccidents(kind) {
+    app.accidentKind = kind;
+    accidents.set(ofAccidents(app.sources.accidents.data?.accidents || [], kind));
+    panel.render('accidents');
+  },
   heritageKind: '',
   chooseHeritage(kind) {
     app.heritageKind = kind;
@@ -223,7 +233,7 @@ const app = {
   showMoving(key, item) {
     setLayer(key, true);
     focus(item, false); // a pin in a group cannot be opened while the map is still on its way
-    ({ stops, rentals, sports, heritage, boating, trains, ships, events, street, rescue, military })[key].show(item.id);
+    ({ stops, rentals, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military })[key].show(item.id);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
@@ -483,6 +493,8 @@ const runLayer = createRunLayer(map);
 const rentals = createMovingLayer('rental', (r) => (r.kind === 'scooter' ? 'Sc' : r.kind === 'moped' ? 'Mo' : 'Bi'), (r) => r.name, rentalPopup, true);
 const sports = createMovingLayer('sport', (s) => SPORTS[s.kind].badge, (s) => s.name, sportPopup, true);
 sports.layer.options.attribution = '<a href="https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta">Helsinki metropolitan area Service Map</a> (CC BY 4.0)';
+const accidents = createMovingLayer('accident', (a) => (a.walk ? 'P' : a.bike ? 'B' : a.moped ? 'M' : 'C'), (a) => `${HARM_TEXT[a.harm]}: ${a.who}`, accidentPopup, true);
+accidents.layer.options.attribution = 'Road accidents: <a href="https://stat.fi/org/avoindata/paikkatietoaineistot/tieliikenneonnettomuudet_en.html">Statistics Finland</a> (CC BY 4.0)';
 const heritage = createMovingLayer('heritage', (s) => HERITAGE[s.kind].badge, (s) => s.name, heritagePopup, true);
 heritage.layer.options.attribution = 'Ancient sites and buildings: <a href="https://www.museovirasto.fi/en/">Finnish Heritage Agency</a> (CC BY 4.0)';
 rentals.layer.options.attribution = stops.layer.options.attribution;
@@ -503,7 +515,7 @@ const area = createAreaLayer(map, (center) => setArea(center));
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, sports: sports.layer, heritage: heritage.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
+  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -590,6 +602,7 @@ function setLayer(key, on) {
   if (key === 'radar') $('radar-bar').hidden = !on;
   if (key === 'rainDay') $('rain-legend').hidden = !on;
   if (key === 'fireRisk') $('fire-legend').hidden = !on;
+  if (key === 'residents') { $('residents-legend').hidden = !on; panel.render('residents'); }
   if (key === 'steep' || key === 'curves') $(`${key}-legend`).hidden = !on;
   if (TILE_OVERLAYS[key]?.terrain && on) watchTerrain(overlayLayers[key]);
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
@@ -603,7 +616,7 @@ function setLayer(key, on) {
   }
   if (['radar', 'rainDay', 'rainWorld'].includes(key)) panel.render('now');
   if (ON_DEMAND[key]) {
-    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', rentals: 'rentals', sports: 'sports', heritage: 'heritage', boating: 'boating', paths: 'maintenance', lightning: 'lightning', radiation: 'radiation', military: 'security' }[key];
+    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', rentals: 'rentals', sports: 'sports', heritage: 'heritage', accidents: 'accidents', boating: 'boating', paths: 'maintenance', lightning: 'lightning', radiation: 'radiation', military: 'security' }[key];
     if (section) panel.render(section);
     wake();
   }
@@ -701,6 +714,7 @@ const draw = {
   stops: (data) => stops.set(data),
   rentals: (data) => rentals.set(takeable(data)),
   sports: (data) => sports.set((data || []).filter(isOn)),
+  accidents: (data) => accidents.set(ofAccidents(data?.accidents || [], app.accidentKind)),
   heritage: (data) => heritage.set(ofHeritage(data?.sites || [], app.heritageKind)),
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
@@ -2552,6 +2566,7 @@ function buildControls() {
   };
   map.on('zoomend', showFar);
   showFar();
+  $('residents-legend').append('People per km²', ...LEGENDS.residents.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
   $('fire-legend').append('Fire danger', ...LEGENDS.fireRisk.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
   $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
 

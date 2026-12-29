@@ -1,4 +1,5 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
+import { HARM_TEXT } from './accidents.js';
 import { spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
 import { sportWords } from './sports.js';
@@ -177,7 +178,7 @@ const popup = (...parts) => {
   return box;
 };
 
-const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', sport: 'places for sports', event: 'events', heritage: 'old places', street: 'street photos', rescue: 'rescue and health points' };
+const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', sport: 'places for sports', event: 'events', heritage: 'old places', accident: 'road accidents', street: 'street photos', rescue: 'rescue and health points' };
 const cluster = (kind) => L.markerClusterGroup({
   maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
   iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
@@ -462,6 +463,7 @@ export function rentalLink(one) {
 export const garagePopup = (garage) => popup(garage.name, upper(spacesText(garage)), 'Parking garage', 'City of Oulu / Oulunliikenne');
 export const sportPopup = (s) => popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities'));
 export const boatingPopup = (b) => popup(b.title, b.kind === 'fault' ? upper(b.text) : b.text, [b.place, b.area].filter(Boolean).join(', '), b.time && `${b.kind === 'fault' ? 'Reported' : `Warning ${b.number}, given`} ${formatDay(b.time)}`, b.kind === 'fault' ? 'Fintraffic / digitraffic.fi' : 'Traficom');
+export const accidentPopup = (a) => popup(HARM_TEXT[a.harm], upper(a.who), `${a.when}${a.hour == null ? '' : `, between ${a.hour} and ${a.hour + 1} o’clock`}`, 'Known to the police. Statistics Finland');
 export const heritagePopup = (s) => popup(s.name, `${upper(heritageText(s))}${s.years ? ` (${s.years})` : ''}`, s.ancient && 'Protected by law: do not dig, move stones or search it with a metal detector', link(s.url, 'In the register (in Finnish)'));
 export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 

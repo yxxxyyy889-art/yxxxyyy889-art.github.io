@@ -504,9 +504,11 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .cluster-stop { border-color: #ffffff; }
 .pin-sport { background: #a9d4ff; }
 .pin-heritage { background: #e3bd8f; }
+.pin-accident { background: #d9c3e8; }
 .pin-boating { background: #ffb454; border-radius: 3px; }
 .cluster-heritage { border-color: #e3bd8f; }
 /* The server draws them grey. */
+.residents, #residents-legend i { filter: hue-rotate(200deg) saturate(.8); }
 .reserves { filter: sepia(1) saturate(1.8) hue-rotate(60deg); }
 .cluster-sport { border-color: #a9d4ff; }
 .pin-rental { background: #5fd9c4; }
@@ -753,6 +755,7 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .plan-card.plan-call { border-left-color: #e05a50; }
 .plan-card .facts-list { margin: 8px 0; font-size: 13px; }
 .facts-list { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; font-size: 14px; }
+.facts-list + .hint { margin-top: 10px; }
 .facts-list dt { color: var(--text-muted); }
 .facts-list dd { margin: 0; font-variant-numeric: tabular-nums; user-select: all; overflow-wrap: anywhere; }
 .sight { position: relative; height: 34dvh; background: #0e1014; overflow: hidden; }

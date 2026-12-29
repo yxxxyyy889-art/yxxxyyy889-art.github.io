@@ -27,7 +27,7 @@ export const REGIONS = {
 
 /** Section -> its region. A section that is not here works everywhere, or says itself what is missing. */
 const SECTIONS = {
-  heritage: 'finland', boating: 'finland', roadcond: 'finland', traffic: 'finland', flow: 'finland', cameras: 'finland', maintenance: 'finland', transit: 'baltic', garages: 'oulu',
+  residents: 'finland', accidents: 'finland', heritage: 'finland', boating: 'finland', roadcond: 'finland', traffic: 'finland', flow: 'finland', cameras: 'finland', maintenance: 'finland', transit: 'baltic', garages: 'oulu',
   measured: 'stations', lakes: 'stations', sea: 'stations', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'sports', events: 'events', imagery: 'finland',
 };
 /** Layers that are not named like their section. */
@@ -69,7 +69,7 @@ export const extrasHere = (center, radius = 0) => Object.entries(EXTRAS).filter(
 export const EVERYWHERE = [
   ['Helsinki region', 'ski tracks, rinks and swimming water, events'],
   ['Oulu region', 'free parking spaces, street cameras, maintained walkways and cycleways'],
-  ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, ancient sites, nature reserves, nautical charts and boating warnings'],
+  ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
   ['Germany and Austria', 'official weather warnings, in Austria for single places'],
   ['Northern Europe', 'lightning'],

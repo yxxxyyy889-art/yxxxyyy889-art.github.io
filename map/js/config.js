@@ -1,4 +1,5 @@
 // Everything that is data rather than behaviour: map modes, overlays, place types, activities.
+import { POPULATION_YEAR } from './people.js';
 
 export const OSM = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land Survey of Finland</a> (CC BY 4.0)';
@@ -54,6 +55,10 @@ export const TILE_OVERLAYS = {
     label: 'Nature reserves (Finland)', group: 'Area', zIndex: 3, opacity: 0.4, className: 'reserves', url: 'https://paikkatiedot.ymparisto.fi/geoserver/inspire_ps/wms',
     wms: { layers: 'PS.ProtectedSitesValtionOmistamaLuonnonsuojelualue,PS.ProtectedSitesYksityistenMaillaOlevaLuonnonsuojelualue,PS.ProtectedSitesEramaaAlue', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: 'Nature reserves: <a href="https://www.syke.fi/en/environmental-data">Syke</a> (CC BY 4.0)',
   },
+  residents: {
+    label: 'Where people live (Finland)', group: 'Area', zIndex: 3, opacity: 0.5, minZoom: 9, className: 'residents', url: 'https://geo.stat.fi/geoserver/wms',
+    wms: { layers: `vaestoruutu:vaki${POPULATION_YEAR}_1km`, format: 'image/png', transparent: true, version: '1.3.0' }, attribution: 'Population: <a href="https://stat.fi/en/services/statistical-data-services/geographic-data/population-grid-data-1-km">Statistics Finland</a> (CC BY 4.0)',
+  },
   shade: { label: 'Hill shading', group: 'Terrain', terrain: 'shade', zIndex: 4 },
   curves: { label: 'Height curves', group: 'Terrain', terrain: 'curves', zIndex: 6 },
   steep: { label: 'Steep slopes', group: 'Terrain', terrain: 'steep', zIndex: 5, opacity: 0.6 },
@@ -87,6 +92,7 @@ export const RADAR = { url: FMI_WMS, params: { layers: 'suomi_dbz_eureffin' }, o
 export const LEGENDS = {
   radar: { from: 'Light', to: 'Heavy', colors: ['#6cebf3', '#58c797', '#409857', '#f1f35a', '#dfc40a', '#eb951a', '#e85616', '#ce0202', '#830a46', '#fa51a5'] },
   fireRisk: { steps: [['Low', '#9fffbf'], ['Moderate', '#cbe04b'], ['High', '#e6a800'], ['Very high', '#dc6f0c'], ['Extreme', '#b80a14'], ['Very extreme', '#3a0412']] },
+  residents: { steps: [['1–4', '#ffedaa'], ['5–19', '#fece7a'], ['20–49', '#fd9a51'], ['50–499', '#f77245'], ['500–4,999', '#ed1c3a'], ['5,000+', '#87456b']] },
   rainDay: { steps: [['0.5 mm', '#025044'], ['1 mm', '#d4eaf6'], ['2.5 mm', '#5da9d5'], ['5 mm', '#cef532'], ['10 mm', '#6b0b01'], ['15 mm', '#36023d'], ['25 mm', '#2b0355']] },
 };
 
@@ -114,6 +120,7 @@ export const DATA_OVERLAYS = {
   winds: { label: 'Wind grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
   articles: { label: 'Wikipedia articles', group: 'Area' },
+  accidents: { label: 'Road accidents with injuries (Finland)', group: 'Area' },
   heritage: { label: 'Ancient sites and protected buildings (Finland)', group: 'Area' },
   events: { label: 'Events (Helsinki region)', group: 'Area' },
   street: { label: 'Street photos', group: 'Area' },
@@ -234,6 +241,8 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
+  residents: 'vaesto asukkaat asukasluku asukasmaara vaestotiheys postinumero tilastot tulot asunnot mokit population residents density postal code statistics income homes cottages',
+  accidents: 'liikenneonnettomuudet onnettomuudet onnettomuus kolari kolarit vaarallinen risteys suojatie crash crashes collision dangerous junction pedestrian cyclist',
   chart: 'merikartta vesikartta syvyys syvyyskartta vayla veneily melonta nautical sea chart depth fairway boat kayak lake',
   boating: 'veneily merivaroitus merivaroitukset turvalaite poiju loisto majakka navigational warnings buoy light lighthouse fairway vayla melonta kayak',
   heritage: 'historia muinaisjaannos muinaismuisto kivikausi rautakausi pronssikausi hautaroykkio kalmisto hylky linnoitus juoksuhauta tervahauta muinaislinna suojeltu rakennus archaeology ancient monument stone age ruins wreck trenches grave cave',

@@ -2,6 +2,8 @@
 import { hasLayer, hasSection } from './coverage.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { PATH_AGES, sumPaths } from './upkeep.js';
+import { ACCIDENT_KINDS, ofAccidents, repeatedPlaces, YEARS } from './accidents.js';
+import { peopleText, POPULATION_YEAR, POSTAL_YEAR, thousands } from './people.js';
 import { BOATING_REACH } from './boating.js';
 import { HERITAGE, HERITAGE_REACH, heritageText, ofHeritage } from './heritage.js';
 import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
@@ -15,7 +17,7 @@ import { byWeight } from './headlines.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
-import { distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing } from './util.js';
+import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing } from './util.js';
 
 const FAIR_AIR = 40; // the European index; up to here the air is good or fair
 /** Activities for which the state of lakes and the sea is a main thing. */
@@ -32,7 +34,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** One row of switches for everything the Traffic tab can put on the map. */
   function onmap() {
-    const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', boating: 'Boating', maintenance: 'Ploughs' };
+    const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', boating: 'Boating', accidents: 'Accidents', maintenance: 'Ploughs' };
     bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).filter(([key]) => app.layers.has(key) || hasLayer(key, app.center, app.radius)).map(([key, label]) => (
       el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
   }
@@ -236,6 +238,55 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         ? list('transit', moving.length ? moving : ships, (s) => row(linkButton(s.name, () => app.showMoving('ships', s)), [s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'at rest', s.destination && `to ${s.destination}`, formatDistance(s.distance)].filter(Boolean).join(', ')), 3, 'ships') : hint('No ships in this area. Covers the Baltic Sea near Finland.')));
   }
 
+  function residents() {
+    const wait = pending('residents');
+    if (wait) return bodies.residents('', wait);
+    const { people: here, postal, failed } = app.sources.residents.data;
+    const of = (value, words) => value > 0 && `${value} % ${words}`;
+    const say = (...parts) => parts.filter(Boolean).join(', ');
+    const rows = !postal ? [] : [
+      ['Residents', postal.residents != null && say(thousands(postal.residents), postal.age && `${postal.age} years old on average`)],
+      ['Households', postal.households != null && say(thousands(postal.households), postal.size && `${postal.size} people on average`, of(postal.families, 'with children'))],
+      ['Homes', postal.homes != null && say(thousands(postal.homes), of(postal.flats, 'flats'), of(postal.houses, 'detached houses'), postal.area && `${Math.round(postal.area)} m² on average`)],
+      ['Living in', say(of(postal.owned, 'their own home'), of(postal.rented, 'a rented one'))],
+      ['Holiday homes', postal.cottages > 0 && thousands(postal.cottages)],
+      ['Income', postal.income && `${thousands(postal.income)} € a year, the median of adults`],
+      ['Jobs here', postal.jobs != null && say(thousands(postal.jobs), ...postal.trades.map((one) => `${one.share} % ${one.name}`))],
+    ].filter(([, value]) => value);
+    return bodies.residents(calm(here ? (here.residents ? `${thousands(here.perKm2)} per km²` : 'nobody all year') : postal?.name || 'partly read'),
+      failed.length > 0 && el('p', { class: 'warning' }, `Not read now: ${failed.join(' and ')}.`),
+      here && el('p', {}, `${peopleText(here)}.`, here.children != null && here.old != null && ` ${here.children} % are under 15 and ${here.old} % are 65 or older.`),
+      el('div', { class: 'actions' }, button(app.layers.has('residents') ? 'Hide where people live' : 'Show where people live', () => app.toggleLayer('residents'), { 'aria-pressed': String(app.layers.has('residents')) })),
+      rows.length > 0 && el('h3', {}, `Around the centre: ${postal.code} ${postal.name}`),
+      rows.length > 0 && el('dl', { class: 'facts-list' }, rows.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)])),
+      !postal && !failed.includes('the postal code area') && hint('The centre is in no postal code area, so probably on the water.'),
+      hint(`Residents at the end of ${POPULATION_YEAR}, in squares of 1 km. The postal code area is from the ${POSTAL_YEAR} edition, whose figures are a year or more older. Source: `, outside('https://stat.fi/en/services/statistical-data-services/statistical-databases/paavo', 'Statistics Finland'), ' (CC BY 4.0).'));
+  }
+
+  function accidents() {
+    const wait = pending('accidents');
+    if (wait) return bodies.accidents('', wait);
+    const { accidents: all, reach, missing } = app.sources.accidents.data;
+    const years = YEARS.filter((year) => !missing.includes(year));
+    const count = (kind) => ofAccidents(all, kind).length;
+    const chosen = ofAccidents(all, app.accidentKind);
+    const deaths = all.filter((a) => a.harm === 'death').length;
+    const serious = all.filter((a) => a.harm === 'serious').length;
+    const places = repeatedPlaces(chosen);
+    const picker = el('select', { 'aria-label': 'Which road accidents', 'data-chip': 'accidents', onchange: () => { app.chooseAccidents(picker.value); bodies.accidents.body.querySelector('[data-chip="accidents"]')?.focus({ preventScroll: true }); } },
+      el('option', { value: '' }, `All (${all.length})`),
+      Object.entries(ACCIDENT_KINDS).filter(([kind]) => count(kind) || kind === app.accidentKind).map(([kind, { label }]) => el('option', { value: kind }, `${label} (${count(kind)})`)));
+    picker.value = app.accidentKind;
+    return bodies.accidents(calm(`${thousands(all.length)} in ${plural(years.length, 'year')}`),
+      missing.length > 0 && el('p', { class: 'warning' }, `Not read now: ${missing.join(', ')}.`),
+      el('p', {}, all.length ? `${thousands(all.length)} ${all.length === 1 ? 'accident' : 'accidents'} with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}. ${deaths || serious ? `${deaths ? `Somebody died in ${deaths} of them` : 'Nobody died'}, and ${serious ? `somebody was seriously injured in ${serious}` : 'nobody was seriously injured'}.` : 'Nobody died or was seriously injured.'}` : `The police know of no accidents with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}.`),
+      all.length > 0 && el('div', { class: 'actions' }, picker, onMap('accidents')),
+      places.length > 0 && el('h3', {}, 'Where they repeat'),
+      ...(places.length ? list('accidents', places, (place) => row(linkButton(`${formatDistance(place.distance)} ${direction(app.center, place)}`, () => { if (!app.layers.has('accidents')) app.toggleLayer('accidents'); app.focus(place); }),
+        [`${place.count} within a junction’s size`, place.bad && `${place.bad} with death or serious injury`, place.walk && `${place.walk} with pedestrians`, place.bike && `${place.bike} with cyclists`].filter(Boolean).join(', ')), 4) : []),
+      hint('Busy places have more accidents because more people pass, so many does not alone mean dangerous. Small falls and many bicycle accidents never reach the police. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
+  }
+
   function boating() {
     const chart = button(app.layers.has('chart') ? 'Hide the nautical chart' : 'Show the nautical chart', () => app.toggleLayer('chart'), { 'aria-pressed': String(app.layers.has('chart')) });
     const wait = pending('boating');
@@ -394,7 +445,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, residents, accidents, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }
