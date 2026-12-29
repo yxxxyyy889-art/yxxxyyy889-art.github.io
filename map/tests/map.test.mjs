@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { when } from '../js/alerts.js';
-import { addKp, assessHour, groundNote, windChill, bestWindow, kpNeeded, summarizeDays, needsLamp, summarizeHours } from '../js/conditions.js';
+import { addKp, assessHour, groundNote, windChill, bestWindow, kpNeeded, summarizeDays, needsLamp, summarizeHours, windowText } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
@@ -297,4 +297,13 @@ test('the cameras before and after one, and what was measured beside it', async 
   assert.equal(measuredAt(camera, [{ lat: 65.01, lon: 25, air: 1, road: -0.6 }, { lat: 65.0001, lon: 25, air: null, road: 0.4 }]), 'Road 0.4 °C, measured here');
   assert.equal(measuredAt(camera, [{ lat: 65.01, lon: 25, air: 1, road: -0.6 }]), 'Air 1.0 °C, road -0.6 °C, measured 1.1 km away');
   assert.equal(measuredAt(camera, [{ lat: 65.1, lon: 25, air: 1, road: 0 }]), '');
+});
+
+test('a good time that lasts into the next day names that day', () => {
+  const [morning, night, midnight] = [{ day: 'Today', clock: '04:00' }, { day: 'Tomorrow', clock: '02:00' }, { day: 'Tomorrow', clock: '00:00' }];
+  assert.equal(windowText(morning, { day: 'Today', clock: '16:00' }, 12), 'Today 04:00–16:00');
+  assert.equal(windowText(morning, night, 22), 'Today 04:00 to tomorrow 02:00');
+  assert.equal(windowText(morning, midnight, 20), 'Today 04:00–00:00');
+  assert.equal(windowText({ day: 'Today', clock: '22:00' }, night, 4), 'Today 22:00–02:00');
+  assert.equal(windowText({ day: 'Fri 1 Jan', clock: '04:00' }, { day: 'Sat 2 Jan', clock: '02:00' }, 22), 'Fri 1 Jan 04:00 to Sat 2 Jan 02:00');
 });

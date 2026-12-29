@@ -130,6 +130,12 @@ export function bestWindow(levels) {
   return best;
 }
 
+/** "Today 09:00–16:00". A long time that ends on the next day names that too. from and to: {day, clock}. */
+export function windowText(from, to, hours) {
+  if (hours < 12 || from.day === to.day || to.clock === '00:00') return `${from.day} ${from.clock}–${to.clock}`;
+  return `${from.day} ${from.clock} to ${to.day.replace(/^(Today|Tomorrow)$/, (day) => day.toLowerCase())} ${to.clock}`;
+}
+
 /** One entry per calendar day: extremes, rain total and how many hours suit the activity. */
 /** The extremes of some hours, and how many of them suit the activity. */
 export function summarizeHours(list, limits) {

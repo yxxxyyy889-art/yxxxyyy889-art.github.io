@@ -43,6 +43,15 @@ const WMT = (kind) => ({
 });
 
 /** Overlays that are only tiles. `group` is the heading they are listed under. */
+/** Which of the register's trails are drawn: those of the activity, or all. Together they would cover the map in ten colours. */
+export const TRAILS = {
+  all: { layers: 'lipas_kaikki_reitit', what: 'trails and tracks' },
+  skiing: { layers: 'lipas_4402_latu', what: 'ski tracks' },
+  hiking: { layers: 'lipas_4403_kavelyreitti,lipas_4404_luontopolku,lipas_4405_retkeilyreitti', what: 'walking and hiking trails' },
+  cycling: { layers: 'lipas_4412_pyorailyreitti', what: 'cycling routes' },
+};
+export const trailsFor = (activity) => (Object.hasOwn(TRAILS, activity) ? TRAILS[activity] : TRAILS.all);
+
 export const TILE_OVERLAYS = {
   hiking: { label: 'Hiking routes', group: 'Routes', ...WMT('hiking') },
   cycling: { label: 'Cycling routes', group: 'Routes', ...WMT('cycling') },
@@ -231,7 +240,7 @@ export const PLACE_CATEGORIES = {
  */
 export const ACTIVITIES = {
   general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 27], chill: true, wind: 10, gust: 17, rain: 1, snow: 1, daylight: 'lamp' } },
-  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], speed: 4, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 25], chill: true, wind: 12, gust: 18, rain: 1, snow: 1, daylight: 'lamp' } },
+  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking', 'trails'], speed: 4, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 25], chill: true, wind: 12, gust: 18, rain: 1, snow: 1, daylight: 'lamp' } },
   cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], speed: 16, ground: 'grip', limits: { temp: [-20, 32], ok: [-10, 27], chill: true, wind: 8, gust: 14, rain: 0.5, snow: 0.5, daylight: 'lamp' } },
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [15, 35], ok: [20, 32], wind: 8, gust: 14, rain: 0.5, daylight: 'preferred' } },
   skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, ground: 'snow', limits: { temp: [-25, 5], ok: [-15, 1], chill: true, wind: 10, gust: 16, rain: 1, snow: 2 } },

@@ -7,7 +7,7 @@ import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_CITIES, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
-import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds } from './facts.js';
@@ -237,7 +237,8 @@ export function createPanel(app) {
     if (!best || (withLamp && best.end === best.start)) return null;
     const { offset } = app.sources.forecast.data;
     if (best.end - best.start === 23) return 'any time';
-    return `${dayName(hours[best.start].time.slice(0, 10))} ${clock(hours[best.start].time)}–${clock(localText(hours[best.end].t + 3600000, offset))}`;
+    const part = (time) => ({ day: dayName(time.slice(0, 10)), clock: clock(time) });
+    return windowText(part(hours[best.start].time), part(localText(hours[best.end].t + 3600000, offset)), best.end - best.start + 1);
   }
 
   // --- In a few words, for the Area tab and the search box ---
@@ -432,6 +433,7 @@ export function createPanel(app) {
       el('div', { class: 'brief' },
         leaving && line('Trip plan', leaving.join(', '), 'plan', 'tripplan'),
         ...[weatherNews()].flat(),
+        app.isNew && swipe('What for?', Object.entries(ACTIVITIES).filter(([key]) => key !== app.activity).map(([key, { label: other }]) => chip(other, () => app.chooseActivity(key)))),
         app.activity === 'cycling' && hasOulu(app.center) && whole(from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance')),
         ['skiing', 'swimming'].includes(app.activity) && hasSection('sports', app.center, app.radius) && whole(from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : app.sources.sports.data?.listed ? 'Swim at' : 'Water', trackText, 'places', 'sports')),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
@@ -583,32 +585,24 @@ export function createPanel(app) {
     ];
   }
 
-  /** For somebody who opens the page for the first time, until they choose an area or close it. */
-  /** For a first visit: where, and then what for. One tap each, and both can be passed by. */
+  /** For a first visit: one question, where. It can be passed by. What for is asked among the answers (`glance()`), so that nothing hides them. */
   function welcome() {
     const box = document.getElementById('welcome');
-    const step = app.welcomeStep;
-    box.hidden = !['open', 'what'].includes(step);
+    box.hidden = app.welcomeStep !== 'open';
+    document.body.classList.toggle('is-asking', !box.hidden);
     if (box.hidden) return box.replaceChildren();
     const held = box.contains(document.activeElement);
     const chips = (list) => el('div', { class: 'chips' }, list.map(([text, run]) => el('button', { type: 'button', class: 'chip', onclick: run }, text)));
     const head = (title, away) => el('div', { class: 'heading-row' }, el('h2', { tabindex: '-1' }, title), el('button', { type: 'button', class: 'link', onclick: () => app.welcome('done') }, away));
-    if (step === 'what') {
-      const name = app.placeName ? `in ${app.placeName.split(',')[0]}` : 'here';
-      box.replaceChildren(head(`What do you want to do ${name}?`, 'Skip'),
-        chips(Object.entries(ACTIVITIES).map(([key, { label }]) => [label, () => { app.welcome('done'); app.chooseActivity(key); }])),
-        el('p', { class: 'hint' }, 'It decides the best time to go and which places come first. Change it any time above.'));
-    } else {
-      const said = el('p', { role: 'status' }, 'Weather, warnings, roads, places and news of one area, on one map.');
-      const mine = button('Use my location', async () => {
-        mine.disabled = true;
-        said.textContent = 'Finding where you are…';
-        await app.locate((why) => { said.textContent = why; mine.disabled = false; });
-      }, { class: 'btn main' });
-      box.replaceChildren(head('Where do you want to look?', 'Not now'), said,
-        el('div', { class: 'actions' }, mine, button('Search a place', () => document.getElementById('query').focus())),
-        chips(START_CITIES.map((city) => [city.name, () => app.startAt(city)])));
-    }
+    const said = el('p', { role: 'status' }, 'Weather, warnings, roads, places and news of one area, on one map.');
+    const mine = button('Use my location', async () => {
+      mine.disabled = true;
+      said.textContent = 'Finding where you are…';
+      await app.locate((why) => { said.textContent = why; mine.disabled = false; });
+    }, { class: 'btn main' });
+    box.replaceChildren(head('Where do you want to look?', 'Not now'), said,
+      el('div', { class: 'actions' }, mine, button('Search a place', () => document.getElementById('query').focus())),
+      chips(START_CITIES.map((city) => [city.name, () => app.startAt(city)])));
     if (held) box.querySelector('h2').focus({ preventScroll: true });
   }
   /** Only what does something on this screen. */

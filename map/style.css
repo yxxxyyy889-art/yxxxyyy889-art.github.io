@@ -173,6 +173,8 @@ main { flex: 1; min-height: 0; display: flex; }
 /* Panel content */
 select { max-width: 100%; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; }
 .area-form { display: flex; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border-inner); }
+/* What for and how far mean nothing before there is an area. */
+.is-asking .area-form { display: none; }
 .area-form label { display: grid; gap: 3px; flex: 1; color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
 .area-form select { color: var(--text); font-size: calc(13px * var(--size, 1)); }
 .hint, .dim { color: var(--text-muted); font-size: calc(11.5px * var(--size, 1)); }

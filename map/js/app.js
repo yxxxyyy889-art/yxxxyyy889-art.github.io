@@ -17,7 +17,7 @@ import { fetchFacilities } from './facilities.js';
 import { locationProblem } from './position.js';
 import { createRetries, isPartial, lost } from './retry.js';
 import { findTowns, loadTowns, townAt } from './towns.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { openRoute, packRoute, withRoute } from './saved-routes.js';
@@ -249,6 +249,7 @@ const app = {
   route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
   /** On a first visit: 'open' asks where, 'what' asks what for, 'done' for good. */
   welcomeStep: store.get('welcome', null),
+  isNew: false, // in the first visit, until an activity is chosen
   welcome(step) {
     app.welcomeStep = step;
     store.set('welcome', step);
@@ -772,6 +773,7 @@ function markLayers() {
 }
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
+  if (key === 'trails') drawTrails();
   if (on) overlayLayers[key].addTo(map);
   else overlayLayers[key].remove();
   const box = $(`layer-${key}`);
@@ -1228,7 +1230,7 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   panel.render();
   markLayers();
   // However the place was chosen, the first question is answered.
-  if (started && app.welcomeStep === 'open') app.welcome('what');
+  if (started && app.welcomeStep === 'open') { app.isNew = true; app.welcome('done'); }
 }
 let started = false;
 
@@ -3074,12 +3076,19 @@ function placesChanged() {
   panel.render('places', 'glance', 'along');
 }
 
+/** The trails of the activity, not of all. */
+function drawTrails() {
+  const { layers } = trailsFor(app.activity);
+  if (overlayLayers.trails.wmsParams.layers !== layers) overlayLayers.trails.setParams({ layers }, !app.layers.has('trails'));
+}
 function setActivity(key) {
   const before = ACTIVITIES[app.activity].overlays;
   app.activity = key;
+  app.isNew = false;
   $('activity').value = key;
   app.categories = new Set(ACTIVITIES[key].places);
   before.forEach((overlay) => setLayer(overlay, false));
+  drawTrails();
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
   wake();
@@ -3400,6 +3409,8 @@ function buildControls() {
   /** While somebody types: what the page does and what is in the area. When the box is empty: what they used, shortcuts and where they went. */
   const suggest = () => {
     const query = $('query').value.trim();
+    // Somebody new came to type a place: nothing else is in the way.
+    if (!query && app.welcomeStep === 'open') return show();
     if (!query) {
       const all = features();
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);

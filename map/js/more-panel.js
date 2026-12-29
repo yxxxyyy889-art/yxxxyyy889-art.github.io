@@ -1,4 +1,5 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
+import { trailsFor } from './config.js';
 import { reachOf } from './services.js';
 import { A_WALK, dailyNeeds, dailyText, walkText } from './daily.js';
 import { hasLayer, hasSection } from './coverage.js';
@@ -343,7 +344,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
           list('sports', kind === 'swim' ? inSeason(all) : all, (item) => row(linkButton(item.name, () => app.showMoving('sports', item)), [item.facts, `${formatDistance(item.distance)} away`].filter(Boolean).join(', ')), 4, `sports-${kind}`)];
       }),
       items.length > 0 && el('div', { class: 'actions' }, onMap('sports'),
-        button(app.layers.has('trails') ? 'Hide trails and tracks' : 'Draw all trails and tracks', () => app.toggleLayer('trails'), { 'aria-pressed': String(app.layers.has('trails')) })),
+        button(app.layers.has('trails') ? `Hide the ${trailsFor(app.activity).what}` : `Draw the ${trailsFor(app.activity).what}`, () => app.toggleLayer('trails'), { 'aria-pressed': String(app.layers.has('trails')) })),
       finePrint(`Within ${formatDistance(items.reach)}. The distance to a track is to its nearest point. From Finland’s register of sports facilities, `, outside('https://www.lipas.fi/', 'LIPAS'), ', University of Jyväskylä (CC BY 4.0).'));
   }
 
