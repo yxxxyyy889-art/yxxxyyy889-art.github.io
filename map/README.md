@@ -112,7 +112,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
 - The panel on a phone is a sheet with three heights (`js/sheet.js`): the map alone with a strip at the bottom, half, and full. It is pulled by its grip or by the row of tabs.
-- Folded sections: `js/folds.js`. Those in `SELDOM` are needed now and then. Those in `QUIET` say all there is in their heading (`calm()`), and open by themselves when there is more to see or when they could not be read. A heading must never say "none" where nobody has looked, and says when its answer is an old copy.
+- The panel is click to expand: each tab opens with its main section (`LEADS` in `js/folds.js`), and every other section is one line that says its main fact and opens with a tap. What somebody opens or closes is remembered, and links and the search open the section they lead to. Give a new section a heading that says something: the first argument of `bodies.<section>()`, or the third item in `LAYOUT` where there is no fact to tell. `calm()` marks a fact that needs no attention; for the sections in `WATCHED`, anything else makes the heading stand out. A heading must never say "none" where nobody has looked, and says when its answer is an old copy. A section with a map layer gets its show and hide button from `ON_MAP` in `js/panel.js`.
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`. Long lists go through `shortList()` there: a few rows and "Show all". Where everything is normal (traffic speed, road conditions, radiation) one sentence says so, and the list stays closed
 - Rain radar timeline: `js/radar.js`
 - Team: `js/net.js` (PeerJS connections), `js/secret.js` (encryption), `js/team.js` (who is here), `js/log.js` (what is shared), `js/teamwork.js` and `js/team-panel.js` (the app's side)
@@ -141,7 +141,7 @@ Saved areas, notes, the route, recorded tracks, imported zones, the last team an
 
 ## Where each thing works
 
-`js/coverage.js` lists the regions. A section that knows nothing about the chosen area is left out, together with its link and
+`js/coverage.js` lists the regions. A section that knows nothing about the chosen area is left out, together with
 its requests, and one line at the end of the tab names it and says where it works. A new source that covers only some places
 needs a line in `SECTIONS`, `LAYERS` or `SOURCES`, and in `EXTRAS` if it is special to one city.
 

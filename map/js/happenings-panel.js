@@ -80,6 +80,7 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
       app.calendars.length > 0 && el('ul', { class: 'rows' }, app.calendars.map(({ name, items }, i) => row(name, plural(items.length, 'event'), button('Remove', () => app.removeCalendar(i))))))];
   }
 
+  let picking = Boolean(calendar().day);
   function events() {
     const { day, kind, reach } = calendar();
     const all = app.happeningsNear();
@@ -91,9 +92,10 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
     const settled = ['happenings', 'events', 'tickets'].every((key) => !['loading', 'error'].includes(app.sources[key].state));
     const week = wanted.filter((item) => !isLong(item) && !item.cancelled && item.start < Date.now() + 7 * 86400000).length;
     bodies.events(week && !day ? `${week} in 7 days` : '',
+      el('details', { class: 'fold-out picker', open: picking, ontoggle: (event) => { picking = event.target.open; } }, el('summary', {}, `Calendar, distance and kind: ${[REACHES[reach][0], kind && KINDS[kind].label].filter(Boolean).join(', ').toLowerCase()}`),
       month(wanted),
       chips('How far', Object.entries(REACHES).map(([key, [label]]) => [key, label]), reach, (key) => choose({ reach: key }, `[data-pick="How far/${key}"]`)),
-      known.length > 1 && chips('What kind', [['', 'All kinds'], ...known.map((key) => [key, KINDS[key].label])], kind, (key) => choose({ kind: key }, `[data-pick="What kind/${key}"]`)),
+      known.length > 1 && chips('What kind', [['', 'All kinds'], ...known.map((key) => [key, KINDS[key].label])], kind, (key) => choose({ kind: key }, `[data-pick="What kind/${key}"]`))),
       el('h3', {}, day ? at(day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : 'Coming up'),
       day && button('Show all days', () => choose({ day: null }, `[data-day="${day}"]`)),
       ...notes(),

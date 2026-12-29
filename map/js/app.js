@@ -52,7 +52,7 @@ import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchSc
 import { fetchRadio, listenButton } from './radio.js';
 import { THICK_EVERY, curveStep } from './contours.js';
 import { clearStoredMaps, startOffline } from './offline.js';
-import { LAYOUT, NEED_ROUTE, createPanel } from './panel.js';
+import { LAYOUT, NEED_ROUTE, createPanel, sectionsOnMap } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { addFix, createMeasure } from './measure.js';
@@ -702,7 +702,7 @@ function setLayer(key, on) {
   if (TILE_OVERLAYS[key]?.terrain && on) watchTerrain(overlayLayers[key]);
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
   if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
-  if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
+  if (sectionsOnMap(key).length) panel.render(...sectionsOnMap(key));
   if (key === 'warnings') panel.render('hazards');
   if (key === 'places') panel.render('places');
   if (key === 'accidents') panel.render('risks', 'directions');
@@ -2732,7 +2732,7 @@ function holdSection(tab, key) {
     return;
   }
   panel.unfold(key);
-  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - panel.covered(tab) - 10; });
+  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
   const stop = () => watcher.disconnect();
   watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, stop, { once: true, capture: true, passive: true }));
@@ -3199,7 +3199,10 @@ const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab'
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));
 if (shared.section && lastTab === shared.tab) holdSection(shared.tab, shared.section);
 if (shared.hidden) setPanel(false);
+// What came with the link is not left behind a closed heading.
+if (app.receivedPlan) panel.unfold('tripplan');
 if (app.linkNotes.length) {
+  panel.unfold('notes');
   setLayer('notes', true);
   // One note in the very centre is somebody showing a place: open it.
   if (app.linkNotes.length === 1 && distance(app.linkNotes[0], app.center) < 20) { focus(app.linkNotes[0]); notesLayer.show(app.linkNotes[0].id); }

@@ -1,6 +1,6 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
 import { easternBorder, flightChecks } from './reserves.js';
-import { EVERYWHERE, extrasHere, hasSection, hasSource, missingText } from './coverage.js';
+import { EVERYWHERE, extrasHere, hasLayer, hasSection, hasSource, missingText } from './coverage.js';
 import { hasOulu } from './oulu.js';
 import { sumPaths } from './upkeep.js';
 import { inSeason } from './facilities.js';
@@ -54,21 +54,22 @@ const linkButton = (text, onclick) => el('button', { type: 'button', class: 'lin
 const row = (title, ...details) => el('li', {}, title, details.filter(Boolean).map((detail) => (typeof detail === 'string' ? el('span', { class: 'dim' }, detail) : detail)));
 const clock = (time) => time.slice(11, 16);
 
-/** tab -> its sections, in order. */
+/** tab -> its sections, in order: [key, title, what it holds, where its heading has no fact to tell]. */
 export const LAYOUT = {
-  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby'], ['extras', 'What is known here'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
+  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
-  roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
-  places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles'], ['heritage', 'History and protected nature']],
-  safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
-  news: [['events', 'What’s on'], ['news', 'News'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
-  drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['tripplan', 'Send the trip'], ['loops', 'Round trips'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
+  places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
+  safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
+  news: [['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
+  drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['loops', 'Round trips', 'suggested walks and rides'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
-/** Tabs with so many sections that they get a row of links to them. */
-const JUMP_TABS = ['weather', 'roads', 'safety', 'news', 'plan'];
+/** Sections with a layer of their own, which they can show and hide: key -> {layer: name, where one word is not enough}. */
+const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic: { traffic: '' }, cameras: { cameras: '' }, maintenance: { maintenance: '' }, measured: { stations: '' }, transit: { trains: 'trains', ships: 'ships' } };
+export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
 
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along', 'past'];
@@ -79,6 +80,13 @@ export function createPanel(app) {
   // Lists from before there were two of them hold what was folded.
   const before = store.get('folded', []);
   const folds = createFolds(Array.isArray(before) ? { closed: before, opened: [] } : before, (saved) => store.set('folded', saved));
+  function mapSwitch(key) {
+    const layers = Object.entries(ON_MAP[key] || {}).filter(([layer]) => hasLayer(layer, app.center, app.radius));
+    return layers.length ? [el('div', { class: 'actions' }, layers.map(([layer, name]) => {
+      const on = app.layers.has(layer);
+      return button(on ? `Hide ${name || ''}`.trim() + ' from the map' : `Show ${name || ''}`.trim() + ' on the map', () => app.toggleLayer(layer), { 'aria-pressed': String(on) });
+    }))] : [];
+  }
   function showFold(key) {
     const { heading, body } = bodies[key];
     if (!heading) return;
@@ -86,51 +94,36 @@ export function createPanel(app) {
     body.hidden = folds.isFolded(key);
   }
   for (const [tab, sections] of Object.entries(LAYOUT)) {
-    for (const [key, title] of sections) {
+    for (const [key, title, about] of sections) {
       const count = el('span', { class: 'count' });
       const body = el('div');
       const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); app.woken(); } }, el('span', {}, title), ' ', count);
+      const say = (text) => { count.textContent = text || about || ''; count.classList.toggle('about', !text); };
+      say('');
       const section = el('section', {}, title && el('h2', {}, heading), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
         const parts = content.flat(2).filter(Boolean);
         // A heading that stands alone also says when its answer is an old copy, kept for when there is no connection.
         const saved = Math.min(...Object.entries(uses).filter(([source, names]) => names.includes(key) && app.sources[source]?.oldFrom).map(([source]) => app.sources[source].oldFrom));
-        const text = folds.say(key, label, parts.some((part) => part.className === 'error'));
-        count.textContent = folds.isFolded(key) && Number.isFinite(saved) ? `${text}, read ${formatTime(saved)}` : text;
-        body.replaceChildren(...parts);
+        const failed = parts.some((part) => part.className === 'error' && part.textContent);
+        const text = folds.say(key, label, failed);
+        count.classList.toggle('loud', folds.isLoud(key, label, failed));
+        say(folds.isFolded(key) && Number.isFinite(saved) ? `${text}, read ${formatTime(saved)}` : text);
+        body.replaceChildren(...parts, ...mapSwitch(key));
         showFold(key);
       };
-      Object.assign(bodies[key], { section, heading, body, say: (text) => { count.textContent = text; } });
+      Object.assign(bodies[key], { section, heading, body, say });
       showFold(key);
     }
   }
 
-  const jumps = {};
   const away = {}; // tab -> the line about what is not known here
-  for (const tab of JUMP_TABS) {
-    const nav = el('nav', { class: 'jumps', 'aria-label': 'Sections of this tab' }, LAYOUT[tab].filter(([, title]) => title).map(([key, title]) => el('button', { type: 'button', 'data-section': key, onclick: () => app.jump(tab, key) }, title)));
-    document.getElementById(`sections-${tab}`).prepend(nav);
-    jumps[tab] = nav;
-    document.getElementById(`view-${tab}`).addEventListener('scroll', () => markJump(tab), { passive: true });
-  }
-  /** Marks the link of the section that is at the top now. */
-  function markJump(tab) {
-    const nav = jumps[tab];
-    const now = sectionAt(tab);
-    if (!nav || nav.dataset.now === String(now)) return;
-    nav.dataset.now = String(now);
-    for (const link of nav.children) {
-      const current = link.dataset.section === now;
-      link.setAttribute('aria-current', String(current));
-      if (current) nav.scrollTo({ left: link.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2 });
-    }
-  }
   /** Key of the section at the top of an open tab, or null at its very top. */
   function sectionAt(tab) {
     const view = document.getElementById(`view-${tab}`);
     if (view.scrollTop < 20) return null;
-    const top = view.getBoundingClientRect().top + (jumps[tab]?.offsetHeight || 0);
+    const { top } = view.getBoundingClientRect();
     return LAYOUT[tab].find(([key]) => bodies[key].section.getBoundingClientRect().bottom > top + 30)?.[0];
   }
 
@@ -158,11 +151,9 @@ export function createPanel(app) {
   function showReach() {
     for (const [tab, sections] of Object.entries(LAYOUT)) {
       for (const [key] of sections) {
-        if (NEED_ROUTE.includes(key)) continue;
+        if (NEED_ROUTE.includes(key) || tab === 'team') continue;
         const on = hasSection(key, app.center, app.radius);
         bodies[key].section.hidden = !on;
-        const link = jumps[tab]?.querySelector(`[data-section="${key}"]`);
-        if (link) link.hidden = !on;
       }
       const missing = missingText(sections, app.center, app.radius);
       if (missing && !away[tab]) document.getElementById(`sections-${tab}`).append(away[tab] = el('p', { class: 'hint away', tabindex: '-1' }));
@@ -175,10 +166,7 @@ export function createPanel(app) {
   /** Leaves out the sections about a route while there is none. */
   function showRouteSections() {
     const on = app.route.points.length > 1;
-    for (const key of NEED_ROUTE) {
-      bodies[key].section.hidden = !on;
-      jumps.plan.querySelector(`[data-section="${key}"]`).hidden = !on;
-    }
+    for (const key of NEED_ROUTE) bodies[key].section.hidden = !on;
   }
 
   /** Placeholder for a source without data, or null when it is ready to show. */
@@ -312,10 +300,11 @@ export function createPanel(app) {
         nearest(),
         [roads, notices].some((source) => source.state === 'error') ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(roads, 'Roads', roadText, 'roads')),
       el('div', { class: 'chips' },
-        link(points.length > 1 ? `Route, ${formatDistance(routeLength(points))}` : 'Draw a route', 'plan', 'route'),
-        link(notesHere ? plural(notesHere, 'note') : 'Notes', 'plan', 'notes'),
-        link(team ? `Team, ${1 + [...team.people.values()].filter((p) => p.online).length} here` : 'Team', 'team'),
-        link('Help nearby', 'safety', 'rescue'), link('What’s on', 'news', 'events'), link('News, pictures and radio', 'news', 'news')));
+        // What is somebody's own. Everything else has its tab.
+        points.length > 1 && link(`Route, ${formatDistance(routeLength(points))}`, 'plan', 'route'),
+        notesHere > 0 && link(plural(notesHere, 'note'), 'plan', 'notes'),
+        team && link(`Team, ${1 + [...team.people.values()].filter((p) => p.online).length} here`, 'team'),
+        link('Help nearby', 'safety', 'rescue')));
   }
 
   function notes() {
@@ -527,7 +516,9 @@ export function createPanel(app) {
     const facts = (day) => [
       el('span', {}, `${wholeDegrees(day.min)}…${wholeDegrees(day.max)} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
       el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : day.lamp ? 'fit-1' : 'fit-2' }, day.good || !day.lamp ? `${day.good} good h` : 'none in light'), day.lamp > 0 && el('span', {}, `${day.good ? '+' : ''}${day.lamp} h with a lamp`)];
-    return bodies.outlook('', el('div', { class: 'days' },
+    // The day with the most good hours, or simply how warm it gets.
+    const top = days.reduce((a, b) => ((b.good || 0) > (a.good || 0) ? b : a), days[0]);
+    return bodies.outlook(top?.good ? `best ${inSentence(dayName(top.date, hours))}, ${top.good} good h` : `no good day for ${ACTIVITIES[app.activity].label.toLowerCase()}`, el('div', { class: 'days' },
       el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
       days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pick(day.date) },
         el('b', {}, dayName(day.date, hours)), facts(day)))));
@@ -600,7 +591,7 @@ export function createPanel(app) {
     const wait = pending('cameras');
     if (wait) return bodies.cameras('', wait);
     const inside = near(app.sources.cameras.data);
-    if (!inside.length) return bodies.cameras('0', hint('No road cameras in this area. These cover Finland only.'));
+    if (!inside.length) return bodies.cameras('none here', hint('No road cameras in this area. These cover Finland only.'));
     return bodies.cameras(String(inside.length),
       shortList('cameras', inside, (camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }),
@@ -808,7 +799,7 @@ export function createPanel(app) {
     if (wait) return bodies.imagery('', wait);
     const images = imagesHere();
     const source = hint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
-    if (!images.length) return bodies.imagery('0', hint('No open imagery in this area.'), source);
+    if (!images.length) return bodies.imagery('none here', hint('No open imagery in this area.'), source);
     return bodies.imagery(String(images.length),
       shortList('imagery', images, (image) => row(image.title,
         [image.drone ? 'Drone' : image.platform, image.date, Number.isFinite(image.gsd) && `${Math.max(1, Math.round(image.gsd * 100))} cm per pixel`, image.provider].filter(Boolean).join(', '),
@@ -999,8 +990,6 @@ export function createPanel(app) {
     tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
     placesOnRoute, welcome,
-    /** How much of a tab's top the links cover. */
-    covered: (tab) => jumps[tab]?.offsetHeight || 0,
     render: (...names) => { if (!names.length) showReach(); (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()); },
     /** Goes to the line that says why a section is not there. */
     showAway: (tab) => away[tab]?.scrollIntoView({ block: 'end' }),
