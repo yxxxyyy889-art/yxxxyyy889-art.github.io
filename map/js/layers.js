@@ -464,6 +464,13 @@ export const garagePopup = (garage) => popup(garage.name, upper(spacesText(garag
 export const sportPopup = (s) => popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities'));
 export const boatingPopup = (b) => popup(b.title, b.kind === 'fault' ? upper(b.text) : b.text, [b.place, b.area].filter(Boolean).join(', '), b.time && `${b.kind === 'fault' ? 'Reported' : `Warning ${b.number}, given`} ${formatDay(b.time)}`, b.kind === 'fault' ? 'Fintraffic / digitraffic.fi' : 'Traficom');
 export const accidentPopup = (a) => popup(HARM_TEXT[a.harm], upper(a.who), `${a.when}${a.hour == null ? '' : `, between ${a.hour} and ${a.hour + 1} o’clock`}`, 'Known to the police. Statistics Finland');
+/** All that happened at one place, newest first. */
+export function accidentsPopup({ list }) {
+  const most = 6;
+  const word = { death: ', somebody died', serious: ', serious injury', injury: '' };
+  return popup(`${list.length} accidents with injuries here`,
+    el('ul', { class: 'plain-list' }, list.slice(0, most).map((a) => el('li', {}, `${a.when}: ${a.who || 'not told who'}${word[a.harm]}`)), list.length > most && el('li', {}, `and ${list.length - most} more`)), 'Known to the police. Statistics Finland');
+}
 export const heritagePopup = (s) => popup(s.name, `${upper(heritageText(s))}${s.years ? ` (${s.years})` : ''}`, s.ancient && 'Protected by law: do not dig, move stones or search it with a metal detector', link(s.url, 'In the register (in Finnish)'));
 export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 

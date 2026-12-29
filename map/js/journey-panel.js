@@ -1,4 +1,7 @@
-// The Plan tab's two sections about the way itself: what is underfoot, and the weather when you get there.
+// The Plan tab's sections about the way itself: what is underfoot, where accidents happened, and the weather when you get there.
+import { ACCIDENT_KINDS, harmText, ofAccidents, ownKind, repeatedPlaces, routeRiskText, YEARS } from './accidents.js';
+import { hasSource } from './coverage.js';
+import { calm } from './folds.js';
 import { ACTIVITIES, DEFAULT_SPEED } from './config.js';
 import { LEVELS, addKp, hourText } from './conditions.js';
 import { COMPARED_HOURS, SURFACES, bestPerDay, bestStart, betterStart, compareStarts, groundText, tripFit, weatherOnWay } from './journey.js';
@@ -54,6 +57,37 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
       el('p', {}, lit / total > MIN_SHARE ? `Lit: ${formatDistance(lit)}, ${percent(lit / total)}. The rest is unlit or not recorded.` : 'No lighting is recorded on this route.'),
       hard && el('p', { class: 'error' }, `Demanding mountain path: ${formatDistance(demanding)}.`),
       hint('From OpenStreetMap, so it can be out of date. It does not know about snow, ice or mud. Choose a surface to see it on the map.'));
+  }
+
+  // --- Accidents on the way ---
+
+  const MOST = 5;
+  let allPlaces = false;
+  function risks() {
+    const { points } = app.route;
+    if (points.length > 1 && !points.some((point) => hasSource('accidents', point))) return bodies.risks(calm('only in Finland'), hint('Road accidents are known only in Finland.'));
+    const wait = waiting(app.route.risks, () => app.loadJourney('risks'));
+    if (wait) return bodies.risks('', wait);
+    const { accidents, missing } = app.route.risks.data;
+    const mode = app.pathMode();
+    const kind = ownKind(mode);
+    const own = ofAccidents(accidents, kind);
+    const years = YEARS.filter((year) => !missing.includes(year));
+    // Few accidents with walkers or cyclists are known, so two in one place already tell something.
+    const places = kind ? repeatedPlaces(own, 2) : repeatedPlaces(accidents);
+    const shown = app.layers.has('accidents');
+    return bodies.risks(calm(routeRiskText(accidents, mode)),
+      missing.length > 0 && el('p', { class: 'warning' }, `Not read now: ${missing.join(', ')}.`),
+      el('p', {}, accidents.length
+        ? `${accidents.length} ${accidents.length === 1 ? 'accident' : 'accidents'} with injuries on this route in ${years[0]}–${years.at(-1)}${kind ? `, ${own.length || 'none'} of them ${ACCIDENT_KINDS[kind].label.toLowerCase()}` : ''}. ${harmText(accidents)}`
+        : `The police know of no accidents with injuries on this route in ${years[0]}–${years.at(-1)}.`),
+      accidents.length > 0 && el('div', { class: 'actions' }, button(shown ? 'Hide accidents from the map' : 'Show accidents on the map', () => app.toggleLayer('accidents'), { 'aria-pressed': String(shown) })),
+      places.length > 0 && el('h3', {}, kind ? `More than one ${ACCIDENT_KINDS[kind].label.toLowerCase()}` : 'Where they repeat'),
+      places.length > 0 && el('ul', { class: 'rows' }, places.slice(0, allPlaces ? places.length : MOST).map((place) => el('li', {},
+        el('button', { type: 'button', class: 'link', onclick: () => app.showHere('accidents', place) }, place.at < 500 ? `${formatDistance(place.at)} from the start` : `After ${formatDistance(place.at)}`),
+        el('span', { class: 'dim' }, [`${place.count} accidents`, place.bad > 0 && `${place.bad} with death or serious injury`].filter(Boolean).join(', '))))),
+      places.length > MOST && el('button', { type: 'button', class: 'link', onclick: () => { allPlaces = !allPlaces; risks(); } }, allPlaces ? 'Show fewer' : `Show all ${places.length}`),
+      hint('Busy roads have more accidents because more people pass. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
   }
 
   // --- Weather on the way ---
@@ -219,5 +253,5 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     }
     return list;
   }
-  return { renderers: { underfoot, onway }, glance, lines, tripHours: () => (app.route.points.length > 1 ? tripHours() : 0) };
+  return { renderers: { underfoot, risks, onway }, glance, lines, tripHours: () => (app.route.points.length > 1 ? tripHours() : 0) };
 }

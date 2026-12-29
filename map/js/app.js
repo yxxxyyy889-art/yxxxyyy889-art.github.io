@@ -1,5 +1,5 @@
 // Ties state, sources, map layers and the panel together.
-import { HARM_TEXT, fetchAccidents, ofAccidents } from './accidents.js';
+import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
 import { fetchPeople } from './people.js';
 import { loadSheets } from './charts.js';
 import { fetchBoating } from './boating.js';
@@ -12,7 +12,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -199,7 +199,7 @@ const app = {
   loadPosts,
   placeName: null,
   follow: store.get('follow', true),
-  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
+  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
   endWelcome() {
     store.set('welcome', 'done');
     panel.welcome(false);
@@ -214,7 +214,7 @@ const app = {
   accidentKind: '',
   chooseAccidents(kind) {
     app.accidentKind = kind;
-    accidents.set(ofAccidents(app.sources.accidents.data?.accidents || [], kind));
+    drawAccidents();
     panel.render('accidents');
   },
   heritageKind: '',
@@ -349,7 +349,7 @@ const app = {
         L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
       },
     };
-    const contents = { departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
+    const contents = { accidents: () => accidentsPopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
     focus(item);
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
   },
@@ -494,6 +494,11 @@ const rentals = createMovingLayer('rental', (r) => (r.kind === 'scooter' ? 'Sc' 
 const sports = createMovingLayer('sport', (s) => SPORTS[s.kind].badge, (s) => s.name, sportPopup, true);
 sports.layer.options.attribution = '<a href="https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta">Helsinki metropolitan area Service Map</a> (CC BY 4.0)';
 const accidents = createMovingLayer('accident', (a) => (a.walk ? 'P' : a.bike ? 'B' : a.moped ? 'M' : 'C'), (a) => `${HARM_TEXT[a.harm]}: ${a.who}`, accidentPopup, true);
+/** Those in the area and those on the route, which can reach outside it. */
+function drawAccidents() {
+  const all = [...(app.route.risks.data?.accidents || []), ...(app.sources.accidents.data?.accidents || [])];
+  accidents.set(ofAccidents([...new Map(all.map((one) => [one.id, one])).values()], app.accidentKind));
+}
 accidents.layer.options.attribution = 'Road accidents: <a href="https://stat.fi/org/avoindata/paikkatietoaineistot/tieliikenneonnettomuudet_en.html">Statistics Finland</a> (CC BY 4.0)';
 const heritage = createMovingLayer('heritage', (s) => HERITAGE[s.kind].badge, (s) => s.name, heritagePopup, true);
 heritage.layer.options.attribution = 'Ancient sites and buildings: <a href="https://www.museovirasto.fi/en/">Finnish Heritage Agency</a> (CC BY 4.0)';
@@ -609,6 +614,7 @@ function setLayer(key, on) {
   if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (key === 'warnings') panel.render('hazards');
+  if (key === 'accidents') panel.render('risks');
   if (key === 'reserves') panel.render('heritage');
   if (key === 'chart') {
     panel.render('boating');
@@ -714,7 +720,7 @@ const draw = {
   stops: (data) => stops.set(data),
   rentals: (data) => rentals.set(takeable(data)),
   sports: (data) => sports.set((data || []).filter(isOn)),
-  accidents: (data) => accidents.set(ofAccidents(data?.accidents || [], app.accidentKind)),
+  accidents: () => drawAccidents(),
   heritage: (data) => heritage.set(ofHeritage(data?.sites || [], app.heritageKind)),
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
@@ -1206,7 +1212,7 @@ function drawRoute() {
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
   creditPaths(app.route.stops.some(({ leg }) => leg?.length));
-  panel.render('glance', 'route', 'underfoot', 'onway', 'along', 'summary', 'tripplan');
+  panel.render('glance', 'route', 'underfoot', 'risks', 'onway', 'along', 'summary', 'tripplan');
   teamPanel.routes();
 }
 
@@ -1217,7 +1223,8 @@ const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points
 function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
   const points = flatten(stops);
   clearAhead();
-  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, ahead: { state: 'idle' } });
+  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, ahead: { state: 'idle' } });
+  drawAccidents();
   Object.values(journeyRequests).forEach((request) => request.abort());
   if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide } : null);
   drawRoute();
@@ -1295,6 +1302,7 @@ const JOURNEY = {
     if (routeLength(points) > MAX_GROUND) throw new Error(`the route is longer than ${MAX_GROUND / 1000} km`);
     return { data: readGround(points, await fetchGround(points, signal)) };
   },
+  risks: async (points, signal) => ({ data: await fetchRouteAccidents(points, signal) }),
   ahead: async (points, signal) => ({ places: await Promise.all(forecastSpots(points).map(async (spot) => ({ ...spot, forecast: await fetchForecast(spot, signal) }))) }),
 };
 async function loadJourney(key) {
@@ -1304,6 +1312,7 @@ async function loadJourney(key) {
     if (signal.aborted) return;
     app.route[key] = { time: Date.now(), ...state };
     if (key === 'ground' && state.state === 'ready') creditPaths(true);
+    if (key === 'risks') { drawAccidents(); return panel.render('risks'); }
     panel.render('underfoot', 'onway', 'summary');
     report.draw();
   };
@@ -1317,6 +1326,7 @@ async function loadJourney(key) {
 function wakeJourney() {
   if (app.route.points.length < 2 || seeking.size || !(tabOpen('plan') || report.wants('journey'))) return;
   if (app.route.ground.state === 'idle') loadJourney('ground');
+  if (app.route.risks.state === 'idle' && tabOpen('plan') && app.route.points.some((point) => hasSource('accidents', point))) loadJourney('risks');
   const { state, time } = app.route.ahead;
   if (state === 'idle' || (state === 'ready' && Date.now() - time > 3600 * SECOND)) loadJourney('ahead');
 }

@@ -242,6 +242,7 @@ export const OTHER_TOOLS = [
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
   residents: 'vaesto asukkaat asukasluku asukasmaara vaestotiheys postinumero tilastot tulot asunnot mokit population residents density postal code statistics income homes cottages',
+  risks: 'liikenneonnettomuudet reitilla onnettomuudet reitti vaaralliset paikat crash history accident prone route dangerous junctions',
   accidents: 'liikenneonnettomuudet onnettomuudet onnettomuus kolari kolarit vaarallinen risteys suojatie crash crashes collision dangerous junction pedestrian cyclist',
   chart: 'merikartta vesikartta syvyys syvyyskartta vayla veneily melonta nautical sea chart depth fairway boat kayak lake',
   boating: 'veneily merivaroitus merivaroitukset turvalaite poiju loisto majakka navigational warnings buoy light lighthouse fairway vayla melonta kayak',

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeAccidents, ofAccidents, repeatedPlaces } from '../js/accidents.js';
+import { accidentsOnRoute, harmText, normalizeAccidents, ofAccidents, repeatedPlaces, routeRiskText } from '../js/accidents.js';
 import { boxAround, countPeople, peopleText, readPostalArea, thousands } from '../js/people.js';
 
 const HERE = { lat: 60.17, lon: 24.94 };
@@ -38,7 +38,7 @@ test('accidents, and the places where they repeat', () => {
   const [, second] = all;
   assert.deepEqual([second.harm, second.who, second.when, second.hour], ['death', '2 pedestrians, car or van', 'November 2024', 17]);
   assert.deepEqual([ofAccidents(all, 'walk').length, ofAccidents(all, 'bike').length, ofAccidents(all, 'bad').length, ofAccidents(all, '').length], [1, 1, 2, 5]);
-  assert.deepEqual(repeatedPlaces(all).map(({ count, bad, walk, bike }) => [count, bad, walk, bike]), [[3, 2, 1, 1]]);
+  assert.deepEqual(repeatedPlaces(all).map(({ count, bad, walk, bike, list: here }) => [count, bad, walk, bike, here.length]), [[3, 2, 1, 1, 3]]);
 });
 
 test('no two tabs have a section of the same name', async () => {
@@ -47,4 +47,19 @@ test('no two tabs have a section of the same name', async () => {
   const names = [...layout.matchAll(/\['(\w+)'(?:, '|\])/g)].map(([, name]) => name);
   assert.ok(names.length > 40);
   assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
+});
+
+test('accidents on a route, in the order they are passed, however long the route is', () => {
+  // West to east for 55 km along 60.17, with a long straight first piece, and back a little to the south.
+  const route = [{ lat: 60.17, lon: 24 }, { lat: 60.17, lon: 24.5 }, ...Array.from({ length: 900 }, (_, i) => ({ lat: 60.17 + (i % 2) * 0.0002, lon: 24.5 + i / 1800 })), { lat: 60.16, lon: 25 }];
+  const at = (id, lat, lon, more = {}) => ({ id, lat, lon, harm: 'injury', walk: false, bike: false, moped: false, ...more });
+  const found = accidentsOnRoute(route, [at('late', 60.1701, 24.9, { bike: true }), at('early', 60.1702, 24.25), at('off', 60.171, 24.3), at('far', 61, 24.3)]);
+  assert.deepEqual(found.map((one) => one.id), ['early', 'late']);
+  assert.ok(Math.abs(found[0].at - 13830) < 60 && found[0].distance > 15 && found[0].distance < 30, JSON.stringify(found[0]));
+  assert.equal(routeRiskText(found, 'bike'), '1 with cyclists, 2 in all');
+  assert.equal(routeRiskText(found, 'foot'), '2 accidents');
+  assert.equal(routeRiskText([], 'bike'), 'no accidents known');
+  assert.equal(harmText([{ harm: 'death' }, { harm: 'injury' }]), 'Somebody died in 1 of them, and nobody was seriously injured.');
+  assert.equal(harmText([{ harm: 'serious' }, { harm: 'injury' }]), 'Nobody died, and somebody was seriously injured in 1 of them.');
+  assert.equal(harmText([{ harm: 'injury' }]), 'Nobody died or was seriously injured.');
 });

@@ -2,7 +2,7 @@
 import { hasLayer, hasSection } from './coverage.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { PATH_AGES, sumPaths } from './upkeep.js';
-import { ACCIDENT_KINDS, ofAccidents, repeatedPlaces, YEARS } from './accidents.js';
+import { ACCIDENT_KINDS, harmText, ofAccidents, repeatedPlaces, YEARS } from './accidents.js';
 import { peopleText, POPULATION_YEAR, POSTAL_YEAR, thousands } from './people.js';
 import { BOATING_REACH } from './boating.js';
 import { HERITAGE, HERITAGE_REACH, heritageText, ofHeritage } from './heritage.js';
@@ -270,8 +270,6 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const years = YEARS.filter((year) => !missing.includes(year));
     const count = (kind) => ofAccidents(all, kind).length;
     const chosen = ofAccidents(all, app.accidentKind);
-    const deaths = all.filter((a) => a.harm === 'death').length;
-    const serious = all.filter((a) => a.harm === 'serious').length;
     const places = repeatedPlaces(chosen);
     const picker = el('select', { 'aria-label': 'Which road accidents', 'data-chip': 'accidents', onchange: () => { app.chooseAccidents(picker.value); bodies.accidents.body.querySelector('[data-chip="accidents"]')?.focus({ preventScroll: true }); } },
       el('option', { value: '' }, `All (${all.length})`),
@@ -279,10 +277,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     picker.value = app.accidentKind;
     return bodies.accidents(calm(`${thousands(all.length)} in ${plural(years.length, 'year')}`),
       missing.length > 0 && el('p', { class: 'warning' }, `Not read now: ${missing.join(', ')}.`),
-      el('p', {}, all.length ? `${thousands(all.length)} ${all.length === 1 ? 'accident' : 'accidents'} with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}. ${deaths || serious ? `${deaths ? `Somebody died in ${deaths} of them` : 'Nobody died'}, and ${serious ? `somebody was seriously injured in ${serious}` : 'nobody was seriously injured'}.` : 'Nobody died or was seriously injured.'}` : `The police know of no accidents with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}.`),
+      el('p', {}, all.length ? `${thousands(all.length)} ${all.length === 1 ? 'accident' : 'accidents'} with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}. ${harmText(all)}` : `The police know of no accidents with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}.`),
       all.length > 0 && el('div', { class: 'actions' }, picker, onMap('accidents')),
       places.length > 0 && el('h3', {}, 'Where they repeat'),
-      ...(places.length ? list('accidents', places, (place) => row(linkButton(`${formatDistance(place.distance)} ${direction(app.center, place)}`, () => { if (!app.layers.has('accidents')) app.toggleLayer('accidents'); app.focus(place); }),
+      ...(places.length ? list('accidents', places, (place) => row(linkButton(`${formatDistance(place.distance)} ${direction(app.center, place)}`, () => app.showHere('accidents', place)),
         [`${place.count} within a junction’s size`, place.bad && `${place.bad} with death or serious injury`, place.walk && `${place.walk} with pedestrians`, place.bike && `${place.bike} with cyclists`].filter(Boolean).join(', ')), 4) : []),
       hint('Busy places have more accidents because more people pass, so many does not alone mean dangerous. Small falls and many bicycle accidents never reach the police. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
   }
