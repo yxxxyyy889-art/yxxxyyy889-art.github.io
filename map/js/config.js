@@ -93,6 +93,7 @@ export const DATA_OVERLAYS = {
   maintenance: { label: 'Ploughs and maintenance (Finland)', group: 'Live' },
   stops: { label: 'Public transport stops', group: 'Live' },
   rentals: { label: 'Shared bikes and scooters', group: 'Live' },
+  sports: { label: 'Ski tracks, rinks and water (Helsinki region)', group: 'Live' },
   trains: { label: 'Trains (Finland)', group: 'Live' },
   ships: { label: 'Ships (Finland)', group: 'Live' },
   stations: { label: 'Weather stations (Finland)', group: 'Weather' },
@@ -231,6 +232,7 @@ export const FEATURE_WORDS = {
   roadsnow: 'liikenne nyt tie tiet suljettu ajokeli keli roads closed traffic driving', now: 'saa nyt sade alkaa loppuu milloin sataa rain soon nowcast feels like tuntuu kuin weather today tanaan', sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',
   lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',
   nearby: 'lahin lahimmat nearest closest', places: 'paikat laavu kota shelter fire beach swim uimaranta parking filter suodata open now auki free ilmainen maksuton wheelchair accessible esteeton pyoratuoli', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat concerts today', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
+  sports: 'latu ladut latutilanne hiihto luistelu luistelukentta jaakentta tekojaa pulkkamaki uimavesi avanto talviuinti ski track groomed ice rink skating sledding winter swimming water temperature',
   street: 'katukuva panoramax', radio: 'music musiikki listen', drone: 'airfields lentokentta uas zones', flying: 'drone dji wind height altitude tuuli korkeus icing jaatyminen visibility nakyvyys cloud base pilvikorkeus lennatys', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', loops: 'round trip loop circular lenkki rengasreitti kierros suggest ehdota', tracks: 'record tallenna jalki lenkki walk history', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
   directions: 'reittiohje ajo-ohje navigate route drive tietyot roadworks road closed tie suljettu ajokeli matkalla', along: 'reitti', tripplan: 'trip plan summary text yhteenveto print report retkisuunnitelma safety contact emergency overdue return time paluu lahtoilmoitus', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
   team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', saved: 'offline download lataa', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
@@ -247,7 +249,7 @@ export const PLACE_WORDS = {
 
 /** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */
 export const SHORTCUTS = {
-  general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds'], swimming: ['weather/sea', 'weather/lakes'], skiing: ['layer/slopes', 'layer/trails'],
+  general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds'], swimming: ['weather/sea', 'weather/lakes', 'places/sports'], skiing: ['places/sports', 'layer/slopes', 'layer/trails'],
   photography: ['weather/sun', 'news/images'], drone: ['drone/drone', 'drone/space'], aurora: ['drone/space', 'layer/clouds'],
   all: ['weather/now', 'layer/radar', 'plan/directions', 'roads/departures', 'safety/rescue', 'roads/cameras'],
 };

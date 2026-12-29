@@ -1,4 +1,5 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
+import { hasSports } from './sports.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
@@ -53,7 +54,7 @@ export const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
-  places: [['nearby', 'Nearest'], ['places', 'All places'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
+  places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
@@ -225,6 +226,12 @@ export function createPanel(app) {
       const station = snowStation();
       return (station?.snow > 0 || (station && ACTIVITIES[app.activity].ground === 'snow')) && `${station.snow.toFixed(0)} cm at ${station.name}, ${formatDistance(station.distance)} away`;
     };
+    const trackText = (items) => {
+      const [kind, on] = app.activity === 'skiing' ? ['ski', (item) => item.state?.usable] : ['swim', (item) => item.water];
+      const found = (items || []).filter((item) => item.kind === kind && on(item));
+      if (!found.length) return kind === 'ski' ? 'No open track reported near here' : null;
+      return `${kind === 'ski' ? `${plural(found.length, 'track')} open, nearest` : `${found[0].water.text} at`} ${found[0].name}, ${formatDistance(found[0].distance)} away`;
+    };
     const kpText = (steps) => {
       const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
       const needed = kpNeeded(app.center);
@@ -259,6 +266,7 @@ export function createPanel(app) {
         line('Alerts', el('span', {}, ...alertText()), 'safety', 'hazards'),
         from(forecast, 'Now', weatherText, 'weather', 'now'),
         from(forecast, label, goodText, 'weather', 'outlook'),
+        ['skiing', 'swimming'].includes(app.activity) && hasSports(app.center) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : 'Water', trackText, 'places', 'sports'),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
         observations.state === 'ready' && from(observations, 'Snow', snowText, 'weather', 'measured'),

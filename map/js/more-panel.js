@@ -1,4 +1,5 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
+import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { calm } from './folds.js';
@@ -117,6 +118,28 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       rows.length ? [list('rentals', rows, (one) => one, 5), el('div', { class: 'actions' }, onMap('rentals'))]
         : hint(found.stations.length || found.stored ? 'The bikes here seem to be put away for now, as city bikes in Finland are in winter.' : `No shared bikes or scooters found within ${formatDistance(reach)} of the centre.`),
       hint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
+  }
+
+  function sports() {
+    if (!hasSports(app.center)) return bodies.sports(calm('not known here'), hint('Whether tracks are groomed and rinks are frozen is open data in the Helsinki region only. For ski tracks elsewhere in Finland, see ', outside('https://ladulle.fi/', 'Ladulle.fi'), ' or the pages of the municipality.'));
+    const wait = pending('sports');
+    if (wait) return bodies.sports('', wait);
+    const items = app.sources.sports.data;
+    const isMain = ['skiing', 'swimming'].includes(app.activity);
+    const kinds = Object.keys(SPORTS).sort((a, b) => (app.activity === 'swimming' ? (b === 'swim') - (a === 'swim') : 0));
+    const text = sportsText(items);
+    return bodies.sports(isMain ? text : calm(text),
+      kinds.flatMap((kind) => {
+        const all = items.filter((item) => item.kind === kind);
+        const on = all.filter(isOn).sort((a, b) => Boolean(b.state?.usable) - Boolean(a.state?.usable) || a.distance - b.distance);
+        const shut = all.length - on.length;
+        if (!on.length && (!all.length || kind === 'swim' || kind === 'sled')) return [];
+        return [el('h3', {}, SPORTS[kind].label),
+          on.length > 0 && list('sports', on, (item) => row(linkButton(item.name, () => app.showMoving('sports', item)), [sportWords(item, formatTime), item.facts, `${formatDistance(item.distance)} away`].filter(Boolean).join(', ')), 4, `sports-${kind}`),
+          kind !== 'swim' && shut > 0 && hint(`${on.length ? `The other ${shut}` : `All ${shut} ${SPORTS[kind].many}`} are closed${kind === 'ski' ? ', without snow' : ''} or have no recent report.`)];
+      }),
+      items.some(isOn) && el('div', { class: 'actions' }, onMap('sports')),
+      hint(`Within ${formatDistance(Math.max(app.radius, 15000))}. As the cities tell it, so a thaw can be ahead of them. From `, outside('https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta', 'Helsinki metropolitan area Service Map APIs'), ' (CC BY 4.0).'));
   }
 
   function charging() {
@@ -294,7 +317,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, sports, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], sports: ['sports', 'glance'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

@@ -502,6 +502,8 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .measure-handle { border-color: #ffb000; box-shadow: 0 0 0 1px #14171d; }
 .pin-stop { background: #ffffff; border-radius: 3px; }
 .cluster-stop { border-color: #ffffff; }
+.pin-sport { background: #a9d4ff; }
+.cluster-sport { border-color: #a9d4ff; }
 .pin-rental { background: #5fd9c4; }
 .cluster-rental { border-color: #5fd9c4; }
 .departures, .run { min-width: 220px; }

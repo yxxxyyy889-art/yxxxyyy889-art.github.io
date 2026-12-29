@@ -1,4 +1,5 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
+import { sportWords } from './sports.js';
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
@@ -160,11 +161,14 @@ const popup = (...parts) => {
   return box;
 };
 
-const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', event: 'events', street: 'street photos', rescue: 'rescue and health points' };
+const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', sport: 'places for sports', event: 'events', street: 'street photos', rescue: 'rescue and health points' };
 const cluster = (kind) => L.markerClusterGroup({
   maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
   iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
 });
+
+/** Groups that are still splitting after a change of zoom forget what they are asked to show. */
+const whenStill = (group, act) => (group._inZoomAnimation ? group.once('animationend', act) : act());
 
 export function createCameraLayer(onOpen) {
   const group = cluster('camera');
@@ -315,7 +319,7 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
     },
     show(id) {
       const marker = markers.get(id);
-      if (marker && grouped) group.zoomToShowLayer(marker, () => marker.openPopup());
+      if (marker && grouped) whenStill(group, () => group.zoomToShowLayer(marker, () => marker.openPopup()));
       else marker?.openPopup();
     },
   };
@@ -421,6 +425,7 @@ export function rentalLink(one) {
   const href = one.links?.[system] || one.links?.web;
   return href ? link(href, one.brand ? `Open in ${one.brand}` : 'Open in the operator’s app') : null;
 }
+export const sportPopup = (s) => popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities'));
 export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 
 export function createArticleLayer() {
@@ -479,7 +484,7 @@ export function createPlacesLayer(here) {
     const marker = markers.get(id)?.marker;
     if (!marker) return;
     wanted = id;
-    group.zoomToShowLayer(marker, () => { wanted = null; marker.openPopup(); });
+    whenStill(group, () => group.zoomToShowLayer(marker, () => { wanted = null; marker.openPopup(); }));
   }
   return {
     layer: group,
