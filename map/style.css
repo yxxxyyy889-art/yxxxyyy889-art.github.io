@@ -94,7 +94,7 @@ main { flex: 1; min-height: 0; display: flex; }
 #panel { flex: 0 0 390px; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--box-bg); border-left: 1px solid var(--border); }
 .panel-hidden #panel { display: none; }
 .grip { display: none; }
-.notice { position: absolute; z-index: 1000; top: 56px; left: 10px; right: 10px; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
+.notice { position: absolute; z-index: 1000; top: 104px; left: 10px; right: 10px; display: grid; gap: 6px; justify-items: center; pointer-events: none; }
 .notice p { margin: 0; padding: 8px 12px; background: var(--box-bg); border: 1px solid var(--border); }
 
 .tab-row { position: relative; display: flex; border-bottom: 1px solid var(--border); }
@@ -253,8 +253,31 @@ legend { padding: 0 4px; font-weight: 700; }
 .map-tools button:last-child { border-right: 0; }
 .map-tools button:hover { background: var(--btn-grad-hover); }
 .map-tools [aria-expanded="true"], .map-tools [aria-pressed="true"] { background: var(--btn-grad-active); color: var(--link-hover); box-shadow: inset 0 -2px 0 var(--link); }
+.narrow { display: none; }
+/* The quick switches: one row under the buttons, to swipe through. A popup needs their room. */
+.switches { position: absolute; z-index: 999; top: 58px; left: 0; display: flex; gap: 6px; width: fit-content; max-width: 100%; padding: 0 10px 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.switches::-webkit-scrollbar { display: none; }
+.map-wrap:has(.leaflet-popup) .switches { visibility: hidden; }
+.switch, .layer-chip span { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 32px; padding: 4px 11px; background: var(--box-bg); border: 1px solid var(--border); border-radius: 16px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.switch::before, .layer-chip span::before { content: ''; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
+.switch:hover, .layer-chip span:hover { border-color: var(--link); }
+.switch[aria-pressed="true"], .layer-chip input:checked + span { background: #22375c; border-color: var(--link); color: #fff; }
+.switch[aria-pressed="true"]::before, .layer-chip input:checked + span::before { background: var(--good); border-color: var(--good); }
+.switch.all { color: var(--text); }
+.switch.all::before { display: none; }
+.switch.busy::before { background: none; border-color: #fff #fff #fff transparent; }
+@media (prefers-reduced-motion: no-preference) { .switch.busy::before { animation: turn 0.8s linear infinite; } }
+@keyframes turn { to { transform: rotate(360deg); } }
+.layer-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.layer-chip { position: relative; cursor: pointer; }
+.layer-chip input { position: absolute; opacity: 0; }
+.layer-chip input:focus-visible + span { outline: 2px solid var(--link); outline-offset: 1px; }
+.layer-chip.elsewhere span { border-style: dashed; opacity: 0.6; }
+.layer-menu .metric { grid-auto-flow: column; justify-content: start; align-items: center; margin-top: 8px; color: var(--text-muted); font-size: 12px; }
+.layer-menu h2 { margin: 0 0 6px; font-size: 12px; }
 .layer-menu { position: absolute; z-index: 1001; top: 52px; left: 10px; width: 330px; max-width: calc(100% - 20px); max-height: calc(100% - 62px); overflow-y: auto; padding: 10px; background: var(--box-bg); border: 1px solid var(--border); }
-.menu-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.menu-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.menu-head b { margin-right: auto; }
 .mml { margin-bottom: 10px; padding: 8px; border: 1px solid var(--link); }
 .mml label, .field { display: grid; gap: 3px; margin-bottom: 6px; color: var(--text-muted); font-size: 11px; }
 .mml input, .field input { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; color: var(--text); font-size: 13px; }
@@ -435,15 +458,29 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   .menu-tools { display: flex; }
 }
 @media (max-width: 760px) {
-  .toolbar h1 { flex: 1 1 0; min-width: 0; padding: 8px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* One row: the name of the page is on the tab and in the menu of the phone already. */
+  .toolbar { flex-wrap: nowrap; }
+  .toolbar h1 { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .wide { display: none; }
+  .narrow { display: inline; }
   /* The results use the whole width, not only the box's. */
   #search { min-width: 0; position: static; }
   .result-group .chip { padding: 9px 11px; font-size: 13px; }
-  /* Second row: the search. */
-  #search { order: 1; flex: 1 0 100%; border-top: 1px solid var(--border-inner); }
-  #query { border-left: 0; min-height: 38px; font-size: 16px; }
-  .bar-btn { padding: 9px; }
+  #search { flex: 1 1 0; }
+  #search .bar-btn { display: none; }
+  #query { min-height: 44px; font-size: 16px; }
+  .bar-btn { padding: 9px 12px; }
   .map-tools button { min-height: 40px; padding: 8px 10px; }
+  .switch, .layer-chip span { min-height: 38px; font-size: 13px; }
+  /* The layers take the whole screen, as a list to pick from. */
+  .layer-menu { position: fixed; z-index: 1300; inset: 0; width: auto; max-width: none; max-height: none; padding: calc(env(safe-area-inset-top) + 0px) 12px calc(env(safe-area-inset-bottom) + 12px); border: 0; overscroll-behavior: contain; }
+  .layer-menu .menu-head { position: sticky; z-index: 1; top: 0; margin: 0 -12px 8px; padding: 8px 12px; background: var(--box-bg); border-bottom: 1px solid var(--border); font-size: 15px; }
+  .layer-menu .btn { min-height: 42px; }
+  .menu-tools, .menu-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 6px; }
+  .menu-pair { margin-bottom: 12px; }
+  .menu-tools .btn, .menu-pair .btn { width: 100%; margin: 0; }
+  .layer-menu select { min-height: 40px; }
+  .basemaps { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); }
   .map-bars { bottom: 60px; }
   .legend i { width: 9px; }
   .basemaps span { padding: 10px 8px; }
@@ -472,7 +509,7 @@ ul.links { list-style: none; margin: 6px 0; padding: 0; }
 /* The report: the same page, dressed as white paper */
 .report-bar, .report-head, .report { display: none; }
 .reporting { --text: #14171d; --text-muted: #4a5160; --page-bg: #fff; --box-bg: #fff; --border: #9aa1ad; --border-inner: #cfd4dc; --link: #1f4fa8; display: block; height: auto; min-height: 100dvh; background: #fff; color: var(--text); }
-.reporting .toolbar, .reporting #panel, .reporting .map-tools, .reporting .map-bars, .reporting .layer-menu, .reporting .leaflet-control-zoom, .reporting .notice { display: none; }
+.reporting .toolbar, .reporting #panel, .reporting .map-tools, .reporting .switches, .reporting .map-bars, .reporting .layer-menu, .reporting .leaflet-control-zoom, .reporting .notice { display: none; }
 html:has(.reporting) { background: #fff; color-scheme: light; }
 .reporting .leaflet-control-attribution { background: rgba(255, 255, 255, 0.9); color: #14171d; }
 .reporting .leaflet-control-scale-line { background: rgba(255, 255, 255, 0.85); border-color: #14171d; }
@@ -623,7 +660,6 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 #compare-knob:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .compare-sides { display: flex; flex: 1 1 auto; min-width: 0; gap: 8px; }
 .compare-sides select { flex: 1 1 0; min-width: 0; width: 170px; }
-#compare-start { margin: 0 0 10px; }
 .reporting #compare-knob { display: none; }
 
 /* Alerts: the colour is always next to its name. */
@@ -719,6 +755,8 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   .area-form { align-items: center; gap: 8px; padding: 0 10px 8px; }
   .area-form label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .area-form select { width: 100%; min-height: 40px; }
+  /* Set once in a while, so the other tabs use its room for what they say. */
+  #panel:has(#view-area[hidden]) .area-form { display: none; }
   #panel-toggle { display: none; }
   .panel-full:not(.sheet-pulled) .map-wrap { visibility: hidden; }
   /* Sizes for a thumb in a hurry. */
@@ -786,7 +824,8 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .white .btn { min-height: 56px; min-width: 160px; font-size: 18px; }
 
 /* 3D view */
-.menu-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.menu-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.menu-pair .btn { margin: 0; }
 .model[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 .model .look-top, .model .model-bottom { position: static; background: var(--box-bg); }
 .model .look-top { order: -1; }
@@ -834,3 +873,10 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .more-calendars { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border-inner); }
 .more-calendars input[type="text"] { flex: 1; min-width: 140px; }
 .more-calendars input[type="text"] { min-height: 32px; padding: 0 8px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text); }
+
+/* A small phone on its side: the map is low, so the switches go beside the buttons. */
+@media (max-width: 760px) and (max-height: 480px) {
+  .map-tools { top: 6px; left: 6px; }
+  .switches { top: 7px; left: 292px; max-width: calc(100% - 342px); }
+  .notice { top: 56px; }
+}

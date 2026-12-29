@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ACTIVITIES, BASEMAPS, DEFAULT_LAYERS } from '../js/config.js';
+import { OVERLAYS, offered, keepUsed, shortName } from '../js/switches.js';
+
+const OULU = { lat: 65.012, lon: 25.468 };
+const PARIS = { lat: 48.86, lon: 2.35 };
+
+test('cameras and temperature come first, and outside Finland what is known there', () => {
+  const here = offered(new Set(DEFAULT_LAYERS), [], OULU, 10000);
+  assert.deepEqual(here.slice(0, 4), ['cameras', 'stations', 'radar', 'places']);
+  assert.ok(!here.includes('team') && !here.includes('grid'), 'the quiet ones are not offered for being on');
+  const paris = offered(new Set(DEFAULT_LAYERS), [], PARIS, 10000);
+  assert.ok(paris.includes('grid') && paris.includes('rainWorld') && !paris.includes('radar'));
+  assert.ok(!paris.includes('cameras') && !paris.includes('stations'), 'on, but there is nothing to turn off here');
+});
+
+test('what is on gets a switch, and one that was used stays', () => {
+  assert.ok(offered(new Set(['ships']), [], OULU, 10000).includes('ships'));
+  const used = keepUsed([], 'ships');
+  assert.ok(offered(new Set(), used, OULU, 10000).includes('ships'));
+  assert.ok(!offered(new Set(), used, PARIS, 10000).includes('ships'));
+  assert.deepEqual(keepUsed(used, 'cameras'), used, 'the usual ones need no remembering');
+  assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f'].reduce(keepUsed, []), ['b', 'c', 'd', 'e', 'f']);
+  assert.ok(offered(new Set(), ['gone'], OULU, 10000).every((key) => OVERLAYS[key]), 'a layer of an older version');
+});
+
+test('every name fits a switch, and no two are the same', () => {
+  const names = Object.keys(OVERLAYS).map((key) => shortName(key));
+  assert.ok(names.every((name) => name && name.length <= 24 && !name.includes('(')), names.join());
+  assert.equal(new Set(names).size, names.length);
+  assert.equal(shortName('stations', 'snow'), 'Snow depth');
+});
+
+test('each activity turns on layers that exist', () => {
+  for (const { overlays } of Object.values(ACTIVITIES)) assert.ok(overlays.every((key) => OVERLAYS[key]));
+  assert.ok(Object.keys(BASEMAPS).length > 4);
+});

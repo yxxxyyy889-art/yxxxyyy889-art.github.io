@@ -132,6 +132,7 @@
   <link rel="modulepreload" href="./js/teamwork.js">
   <link rel="modulepreload" href="./js/net.js">
   <link rel="modulepreload" href="./js/sharing.js">
+  <link rel="modulepreload" href="./js/switches.js">
   <link rel="modulepreload" href="./js/team.js">
 </head>
 
@@ -141,11 +142,11 @@
     <a class="bar-btn" href="../">Home</a>
     <h1>Area Research Map</h1>
     <form id="search" role="search">
-      <input id="query" type="search" placeholder="Place, coordinates or feature" aria-label="Place, coordinates or feature" autocomplete="off">
+      <input id="query" type="search" placeholder="Place or feature" aria-label="Place, coordinates or feature" autocomplete="off" enterkeyhint="search">
       <button class="bar-btn" type="submit">Search</button>
       <div id="results" class="results"></div>
     </form>
-    <button class="bar-btn sos" type="button" id="sos">Emergency</button>
+    <button class="bar-btn sos" type="button" id="sos" aria-label="Emergency, SOS"><span class="wide">Emergency</span><span class="narrow">SOS</span></button>
     <button class="bar-btn" type="button" id="share">Share</button>
     <button class="bar-btn" type="button" id="panel-toggle" aria-expanded="true" aria-controls="panel">Hide panel</button>
   </header>
@@ -169,8 +170,10 @@
         <button type="button" id="measure" aria-pressed="false">Measure</button>
         <button type="button" id="locate">My location</button>
       </div>
+      <div id="switches" class="switches" role="group" aria-label="Quick switches: what the map shows"></div>
       <div id="layer-menu" class="layer-menu" role="region" aria-label="Map mode and layers" hidden>
-        <div class="menu-head"><b>Map mode</b><button type="button" class="btn" id="layers-close">Close</button></div>
+        <div class="menu-head"><b>Layers</b><button type="button" class="btn" id="layers-none">Hide all</button><button type="button" class="btn" id="layers-close">Done</button></div>
+        <h2>Map mode</h2>
         <div id="basemaps" class="basemaps" role="group" aria-label="Map mode"></div>
         <div class="menu-tools"><button type="button" class="btn" id="menu-draw">Draw route</button><button type="button" class="btn" id="menu-measure">Measure</button></div>
         <div class="menu-pair"><button type="button" class="btn" id="model">3D view</button><button type="button" class="btn" id="compare-start">Compare two maps</button></div>

@@ -145,7 +145,8 @@ export const EMERGENCY_NUMBERS = [
   { name: 'Road users’ line', number: '0200 2100', call: '02002100', about: 'Something dangerous on a main road, such as ice, water or a stuck lorry. Day and night, at the price of an ordinary call.' },
 ];
 
-export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'notes', 'team', 'airfields', 'zones', 'imagery'];
+/** Besides those of the activity. */
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'notes', 'team', 'zones', 'imagery'];
 
 export const NOTE_KINDS = {
   note: { label: 'Note', badge: 'N' },
@@ -221,15 +222,15 @@ export const ACTIVITIES = {
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [15, 35], ok: [20, 32], wind: 8, gust: 14, rain: 0.5, daylight: 'preferred' } },
   skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, ground: 'snow', limits: { temp: [-25, 5], ok: [-15, 1], chill: true, wind: 10, gust: 16, rain: 1, snow: 2 } },
   photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-25, 32], ok: [-15, 27], chill: true, wind: 8, gust: 14, rain: 0.3, snow: 0.5, visibility: 5000, daylight: 'preferred' } },
-  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: ['airfields'], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
   aurora: { label: 'Northern lights', places: ['view', 'shelter', 'fire', 'parking'], overlays: [], limits: { cloud: 40, aurora: true, dark: true } },
 };
 
 export const STATION_METRICS = {
-  air: { label: 'Air temperature', unit: '°' },
-  road: { label: 'Road surface temperature', unit: '°' },
-  wind: { label: 'Average wind (m/s)', unit: '' },
-  snow: { label: 'Snow depth (cm)', unit: '' },
+  air: { label: 'Air temperature', short: 'Temperature', unit: '°' },
+  road: { label: 'Road surface temperature', short: 'Road temperature', unit: '°' },
+  wind: { label: 'Average wind (m/s)', short: 'Measured wind', unit: '' },
+  snow: { label: 'Snow depth (cm)', short: 'Snow depth', unit: '' },
 };
 
 export const DEFAULT_SPEED = 4.5;

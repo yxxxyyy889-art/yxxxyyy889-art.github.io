@@ -45,6 +45,7 @@ import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineO
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { createSwitches, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
 import { fetchRadio, listenButton } from './radio.js';
@@ -99,11 +100,12 @@ function readState() {
   const area = parseCoordinates(pick('c') || '') || DEFAULT_AREA;
   const radiusKm = Number(pick('r'));
   const overlays = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
-  const layers = pick('l') == null ? DEFAULT_LAYERS : pick('l').split(',').filter((key) => Object.hasOwn(overlays, key));
+  const activity = oneOf(pick('a'), ACTIVITIES, 'general');
+  const layers = pick('l') == null ? [...DEFAULT_LAYERS, ...ACTIVITIES[activity].overlays] : pick('l').split(',').filter((key) => Object.hasOwn(overlays, key));
   return {
     center: area,
     radius: (RADII_KM.includes(radiusKm) ? radiusKm : 10) * 1000,
-    activity: oneOf(pick('a'), ACTIVITIES, 'general'),
+    activity,
     base: oneOf(pick('b'), BASEMAPS, 'osm'),
     metric: oneOf(pick('m'), STATION_METRICS, 'air'),
     layers: new Set(layers),
@@ -636,9 +638,31 @@ function chooseBasemap(key) {
 function tellReach(key) {
   if (!hasLayer(key, app.center, app.radius)) flash(`${{ ...DATA_OVERLAYS, ...TILE_OVERLAYS }[key].label.replace(/ \(.*\)$/, '')}: known only ${whereLayer(key)}, not in this area.${['radar', 'rainDay'].includes(key) ? ' Try “Rain radar, worldwide”.' : ''}`);
 }
+let hiddenLayers = []; // those that "Hide all" turned off
+const updateSwitches = createSwitches($('switches'), {
+  layers: () => app.layers, used: () => store.get('switches', []), center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
+  drawn(any, hidden) { $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again'; $('layers-none').disabled = !any && !hidden; },
+  isBusy: (key) => app.sources[key]?.state === 'loading',
+  toggle(key) {
+    const on = !app.layers.has(key);
+    store.set('switches', keepUsed(store.get('switches', []), key));
+    setLayer(key, on);
+    if (on) tellReach(key);
+  },
+  hideAll: () => hideLayers(),
+});
+/** An empty map, or what was on it before. */
+function hideLayers() {
+  const hide = app.layers.size > 0;
+  const keys = hide ? [...app.layers] : hiddenLayers;
+  hiddenLayers = hide ? keys : [];
+  keys.forEach((key) => setLayer(key, !hide));
+  updateSwitches();
+}
 /** Fades the layers that have nothing here. */
 function markLayers() {
   for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
+  updateSwitches();
 }
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
@@ -646,6 +670,7 @@ function setLayer(key, on) {
   else overlayLayers[key].remove();
   const box = $(`layer-${key}`);
   if (box) box.checked = on;
+  updateSwitches();
   if (GRIDS.includes(key) && on) updateGrid();
   if (key === 'warnings' && on) { nameRegions(); drawWarnings(); }
   // Rain in different colours, or two grids of numbers, cannot be read on top of each other.
@@ -831,6 +856,7 @@ async function load(key, { quiet = false } = {}) {
   if (!quiet) {
     Object.assign(source, { state: 'loading', error: null });
     panel.renderSource(key);
+    updateSwitches();
   }
   try {
     const show = (data) => {
@@ -855,6 +881,7 @@ async function load(key, { quiet = false } = {}) {
     if (key === 'scenes') compare.refresh();
   }
   panel.renderSource(key);
+  updateSwitches();
   report.draw();
   showShared(key);
   look.refresh();
@@ -2832,6 +2859,8 @@ function openTab(name, showPanel = true) {
 function setLayerMenu(open) {
   $('layer-menu').hidden = !open;
   $('layers').setAttribute('aria-expanded', String(open));
+  // On a phone it covers everything, so whoever uses a keyboard or a screen reader has to be taken along.
+  if (open) $('layers-close').focus({ preventScroll: true });
 }
 
 function buildControls() {
@@ -2857,8 +2886,8 @@ function buildControls() {
 
   const groups = Object.groupBy(Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }), ([, layer]) => layer.group);
   for (const [name, layers] of Object.entries(groups)) {
-    $('overlays').append(el('fieldset', {}, el('legend', {}, name), layers.map(([key, layer]) => el('label', { class: 'check' },
-      el('input', { type: 'checkbox', id: `layer-${key}`, checked: app.layers.has(key), onchange: (e) => { setLayer(key, e.target.checked); if (e.target.checked) tellReach(key); } }), layer.label))));
+    $('overlays').append(el('fieldset', {}, el('legend', {}, name), el('div', { class: 'layer-chips' }, layers.map(([key, layer]) => el('label', { class: 'layer-chip', title: layer.label },
+      el('input', { type: 'checkbox', id: `layer-${key}`, checked: app.layers.has(key), onchange: (e) => { setLayer(key, e.target.checked); if (e.target.checked) tellReach(key); } }), el('span', {}, shortName(key))))), name === 'Weather' && $('metric').parentElement));
   }
 
   const metric = $('metric');
@@ -2866,6 +2895,7 @@ function buildControls() {
   metric.addEventListener('change', () => {
     app.metric = metric.value;
     saveState();
+    setLayer('stations', true);
     drawStations();
   });
 
@@ -2901,7 +2931,8 @@ function buildControls() {
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
   $('compare-start').addEventListener('click', () => startCompare());
-  $('layers-close').addEventListener('click', () => setLayerMenu(false));
+  $('layers-none').addEventListener('click', hideLayers);
+  $('layers-close').addEventListener('click', () => { setLayerMenu(false); $('layers').focus(); });
   $('draw').addEventListener('click', () => {
     if (!app.route.drawing) openTab('plan', false);
     setDrawing(!app.route.drawing);
