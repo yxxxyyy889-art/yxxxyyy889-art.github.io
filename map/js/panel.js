@@ -57,7 +57,7 @@ export const LAYOUT = {
   area: [['glance'], ['extras', 'What is known here'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
-  places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
+  places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles'], ['heritage', 'History and protected nature']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],

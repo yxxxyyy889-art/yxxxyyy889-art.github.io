@@ -2,6 +2,7 @@
 import { spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
 import { sportWords } from './sports.js';
+import { heritageText } from './heritage.js';
 import { CONDITIONS } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
 import { decodeRoute, flatten } from './route.js';
@@ -163,7 +164,7 @@ const popup = (...parts) => {
   return box;
 };
 
-const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', sport: 'places for sports', event: 'events', street: 'street photos', rescue: 'rescue and health points' };
+const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', sport: 'places for sports', event: 'events', heritage: 'old places', street: 'street photos', rescue: 'rescue and health points' };
 const cluster = (kind) => L.markerClusterGroup({
   maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
   iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
@@ -447,6 +448,7 @@ export function rentalLink(one) {
 }
 export const garagePopup = (garage) => popup(garage.name, upper(spacesText(garage)), 'Parking garage', 'City of Oulu / Oulunliikenne');
 export const sportPopup = (s) => popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities'));
+export const heritagePopup = (s) => popup(s.name, `${upper(heritageText(s))}${s.years ? ` (${s.years})` : ''}`, s.ancient && 'Protected by law: do not dig, move stones or search it with a metal detector', link(s.url, 'In the register (in Finnish)'));
 export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 
 export function createArticleLayer() {

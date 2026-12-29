@@ -503,6 +503,10 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .pin-stop { background: #ffffff; border-radius: 3px; }
 .cluster-stop { border-color: #ffffff; }
 .pin-sport { background: #a9d4ff; }
+.pin-heritage { background: #e3bd8f; }
+.cluster-heritage { border-color: #e3bd8f; }
+/* The server draws them grey. */
+.reserves { filter: sepia(1) saturate(1.8) hue-rotate(60deg); }
 .cluster-sport { border-color: #a9d4ff; }
 .pin-rental { background: #5fd9c4; }
 .cluster-rental { border-color: #5fd9c4; }

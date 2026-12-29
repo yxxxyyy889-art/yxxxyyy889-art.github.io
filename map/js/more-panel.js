@@ -2,6 +2,7 @@
 import { hasLayer, hasSection } from './coverage.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { PATH_AGES, sumPaths } from './upkeep.js';
+import { HERITAGE, HERITAGE_REACH, heritageText, ofHeritage } from './heritage.js';
 import { SPORTS, hasSports, isOn, sportWords, sportsText } from './sports.js';
 import { STATION_AIR, airStep } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
@@ -174,6 +175,28 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       }),
       items.some(isOn) && el('div', { class: 'actions' }, onMap('sports')),
       hint(`Within ${formatDistance(Math.max(app.radius, 15000))}. As the cities tell it, so a thaw can be ahead of them. From `, outside('https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta', 'Helsinki metropolitan area Service Map APIs'), ' (CC BY 4.0).'));
+  }
+
+  function heritage() {
+    const wait = pending('heritage');
+    if (wait) return bodies.heritage('', wait);
+    const { sites, reach, more, reserves } = app.sources.heritage.data;
+    const count = (kind) => ofHeritage(sites, kind).length;
+    const chosen = ofHeritage(sites, app.heritageKind);
+    const picker = el('select', { 'aria-label': 'Which kinds of old places', 'data-chip': 'heritage', onchange: () => { app.chooseHeritage(picker.value); bodies.heritage.body.querySelector('[data-chip="heritage"]')?.focus({ preventScroll: true }); } },
+      el('option', { value: '' }, `All kinds (${sites.length})`),
+      Object.entries(HERITAGE).filter(([kind]) => count(kind) || kind === app.heritageKind).map(([kind, { label }]) => el('option', { value: kind }, `${label} (${count(kind)})`)));
+    picker.value = app.heritageKind;
+    return bodies.heritage(calm(reserves?.length ? `in a ${reserves[0].type}` : `${sites.length}${more ? ' or more' : ''} old places`),
+      reserves?.length > 0 && el('p', {}, 'The centre lies in ', el('strong', {}, reserves.map(({ name, type }) => `${name} (${type})`).join(' and ')), '. Check its rules before you camp, make a fire or fly a drone.'),
+      reserves && !reserves.length && hint('The centre does not lie in a nature reserve.'),
+      !reserves && hint('Whether the centre lies in a nature reserve is not known now.'),
+      sites.length ? [picker] : [hint('No ancient sites or protected buildings are registered here.')],
+      sites.length > 0 && !chosen.length && hint('None of this kind here.'),
+      ...list('heritage', chosen, (site) => row(linkButton(site.name, () => app.showMoving('heritage', site)), `${heritageText(site)}, ${formatDistance(site.distance)} away`), 5),
+      el('div', { class: 'actions' }, sites.length > 0 && onMap('heritage'), button(app.layers.has('reserves') ? 'Hide nature reserves' : 'Show nature reserves', () => app.toggleLayer('reserves'), { 'aria-pressed': String(app.layers.has('reserves')) })),
+      sites.some((site) => site.ancient) && hint('Ancient sites are protected by law: look, but do not dig, move stones or use a metal detector. Many are hard to see on the ground, and some are in private yards.'),
+      hint(`${app.radius > HERITAGE_REACH ? `Within ${formatDistance(reach)} of the centre. ` : ''}From the `, outside('https://www.museovirasto.fi/en/services-and-guidelines/data-systems/kulttuuriympaeristoen-tietojaerjestelmae/kulttuuriympaeristoen-paikkatietoaineistot', 'Finnish Heritage Agency'), ' and the ', outside('https://www.syke.fi/en/environmental-data', 'Finnish Environment Institute'), ' (both CC BY 4.0).'));
   }
 
   function charging() {
@@ -351,7 +374,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

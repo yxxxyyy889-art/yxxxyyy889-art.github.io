@@ -57,6 +57,8 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Public posts, on request | Mastodon | World |
 | Events | Linked Events | Helsinki region |
 | Articles | Wikipedia, then Wikidata | World |
+| Ancient sites, other old places, protected buildings | [Finnish Heritage Agency](https://www.museovirasto.fi/en/) (`js/heritage.js`), CC BY 4.0, within 15 km at most. Common Finnish words of the register are put into English, the rest stays as it is | Finland |
+| Nature reserves | Finnish Environment Institute (Syke), CC BY 4.0: a map layer, and which reserve the centre lies in | Finland |
 | Radio | Radio Browser | World |
 | Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist, Panoramax | World |
 | Kp index | NOAA | World |

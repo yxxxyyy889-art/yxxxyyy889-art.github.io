@@ -45,6 +45,10 @@ export const TILE_OVERLAYS = {
     label: 'Trails and tracks (Finland)', group: 'Routes', url: 'https://lipas.fi/geoserver/lipas/wms',
     wms: { layers: 'lipas_kaikki_reitit', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: '<a href="https://www.lipas.fi/">LIPAS</a>, University of Jyv&auml;skyl&auml; (CC BY 4.0)',
   },
+  reserves: {
+    label: 'Nature reserves (Finland)', group: 'Area', zIndex: 3, opacity: 0.4, className: 'reserves', url: 'https://paikkatiedot.ymparisto.fi/geoserver/inspire_ps/wms',
+    wms: { layers: 'PS.ProtectedSitesValtionOmistamaLuonnonsuojelualue,PS.ProtectedSitesYksityistenMaillaOlevaLuonnonsuojelualue,PS.ProtectedSitesEramaaAlue', format: 'image/png', transparent: true, version: '1.3.0' }, attribution: 'Nature reserves: <a href="https://www.syke.fi/en/environmental-data">Syke</a> (CC BY 4.0)',
+  },
   shade: { label: 'Hill shading', group: 'Terrain', terrain: 'shade', zIndex: 4 },
   curves: { label: 'Height curves', group: 'Terrain', terrain: 'curves', zIndex: 6 },
   steep: { label: 'Steep slopes', group: 'Terrain', terrain: 'steep', zIndex: 5, opacity: 0.6 },
@@ -104,6 +108,7 @@ export const DATA_OVERLAYS = {
   winds: { label: 'Wind grid (worldwide)', group: 'Weather' },
   places: { label: 'Places in the area', group: 'Area' },
   articles: { label: 'Wikipedia articles', group: 'Area' },
+  heritage: { label: 'Ancient sites and protected buildings (Finland)', group: 'Area' },
   events: { label: 'Events (Helsinki region)', group: 'Area' },
   street: { label: 'Street photos', group: 'Area' },
   warnings: { label: 'Warning areas (Nordic)', group: 'Safety' },
@@ -223,6 +228,8 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
+  heritage: 'historia muinaisjaannos muinaismuisto kivikausi rautakausi pronssikausi hautaroykkio kalmisto hylky linnoitus juoksuhauta tervahauta muinaislinna suojeltu rakennus archaeology ancient monument stone age ruins wreck trenches grave cave',
+  reserves: 'luonnonsuojelualue kansallispuisto suojelualue eramaa national park protected nature conservation',
   extras: 'kattavuus missa toimii saatavuus coverage available regions countries local data',
   emergency: 'sos 112 hata hatanumero help apua police ambulance myrkytys poison paivystys', hazards: 'warnings varoitukset vaara danger alert alarm storm myrsky tulva flood watch', watch: 'keep awake screen on alarm halytys valvonta vahti night',
   security: 'military armeija puolustusvoimat sotilas defence drone airspace ilmatila gps jamming hairinta border raja nato sabotage turvallisuus', military: 'armeija puolustusvoimat ampuma-alue shooting range danger area', warnings: 'varoitukset alert flood tulva storm myrsky',

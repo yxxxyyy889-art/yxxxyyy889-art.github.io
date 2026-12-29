@@ -27,11 +27,11 @@ export const REGIONS = {
 
 /** Section -> its region. A section that is not here works everywhere, or says itself what is missing. */
 const SECTIONS = {
-  roadcond: 'finland', traffic: 'finland', flow: 'finland', cameras: 'finland', maintenance: 'finland', transit: 'baltic', garages: 'oulu',
+  heritage: 'finland', roadcond: 'finland', traffic: 'finland', flow: 'finland', cameras: 'finland', maintenance: 'finland', transit: 'baltic', garages: 'oulu',
   measured: 'stations', lakes: 'stations', sea: 'stations', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'sports', events: 'events', imagery: 'finland',
 };
 /** Layers that are not named like their section. */
-const LAYERS = { stations: 'stations', ice: 'stations', trains: 'finland', ships: 'baltic', paths: 'oulu', radar: 'finland', rainDay: 'finland', trails: 'finland' };
+const LAYERS = { stations: 'stations', ice: 'stations', trains: 'finland', ships: 'baltic', paths: 'oulu', radar: 'finland', rainDay: 'finland', reserves: 'finland', trails: 'finland' };
 /** Sources that only their section shows. */
 const SOURCES = { paths: 'oulu', trains: 'baltic', ships: 'baltic', levels: 'stations', ice: 'stations', prices: 'finland' };
 
@@ -69,7 +69,7 @@ export const extrasHere = (center, radius = 0) => Object.entries(EXTRAS).filter(
 export const EVERYWHERE = [
   ['Helsinki region', 'ski tracks, rinks and swimming water, events'],
   ['Oulu region', 'free parking spaces, street cameras, maintained walkways and cycleways'],
-  ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers'],
+  ['Finland', 'road cameras, conditions, closures and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, ancient sites, nature reserves'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
   ['Germany and Austria', 'official weather warnings, in Austria for single places'],
   ['Northern Europe', 'lightning'],
