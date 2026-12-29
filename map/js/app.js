@@ -2799,14 +2799,14 @@ async function importZones(file) {
   } catch (error) {
     app.zoneError = `Could not import ${file.name}: ${error instanceof SyntaxError ? 'it is not a JSON file' : error.message}.`;
   }
-  panel.render('drone');
+  panel.render('drone', 'flying');
 }
 
 function clearZones() {
   Object.assign(app, { zones: [], zoneFile: null, zoneError: null });
   store.set('zones', null);
   zones.set([]);
-  panel.render('drone');
+  panel.render('drone', 'flying');
 }
 
 // --- Controls -------------------------------------------------------------------------------------

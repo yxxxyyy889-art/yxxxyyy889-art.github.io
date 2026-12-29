@@ -879,6 +879,20 @@ export function createPanel(app) {
 
   // --- Drone ---
 
+  /** What to know of the place itself before flying, from what has been read so far. */
+  function placeChecks() {
+    const { places: osm, protected: guarded, military } = app.sources;
+    const airfields = near(osm.data?.airfields || [], airfieldRadius());
+    return flightChecks({ center: app.center, zones: zonesInArea(app.zones, app.center, app.radius), airfields: airfields.filter((a) => a.kind !== 'Helipad' || a.name), military: military.data || [], reserves: guarded.data?.areas || [] });
+  }
+  /** The same in one line under the verdict on the weather. */
+  function flightRules() {
+    const [first, ...others] = placeChecks();
+    const open = linkButton('Before you fly', () => app.jump('drone', 'drone'));
+    return first ? el('p', { class: 'fly-rules' }, el('strong', { class: 'warn' }, first), others.length > 0 && `, and ${plural(others.length, 'other thing')} to check`, '. ', open)
+      : el('p', { class: 'fly-rules' }, 'That is only the weather. For the rules here, see ', open, '.');
+  }
+
   function drone() {
     const wait = pending('places');
     const radius = airfieldRadius();
@@ -889,12 +903,12 @@ export function createPanel(app) {
     const file = el('input', { type: 'file', accept: '.json,.geojson,application/json', hidden: true, id: 'zone-file', onchange: () => file.files[0] && app.importZones(file.files[0]) });
     const { protected: guarded, military } = app.sources;
     const reserves = guarded.data?.areas || [];
-    const checks = flightChecks({ center: app.center, zones, airfields: airfields.filter((a) => a.kind !== 'Helipad' || a.name), military: military.data || [], reserves });
+    const checks = placeChecks();
     const month = new Date().getMonth();
     return bodies.drone(checks.length ? `${plural(checks.length, 'thing')} to check` : '',
       checks.length > 0 && el('ul', { class: 'checks' }, checks.map((line) => el('li', {}, line))),
-      el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight: ',
-        outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'),
+      el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight',
+        inFinland(app.center) ? [': ', outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'] : '. Each country has its own.'),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
         ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.name && a.kind, a.code, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')))
@@ -919,8 +933,8 @@ export function createPanel(app) {
             ? el('ul', { class: 'rows' }, zones.map((z) => row(z.name, `${z.restriction}, ${z.lower || 'ground'} to ${z.upper || 'no stated limit'}, ${z.distance ? formatDistance(z.distance) : 'covers the centre'}`)))
             : hint('No zone in that file touches this area.'),
         ]
-        : hint('No zones loaded, so none are shown. Import the current file from Droneinfo.'),
-      !app.zones.length && finePrint('Download the current UAS zone file from Droneinfo (ED-269 or GeoJSON). It stays in this browser.'),
+        : hint(`No zones loaded, so none are shown. ${inFinland(app.center) ? 'Import the current file from Droneinfo.' : 'You can import the zone file of the country.'}`),
+      !app.zones.length && finePrint(`Download the current UAS zone file${inFinland(app.center) ? ' from Droneinfo' : ''} (ED-269 or GeoJSON). It stays in this browser.`),
       app.zoneError && el('p', { class: 'error', role: 'alert' }, app.zoneError),
       el('div', { class: 'actions' }, file, button('Import zone file', () => file.click()), app.zones.length > 0 && button('Remove zones', () => app.clearZones())));
   }
@@ -1114,7 +1128,7 @@ export function createPanel(app) {
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
-  const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours });
+  const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules });
   const ways = createDirectionsPanel({ app, bodies, button, linkButton, hint, outside });
   // The summary is a part of “Send the trip”.
   const companions = el('div');

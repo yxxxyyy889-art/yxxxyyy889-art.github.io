@@ -186,8 +186,8 @@ button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
 div.happening:hover { background: none; }
 .happening .ride-to { font-size: 12px; }
 .happening .ride-to b { font-size: 13px; }
-.when { display: grid; align-content: center; justify-items: center; gap: 1px; min-height: 38px; padding: 3px 2px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; line-height: 1.2; }
-.when b { color: var(--text); font-size: 13px; }
+.happening .when { display: grid; align-content: center; justify-items: center; gap: 1px; min-height: 38px; padding: 3px 2px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; line-height: 1.2; }
+.happening .when b { color: var(--text); font-size: 13px; }
 .story { color: var(--text); font-size: 13px; font-weight: 600; text-decoration: none; }
 .story:hover { text-decoration: underline; }
 .ride-in { display: grid; justify-items: end; gap: 2px; white-space: pre; }
@@ -211,6 +211,24 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .strip .new-day .when { color: var(--text); font-weight: 700; }
 .strip .sky { height: 24px; }
 .strip b { color: var(--text); font-size: 14px; }
+.fly-hours { margin: 0 0 8px; }
+.fly-hours li { flex-basis: 56px; padding: 0; }
+.fly-hours li.new-day { flex-basis: 82px; }
+.fly-hours button { display: grid; justify-items: center; gap: 4px; width: 100%; padding: 8px 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.fly-hours button:focus-visible { outline-offset: -2px; }
+.fly-hours button[aria-pressed="true"] { background: var(--btn-grad-active); color: var(--text); }
+.fly-hours .at { color: var(--text); }
+.fly-hours i { align-self: end; width: 26px; height: 18px; background: currentColor; }
+.fly-hours i.fit-1 { height: 11px; margin-top: 7px; }
+.fly-hours i.fit-2 { height: 4px; margin-top: 14px; }
+.fly-verdict { margin: 4px 0; font-size: 17px; }
+.fly-rules { margin: 0 0 8px; }
+.factors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
+.factors li { position: relative; display: grid; gap: 2px; padding: 6px 8px; background: var(--field-bg); border: 1px solid var(--border-inner); font-size: 11px; }
+.factors b { font-size: 13px; }
+.factors i { position: absolute; right: 6px; top: 5px; font-style: normal; font-weight: 700; }
+.factors .is-1 { border-color: var(--marginal); }
+.factors .is-2 { border-color: var(--poor); }
 .strip .wet { height: 15px; line-height: 15px; color: var(--link); }
 .days { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 6px; }
 .days button { flex: 0 0 auto; display: grid; align-content: start; gap: 2px; padding: 6px 9px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; text-align: left; white-space: nowrap; }

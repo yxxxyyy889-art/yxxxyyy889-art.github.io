@@ -1,16 +1,18 @@
 // "Weather for flying" on the Drone tab: can one fly now, when is better, and what the air is like higher up.
 import { ACTIVITIES } from './config.js';
-import { hasAloft, isIcing, nextFlight } from './aloft.js';
+import { flightFactors, hasAloft, isIcing, nextFlight } from './aloft.js';
 import { LEVELS, assessHour, describeLimits } from './conditions.js';
 import { localText } from './sources.js';
-import { compassPoint, el, formatDistance, formatTemp, finePrint } from './util.js';
+import { compassPoint, el, formatTemp, finePrint } from './util.js';
 
 const HOUR = 3600000;
 const AHEAD = 72; // hours looked through for a better time
+const MARKS = ['✓', '!', '✕'];
 
-export function createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours }) {
+export function createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules }) {
   const { limits } = ACTIVITIES.drone;
   let chosen = null; // ms, or null for now
+  let byHeight = false; // is the table open
 
   function flying() {
     const wait = pending('forecast');
@@ -26,34 +28,49 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const isNow = hour === hours[0];
     const { level, reasons } = assessHour(hour, limits);
     const next = nextFlight(hours, limits);
-    const when = el('select', { id: 'flight-hour', onchange: () => { chosen = Number(when.value); flying(); document.getElementById('flight-hour').focus({ preventScroll: true }); } },
-      hours.filter((one, i) => !i || one === hour || one.isLight).map((one) => el('option', { value: one.t, selected: one === hour }, one === hours[0] ? 'Now' : clock(one.t))));
+    const pick = (t) => {
+      chosen = t;
+      flying();
+      bodies.flying.body.querySelector('.fly-hours [aria-pressed="true"]')?.focus({ preventScroll: true });
+    };
+    // Those in the dark are left out, as nobody may choose them.
+    const shown = hours.filter((one, i) => !i || one === hour || one.isLight);
+    const cell = (one, i) => {
+      const how = assessHour(one, limits).level;
+      const [day, time] = localText(one.t, offset).split('T');
+      const newDay = i > 0 && day !== localText(shown[i - 1].t, offset).slice(0, 10);
+      return el('li', { class: newDay ? 'new-day' : null }, el('button', { type: 'button', 'aria-pressed': String(one === hour), onclick: () => pick(one.t) },
+        el('span', { class: 'at' }, !i ? 'Now' : newDay ? clock(one.t) : time), el('i', { class: `fit-${how}`, role: 'img', 'aria-label': LEVELS[how] }), el('span', {}, Number.isFinite(one.wind120 ?? one.wind) ? `${(one.wind120 ?? one.wind).toFixed(0)} m/s` : '–')));
+    };
     const row = (height, wind, from, temp, ice) => el('tr', {}, el('th', { scope: 'row' }, height),
       el('td', { class: ice || wind > limits.wind120 ? 'fit-2' : null }, Number.isFinite(wind) ? `${wind.toFixed(0)} m/s` : '–'),
       el('td', {}, Number.isFinite(from) ? compassPoint(from) : '–'), el('td', {}, formatTemp(temp), ice && ', icing'));
     const levels = hour.levels || [];
-    const far = [
-      Number.isFinite(hour.visibility) && `You can see about ${formatDistance(Math.min(hour.visibility, 50000))}`,
-      hour.levels && (hour.cloudBase == null ? 'no clear cloud base' : `clouds from about ${formatDistance(Math.round(hour.cloudBase / 10) * 10)} up`),
-      Number.isFinite(hour.gust) && `gusts ${hour.gust.toFixed(0)} m/s near the ground`,
-    ].filter(Boolean).join(', ');
     const better = next && !(isNow && next.from <= hour.t && next.level === level);
-    return bodies.flying(`${LEVELS[assessHour(hours[0], limits).level].toLowerCase()} now`,
-      el('div', { class: 'start-row' }, el('label', { for: 'flight-hour' }, 'At'), when),
-      el('p', { class: `verdict fit-${level}` }, [LEVELS[level], reasons.join(', ')].filter(Boolean).join(': ')),
-      next ? better && next.from !== hour.t && el('p', { class: 'flight-next' }, `Longest ${next.level ? 'marginal' : 'good'} time in the next ${Math.round(hours.length / 24)} days: ${clock(next.from)} to ${clock(next.to, next.from)}. `, linkButton('Look at it', () => { chosen = next.from; flying(); }))
+    const strip = () => bodies.flying.body.querySelector('.fly-hours');
+    const swiped = strip()?.scrollLeft;
+    bodies.flying(`${LEVELS[assessHour(hours[0], limits).level].toLowerCase()} now`,
+      el('p', { class: `verdict fly-verdict fit-${level}` }, `${LEVELS[level]} for flying ${isNow ? 'now' : clock(hour.t)}`),
+      flightRules(),
+      el('ul', { class: 'factors' }, flightFactors(hour, limits).map((one) => el('li', { class: one.level ? `is-${one.level}` : null },
+        el('span', { class: 'dim' }, one.name), el('b', {}, one.value), one.level !== null && el('i', { class: `fit-${one.level}`, role: 'img', 'aria-label': LEVELS[one.level] }, MARKS[one.level])))),
+      next ? better && next.from !== hour.t && el('p', { class: 'flight-next' }, `Longest ${next.level ? 'marginal' : 'good'} time in the next ${Math.round(hours.length / 24)} days: ${clock(next.from)} to ${clock(next.to, next.from)}. `, linkButton('Look at it', () => pick(next.from)))
         : el('p', {}, `Poor all through the next ${hours.length} hours.`),
-      el('div', { class: 'hours' }, el('table', {}, el('caption', { class: 'unseen' }, 'Wind and temperature by height above the ground'),
+      el('div', { class: 'strip fly-hours', role: 'group', 'aria-label': 'Hours to choose from, with the wind higher up' }, el('ol', {}, shown.map(cell))),
+      el('details', { class: 'fold-out', open: byHeight, ontoggle: (event) => { byHeight = event.target.open; } }, el('summary', {}, 'Wind by height'), el('div', { class: 'hours' }, el('table', {}, el('caption', { class: 'unseen' }, 'Wind and temperature by height above the ground'),
         el('thead', {}, el('tr', {}, ['Height', 'Wind', 'From', 'Temp'].map((name) => el('th', { scope: 'col' }, name)))),
         el('tbody', {}, levels.toReversed().map((one) => row(`${one.height} m`, one.wind, one.from, one.temp, isIcing(one))),
-          !levels.length && Number.isFinite(hour.wind120) && row('120 m', hour.wind120, null, null), row('10 m', hour.wind, hour.from, hour.temp)))),
-      far && el('p', {}, `${far[0].toUpperCase()}${far.slice(1)}.`),
+          !levels.length && Number.isFinite(hour.wind120) && row('120 m', hour.wind120, null, null), row('10 m', hour.wind, hour.from, hour.temp))))),
       aloft.state === 'loading' && hint('Loading the air higher up…'),
       aloft.state === 'error' && el('p', { class: 'error' }, `The air higher up did not load: ${aloft.error}. `, button('Try again', () => app.load('aloft'))),
       aloft.state === 'ready' && !hasAloft(app.center) && hint('Wind by height is known for the Nordic countries only.'),
       el('div', { class: 'actions' }, button('Hour by hour', () => { app.setActivity('drone'); app.jump('weather', 'conditions'); })),
       hint('Your drone’s own limits come first.'),
       finePrint(`Rule of thumb: ${describeLimits(limits)}. Forecast: `, outside(source.url, source.name), levels.length > 0 && ', and higher up the Harmonie model of the Finnish Meteorological Institute', '. Buildings, trees and hills make gusts it does not know about.'));
+    if (swiped !== undefined) strip().scrollLeft = swiped;
+    // Chosen by the button for the longest time, it can be out of sight.
+    const on = strip().querySelector('[aria-pressed="true"]').parentNode;
+    if (chosen !== null && (on.offsetLeft < strip().scrollLeft || on.offsetLeft + on.offsetWidth > strip().scrollLeft + strip().clientWidth)) strip().scrollLeft = on.offsetLeft - 60;
   }
-  return { renderers: { flying }, uses: { aloft: ['flying', 'conditions', 'outlook', 'glance'], forecast: ['flying'], kp: ['flying'] } };
+  return { renderers: { flying }, uses: { aloft: ['flying', 'conditions', 'outlook', 'glance'], forecast: ['flying'], kp: ['flying'], places: ['flying'], protected: ['flying'], military: ['flying'] } };
 }
