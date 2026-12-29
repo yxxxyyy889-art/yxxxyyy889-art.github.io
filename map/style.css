@@ -590,6 +590,15 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .trip .first-ride, .trip .error { margin: 4px 0; }
 .actions:empty { display: none; }
 .actions a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+/* One row on any phone, so that the answer below is in sight. */
+@media (max-width: 760px) {
+  .modes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .modes .chip { flex: 1 0 auto; padding-inline: 8px; }
+}
+@media (max-width: 370px) {
+  .modes { gap: 3px; }
+  .modes .chip { padding-inline: 3px; }
+}
 .trip-options { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .trip-options > * { flex: 1 1 105px; min-width: 0; text-overflow: ellipsis; }
 .trip-options input { flex-basis: 100%; }
@@ -769,6 +778,8 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .dark-base .curves { filter: invert(1) hue-rotate(180deg) brightness(1.3); }
 
 /* Following a route on the move. */
+/* On the way nobody means to drag the route. */
+.following .route-handle { display: none; }
 #follow-bar, #ride-bar { border-color: #2f80ff; max-width: 560px; }
 #follow-bar.off-route, #ride-bar.off-route { border-color: #facc15; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -779,7 +790,8 @@ progress { flex: 1; min-width: 80px; height: 10px; accent-color: var(--link); }
 .follow-main { font-size: 17px; font-variant-numeric: tabular-nums; }
 .follow-state:empty, .follow-facts:empty { display: none; }
 .follow-state { flex-basis: 100%; }
-.off-route .follow-state { font-weight: bold; }
+.off-route .follow-state { order: -1; font-size: 19px; font-weight: bold; }
+.off-route .follow-main { font-size: 14px; }
 .follow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .follow-row select, .follow-row input[type="time"] { min-height: 34px; padding: 4px 6px; background: var(--field-bg); border: 1px solid var(--border); color: var(--text); color-scheme: dark; }
 .follow-ways { flex-basis: 100%; }

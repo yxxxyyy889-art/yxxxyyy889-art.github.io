@@ -320,7 +320,7 @@ export function createFollower({ bar, layer, hooks }) {
   /** Shows the next turn, and says it once when it is close. */
   function drawTurn(turns, speed) {
     const next = !arrived && found && !found.off && turns.find((turn) => turn.at > found.at - 8);
-    turning.textContent = next ? `${turnArrow(next)} ${turnText(next)}${next.at - found.at > 15 ? ` in ${formatDistance(next.at - found.at)}` : ' now'}` : '';
+    turning.textContent = next ? `${turnArrow(next)} ${turnText(next)}${next.at - found.at > 15 ? ` in ${formatDistance(next.at - found.at).replace(' ', '\u00a0')}` : ' now'}` : '';
     if (!next || said === next.at || next.at - found.at > Math.min(250, Math.max(40, speed / 3.6 * WARN_SECONDS))) return;
     said = next.at;
     speak(`${next.at - found.at > 15 ? `In ${Math.round((next.at - found.at) / 10) * 10} metres, ` : ''}${turnText(next)}`);

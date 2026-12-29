@@ -1689,6 +1689,7 @@ const follower = createFollower({
       offerSpot();
       if (on) ride.stop();
       document.body.classList.toggle('following', on);
+      routeLayer.guide(on);
       if (on) {
         measure.set(false);
         if (app.route.drawing) setDrawing(false);

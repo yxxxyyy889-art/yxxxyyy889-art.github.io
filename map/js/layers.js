@@ -867,6 +867,8 @@ export function createRouteLayer(map, onMove) {
       marked.clearLayers();
       for (const [weight, shade] of [[10, '#fff'], [6, color]]) marked.addLayer(L.polyline(lines, { color: shade, weight, interactive: false }));
     },
+    /** Being followed, it looks like the way that Directions showed. */
+    guide(on) { line.setStyle(on ? { color: '#1f6feb', weight: 5 } : { color: '#ff5fa2', weight: 4 }); },
     showPoint(point) {
       if (point) cursor.setLatLng(point).addTo(map);
       else cursor.remove();

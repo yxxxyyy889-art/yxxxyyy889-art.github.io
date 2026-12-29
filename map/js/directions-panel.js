@@ -198,6 +198,12 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     ];
   }
 
+  /** What most people came for, beside the time it takes, so that it shows without scrolling. */
+  function setOff(trip) {
+    const { mode } = app.trip;
+    if (['foot', 'bike'].includes(mode)) return button('Guide me', () => app.followTrip(), { class: 'btn main' });
+    return ['transit', 'hire'].includes(mode) && !app.ride?.active && !trip.legs.some((part) => part.cancelled) && button('Guide me', () => app.goAlong(), { class: 'btn main' });
+  }
   /** The chosen trip opens in its own row: what to press first, then the steps. */
   function details(trip) {
     const { to, mode } = app.trip;
@@ -212,8 +218,6 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       ...firstRide(trip),
       ...(mode === 'transit' ? announced(trip) : []),
       el('div', { class: 'actions' },
-        self && button('Follow', () => app.followTrip(), { class: 'btn main' }),
-        ['transit', 'hire'].includes(mode) && !app.ride?.active && !trip.legs.some((part) => part.cancelled) && button('Guide me', () => app.goAlong(), { class: 'btn main' }),
         mode === 'car' && google(true),
         button('Show on the map', () => app.fitTrip()),
         button('More', () => { more = !more; directions(); }, { 'aria-expanded': String(more), 'data-kind': 'trip-more' })),
@@ -233,9 +237,13 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
   function directions() {
     const focused = document.activeElement?.dataset?.kind;
     const { to, via, adding, onFoot, mode, from, state, list = [], picked, error, saved, known } = app.trip;
-    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Where to?', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '', oninput: () => offered.replaceChildren(...[offers(input.value)].filter(Boolean)) });
+    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Where to?', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '', oninput() { offered.replaceChildren(...[offers(input.value)].filter(Boolean)); if (clear) { clear.hidden = input.value === to.name; find.hidden = !clear.hidden; } } });
+    // A place is chosen: until something else is written there is nothing to find.
+    const clear = to && !adding && button('Clear', () => app.clearTrip(), { 'aria-label': 'Clear the directions', hidden: true });
+    const find = el('button', { type: 'submit', class: 'btn' }, 'Find');
+    if (clear && input.value) { clear.hidden = false; find.hidden = true; }
     const offered = el('div', { class: 'offers' });
-    const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); else input.focus(); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
+    const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); else input.focus(); } }, input, find, clear, adding && button('Cancel', () => app.addingStop(false)));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
       [['me', 'From me'], ['center', 'From centre']].map(([value, label]) => el('option', { value, selected: value === from }, label)));
     const at = el('input', { type: 'datetime-local', 'aria-label': 'Time', id: 'trip-time', value: time, hidden: when === 'now', onchange: () => { time = at.value; ask(); } });
@@ -261,11 +269,6 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         el('span', { class: 'via-buttons' },
           i > 0 && !via.some((one) => one.around) && button('Earlier', () => app.planTrip({ via: via.with(i, via[i - 1]).with(i - 1, stop) }), { 'aria-label': `${stop.name}: earlier` }),
           button('Remove', () => app.planTrip({ via: via.toSpliced(i, 1) }), { 'aria-label': `Remove ${stop.name}` })))))),
-      to && !adding && el('div', { class: 'actions' },
-        button('Add a stop', () => app.addingStop()),
-        mode === 'car' && state === 'ready' && list.length > 0 && !app.trip.parking && button(onFoot ? 'Other parking' : 'Find parking there', () => app.findParking()),
-        via.length > 1 && !via.some((stop) => stop.around) && button('Shortest order', () => app.sortVia()),
-        button('Clear', () => app.clearTrip(), { 'aria-label': 'Clear the directions' })),
       to && onFoot && el('p', { class: 'on-foot' }, `Then ${formatHours(onFoot.walk / 3600)} on foot to `, el('b', {}, onFoot.to.name), '. ',
         button('Parked, walk on', () => app.walkOn()), ' ', button('Drive to the door', () => app.planTrip({ to: onFoot.to }))),
       adding && hint('Search, or tap a pin on the map and choose Add as a stop.'),
@@ -288,6 +291,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
             trip.legs.some((part) => part.changes?.notices.length) && el('span', { class: 'warn' }, ', changes')),
           mode === 'hire' && el('span', { class: 'dim' }, `${trip.legs.find((part) => part.hire).mode}, ${formatDistance(trip.legs[0].hire ? 0 : trip.legs[0].metres)} from the start`),
           list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` }),
+          i === picked && setOff(trip),
           i === picked && details(trip)))),
         el('div', { class: 'actions' },
           few.length < list.length && button(`Show all ${list.length}`, () => { whole = list; directions(); }, { 'aria-label': `Show all ${list.length} trips` }),
@@ -295,6 +299,10 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         app.trip.last && lastRide(),
         chosen && onThisDrive(),
       ],
+      to && !adding && el('div', { class: 'actions' },
+        button('Add a stop', () => app.addingStop()),
+        mode === 'car' && state === 'ready' && list.length > 0 && !app.trip.parking && button(onFoot ? 'Other parking' : 'Find parking there', () => app.findParking()),
+        via.length > 1 && !via.some((stop) => stop.around) && button('Shortest order', () => app.sortVia())),
       to && !list.length && ['ready', 'error'].includes(state) && el('div', { class: 'actions' }, google(false)),
       to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : 'It does not know about closures, ice or snow.'),
       to && !saved && finePrint(`${known === 'me' ? 'Your location and the place were' : 'The two places were'} sent to Transitous to find the way.`),
