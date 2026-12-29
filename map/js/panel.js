@@ -18,13 +18,14 @@ import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
+import { dayParts, isFresh, partFacts, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees } from './util.js';
+import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -47,7 +48,7 @@ const clock = (time) => time.slice(11, 16);
 /** tab -> its sections, in order. */
 export const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
-  weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
+  weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['onmap'], ['departures', 'Departures'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
@@ -199,8 +200,12 @@ export function createPanel(app) {
       const { level, text, more } = app.watching.head;
       return level == null ? [text] : [badge(level), ` ${text}`, more > 0 && ` and ${more} more`].filter(Boolean);
     };
-    const weatherText = ({ now, hours, offset }) => {
-      const rain = rainText(hours, (ms) => clock(localText(ms, offset)));
+    const weatherText = ({ hours: all, offset }) => {
+      const hours = hoursLeft(all);
+      if (!hours.length) return 'the saved forecast is too old';
+      const at = (ms) => clock(localText(ms, offset));
+      const now = weatherNow();
+      const rain = soonText(now.steps, now.temp, at) || rainText(hours, at);
       return `${formatTemp(now.temp)}${Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 ? `, feels like ${wholeDegrees(now.feels)}` : ''}, wind ${wholeDegrees(now.wind)} m/s${rain ? `, ${rain}` : ''}`;
     };
     const goodText = () => {
@@ -245,7 +250,7 @@ export function createPanel(app) {
       el('div', { class: 'brief' },
         leaving && line('Trip plan', leaving.join(', '), 'plan', 'tripplan'),
         line('Alerts', el('span', {}, ...alertText()), 'safety', 'hazards'),
-        from(forecast, 'Now', weatherText, 'weather', 'conditions'),
+        from(forecast, 'Now', weatherText, 'weather', 'now'),
         from(forecast, label, goodText, 'weather', 'outlook'),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
@@ -388,6 +393,41 @@ export function createPanel(app) {
 
   // --- Weather ---
 
+  const hoursLeft = (hours) => hours.filter((hour) => hour.t > Date.now() - 3600000);
+  /** The latest there is: what the radars and stations say where they reach, otherwise the forecast. */
+  function weatherNow() {
+    const { data } = app.sources.nowcast;
+    const steps = stepsAhead(data, Date.now());
+    const { now: first, hours } = app.sources.forecast.data;
+    // A forecast that was read hours ago is about now further down its list.
+    const [hour] = hoursLeft(hours);
+    return { ...(hour === hours[0] ? first : { temp: hour?.temp, feels: null, wind: hour?.wind, gust: hour?.gust, from: hour?.from }), ...(isFresh(data, Date.now()) && { temp: data.temp, feels: data.feels, wind: data.wind, gust: data.gust, from: data.from }), steps };
+  }
+  function now() {
+    const wait = pending('forecast');
+    if (wait) return bodies.now('', wait);
+    const { offset } = app.sources.forecast.data;
+    const hours = hoursLeft(app.sources.forecast.data.hours);
+    if (!hours.length) return bodies.now('', el('p', {}, 'The forecast that was saved here is too old to tell about now.'));
+    const { nowcast } = app.sources;
+    const at = (ms) => clock(localText(ms, offset));
+    const { temp, feels, wind, gust, from, steps } = weatherNow();
+    const soon = soonText(steps, temp, at);
+    const later = soon ? null : rainText(hours, at);
+    const radar = app.layers.has('radar');
+    const focused = document.activeElement?.dataset.kind === 'now-radar';
+    bodies.now([formatTemp(temp), soon || later].filter(Boolean).join(', '),
+      el('p', { class: 'now' }, el('b', {}, formatTemp(temp)), Number.isFinite(feels) && el('span', {}, `feels like ${wholeDegrees(feels)} °C`),
+        el('span', {}, `wind ${wholeDegrees(wind)} m/s${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`)),
+      (soon || later) && el('p', { class: 'verdict' }, (soon || later).replace(/^./, (c) => c.toUpperCase())),
+      soon && steps.some((step) => step.rate > 0) && renderSoon(steps, at),
+      el('dl', { class: 'day-parts' }, dayParts(hours).map((part) => el('div', {}, el('dt', {}, part.name), partFacts(part).map((fact) => el('dd', {}, fact))))),
+      el('div', { class: 'actions' }, button(radar ? 'Hide the rain radar' : 'Rain radar on the map', () => app.toggleLayer('radar'), { 'aria-pressed': String(radar), 'data-kind': 'now-radar' })),
+      soon ? el('p', { class: 'hint' }, 'The next hour and a half from weather radars by ', outside('https://www.met.no/en', 'MET Norway'), ' (CC BY 4.0). A small shower can still surprise.')
+        : hint(nowcast.state === 'error' ? 'The rain of the next hour could not be read from the radars, so this is from the forecast.' : nowcast.data?.steps.length ? 'What the radars told has run out, so this is from the forecast.' : nowcast.state === 'ready' ? 'No radar reaches here for the next hour, so this is from the forecast.' : ''));
+    if (focused) document.querySelector('[data-kind="now-radar"]').focus({ preventScroll: true });
+  }
+
   function outlook() {
     const wait = pending('forecast');
     if (wait) return bodies.outlook('', wait);
@@ -414,13 +454,12 @@ export function createPanel(app) {
   function conditions() {
     const wait = pending('forecast');
     if (wait) return bodies.conditions('', wait);
-    const { now, source, timezone } = app.sources.forecast.data;
+    const { source, timezone } = app.sources.forecast.data;
     const all = allHours();
     const { label } = ACTIVITIES[app.activity];
     const hours = selectedDay ? all.filter((hour) => hour.time.startsWith(selectedDay)) : all.slice(0, 24);
     const best = bestText(hours, all);
     return bodies.conditions(selectedDay ? dayName(selectedDay, all) : 'Next 24 hours',
-      el('p', {}, `Now ${formatTemp(now.temp)}${Number.isFinite(now.feels) ? `, feels like ${formatTemp(now.feels)}` : ''}, wind ${formatWind(now.wind)}`),
       el('p', { class: 'verdict' }, best ? `Best time for ${label.toLowerCase()}: ${best}` : `No good hours for ${label.toLowerCase()} in this period`),
       // Late in the evening today has too few hours left for lines.
       hours.length > 2 && renderHours(hours, limits(), label),
@@ -765,7 +804,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
+  const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
@@ -776,7 +815,7 @@ export function createPanel(app) {
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
   uses = {
-    forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
+    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
     places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'], ...more.uses,
   };
   for (const [source, names] of Object.entries(safety.uses)) uses[source] = [...(uses[source] || []), ...names];

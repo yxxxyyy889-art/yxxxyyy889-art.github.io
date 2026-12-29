@@ -16,6 +16,7 @@ import { FILTERS, passes } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
+import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
@@ -102,6 +103,7 @@ const SECOND = 1000;
  * `alerts` sources can hold something urgent, so they are always read, after everything that is on the screen.
  */
 const ON_DEMAND = {
+  nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
@@ -523,6 +525,7 @@ function setLayer(key, on) {
   if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (key === 'warnings') panel.render('hazards');
+  if (['radar', 'rainDay', 'rainWorld'].includes(key)) panel.render('now');
   if (ON_DEMAND[key]) {
     const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', rentals: 'rentals', lightning: 'lightning', radiation: 'radiation', military: 'security' }[key];
     if (section) panel.render(section);
@@ -2707,9 +2710,17 @@ function refresh() {
   if (app.allPlaces().length) placesChanged(); // what is open changes with the clock
 }
 setInterval(refresh, 30000);
+let nowDrawn = Date.now();
+/** What is said about now goes stale by itself, also without a connection. Not while somebody is on a button in it. */
+function redrawNow() {
+  if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
+  nowDrawn = Date.now();
+  for (const key of ['glance', 'now']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
+}
+setInterval(redrawNow, 10000);
 setInterval(() => panel.tripPlan.tick(), 20000);
 setInterval(wake, 5000);
 setInterval(recheckDrive, 20000);
 if (navigator.onLine === false) panel.unfold('offline');
 window.addEventListener('offline', () => panel.unfold('offline'));
-document.addEventListener('visibilitychange', () => { refresh(); wake(); recheckDrive(); });
+document.addEventListener('visibilitychange', () => { refresh(); wake(); redrawNow(); recheckDrive(); });

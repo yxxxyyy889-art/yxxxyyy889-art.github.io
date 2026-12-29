@@ -155,6 +155,16 @@ button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
 .inline input { flex: 1; min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; }
 .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 
+.now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.now b { font-size: 24px; }
+section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
+.now span { color: var(--text-muted); }
+.soon { margin: 6px 0; }
+.soon svg { display: block; width: 100%; max-width: 460px; height: auto; }
+.day-parts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 8px 0; font-size: 12px; }
+.day-parts > div { min-width: 0; padding: 6px 7px; border: 1px solid var(--border-inner); }
+.day-parts dt { color: var(--text); font-weight: 700; }
+.day-parts dd { margin: 2px 0 0; color: var(--text-muted); }
 .days { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 6px; }
 .days button { flex: 0 0 auto; display: grid; align-content: start; gap: 2px; padding: 6px 9px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; text-align: left; white-space: nowrap; }
 .days button:hover { border-color: var(--border); }
