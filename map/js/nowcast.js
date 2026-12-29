@@ -32,6 +32,12 @@ export const fetchNowcast = async (point, signal) => (reaches(point)
 
 /** What of it still lies ahead, the running step included. */
 export const stepsAhead = (nowcast, now) => (nowcast?.steps || []).filter((step) => step.t > now - STEP);
+/** The forecast from where the radars stop. An hour that they see half of begins there, so that nothing is said about a time that has been told already. */
+export function hoursAfter(hours, steps) {
+  if (!steps.length) return hours;
+  const end = steps.at(-1).t;
+  return hours.filter((hour) => hour.t + 12 * STEP > end + STEP).map((hour) => (hour.t < end ? { ...hour, t: end } : hour));
+}
 export const isFresh = (nowcast, now) => Boolean(nowcast) && Math.abs(now - nowcast.time) < FRESH;
 
 const strength = (rate) => (rate >= HEAVY ? 'heavy' : rate >= MODERATE ? 'moderate' : 'light');

@@ -7,7 +7,7 @@ import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_CITIES, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
-import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, windowText } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, whyNot, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds, apartPlaces } from './facts.js';
@@ -32,7 +32,7 @@ import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
 import { closuresText, drivingText, pathsText, sortNotices } from './roads-now.js';
-import { isFresh, renderSoon, soonText, stepsAhead } from './nowcast.js';
+import { isFresh, hoursAfter, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
@@ -297,6 +297,19 @@ export function createPanel(app) {
     return now && `${now.kp.toFixed(1)}, ${app.activity === 'drone' ? now.kp > limits().kp ? 'can disturb GPS' : 'GPS should work normally' : now.kp >= needed ? 'enough for northern lights here' : `northern lights need about ${Math.ceil(needed)} here`}`;
   }
 
+  /** When to go out for the activity: {level, text}. */
+  function goodText() {
+    const hours = allHours();
+    const soon = bestText(hours.slice(0, 24));
+    if (soon) return { level: 0, text: soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}` };
+    const lamp = bestText(hours.slice(0, 24), true);
+    if (lamp) return { level: 1, text: `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}` };
+    const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
+    const why = whyNot(hours.slice(0, later ? 24 : undefined), limits());
+    const because = why ? ` (${why})` : '';
+    return { level: 2, text: later ? `No good time in the next 24 hours${because}, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10)))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : `No good time in this forecast${because}` };
+  }
+
   /** Answers for the search box, by what is asked: (day) => {title, text, note, run}, or null. day: days from today, null for now. */
   const inWords = (() => {
     const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
@@ -392,15 +405,6 @@ export function createPanel(app) {
         el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())))),
         el('button', { type: 'button', class: `brief-row brief-good is-${level}`, 'data-pick': 'Good', onclick: go('weather', 'outlook') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, text)),
       ];
-    };
-    const goodText = () => {
-      const hours = allHours();
-      const soon = bestText(hours.slice(0, 24));
-      if (soon) return { level: 0, text: soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}` };
-      const lamp = bestText(hours.slice(0, 24), true);
-      if (lamp) return { level: 1, text: `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}` };
-      const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
-      return { level: 2, text: later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10)))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast' };
     };
     const snowMonth = app.center.lat > 59 && [10, 11, 0, 1, 2, 3].includes(new Date().getMonth());
     const snowText = () => {
@@ -690,23 +694,29 @@ export function createPanel(app) {
     const { temp, feels, wind, gust, from, steps } = weatherNow();
     const soon = soonText(steps, temp, at);
     const later = soon ? null : rainText(hours, at);
+    // What the forecast says once the radars see no further.
+    const then = soon && rainText(hoursAfter(hours, steps), at, 24);
+    const good = goodText();
     const radar = app.layers.has('radar');
     // Drawn again every few minutes, so whoever swiped or tabbed there stays where they were.
     const rows = ['#sections-weather .strip', '.next-days'];
     const swiped = rows.map((one) => document.querySelector(one)?.scrollLeft || 0);
-    const focused = ['[data-kind="now-radar"]', '#sections-weather .strip', ...(document.activeElement?.dataset.next ? [`[data-next="${document.activeElement.dataset.next}"]`] : [])].find((one) => document.activeElement?.matches(one));
+    const focused = ['[data-kind="now-radar"]', '[data-kind="now-good"]', '#sections-weather .strip', ...(document.activeElement?.dataset.next ? [`[data-next="${document.activeElement.dataset.next}"]`] : [])].find((one) => document.activeElement?.matches(one));
     const coming = withRadar(hours.slice(0, STRIP_HOURS), steps);
     if (coming[0].t <= Date.now()) coming[0] = { ...coming[0], temp };
     const sky = skyNow(hours, steps, Date.now());
+    const judged = new Map(allHours().map((hour) => [hour.t, hour]));
+    const fits = ({ t }) => { const hour = judged.get(t); return !hour ? null : assessHour(hour, limits()).level === 0 ? good.level === 0 && 'good' : good.level === 1 && needsLamp(hour, limits()) && 'lamp'; };
     const temps = hours.slice(0, 24).map((hour) => hour.temp).filter(Number.isFinite);
     const span = temps.length > 0 && [...new Set([Math.min(...temps), Math.max(...temps)].map(wholeDegrees))].join(' to ');
     const next = summarizeDays(allHours(), limits()).filter((day) => day.date > today() && day.hours.at(-1).t - day.hours[0].t >= 12 * 3600000); // the last day can be a scrap
     bodies.now([formatTemp(temp), soon || later].filter(Boolean).join(', '),
       el('p', { class: 'now' }, sky && skyIcon(sky, 34), el('b', {}, formatTemp(temp)), el('span', {}, [Number.isFinite(feels) && `Feels like ${wholeDegrees(feels)} °C`, span && `next 24 h: ${span} °C`].filter(Boolean).join(', ').replace(/^n/, 'N'),
         el('br'), `Wind ${wholeDegrees(wind)} m/s${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`)),
-      (soon || later) && el('p', { class: 'verdict' }, (soon || later).replace(/^./, (c) => c.toUpperCase())),
+      (soon || later) && el('p', { class: 'verdict' }, (soon || later).replace(/^./, (c) => c.toUpperCase()), then && el('span', { class: 'then' }, `. After that ${then}.`)),
+      el('button', { type: 'button', class: `good-line is-${good.level}`, 'data-kind': 'now-good', onclick: () => { pickDay(null); app.jump('weather', 'conditions'); } }, el('span', { class: 'dim' }, ACTIVITIES[app.activity].label), ` ${good.text}`),
       soon && steps.some((step) => step.rate >= WORTH_DRAWING) && renderSoon(steps, at),
-      renderStrip(coming, Date.now(), (hour) => clock(hour.time), (hour) => dayName(hour.time.slice(0, 10))),
+      renderStrip(coming, Date.now(), (hour) => clock(hour.time), (hour) => dayName(hour.time.slice(0, 10)), fits),
       next.length > 0 && el('div', { class: 'days next-days', role: 'group', 'aria-label': 'Coming days' }, next.map((day) => el('button', { type: 'button', 'data-next': day.date, onclick: () => { pickDay(day.date); app.jump('weather', 'conditions'); } },
         el('b', {}, dayName(day.date)), el('span', {}, skyOfDay(day.hours) && skyIcon(skyOfDay(day.hours), 20), ` ${[...new Set([day.min, day.max].map(wholeDegrees))].join('…')}°`), el('span', { class: 'wet' }, day.rain >= 0.1 ? `${day.rain.toFixed(1)} mm` : 'dry')))),
       el('div', { class: 'actions' }, button(radar ? 'Hide the rain radar' : 'Rain radar on the map', () => app.toggleLayer('radar'), { 'aria-pressed': String(radar), 'data-kind': 'now-radar' })),

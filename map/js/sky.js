@@ -42,11 +42,11 @@ export function withRadar(hours, steps) {
   });
 }
 
-/** Now, for the picture beside the temperature. A forecast that begins with the next hour says nothing about now, but the radars do. */
+/** Now, for the picture beside the temperature: what the radars see falling this minute, otherwise the forecast. */
 export function skyNow(hours, steps, now) {
   const [first] = withRadar(hours, steps);
-  const near = steps.filter((step) => step.t < now + HOUR);
-  return skyOf(first.t > now && near.length ? { ...first, rain: near.reduce((sum, step) => sum + step.rate, 0) / near.length } : first);
+  const step = steps.findLast((one) => one.t <= now) || (steps[0]?.t < now + STEP ? steps[0] : null);
+  return skyOf(step ? { ...first, rain: step.rate } : first);
 }
 
 const CLOUD = 'M7 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6-1 4.5 4.5 0 0 1-.4 9z';
@@ -71,17 +71,19 @@ export function skyIcon({ kind, night, plenty, name }, size = 24) {
           : night ? [moon(4, 4, 1)] : sun(12, 12, 5)));
 }
 
-/** hours: those to show, the running one first. clock(hour) and dayName(hour) name them. */
-export function renderStrip(hours, now, clock, dayName) {
+/** hours: those to show, the running one first. clock(hour) and dayName(hour) name them. fits(hour): 'good', 'lamp' or null for the activity. */
+export function renderStrip(hours, now, clock, dayName, fits = () => null) {
   const cell = (hour) => {
     const sky = skyOf(hour);
     const midnight = hour.time.slice(11, 13) === '00';
-    return el('li', { class: midnight ? 'new-day' : null },
+    const fit = fits(hour);
+    return el('li', { class: [midnight && 'new-day', fit && `for-${fit}`].filter(Boolean).join(' ') || null },
       el('span', { class: 'when' }, hour.t <= now ? 'Now' : midnight ? dayName(hour) : clock(hour)),
       sky ? skyIcon(sky) : el('span', { class: 'sky' }, '–'),
       el('b', {}, Number.isFinite(hour.temp) ? `${wholeDegrees(hour.temp)}°` : '–'),
       el('span', { class: 'wet' }, hour.rain >= WET ? `${hour.rain.toFixed(1)} mm` : ''),
-      el('span', {}, Number.isFinite(hour.wind) ? `${wholeDegrees(hour.wind)} m/s` : '–'));
+      el('span', {}, Number.isFinite(hour.wind) ? `${wholeDegrees(hour.wind)} m/s` : '–'),
+      fit && el('span', { class: 'unseen' }, fit === 'good' ? ', good' : ', good with a lamp'));
   };
   return el('div', { class: 'strip', tabindex: '0', role: 'region', 'aria-label': `The next ${hours.length} hours` }, el('ol', {}, hours.map(cell)));
 }

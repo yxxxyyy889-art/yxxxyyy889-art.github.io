@@ -43,3 +43,11 @@ test('the picture for now comes from the radars when the forecast begins later',
   assert.equal(skyNow(hours, steps, now).kind, 'cloudy');
   assert.notEqual(skyNow(hours, [], now).kind, 'cloudy');
 });
+
+test('the picture for now shows what falls this minute, not the mean of the hour', () => {
+  const now = Date.parse('2026-12-29T23:50Z');
+  const hours = [{ t: Date.parse('2026-12-30T00:00Z'), temp: 0.7, rain: 0, cloud: 100, isDay: false }];
+  const steps = Array.from({ length: 18 }, (_, i) => ({ t: now + i * 300000, rate: i < 3 ? 0.2 : 0 }));
+  assert.equal(skyNow(hours, steps, now).kind, 'mixed');
+  assert.equal(skyNow(hours, steps.map((step, i) => ({ ...step, rate: i < 3 ? 0 : 3 })), now).kind, 'cloudy', 'rain that is still to come');
+});

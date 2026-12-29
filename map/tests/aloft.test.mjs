@@ -23,7 +23,7 @@ test('air higher up: heights, sight and clouds by hour, and nothing past the end
 
 test('air higher up: freezing moisture and low clouds are reasons to doubt', () => {
   assert.deepEqual([[-2, 99], [0.4, 99], [-2, 80], [null, 99], [-2, null]].map(([temp, humidity]) => isIcing({ temp, humidity })), [true, false, false, false, false]);
-  assert.deepEqual(assessHour({ ...calm, icing: 60, cloudBase: 84 }, limits), { level: 1, reasons: ['icing possible at 60 m', 'clouds from 80 m up'] });
+  assert.deepEqual(assessHour({ ...calm, icing: 60, cloudBase: 84 }, limits), { level: 1, reasons: ['icing possible at 60 m', 'clouds from 80 m up'], causes: ['risk of icing', 'low clouds'] });
   assert.equal(assessHour({ ...calm, icing: null, cloudBase: 300 }, limits).level, 0);
 });
 

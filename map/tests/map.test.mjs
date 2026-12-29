@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { when } from '../js/alerts.js';
-import { addKp, assessHour, groundNote, windChill, bestWindow, kpNeeded, summarizeDays, needsLamp, summarizeHours, windowText } from '../js/conditions.js';
+import { addKp, assessHour, whyNot, groundNote, windChill, bestWindow, kpNeeded, summarizeDays, needsLamp, summarizeHours, windowText } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
@@ -150,12 +150,12 @@ test('imagery: drone images first, only usable tile addresses, both outline type
 test('conditions: limits, near-limits and missing data', () => {
   const { limits } = ACTIVITIES.drone;
   const calm = { temp: 10, wind: 2, gust: 4, wind120: 5, rain: 0, rainChance: 0, visibility: 20000, isDay: 1 };
-  assert.deepEqual(assessHour(calm, limits), { level: 0, reasons: [] });
+  assert.deepEqual(assessHour(calm, limits), { level: 0, reasons: [], causes: [] });
   assert.equal(assessHour({ ...calm, gust: 9 }, limits).level, 1);
   assert.equal(assessHour({ ...calm, gust: 12 }, limits).level, 2);
-  assert.deepEqual(assessHour({ ...calm, isDay: false }, limits), { level: 2, reasons: ['dark'] });
-  assert.deepEqual(assessHour({ ...calm, isDay: false }, ACTIVITIES.hiking.limits), { level: 1, reasons: ['dark'] });
-  assert.deepEqual(assessHour({ ...calm, wind120: null }, limits), { level: 1, reasons: ['no wind at 120 m data'] });
+  assert.deepEqual(assessHour({ ...calm, isDay: false }, limits), { level: 2, reasons: ['dark'], causes: ['darkness'] });
+  assert.deepEqual(assessHour({ ...calm, isDay: false }, ACTIVITIES.hiking.limits), { level: 1, reasons: ['dark'], causes: ['darkness'] });
+  assert.deepEqual(assessHour({ ...calm, wind120: null }, limits), { level: 1, reasons: ['no wind at 120 m data'], causes: ['missing data'] });
 });
 
 test('conditions: cold with the wind, a middle step, and dry snow', () => {
@@ -164,19 +164,30 @@ test('conditions: cold with the wind, a middle step, and dry snow', () => {
   assert.equal(Math.round(windChill(-10, 15 / 3.6)), -17);
   assert.deepEqual([windChill(-10, 1), windChill(12, 10)], [-10, 12]);
   assert.equal(bike({}).level, 0);
-  assert.deepEqual(bike({ temp: -8, wind: 4 }), { level: 1, reasons: ['feels like -14 °C'] });
+  assert.deepEqual(bike({ temp: -8, wind: 4 }), { level: 1, reasons: ['feels like -14 °C'], causes: ['cold'] });
   assert.equal(bike({ temp: -16, wind: 4 }).level, 2);
   assert.deepEqual([walk({ temp: -8 }).level, walk({ temp: -14 }).level, walk({ temp: -20 }).level], [0, 1, 2]);
   assert.deepEqual(walk({ temp: -16, wind: 1 }).reasons, ['-16 °C is cold']);
   assert.deepEqual([28, 31].map((temp) => walk({ temp }).level), [1, 2]);
-  assert.deepEqual(ski({ temp: 3 }), { level: 1, reasons: ['3 °C is mild'] });
-  assert.deepEqual(ski({ temp: -5, rain: 0.7, rainChance: 100 }), { level: 0, reasons: [] });
-  assert.deepEqual(walk({ temp: -5, rain: 0.7, rainChance: 100 }), { level: 1, reasons: ['0.7 mm/h snow'] });
-  assert.deepEqual(walk({ temp: 5, rain: 0.7 }), { level: 1, reasons: ['0.7 mm/h rain'] });
+  assert.deepEqual(ski({ temp: 3 }), { level: 1, reasons: ['3 °C is mild'], causes: ['mild weather'] });
+  assert.deepEqual(ski({ temp: -5, rain: 0.7, rainChance: 100 }), { level: 0, reasons: [], causes: [] });
+  assert.deepEqual(walk({ temp: -5, rain: 0.7, rainChance: 100 }), { level: 1, reasons: ['0.7 mm/h snow'], causes: ['snow'] });
+  assert.deepEqual(walk({ temp: 5, rain: 0.7 }), { level: 1, reasons: ['0.7 mm/h rain'], causes: ['rain'] });
   assert.deepEqual([0.2, 0.4, 0.6].map((rain) => bike({ temp: 5, rain }).level), [0, 1, 2]);
   assert.equal(drone({ temp: 5, rain: 0.04 }).level, 2);
-  assert.deepEqual(drone({ temp: -5 }), { level: 1, reasons: ['-5 °C, cold for batteries'] });
+  assert.deepEqual(drone({ temp: -5 }), { level: 1, reasons: ['-5 °C, cold for batteries'], causes: ['cold'] });
   assert.equal(drone({ temp: -12 }).level, 2);
+});
+
+test('why there is no good time', () => {
+  const limits = { cloud: 40, wind: 8, dark: true };
+  const at = (cloud, wind, isDark = true) => ({ cloud, wind, isDark });
+  assert.equal(whyNot([at(90, 2), at(100, 2), at(90, 12)], limits), 'clouds');
+  assert.equal(whyNot([at(90, 12), at(100, 12)], limits), 'wind and clouds');
+  assert.equal(whyNot([at(90, 2), at(10, 2, false), at(10, 2, false)], limits), 'clouds', 'daylight goes by itself');
+  assert.equal(whyNot([at(10, 2, false)], limits), 'daylight');
+  assert.equal(whyNot([at(10, 2)], limits), null);
+  assert.deepEqual([at(90, null), at(10, null)].map((hour) => whyNot([hour], limits)), ['clouds', 'missing data']);
 });
 
 test('the ground: snow to ski on, and ice to slip on', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isFresh, normalizeNowcast, soonText, stepsAhead } from '../js/nowcast.js';
+import { hoursAfter, isFresh, normalizeNowcast, soonText, stepsAhead } from '../js/nowcast.js';
 
 const T = Date.UTC(2026, 11, 29, 3, 35);
 const clock = (ms) => new Date(ms + 7200000).toISOString().slice(11, 16);
@@ -25,4 +25,12 @@ test('no radar is not the same as no rain', () => {
   assert.equal(near.steps.length, 5);
   assert.deepEqual([stepsAhead(near, T + 6 * 60000).length, stepsAhead(near, T + 7200000).length, stepsAhead(null, T).length], [4, 0, 0]);
   assert.deepEqual([isFresh(near, T + 60000), isFresh(near, T + 7200000), isFresh(null, T)], [true, false, false]);
+});
+
+test('the forecast goes on where the radars stop', () => {
+  const T = Date.UTC(2026, 11, 29, 16);
+  const hours = [0, 1, 2, 3].map((i) => ({ t: T + i * 3600000 }));
+  const steps = Array.from({ length: 19 }, (_, i) => ({ t: T + 600000 + i * 300000 })); // 16:10 to 17:40
+  assert.deepEqual(hoursAfter(hours, steps).map((hour) => (hour.t - T) / 60000), [100, 120, 180]);
+  assert.equal(hoursAfter(hours, []).length, 4);
 });
