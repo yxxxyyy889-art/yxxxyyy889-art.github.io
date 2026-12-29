@@ -37,7 +37,19 @@ export function cleanItem(raw, now = Date.now()) {
   const area = raw.area && validPoint(raw.area.lat, raw.area.lon) && RADII_KM.includes(raw.area.radius / 1000)
     ? { lat: raw.area.lat, lon: raw.area.lon, radius: raw.area.radius } : null;
   const body = text(raw.text);
-  return body ? { ...item, text: body, ...(area && { area }) } : null;
+  return body ? { ...item, text: body, ...(area && { area }), ...(raw.help === true && { help: true }) } : null;
+}
+
+export const OK_NOW = 'I am OK now';
+const HELP_LASTS = 6 * 3600000;
+/** The calls for help that nobody has taken back: the newest of each person, unless they said later that they are OK. */
+export function openCalls(messages, now = Date.now()) {
+  const calls = new Map();
+  for (const item of messages) {
+    if (item.help) calls.set(item.from, item);
+    else if (item.text === OK_NOW) calls.delete(item.from);
+  }
+  return [...calls.values()].filter((item) => now - item.at < HELP_LASTS);
 }
 
 const newer = (a, b) => a.at > b.at || (a.at === b.at && JSON.stringify(a) > JSON.stringify(b));

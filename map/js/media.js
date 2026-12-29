@@ -195,11 +195,11 @@ export function normalizeEvents(data, now = Date.now()) {
     return [{ id: text(event.id), lat, lon, name, start, end: end || null, place: say(event.location.name), free: Boolean(event.offers?.some((offer) => offer.is_free)), url: safeUrl(say(event.info_url)) }];
   });
 }
-/** One day, or today and the next two. Exhibitions and other things that last longer than a day are left out. -> {items, total: how many there are, read: how many of them came} */
-export async function fetchEvents(center, radius, signal, only = null) {
+/** From one day to another, or today and the next two. Exhibitions and other things that last longer than a day are left out. -> {items, total: how many there are, read: how many of them came} */
+export async function fetchEvents(center, radius, signal, from = null, until = from) {
   if (!hasEvents(center)) return { items: [], total: 0, read: 0 };
-  const day = (n) => only || calendarDayKey(Date.now() + n * 86400000);
-  const query = new URLSearchParams({ dwithin_origin: `${center.lon.toFixed(4)},${center.lat.toFixed(4)}`, dwithin_metres: Math.round(radius), start: day(0), end: day(2), max_duration: 86400, include: 'location', sort: 'start_time', page_size: 100 });
+  const day = (n) => calendarDayKey(Date.now() + n * 86400000);
+  const query = new URLSearchParams({ dwithin_origin: `${center.lon.toFixed(4)},${center.lat.toFixed(4)}`, dwithin_metres: Math.round(radius), start: from || day(0), end: until || from || day(2), max_duration: 86400, include: 'location', sort: 'start_time', page_size: 100 });
   const data = await fetchJson(`https://api.hel.fi/linkedevents/v1/event/?${query}`, { signal });
   const items = normalizeEvents(data);
   return { items, total: data.meta.count, read: data.data.length };

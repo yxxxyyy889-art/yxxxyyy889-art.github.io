@@ -1,34 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calm, createFolds } from '../js/folds.js';
+import { LAYOUT } from '../js/panel.js';
 
 const make = (saved = { closed: [], opened: [] }) => { const kept = []; return { folds: createFolds(saved, (now) => kept.push(now)), kept }; };
 
-test('a quiet section stays folded while its heading says it all, and opens when there is more', () => {
+test('every tab starts with something open, and the rest is one line each', () => {
+  const { folds } = make();
+  for (const [tab, sections] of Object.entries(LAYOUT)) {
+    assert.equal(folds.isFolded(sections[0][0]), false, tab);
+    const open = sections.filter(([key]) => !folds.isFolded(key));
+    assert.ok(tab === 'team' || open.length <= 2, `${tab}: ${open.map(([key]) => key)}`);
+  }
+});
+
+test('a folded line says what its section says', () => {
   const { folds } = make();
   assert.equal(folds.say('lightning', '', false), 'loading…');
   assert.equal(folds.say('lightning', calm('none within 100 km'), false), 'none within 100 km');
-  assert.equal(folds.isFolded('lightning'), true);
-  folds.say('lightning', '12', false);
-  assert.equal(folds.isFolded('lightning'), false);
-  folds.say('lightning', calm('none within 100 km'), false);
-  assert.equal(folds.isFolded('lightning'), false, 'nobody loses what they are reading');
+  assert.equal(folds.say('lightning', '12', false), '12');
+  assert.equal(folds.say('about', '', false), '');
 });
 
 test('what could not be read never looks quiet', () => {
   const { folds } = make();
   assert.equal(folds.say('radiation', '', true), 'did not load');
-  assert.equal(folds.isFolded('radiation'), false);
+  assert.equal(folds.say('radiation', calm('usual'), true), 'did not load');
+  assert.equal(folds.say('posts', '', true), 'did not load');
 });
 
-test('a choice is kept, but folding a quiet section again is none', () => {
+test('a heading stands out when something is up, and not for a mere count', () => {
+  const { folds } = make();
+  assert.equal(folds.isLoud('lightning', calm('none within 100 km'), false), false);
+  assert.equal(folds.isLoud('lightning', '', false), false, 'still loading');
+  assert.equal(folds.isLoud('lightning', '12', false), true);
+  assert.equal(folds.isLoud('radiation', '', true), true);
+  assert.equal(folds.isLoud('cameras', '38', false), false);
+});
+
+test('a choice is kept, but folding a section again is none', () => {
   const { folds, kept } = make();
   folds.turn('lightning');
   assert.deepEqual([folds.isFolded('lightning'), kept.at(-1)], [false, { closed: [], opened: ['lightning'] }]);
   folds.turn('lightning');
   assert.deepEqual([folds.isFolded('lightning'), kept.at(-1)], [true, { closed: [], opened: [] }]);
-  folds.say('lightning', '3', false);
-  assert.equal(folds.isFolded('lightning'), false);
   folds.turn('hazards');
   assert.deepEqual([folds.isFolded('hazards'), kept.at(-1)], [true, { closed: ['hazards'], opened: [] }]);
 });

@@ -12,7 +12,8 @@ import { direction, distance, el, formatClock, formatDistance, inFinland, store 
 const ENOUGH = 5; // readings for an average
 const nameOfNote = (note) => (note.text || 'the note').slice(0, 40);
 const TOO_FAR = 100; // metres: then somebody stands at another place
-const TABS = { compass: 'Compass', position: 'Position', slope: 'Slope', height: 'Height', signal: 'Light and signals' };
+const TABS = { compass: 'Compass', position: 'Position', slope: 'Slope', height: 'Height', signal: 'Light' };
+const ASTRAY = 15; // degrees off a held direction before the phone buzzes
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const DOT = 300; // ms; slow enough to be safe for people whom flashing lights can harm
 const SOS = [...'...---...'].flatMap((sign, i) => [[true, sign === '.' ? DOT : 3 * DOT], [false, i % 3 === 2 ? 3 * DOT : DOT]]).concat([[false, 4 * DOT]]);
@@ -30,11 +31,17 @@ const nameOf = (angle) => POINTS[Math.round(angle / 45) % 8];
 /** Steepness in words. Slab avalanches start on slopes of 30 to 45 degrees. */
 export const slopeWords = (steep) => (steep < 3 ? 'Level' : steep < 10 ? 'Gentle' : steep < 20 ? 'Moderate' : steep < 30 ? 'Steep' : steep <= 45 ? 'Very steep. With snow, avalanches start on slopes like this' : 'Extremely steep');
 
+/** What need not be read every time, folded. */
+const folded = (title, ...children) => el('details', { class: 'fold-out' }, el('summary', {}, title), ...children);
+
 /** hooks: area() -> {center, name}, position(), targets() -> [{id, name, lat, lon}], heights(points), copy(text), note(point with fixes), addFix(note, place), look(target, place), emergency() */
 export function createInstruments(hooks) {
   let [view, north, refused, place, ground, asked] = [null, false, false, null, null, null];
   let [endMotion, endPlace, stream, steps, sound] = [null, null, null, null, null];
   let tab = 'compass';
+  let held = null; // a direction to keep, in degrees from true north
+  let buzzed = 0;
+  let signal = ''; // what is on: light, sos or whistle
   let marks = {}; // {bottom, top} in degrees
   let zero = store.get('levelZero', null);
   let frame = 0;
@@ -50,10 +57,13 @@ export function createInstruments(hooks) {
   const dial = svg('svg', { viewBox: '-100 -100 200 200', class: 'dial', role: 'img', 'aria-label': 'Compass' }, svg('circle', { r: 94, class: 'rim' }), ring, svg('path', { d: 'M0 -99 L6 -88 L-6 -88 Z', class: 'mark' }));
   const degrees = el('p', { class: 'reading' });
   const way = el('p', { class: 'way', role: 'status' });
-  const goal = el('select', { onchange: () => { store.set('compassTarget', goal.value); draw(); } });
+  const goal = el('select', { onchange: () => { held = null; store.set('compassTarget', goal.value); draw(); } });
+  const hold = button('Hold this direction', () => { held = held === null ? facingNow() : null; shownAt = 0; draw(); }, { class: 'btn main', 'aria-pressed': 'false' });
   const about = el('p', { class: 'hint' });
   // --- Position
+  const main = el('p', { class: 'reading small-reading' });
   const facts = el('dl', { class: 'facts-list' });
+  const rest = el('dl', { class: 'facts-list' });
   const placeState = el('p', { class: 'hint' });
   let readings = null; // while the position is averaged, and until the window closes
   let averaging = false;
@@ -65,7 +75,7 @@ export function createInstruments(hooks) {
   const average = () => (readings?.length >= ENOUGH ? averagePlace(readings) : null);
   /** The average when there is one. */
   const best = () => average() || place;
-  const placeButtons = el('div', { class: 'actions' }, button('Copy', () => hooks.copy(`${coordinates(best() || hooks.area().center)}`), { class: 'btn main' }), button('Make a note here', () => { const [point, fixes] = [best(), average() ? 1 : 0]; dialog.close(); hooks.note({ lat: point.lat, lon: point.lon, fixes }); }), averageButton, moveNote);
+  const placeButtons = el('div', { class: 'actions grid-actions' }, button('Copy', () => hooks.copy(`${coordinates(best() || hooks.area().center)}`), { class: 'btn main' }), button('Make a note here', () => { const [point, fixes] = [best(), average() ? 1 : 0]; dialog.close(); hooks.note({ lat: point.lat, lon: point.lon, fixes }); }), averageButton, moveNote);
   // --- Slope
   const bubble = svg('circle', { r: 11, class: 'bubble' });
   const level = svg('svg', { viewBox: '-100 -100 200 200', class: 'dial level-dial', role: 'img', 'aria-label': 'Bubble level' }, svg('circle', { r: 94, class: 'rim' }), svg('circle', { r: 45, class: 'tick' }), svg('circle', { r: 14, class: 'tick big' }), svg('path', { d: 'M-94 0H94M0 -94V94', class: 'tick' }), bubble);
@@ -80,42 +90,51 @@ export function createInstruments(hooks) {
   const eyes = el('input', { type: 'number', min: 0.5, max: 3, step: 0.05, inputmode: 'decimal', value: store.get('eyeHeight', 1.6), oninput() { if (eyes.valueAsNumber > 0) store.set('eyeHeight', eyes.valueAsNumber); draw(); } });
   const result = el('p', { class: 'way', role: 'status' });
   const mark = (key, label) => button(label, () => { marks[key] = pitchOf(view.ahead); draw(); }, { class: 'btn main' });
+  const clearMarks = button('Clear', () => { marks = {}; draw(); });
   const markButtons = [mark('bottom', 'Mark the bottom'), mark('top', 'Mark the top')];
   // --- Signals
   const white = el('div', { class: 'white', hidden: true }, button('Stop', () => silence()));
+  const signalButtons = Object.entries({ light: 'Light', sos: 'SOS light', whistle: 'Whistle' }).map(([key, label]) => button(label, () => (signal === key ? silence() : run(key)), { 'aria-pressed': 'false', 'data-signal': key }));
+  const showSignal = (now) => { signal = now; signalButtons.forEach((node) => node.setAttribute('aria-pressed', String(node.dataset.signal === now))); };
   const signalState = el('p', { class: 'hint', role: 'status' });
 
   const panes = {
-    compass: [dial, degrees, el('label', { class: 'inline-choice' }, 'Point to ', goal), way, about, el('div', { class: 'actions' }, button('Look around with the camera', () => { const [to, from] = [aim(), place]; dialog.close(); hooks.look(to, from); }))],
-    position: [facts, averageState, placeButtons, placeState],
-    slope: [level, steepness, sides, el('div', { class: 'actions' }, zeroButton), el('p', { class: 'hint' }, 'Lay the phone on the slope, or on a ski or a pole that lies on it. One spot says little about the rest: the layer “Steepness” shows the whole hillside.')],
-    height: [el('div', { class: 'sight' }, video, el('i')), angle, el('div', { class: 'actions' }, ...markButtons, button('Clear', () => { marks = {}; draw(); })), result,
+    compass: [dial, el('div', { class: 'readings' }, degrees, way, el('div', { class: 'actions grid-actions' }, hold, button('Look with the camera', () => { const [to, from] = [aim(), place]; dialog.close(); hooks.look(to, from); })),
+      el('label', { class: 'inline-choice' }, 'Point to ', goal), about)],
+    position: [main, placeState, averageState, placeButtons, facts, folded('Other coordinates and more', rest)],
+    slope: [level, el('div', { class: 'readings' }, steepness, sides, el('div', { class: 'actions grid-actions' }, zeroButton),
+      el('p', { class: 'hint' }, 'Lay the phone on the slope, or on a ski or a pole that lies on it. One spot says little about the rest: the layer “Steepness” shows the whole hillside.'))],
+    height: [el('div', { class: 'sight' }, video, el('i')), el('div', { class: 'readings' }, angle, result, el('div', { class: 'actions grid-actions' }, ...markButtons, clearMarks),
       el('div', { class: 'sizes' }, el('label', {}, 'Distance, m ', away), el('label', {}, 'Your eyes, m ', eyes)),
-      el('p', { class: 'hint' }, 'Stand on level ground, aim the cross at the foot of a tree or a wall and mark it, then at its top. Without a distance it is worked out from the height of your eyes, which is good to about 30 m away.')],
-    signal: [el('div', { class: 'signals' }, button('Light', () => run('light')), button('SOS light', () => run('sos')), button('Whistle', () => run('whistle')), button('Stop', () => silence())), signalState,
-      el('p', { class: 'hint' }, 'SOS is three short, three long, three short. The whistle sounds six times in a minute, the distress signal of the mountains. Turn the volume up. A real whistle carries much farther.'),
-      el('p', { class: 'hint' }, 'Nobody is called by these. ', el('button', { type: 'button', class: 'link', onclick: () => { dialog.close(); hooks.emergency(); } }, 'Call 112'), ' first if you can.')],
+      folded('How to measure', el('p', { class: 'hint' }, 'Stand on level ground, aim the cross at the foot of a tree or a wall and mark it, then at its top. Without a distance it is worked out from the height of your eyes, which is good to about 30 m away.')))],
+    signal: [el('div', { class: 'signals' }, signalButtons), signalState,
+      el('p', { class: 'hint' }, 'Nobody is called by these. ', el('button', { type: 'button', class: 'link', onclick: () => { dialog.close(); hooks.emergency(); } }, 'Call 112'), ' first if you can.'),
+      folded('About the signals', el('p', { class: 'hint' }, 'SOS is three short, three long, three short. The whistle sounds six times in a minute, the distress signal of the mountains. Turn the volume up. A real whistle carries much farther.'))],
   };
   const tabs = Object.entries(TABS).map(([key, label]) => button(label, () => openTab(key), { 'data-tab': key }));
   const body = el('div', { class: 'instrument' });
   const dialog = el('dialog', { class: 'camera instruments', 'aria-labelledby': 'instruments-title' },
-    el('div', { class: 'camera-head' }, el('h2', { id: 'instruments-title' }, 'Tools'), button('Close', () => dialog.close())),
-    el('div', { class: 'choices', role: 'group', 'aria-label': 'Tool' }, tabs), body, white);
+    el('div', { class: 'camera-head' }, el('h2', { id: 'instruments-title', tabindex: '-1', autofocus: true }, 'Tools'), button('Close', () => dialog.close())),
+    body, el('div', { class: 'tool-tabs', role: 'group', 'aria-label': 'Tool' }, tabs), white);
   document.body.append(dialog);
   dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener('close', () => {
     endMotion?.();
     endPlace?.();
+    held = null;
     [endMotion, endPlace, view, place, readings, averaging, moved, again] = [null, null, null, null, null, false, false, null];
     silence();
     endCamera();
   });
 
   const here = () => place || hooks.area().center;
+  const facingNow = () => (north ? (headingOf(view) + declination(here()) + 360) % 360 : null);
   const aim = () => hooks.targets().find((target) => target.id === goal.value) || null;
   function openTab(key) {
     if (tab !== key) { silence(); endCamera(); }
     tab = key;
+    store.set('tool', key);
+    body.scrollTop = 0;
     tabs.forEach((node) => node.setAttribute('aria-pressed', String(node.dataset.tab === key)));
     body.replaceChildren(...panes[key]);
     if (key === 'compass') {
@@ -153,10 +172,12 @@ export function createInstruments(hooks) {
     sound = null;
     if (tab === 'signal') endCamera();
     signalState.textContent = '';
+    showSignal('');
   }
   async function run(kind) {
     silence();
     const mine = steps = { timer: 0 };
+    showSignal(kind);
     let turn;
     if (kind === 'whistle') {
       sound = new AudioContext();
@@ -175,7 +196,7 @@ export function createInstruments(hooks) {
       const torch = track?.getCapabilities?.().torch;
       if (!torch) { endCamera(); white.hidden = false; }
       turn = (on) => (torch ? track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => { white.hidden = false; }) : white.classList.toggle('dark', !on));
-      signalState.textContent = `${kind === 'sos' ? 'Sending SOS' : 'The light is on'}${torch ? '.' : ' on the screen. Turn its brightness up.'}`;
+      signalState.textContent = `${kind === 'sos' ? 'Sending SOS' : 'The light is on'}${torch ? '.' : ', with the screen. Turn its brightness up.'}`;
     }
     if (kind === 'light') return void turn(true);
     const list = kind === 'sos' ? SOS : WHISTLE;
@@ -194,38 +215,45 @@ export function createInstruments(hooks) {
     const phone = matchMedia('(pointer: coarse)').matches;
     const without = refused ? 'The browser did not allow the motion sensors. Allow them in its settings for this page.' : phone ? 'No answer from the motion sensors yet.' : 'This device has no motion sensors. Open the page on a phone.';
     if (tab === 'compass') {
-      const facing = north ? (headingOf(view) + declination(here()) + 360) % 360 : null;
+      const facing = facingNow();
       ring.setAttribute('transform', `rotate(${-(facing || 0)})`);
       letters.forEach((node) => node.setAttribute('transform', `rotate(${node.dataset.angle}) translate(0 -66) rotate(${(facing || 0) - node.dataset.angle})`));
       const light = sunPlace(Date.now(), here());
       sun.setAttribute('transform', `rotate(${light.bearing})`);
       sun.style.display = light.height > -1 ? '' : 'none';
-      const target = aim();
-      const to = target && bearing(here(), target);
-      needle.style.display = target ? '' : 'none';
-      if (target) needle.setAttribute('transform', `rotate(${to})`);
+      const target = held === null && aim();
+      const to = target ? bearing(here(), target) : held;
+      const aimed = target || held !== null;
+      needle.style.display = aimed ? '' : 'none';
+      if (aimed) needle.setAttribute('transform', `rotate(${to})`);
+      if (held !== null && facing !== null && Math.abs(turnTo(facing, held)) > ASTRAY && Date.now() - buzzed > 3000) { buzzed = Date.now(); navigator.vibrate?.(200); }
       if (calm) return;
+      hold.disabled = facing === null && held === null;
+      hold.setAttribute('aria-pressed', String(held !== null));
+      say(hold, held === null ? 'Hold this direction' : 'Let go of the direction');
       say(degrees, facing === null ? '–' : `${Math.round(facing) % 360}° ${nameOf(facing)}`);
-      say(way, target ? `${target.name}: ${formatDistance(distance(here(), target))}, ${Math.round(to) % 360}° ${nameOf(to)}${facing === null ? '' : `. ${howToTurn(facing, to)}`}${place ? '' : ', from the centre of the area'}` : '');
+      say(way, held !== null ? `Holding ${Math.round(held) % 360}° ${nameOf(held)}. ${facing === null ? '' : howToTurn(facing, held)}` : target ? `${target.name}: ${formatDistance(distance(here(), target))}, ${Math.round(to) % 360}° ${nameOf(to)}${facing === null ? '' : `. ${howToTurn(facing, to)}`}${place ? '' : ', from the centre of the area'}` : '');
       say(about, [facing === null && `${view ? 'This device cannot tell where north is.' : without} The dial has north up.`,
         light.height > -1 ? `The sun (yellow) is at ${Math.round(light.bearing)}°${facing === null ? '.' : ', so you can check the compass against it.'}` : 'The sun is down.',
-        facing !== null && 'North is true north, as on maps. Metal, magnets and cars turn the compass: if it is off, move away from them and wave the phone in a figure of eight.'].filter(Boolean).join(' '));
+        facing !== null && 'North is true north. Metal, magnets and cars turn the compass: if it is off, move away from them and wave the phone in a figure of eight.'].filter(Boolean).join(' '));
     } else if (tab === 'position') {
       if (calm) return;
       const { more = {} } = place || {};
       const middle = average();
-      const rows = !place ? [] : [
+      const list = (rows) => rows.filter(Boolean).flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]);
+      facts.replaceChildren(...list(!place ? [] : [
         middle && ['Average', coordinates(middle)],
-        ['Degrees and minutes', degreesMinutes(place)], ['Coordinates', coordinates(place)], ['Accuracy', `within ${place.accuracy} m, two times out of three`],
         Number.isFinite(more.altitude) && ['Height by GPS', `${Math.round(more.altitude)} m${more.altitudeAccuracy ? `, within ${Math.round(more.altitudeAccuracy)} m` : ''}${inFinland(place) ? ' (many phones show 15 to 20 m too much in Finland)' : ''}`],
         Number.isFinite(ground) && ['Height of the ground', `${Math.round(ground)} m above the sea, from the terrain model`],
         ['Speed', more.speed > 0.3 ? `${(more.speed * 3.6).toFixed(1)} km/h` : 'standing still'],
+      ]));
+      rest.replaceChildren(...list(!place ? [] : [
+        ['Coordinates', coordinates(place)],
         Number.isFinite(place.heading) && ['Moving towards', `${Math.round(place.heading)}° ${nameOf(place.heading)}`],
-        ['Measured', formatClock(place.time)],
         ['Magnetic north', `${Math.abs(declination(place)).toFixed(1)}° ${declination(place) < 0 ? 'west' : 'east'} of true north`],
         ['From the centre of the area', `${formatDistance(distance(hooks.area().center, place))} ${direction(hooks.area().center, place)}`],
-      ].filter(Boolean);
-      facts.replaceChildren(...rows.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)]));
+      ]));
+      say(main, place ? degreesMinutes(place) : '–');
       placeButtons.hidden = !place;
       say(averageButton, averaging ? 'Stop averaging' : readings ? 'Average again' : 'Average my position');
       if (averaging && middle && distance(middle, place) > Math.max(30, 3 * place.accuracy)) [averaging, moved] = [false, true];
@@ -235,7 +263,7 @@ export function createInstruments(hooks) {
       moveNote.hidden = !again || !middle;
       moveNote.disabled = off > TOO_FAR;
       say(moveNote, off > TOO_FAR ? `The note is ${formatDistance(off)} away` : `Add this visit to “${again ? nameOfNote(again) : ''}”`);
-      say(placeState, !place ? refusedPlace || 'Finding out where you are…' : readings ? 'Satellite errors change slowly, so a few minutes help only a little. For an exact spot, make a note here, come back after an hour or two and choose “Measure again” on the note.' : 'Under open sky it becomes more exact in a minute.');
+      say(placeState, !place ? refusedPlace || 'Finding out where you are…' : readings ? 'Satellite errors change slowly, so a few minutes help only a little. For an exact spot, make a note here, come back after an hour or two and choose “Measure again” on the note.' : `Within ${place.accuracy} m, measured ${formatClock(place.time)}.${place.accuracy > 20 ? ' Under open sky it becomes more exact in a minute.' : ''}`);
     } else if (tab === 'slope') {
       const tilt = view && tiltOf(view);
       const lean = tilt && { along: tilt.along - (zero?.along || 0), across: tilt.across - (zero?.across || 0) };
@@ -255,6 +283,7 @@ export function createInstruments(hooks) {
       say(angle, view ? `${pitchOf(view.ahead).toFixed(1)}°` : '–');
       markButtons.forEach((node) => { node.disabled = !view; });
       const { bottom, top } = marks;
+      clearMarks.hidden = bottom == null && top == null;
       const found = bottom != null && top != null ? heightFrom(bottom, top, { metres: away.valueAsNumber, eyes: eyes.valueAsNumber || undefined }) : null;
       say(result, !view ? without : bottom == null ? 'Aim at the foot and mark it.' : top == null ? `Foot at ${bottom.toFixed(1)}°. Now aim at the top.`
         : !Number.isFinite(found.height) ? 'The foot is not below your eyes. Type the distance.' : found.height <= 0 ? 'The top is below the foot. Mark them again.' : `About ${found.height.toFixed(found.height < 10 ? 1 : 0)} m high, ${Math.round(found.away)} m away`);
@@ -268,14 +297,14 @@ export function createInstruments(hooks) {
   return {
     get open() { return dialog.open; },
     /** Must be called right after a tap, for the sensors. */
-    start(key = 'compass', note = null) {
+    start(key = store.get('tool', 'compass'), note = null) {
       if (dialog.open) return;
       again = note;
       [north, refused, refusedPlace, shownAt] = [false, false, '', 0];
       endMotion = watchMotion((seen, knows) => { north = knows; view = blend(view, seen, 0.2); schedule(); }, () => { refused = true; schedule(); });
       place = hooks.position();
       dialog.showModal();
-      openTab(key);
+      openTab(TABS[key] ? key : 'compass');
       endPlace = watchPosition({
         place(now) {
           if (averaging && now.time !== place?.time) readings.push(now);

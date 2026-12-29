@@ -45,5 +45,5 @@ export function alertCard(alert, { known, open, show, jump }) {
 }
 
 /** What no web page can read, and where to get it. */
-export const cannotRead = (listen) => el('p', { class: 'hint' }, 'This page cannot read emergency warnings (vaaratiedote), air raid alarms or rescue missions. For those, use the ',
-  outside('https://112.fi/en/112-suomi-application', '112 Suomi app'), ', ', outside('https://112.fi/en/emergency-warnings', '112.fi'), ' and Yle on radio and TV.', listen && [' ', listen]);
+export const cannotRead = (listen) => el('p', { class: 'hint' }, 'Not here: emergency warnings (vaaratiedote), air raid alarms and rescue missions. Use the ',
+  outside('https://112.fi/en/112-suomi-application', '112 Suomi app'), ', ', outside('https://112.fi/en/emergency-warnings', '112.fi'), ' and Yle.', listen && [' ', listen]);

@@ -1,4 +1,6 @@
 // Ties state, sources, map layers and the panel together.
+import { createBackButton, createWayBack } from './back.js';
+import { createCard } from './card.js';
 import { fetchReserves } from './reserves.js';
 import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
 import { fetchPeople } from './people.js';
@@ -11,10 +13,11 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
-import { createCameraViewer } from './camera.js';
+import { openRoute, packRoute, withRoute } from './saved-routes.js';
+import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
@@ -33,24 +36,28 @@ import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
+import { createAnswers } from './answers.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
-import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchDepartures, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
 import { tripFromOpenStop } from './open-stop.js';
 import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
 import { fetchLights } from './lights.js';
 import { fetchSigns, signBadge } from './road-signs.js';
 import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
+import { fetchTrainRides } from './trains.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { keepClear } from './crowd.js';
+import { createSwitches, factOf, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
 import { fetchRadio, listenButton } from './radio.js';
 import { THICK_EVERY, curveStep } from './contours.js';
 import { clearStoredMaps, startOffline } from './offline.js';
-import { LAYOUT, NEED_ROUTE, createPanel } from './panel.js';
+import { LAYOUT, NEED_ROUTE, createPanel, sectionsOnMap } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
 import { addFix, createMeasure } from './measure.js';
@@ -99,11 +106,17 @@ function readState() {
   const area = parseCoordinates(pick('c') || '') || DEFAULT_AREA;
   const radiusKm = Number(pick('r'));
   const overlays = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
-  const layers = pick('l') == null ? DEFAULT_LAYERS : pick('l').split(',').filter((key) => Object.hasOwn(overlays, key));
+  const activity = oneOf(pick('a'), ACTIVITIES, 'general');
+  const layers = pick('l') == null ? [...DEFAULT_LAYERS, ...ACTIVITIES[activity].overlays] : pick('l').split(',').filter((key) => Object.hasOwn(overlays, key));
+  // Once, when the map became calmer: the places that were on for everybody go off. A link from somebody keeps its own.
+  if (!store.get('calm', false)) {
+    store.set('calm', true);
+    if (!hash.has('l') || hash.get('l') === saved.l) layers.splice(0, Infinity, ...layers.filter((key) => key !== 'places'));
+  }
   return {
     center: area,
     radius: (RADII_KM.includes(radiusKm) ? radiusKm : 10) * 1000,
-    activity: oneOf(pick('a'), ACTIVITIES, 'general'),
+    activity,
     base: oneOf(pick('b'), BASEMAPS, 'osm'),
     metric: oneOf(pick('m'), STATION_METRICS, 'air'),
     layers: new Set(layers),
@@ -143,6 +156,8 @@ const ON_DEMAND = {
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
   changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
+  widerRides: { every: 60 * SECOND, fetch: (signal) => fetchWiderRides(app.center, signal) },
+  trainRides: { every: 60 * SECOND, wanted: () => tabOpen('roads') && panel.isOpen('departures') && inFinland(app.center), fetch: (signal) => fetchTrainRides(app.center, signal) },
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
@@ -181,7 +196,7 @@ const ON_DEMAND = {
   // The days that were read before stay, so that the month keeps their numbers.
   events: { tab: 'news', fetch: async (signal) => {
     const before = app.sources.events.data?.items || [];
-    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day);
+    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day, app.calendar.until);
     const ids = new Set(found.items.map(({ id }) => id));
     return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))] };
   } },
@@ -212,7 +227,8 @@ const app = {
   zoneError: null,
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
-  calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
+  keptCameras: store.get('keptCameras', []), // their numbers, the newest first
+  calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
   happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
@@ -226,11 +242,19 @@ const app = {
   placeName: null,
   follow: store.get('follow', true),
   route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
-  endWelcome() {
-    store.set('welcome', 'done');
-    panel.welcome(false);
+  /** On a first visit: 'open' asks where, 'what' asks what for, 'done' for good. */
+  welcomeStep: store.get('welcome', null),
+  welcome(step) {
+    app.welcomeStep = step;
+    store.set('welcome', step);
+    panel.welcome();
   },
-  locate: () => $('locate').click(),
+  startAt: (city) => setArea(city, app.radius, city.name),
+  chooseActivity: setActivity,
+  /** The area around the visitor. Says in a word when that did not work, or tells `failed` why. */
+  async locate(failed = flash) {
+    try { setArea(await whereAmI({ enableHighAccuracy: false })); } catch { failed('Your location is not available. Allow it in the browser, or choose a place.'); }
+  },
   openEmergency() {
     emergency.open();
     if (app.sources.rescue.state === 'idle') load('rescue');
@@ -257,14 +281,15 @@ const app = {
     roads.show(road.id);
   },
   showLight(light) {
-    setLayer('flow', true);
-    showMapOnPhone();
-    lights.show(light.id);
+    showMapOnPhone(true);
+    if (app.layers.has('flow')) lights.show(light.id);
+    else lights.alone(light);
   },
+  /** Opens one thing out of a list. With its layer off, only this one comes on the map. */
   showMoving(key, item) {
-    setLayer(key, true);
     focus(item, false); // a pin in a group cannot be opened while the map is still on its way
-    ({ stops, rentals, signs, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military })[key].show(item.id);
+    const layer = { stops, rentals, signs, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military }[key];
+    if (!app.layers.has(key) || !layer.show(item.id)) layer.alone(item, map);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
@@ -275,6 +300,21 @@ const app = {
   setDrawing, undoPoint, clearRoute, importGpx, exportGpx, loadElevation,
   allNotes: () => [...app.notes.map((note) => ({ ...note, shared: false })), ...app.linkNotes.map((note) => ({ ...note, shared: false, fromLink: true })), ...app.teamwork.notes().map((note) => ({ ...note, shared: true }))],
   editNote, showNote, exportNotes, exportData, importData, sendArea, inviteLink, copyInvite, takeRoute,
+  /** Everybody whose place is known, on the map at once. */
+  showPeople() {
+    const places = [app.teamwork.team.me, ...app.teamwork.team.people.values()].filter((person) => person.place).map(({ place }) => [place.lat, place.lon]);
+    if (!places.length) return;
+    setLayer('team', true);
+    showMapOnPhone();
+    map.fitBounds(L.latLngBounds(places), { padding: [50, 50], maxZoom: 15 });
+  },
+  /** Where a teammate called for help. */
+  showCall({ name, at, area: { lat, lon } }) {
+    const spot = { lat, lon, name };
+    focus(spot);
+    L.popup().setLatLng([lat, lon]).setContent(el('div', { class: 'popup' }, el('b', {}, `${name} asked for help here`), el('p', {}, `At ${formatClock(at)}. ${lat.toFixed(5)}, ${lon.toFixed(5)}`),
+      el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn main', onclick: () => { map.closePopup(); app.directionsTo({ ...spot, passing: true }); } }, 'Directions')))).openOn(map);
+  },
   showPerson(person) {
     setLayer('team', true);
     focus(person.place);
@@ -353,7 +393,12 @@ const app = {
     }
   },
   showRoutePoint: (point) => routeLayer.showPoint(point),
-  openCamera: (camera, preset, time) => cameraViewer.open(camera, preset, time),
+  /** With the ones around it to step through: the area's from its centre out, or those near a camera elsewhere. */
+  openCamera(camera, preset, time, list) {
+    const all = app.sources.cameras.data || [];
+    const here = within(all, app.center, app.radius);
+    cameraViewer.open(camera, preset, time, list || (here.some(({ id }) => id === camera.id) ? here : within(all, camera, 50000)));
+  },
   toggleScene, keepLinkNotes, openReport: (only) => report.open(only),
   jump(tab, key) {
     if (NEED_ROUTE.includes(key) && app.route.points.length < 2) {
@@ -380,12 +425,12 @@ const app = {
         L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
       },
     };
-    const contents = { accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
+    const contents = { cameras: () => el('div', { class: 'popup' }, el('strong', {}, item.name), el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(item) }, 'See the pictures'))), accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
     focus(item);
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
     if (kind === 'traffic') outlineNotice(item, box, map);
   },
-  /** A place outside the area, which has no pin. */
+  /** A place without a pin: outside the area, or while places are not on the map. */
   showBeyond(place) {
     focus(place);
     L.popup().setLatLng(place).setContent(placePopup(place, { center: app.center, offset: app.localOffset() })).openOn(map);
@@ -437,18 +482,31 @@ const app = {
     app.jump('places', 'places');
   },
   showPlace(place) {
+    if (!app.layers.has('places')) return app.showBeyond(place); // only this one, not all of them
     // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
     if (!app.categories.has(place.category)) toggleCategory(place.category);
     if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
     setLayer('places', true);
-    showMapOnPhone();
+    showMapOnPhone(true);
     places.show(place.id);
   },
 };
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
-const cameraViewer = createCameraViewer(() => openShare());
+const cameraViewer = createCameraViewer({
+  share: () => openShare(),
+  measured: (camera) => measuredAt(camera, app.sources.stations.data || []),
+  short: (camera) => shortReading(camera, app.sources.stations.data || []),
+  isKept: ({ id }) => app.keptCameras.includes(id),
+  keep({ id }) {
+    app.keptCameras = app.keptCameras.includes(id) ? app.keptCameras.filter((other) => other !== id) : [id, ...app.keptCameras];
+    if (!store.set('keptCameras', app.keptCameras)) flash('This browser does not allow saving.');
+    panel.render('glance', 'cameras', 'roadsnow');
+  },
+  showOnMap: (camera) => app.showHere('cameras', camera),
+});
 const openShare = createShareDialog({
+  others: [['Printable report', () => report.open()], ['Trip plan for somebody at home', () => app.jump('plan', 'tripplan')], ['Invite to a team', () => app.openTab('team')]],
   makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
   offer: () => ({ route: app.route.points.length > 1 ? routeLength(app.route.points) : 0, notes: notesInView().length }),
   async copy(link) {
@@ -501,12 +559,25 @@ const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true 
 // The scale stacks above the credits, which can be several lines high on a phone.
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
+// On a phone the credits fold into a button once somebody uses the map.
+const credits = L.control({ position: 'bottomright' });
+credits.onAdd = () => {
+  const button = el('button', { type: 'button', class: 'credits-button', 'aria-label': 'Who made the map and its data', title: 'Who made the map and its data', onclick: () => { clearTimeout(timer); fold(!map.getContainer().classList.contains('credits-folded')); } }, 'i');
+  const fold = (on) => { map.getContainer().classList.toggle('credits-folded', on); button.setAttribute('aria-expanded', String(!on)); };
+  L.DomEvent.disableClickPropagation(button);
+  map.once('dragstart', () => fold(true));
+  const timer = setTimeout(() => fold(true), 6000);
+  fold(false);
+  return button;
+};
+credits.addTo(map);
 map.attributionControl.addAttribution('Traffic and cameras: <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a>, stations: <a href="https://en.ilmatieteenlaitos.fi/open-data">FMI</a> (CC BY 4.0)');
 
 const cameras = createCameraLayer((camera) => app.openCamera(camera));
 const traffic = createTrafficLayer();
-const stations = createLabelLayer(map);
-const grid = createLabelLayer(map);
+keepClear(map);
+const stations = createLabelLayer(map, '', 76);
+const grid = createLabelLayer(map, '', 76);
 const places = createPlacesLayer(() => ({ center: app.center, offset: app.localOffset() }));
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
@@ -549,7 +620,7 @@ function drawHeritage() {
   heritage.set(ofHeritage([...new Map(all.map((one) => [one.id, one])).values()], app.heritageKind));
 }
 rentals.layer.options.attribution = stops.layer.options.attribution;
-const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
+const trains = createMovingLayer('train', 'T', (t) => t.name, (t) => trainPopup(t, fetchTrain));
 const boating = createMovingLayer('boating', (b) => (b.kind === 'fault' ? 'F' : '!'), (b) => b.title, boatingPopup);
 const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
 const articles = createArticleLayer();
@@ -558,7 +629,7 @@ const street = createMovingLayer('street', 'Ph', () => 'Street photo', streetPop
 const rescue = createMovingLayer('rescue', (r) => RESCUE_KINDS[r.kind].badge, (r) => `${RESCUE_KINDS[r.kind].one}${r.name ? `: ${r.name}` : ''}`, rescuePopup, true);
 const lightning = createLightningLayer(map);
 const radiation = createLabelLayer(map, 'dose');
-const winds = createLabelLayer(map);
+const winds = createLabelLayer(map, '', 76);
 const warnings = createWarningLayer(map);
 const military = createMilitaryLayer(map);
 const area = createAreaLayer(map, (center) => setArea(center));
@@ -587,7 +658,7 @@ const compare = createCompare({
       if (Object.hasOwn(BASEMAPS, key)) {
         clearScene();
         chooseBasemap(key);
-        panel.render('images');
+        panel.render('images', 'newsnow');
       } else toggleScene(app.sources.scenes.data.find((scene) => scene.id === key));
     },
     async picture(key) {
@@ -599,7 +670,7 @@ const compare = createCompare({
       return scenePicture(scene);
     },
     basemap: (key, pane) => createBasemap(key || app.base, app.mmlKey, pane),
-    changed: () => { wake(); panel.render('images'); },
+    changed: () => { wake(); panel.render('images', 'newsnow'); },
   },
 });
 let basemap = null;
@@ -636,9 +707,38 @@ function chooseBasemap(key) {
 function tellReach(key) {
   if (!hasLayer(key, app.center, app.radius)) flash(`${{ ...DATA_OVERLAYS, ...TILE_OVERLAYS }[key].label.replace(/ \(.*\)$/, '')}: known only ${whereLayer(key)}, not in this area.${['radar', 'rainDay'].includes(key) ? ' Try “Rain radar, worldwide”.' : ''}`);
 }
+let hiddenLayers = []; // those that "Hide all" turned off
+const updateSwitches = createSwitches($('switches'), {
+  layers: () => app.layers, used: () => store.get('switches', []), center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
+  drawn(any, hidden) { $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again'; $('layers-none').disabled = !any && !hidden; },
+  isBusy: (key) => app.sources[key]?.state === 'loading',
+  // Only while somebody can read it.
+  fact: (key) => ($('layer-menu').hidden ? '' : factOf(key, app.sources, {
+    center: app.center, radius: app.radius, metric: app.metric, now: panel.weatherNow(),
+    places: app.sources.places.state === 'ready' ? within(app.allPlaces(), app.center, app.radius).filter(app.isWanted).length : null,
+    events: app.sources.happenings.state === 'ready' ? within(happeningsNear().filter((item) => item.lat !== undefined), app.center, app.radius).length : null,
+    warnings: app.watching.head.level == null || app.watching.head.failed ? null : app.watching.alerts.filter((alert) => alert.here && alert.level > 0).length,
+  })),
+  toggle(key) {
+    const on = !app.layers.has(key);
+    store.set('switches', keepUsed(store.get('switches', []), key));
+    setLayer(key, on);
+    if (on) tellReach(key);
+  },
+});
+/** An empty map, or what was on it before. */
+function hideLayers() {
+  const hide = app.layers.size > 0;
+  const keys = hide ? [...app.layers] : hiddenLayers;
+  hiddenLayers = hide ? keys : [];
+  keys.forEach((key) => setLayer(key, !hide));
+  updateSwitches();
+}
 /** Fades the layers that have nothing here. */
 function markLayers() {
   for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
+  updateSwitches();
+  offerBases();
 }
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
@@ -646,6 +746,7 @@ function setLayer(key, on) {
   else overlayLayers[key].remove();
   const box = $(`layer-${key}`);
   if (box) box.checked = on;
+  updateSwitches();
   if (GRIDS.includes(key) && on) updateGrid();
   if (key === 'warnings' && on) { nameRegions(); drawWarnings(); }
   // Rain in different colours, or two grids of numbers, cannot be read on top of each other.
@@ -658,8 +759,9 @@ function setLayer(key, on) {
   if (TILE_OVERLAYS[key]?.terrain && on) watchTerrain(overlayLayers[key]);
   if (key === 'daily' && on && noonSun(app.center) < 12) flash('Yesterday’s satellite picture is dark here, because the sun barely rises at this time of year.');
   if (key === 'fires' && on) flash('Red dots are heat seen by satellites. Factories and gas flares show up too, and clouds hide fires.');
-  if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
+  if (sectionsOnMap(key).length) panel.render(...sectionsOnMap(key));
   if (key === 'warnings') panel.render('hazards');
+  if (key === 'places') panel.render('places');
   if (key === 'accidents') panel.render('risks', 'directions');
   if (key === 'heritage') panel.render('past', 'directions');
   if (key === 'reserves') panel.render('heritage');
@@ -691,18 +793,29 @@ function watchTerrain(layer) {
   layer.once('remove', off);
 }
 
-const POPUP_TOP = 62; // under the buttons on the map
+const POPUP_TOP = 8;
 L.Popup.prototype.options.autoPanPaddingTopLeft = [8, POPUP_TOP];
+L.Popup.prototype.options.autoPanPaddingBottomRight = [60, 8]; // beside the buttons on the map
 /** Popups grow upwards. Move the map when the top of one went over the edge. */
 function showWhole() {
+  if (card.open) return card.settle();
   const box = document.querySelector('.leaflet-popup');
   if (!box) return;
   const over = map.getContainer().getBoundingClientRect().top + POPUP_TOP - box.getBoundingClientRect().top;
   if (over > 0) map.panBy([0, -over]);
 }
 
+/** Newer data draws the pins of a layer again. What somebody is reading stays as it is until they close it. */
+function keepReading(redraw) {
+  const reading = opened?.isOpen() ? opened : null;
+  redraw();
+  if (!reading || opened.isOpen()) return;
+  const [text] = reading.getElement().querySelectorAll('.leaflet-popup-content > *');
+  if (text) L.popup().setLatLng(reading.getLatLng()).setContent(text).openOn(map);
+}
+
 function focus(point, animate = undefined) {
-  showMapOnPhone();
+  showMapOnPhone(true);
   map.setView(point, Math.max(map.getZoom(), 14), { animate });
 }
 
@@ -712,7 +825,7 @@ async function describeSpot(point, box) {
   const near = within(app.allPlaces(), point, 400).slice(0, 4);
   const address = el('div', {}, 'Looking for the address…');
   const height = el('div', {});
-  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${place.name || PLACE_CATEGORIES[place.category].one} ${formatDistance(place.distance)}`))));
+  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${placeName(place)} ${formatDistance(place.distance)}`))));
   await Promise.all([
     addressAt(point).then((found) => { address.textContent = found || 'No address here'; }, () => { address.textContent = 'The address could not be found out'; }),
     fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `${Math.round(metres)} m above sea level`; }, () => {}),
@@ -740,10 +853,11 @@ map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
   if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return addStop({ lat, lon: lng });
+  if (card.dismissed) return null;
   const point = { lat, lon: lng };
   const found = el('div', { class: 'popup-found', 'aria-live': 'polite' });
   const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
-  const box = L.popup({ closeButton: false }).setLatLng(event.latlng);
+  const box = L.popup().setLatLng(event.latlng);
   box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
     ...placeActions(...(app.route.points.length ? [] : [['start', 'Start a route here']]), ...(app.teamwork.team ? [['team', 'Point here for the team']] : []))));
   return box.openOn(map);
@@ -810,13 +924,16 @@ const loadLocalSoon = debounce(() => {
   wake();
 }, 500);
 let settled = false;
+/** The sources that the question in the search box needs. */
+let asked = new Set();
+let answerAgain = () => {};
 
 const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.contains('panel-hidden');
 /** Loads what somebody is looking at and is not there yet, or has become old. */
 function wake() {
   if (!settled || document.hidden) return;
   for (const [key, { tab, every, alerts, wanted }] of Object.entries(ON_DEMAND)) {
-    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
+    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !(asked.has(key) && $('results').childElementCount) && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -831,12 +948,13 @@ async function load(key, { quiet = false } = {}) {
   if (!quiet) {
     Object.assign(source, { state: 'loading', error: null });
     panel.renderSource(key);
+    updateSwitches();
   }
   try {
     const show = (data) => {
       if (request.signal.aborted) return;
       Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now(), read: Date.now() });
-      draw[key]?.(data);
+      keepReading(() => draw[key]?.(data));
       if (ALERT_SOURCES.includes(key)) updateAlerts();
     };
     show(await (NATIONAL[key] || LOCAL[key] || ON_DEMAND[key].fetch)(request.signal, (data) => { show(data); if (!request.signal.aborted) panel.renderSource(key); }));
@@ -855,7 +973,9 @@ async function load(key, { quiet = false } = {}) {
     if (key === 'scenes') compare.refresh();
   }
   panel.renderSource(key);
+  updateSwitches();
   report.draw();
+  if (asked.has(key)) answerAgain();
   showShared(key);
   look.refresh();
   model.refresh();
@@ -929,7 +1049,7 @@ const updateAlerts = debounce(() => {
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
-  $('grip-text').replaceChildren(el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather}`);
+  nameGrip();
   if (!watch.showing) popup.show(extreme(all));
   if (app.layers.has('warnings')) drawWarnings();
   panel.render('hazards', 'glance', 'saved');
@@ -990,6 +1110,7 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   if (!validPoint(center.lat, center.lon)) return;
   if (app.loops.state !== 'idle') app.clearLoops();
   app.center = { lat: center.lat, lon: center.lon };
+  wayBack.moved();
   app.radius = radius;
   app.placeName = name;
   $('radius').value = String(radius / 1000);
@@ -1023,7 +1144,10 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   loadLocalSoon();
   panel.render();
   markLayers();
+  // However the place was chosen, the first question is answered.
+  if (started && app.welcomeStep === 'open') app.welcome('what');
 }
+let started = false;
 
 let gridRequest;
 const updateGrid = debounce(async () => {
@@ -1107,22 +1231,22 @@ function happeningsNear() {
 }
 /** The pins are what the list shows. */
 function drawHappenings() {
-  const { day, kind } = app.calendar;
+  const { day, until, kind } = app.calendar;
   const wanted = happeningsNear().filter((item) => item.lat !== undefined && (!kind || item.kind === kind));
-  events.set(day ? onDay(wanted, day) : wanted);
+  events.set(day ? onDay(wanted, day, until) : wanted);
 }
 /** The next one worth a trip, in the coming two weeks, for the overview. */
 function nextHappening() {
   const [first, ...others] = comingNear([...app.calendars.flatMap(({ items }) => items), ...app.sources.happenings.data.items], app.center, 50000).filter((item) => !isLong(item) && !item.cancelled && item.start < Date.now() + 14 * 86400000);
   return first && `${first.name}, ${whenText(first)}${others.length ? `, and ${others.length} more in two weeks` : ''}`;
 }
-/** change: {month, day, kind, reach}. Asks again only where the answer depends on it. */
+/** change: {month, day, until, kind, reach}. Asks again only where the answer depends on it. */
 function chooseCalendar(change) {
   const before = { ...app.calendar };
-  Object.assign(app.calendar, change);
+  Object.assign(app.calendar, 'day' in change && { until: null }, change);
   if (change.reach) store.set('reach', change.reach);
-  const { day, month, reach } = app.calendar;
-  if (day !== before.day && hasSource('events', app.center, app.radius)) load('events');
+  const { day, until, month, reach } = app.calendar;
+  if ((day !== before.day || until !== before.until) && hasSource('events', app.center, app.radius)) load('events');
   if (app.ticketKey && (month !== before.month || reach !== before.reach)) load('tickets');
   drawHappenings();
   panel.render('events');
@@ -1140,9 +1264,9 @@ function setTicketKey(key) {
 }
 function showHappening(item) {
   if (!app.happeningsNear().some(({ id }) => id === item.id)) return;
-  const { day, kind } = app.calendar;
+  const { day, until, kind } = app.calendar;
   // Found by a search, it may be hidden by what is chosen in the calendar.
-  if ((kind && kind !== item.kind) || (day && (item.first > day || item.last < day))) chooseCalendar({ day: null, kind: '' });
+  if ((kind && kind !== item.kind) || (day && (item.first > (until || day) || item.last < day))) chooseCalendar({ day: null, kind: '' });
   app.showMoving('events', item);
 }
 function keepHappening(item) {
@@ -1151,7 +1275,7 @@ function keepHappening(item) {
 function keepCalendars() {
   if (!store.set('calendars', app.calendars)) flash('The calendar does not fit in this browser’s storage, so it is here only until you close the page.');
   drawHappenings();
-  panel.render('events', 'glance');
+  panel.render('events', 'newsnow', 'glance');
 }
 async function importCalendar(file) {
   try {
@@ -1256,7 +1380,7 @@ function exportNotes() {
   download('Notes.gpx', 'application/gpx+xml', notesToGpx(app.allNotes().map((note) => ({ ...note, title: NOTE_KINDS[note.kind].label }))));
 }
 function exportData() {
-  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list }));
+  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list, myRoutes: app.myRoutes }));
 }
 /** Adds to what is here; nothing is overwritten, except notes that are newer in the file. */
 async function importData(file) {
@@ -1270,11 +1394,15 @@ async function importData(file) {
     app.saved.push(...areas);
     keepSaved();
     if (data.home && !app.home) { app.home = data.home; store.set('home', app.home); }
+    app.keptCameras = [...new Set([...app.keptCameras, ...data.keptCameras])];
+    store.set('keptCameras', app.keptCameras);
     app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
     keepNotes();
+    const lines = data.myRoutes.filter((route) => !app.myRoutes.some((other) => other.path === route.path));
+    keepMyRoutes([...app.myRoutes, ...lines]);
     const route = data.route.points.length > 1 && !app.route.points.length;
     if (route) { keepRoute(); setRoute(data.route.points, data.route.name); }
-    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}, tracks: ${tracks}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
+    flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}, tracks: ${tracks}, saved routes: ${lines.length}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
   } catch (error) {
     flash(`Could not import ${file.name}: ${error.message}.`);
   }
@@ -1310,6 +1438,7 @@ function gotMessage(item) {
   // Old messages arrive in one go when joining; only news is worth an interruption.
   if (teamTabOpen() || Date.now() - item.at > 120000) return;
   setUnread(unread + 1);
+  if (item.help) return; // It has its own window.
   flash(`${item.name}: ${item.text.slice(0, 140)}`);
 }
 
@@ -1602,6 +1731,11 @@ function remember({ points, stops, name, guide = null }) {
   app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
   store.set('routeBefore', app.routeBefore);
 }
+function keepMyRoutes(list) {
+  app.myRoutes = list;
+  store.set('myRoutes', list.map(packRoute));
+  panel.render('route', 'myroutes');
+}
 /** Keeps your own route when another takes its place. A planned trip is easy to ask for again. */
 function keepRoute() {
   if (app.route.points.length > 1 && !app.route.guide) remember(app.route);
@@ -1722,10 +1856,10 @@ function recheckDrive() {
   app.checkDrive({ quiet: true });
 }
 let opened = null; // the popup on the map
-const whereAmI = () => new Promise((resolve, reject) => {
+const whereAmI = (options) => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
   navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
-    () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true });
+    () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
 });
 function clearAhead() {
   if (!app.ahead) return;
@@ -1745,8 +1879,20 @@ Object.assign(app, {
       if (!app.trip.to) $('trip-to')?.focus({ preventScroll: true });
       return;
     }
+    // Where a teammate was stays out of what this browser remembers.
+    if (place.name && place.name !== 'Home' && !place.passing) store.set('targets', app.targets = [{ lat: place.lat, lon: place.lon, name: place.name }, ...app.targets.filter(({ name }) => name !== place.name)].slice(0, 5));
     const away = distance(app.center, place);
     app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
+  },
+  /** Where the directions went last. Only in this browser. */
+  targets: store.get('targets', []).filter((place) => validPoint(place?.lat, place?.lon)),
+  forgetTargets() { store.set('targets', app.targets = []); panel.render('directions'); },
+  /** Places with these letters in their name, of those the page has read: [{place, about}] */
+  targetsLike(text) {
+    const mine = [...app.saved.map((place) => ({ ...place, kind: 'Saved area' })), ...app.targets.map((place) => ({ ...place, kind: 'Lately' }))].map(({ lat, lon, name, kind }) => ({ name, kind, where: { lat, lon }, distance: distance(app.center, { lat, lon }) }));
+    const seen = new Set();
+    return findThings(text, [...mine, ...thingsHere().filter(({ name, where }) => name && where)], 12).filter(({ name }) => !seen.has(name) && seen.add(name)).slice(0, 5)
+      .map(({ name, kind, where, distance: away }) => ({ place: { lat: where.lat, lon: where.lon, name }, about: `${kind}, ${formatDistance(away)}` }));
   },
   /** From the search field: the destination, or a stop when one is being added. */
   chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
@@ -1955,7 +2101,7 @@ Object.assign(app, {
     Object.assign(app.trip, { found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
-      const found = await searchPlace(text);
+      const found = await searchPlace(text, app.center);
       Object.assign(app.trip, found.length ? { found, state: 'idle' } : { state: 'error', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
     } catch (error) {
       Object.assign(app.trip, { state: 'error', error: `The search did not work: ${error.message}.` });
@@ -2036,7 +2182,7 @@ Object.assign(app, {
     Object.assign(old, { seeking: true, problem: null });
     panel.render('directions');
     try {
-      const next = await tripFromOpenStop(old, trip.start, trip.to, trip.when, signal);
+      const next = await tripFromOpenStop(old, trip.start, trip.to, trip.when, trip.access, signal);
       if (signal.aborted) return;
       if (!next) old.problem = 'No bus or train found from an open stop near it.';
       else if (trip.list[trip.picked] === shown) {
@@ -2250,6 +2396,24 @@ Object.assign(app, {
     app.useTrip();
     if (follower.active) follower.routeChanged(); else follower.start();
   },
+  myRoutes: store.get('myRoutes', []).map(openRoute).filter(Boolean),
+  isKept({ points }) { const { path } = packRoute({ points }); return app.myRoutes.find((one) => one.path === path); },
+  /** The kept route that is on the map now, or undefined. */
+  keptRoute() { return app.route.points.length > 1 ? app.isKept(app.route) : undefined; },
+  saveRoute(name) {
+    const { points, stops } = app.route;
+    const route = openRoute(packRoute({ name: name || `${app.placeName || 'Route'}, ${formatDistance(routeLength(points))}`, points, stops: stopIndexes(stops) }));
+    app.route.name = route.name;
+    store.set('route', { points, name: route.name, stops: stopIndexes(stops), guide: app.route.guide });
+    keepMyRoutes(withRoute(app.myRoutes, route));
+    flash(`Saved as “${route.name}”. It is under Saved routes in the Plan tab.`);
+  },
+  openMyRoute(route) {
+    if (route !== app.keptRoute()) { if (!app.keptRoute()) keepRoute(); setStops(toStops(route.points, route.stops), route.name); }
+    app.jump('plan', 'route');
+    routeLayer.fit();
+  },
+  deleteMyRoute(route) { keepMyRoutes(app.myRoutes.filter((one) => one !== route)); },
   restoreRoute() {
     const { points, stops, name, guide = null, before = null } = app.routeBefore;
     app.routeBefore = before;
@@ -2268,7 +2432,7 @@ function thingsAround() {
   const { rescue: help, cameras: roads } = app.sources;
   const of = (kind, items, more) => (items || []).map((item) => ({ kind, lat: item.lat, lon: item.lon, id: `${kind}|${item.id}`, ...more(item) }));
   return [
-    ...of('place', app.allPlaces().filter(app.isWanted), (place) => ({ name: place.name || PLACE_CATEGORIES[place.category].one, note: place.name && PLACE_CATEGORIES[place.category].one })),
+    ...of('place', app.allPlaces().filter(app.isWanted), (place) => ({ name: placeName(place), note: place.name && placeKind(place) })),
     ...of('rescue', help.data?.points, (r) => ({ name: r.name || r.what, note: r.name !== r.what && r.what })),
     ...of('camera', roads.data, (camera) => ({ name: camera.name, note: 'Road camera' })),
     ...of('note', app.allNotes(), (note) => ({ name: note.text?.slice(0, 40) || NOTE_KINDS[note.kind].label, note: NOTE_KINDS[note.kind].label })),
@@ -2485,7 +2649,7 @@ const measure = createMeasure({
 /** After moving the map well away from the area: a button for researching what is in view instead. */
 function offerSpot() {
   const middle = map.getCenter().wrap();
-  $('look-here').hidden = map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
+  $('look-here').hidden = Boolean(card.open) || map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
 }
 
 function setDrawing(on) {
@@ -2562,7 +2726,7 @@ async function toggleScene(scene) {
   if (!wasShown) {
     const { signal } = sceneRequest = new AbortController();
     app.scene.loading = scene.id;
-    panel.render('images');
+    panel.render('images', 'newsnow');
     try {
       const picture = await scenePicture(scene, signal);
       if (signal.aborted) return;
@@ -2574,7 +2738,7 @@ async function toggleScene(scene) {
       app.scene = { id: null, loading: null, error: error.message };
     }
   }
-  panel.render('images');
+  panel.render('images', 'newsnow');
   compare.refresh();
 }
 
@@ -2684,7 +2848,7 @@ function holdSection(tab, key) {
     return;
   }
   panel.unfold(key);
-  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - panel.covered(tab) - 10; });
+  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
   const stop = () => watcher.disconnect();
   watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, stop, { once: true, capture: true, passive: true }));
@@ -2704,14 +2868,14 @@ async function importZones(file) {
   } catch (error) {
     app.zoneError = `Could not import ${file.name}: ${error instanceof SyntaxError ? 'it is not a JSON file' : error.message}.`;
   }
-  panel.render('drone');
+  panel.render('drone', 'flying');
 }
 
 function clearZones() {
   Object.assign(app, { zones: [], zoneFile: null, zoneError: null });
   store.set('zones', null);
   zones.set([]);
-  panel.render('drone');
+  panel.render('drone', 'flying');
 }
 
 // --- Controls -------------------------------------------------------------------------------------
@@ -2805,9 +2969,9 @@ function thingsHere() {
   const { rescue: help, cameras: roads, articles } = app.sources;
   const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
   return [
-    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: p.service ? p.kind : PLACE_CATEGORIES[p.category].one, words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
+    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
-    ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', run: () => app.openCamera(c) })),
+    ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', words: c.name.replace(/^Road (\d+).*/, 'vt$1 kt$1 st$1 tie $1 road camera kelikamera'), run: () => app.openCamera(c) })),
     ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
     ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
     ...happeningsNear().filter((one) => one.lat !== undefined).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: KINDS[one.kind].one, words: `${KINDS[one.kind].label} ${whenText(one)}`, run: () => showHappening(one) })),
@@ -2829,9 +2993,29 @@ function openTab(name, showPanel = true) {
   if (teamTabOpen()) setUnread(0);
 }
 
+function setMoreMenu(open) {
+  $('more-menu').hidden = !open;
+  $('more').setAttribute('aria-expanded', String(open));
+  if (open) { setLayerMenu(false); $('directions').focus({ preventScroll: true }); }
+  backChanged();
+}
+/** Leaves out the map modes that show nothing here: the Finnish ones abroad, and the saved one before anything is saved. */
+function offerBases() {
+  for (const input of $('basemaps').querySelectorAll('input')) {
+    const { needsKey, saved } = BASEMAPS[input.value];
+    input.parentElement.hidden = !input.checked && Boolean((needsKey && !inFinland(app.center)) || (saved && !packs().length));
+  }
+}
 function setLayerMenu(open) {
+  if (open) setMoreMenu(false);
+  // Closing it hides what has the focus, which then goes back to the button.
+  if (!open && $('layer-menu').contains(document.activeElement)) $('layers').focus({ preventScroll: true });
   $('layer-menu').hidden = !open;
+  if (open) { updateSwitches(); offerBases(); }
   $('layers').setAttribute('aria-expanded', String(open));
+  // On a phone it covers everything, so whoever uses a keyboard or a screen reader has to be taken along.
+  if (open) $('layers-close').focus({ preventScroll: true });
+  backChanged();
 }
 
 function buildControls() {
@@ -2843,7 +3027,7 @@ function buildControls() {
   radius.append(...RADII_KM.map((km) => option(String(km), `${km} km`, km * 1000 === app.radius)));
   radius.addEventListener('change', () => setArea(app.center, Number(radius.value) * 1000, app.placeName));
 
-  $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', {},
+  $('basemaps').append(...Object.entries(BASEMAPS).map(([key, base]) => el('label', { class: 'layer-chip' },
     el('input', { type: 'radio', name: 'base', value: key, checked: key === app.base, onchange: () => { setBasemap(key); saveState(); } }), el('span', {}, base.label))));
 
   $('mml-key').value = app.mmlKey;
@@ -2857,8 +3041,8 @@ function buildControls() {
 
   const groups = Object.groupBy(Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }), ([, layer]) => layer.group);
   for (const [name, layers] of Object.entries(groups)) {
-    $('overlays').append(el('fieldset', {}, el('legend', {}, name), layers.map(([key, layer]) => el('label', { class: 'check' },
-      el('input', { type: 'checkbox', id: `layer-${key}`, checked: app.layers.has(key), onchange: (e) => { setLayer(key, e.target.checked); if (e.target.checked) tellReach(key); } }), layer.label))));
+    $('overlays').append(el('fieldset', {}, el('legend', {}, name), el('div', { class: 'layer-chips' }, layers.map(([key, layer]) => el('label', { class: 'layer-chip', title: layer.label },
+      el('input', { type: 'checkbox', id: `layer-${key}`, checked: app.layers.has(key), onchange: (e) => { setLayer(key, e.target.checked); if (e.target.checked) tellReach(key); } }), el('span', {}, shortName(key))))), name === 'Weather' && $('metric').parentElement));
   }
 
   const metric = $('metric');
@@ -2866,6 +3050,7 @@ function buildControls() {
   metric.addEventListener('change', () => {
     app.metric = metric.value;
     saveState();
+    setLayer('stations', true);
     drawStations();
   });
 
@@ -2900,8 +3085,20 @@ function buildControls() {
   $('rain-legend').append('Rain in 24 h', ...LEGENDS.rainDay.steps.map(([label, color]) => el('span', { class: 'legend' }, swatch(color), label)));
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
+  $('more').addEventListener('click', () => setMoreMenu($('more-menu').hidden));
+  $('more-menu').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.zoom-row')) setMoreMenu(false); }, true);
+  $('zoom-in').addEventListener('click', () => map.zoomIn());
+  $('zoom-out').addEventListener('click', () => map.zoomOut());
+  // A tap on the map beside an open menu closes the menu, and does nothing else.
+  $('map').parentElement.addEventListener('click', (event) => {
+    if (!$('map').contains(event.target) || ($('layer-menu').hidden && $('more-menu').hidden)) return;
+    event.stopPropagation();
+    setLayerMenu(false);
+    setMoreMenu(false);
+  }, true);
   $('compare-start').addEventListener('click', () => startCompare());
-  $('layers-close').addEventListener('click', () => setLayerMenu(false));
+  $('layers-none').addEventListener('click', hideLayers);
+  $('layers-close').addEventListener('click', () => { setLayerMenu(false); $('layers').focus(); });
   $('draw').addEventListener('click', () => {
     if (!app.route.drawing) openTab('plan', false);
     setDrawing(!app.route.drawing);
@@ -2916,19 +3113,12 @@ function buildControls() {
   });
   createSheet({
     main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tab-row')], active: onPhone,
-    state: sheetState, set: setSheet, grow: () => map.invalidateSize({ pan: false }),
+    state: sheetState, set: setSheet, back: () => (wayBack.name ? goBack() : setSheet('half')), grow: () => map.invalidateSize({ pan: false }),
   });
-  $('grip').setAttribute('aria-label', GRIP[sheetState()]);
+  nameGrip();
   $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
-  $('locate').addEventListener('click', () => {
-    if (!navigator.geolocation) return flash('This browser cannot tell where you are.');
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => setArea({ lat: coords.latitude, lon: coords.longitude }),
-      () => flash('Your location is not available. Allow it in the browser, or search for a place.'),
-      { timeout: 15000 },
-    );
-  });
+  $('locate').addEventListener('click', () => app.locate());
   $('look-here').addEventListener('click', () => {
     const { lat, lng } = map.getCenter().wrap();
     setArea({ lat, lon: lng });
@@ -2941,12 +3131,12 @@ function buildControls() {
   $('share').addEventListener('click', openShare);
   $('sos').addEventListener('click', app.openEmergency);
   $('directions').addEventListener('click', () => app.directionsTo(null));
-  $('model').addEventListener('click', () => { setLayerMenu(false); app.openModel(); });
+  $('model').addEventListener('click', () => app.openModel());
   $('tools').addEventListener('click', () => app.openTools());
-  $('menu-draw').addEventListener('click', () => { setLayerMenu(false); setDrawing(true); });
-  $('menu-measure').addEventListener('click', () => measure.set(true));
   // The buttons in the popup of whatever is open on the map.
-  map.on('popupopen', ({ popup }) => { opened = popup; });
+  map.on('popupopen', ({ popup }) => { opened = popup; popup.getElement().classList.remove('leaving'); backChanged(); });
+  // Its box stays for a moment while it fades.
+  map.on('popupclose', ({ popup }) => { popup.getElement()?.classList.add('leaving'); backChanged(); });
   map.getContainer().addEventListener('popupgrown', showWhole);
   document.addEventListener('click', ({ target }) => {
     const go = target.closest?.('[data-go]')?.dataset.go;
@@ -2990,6 +3180,18 @@ function buildControls() {
   const show = (...lines) => results.replaceChildren(...lines.flat().filter(Boolean));
   const say = (text) => el('p', { role: 'status' }, text);
 
+  /** One tap to the areas somebody keeps, and to keep this one. */
+  function myPlaces() {
+    const isHere = (place) => distance(place, app.center) < 100;
+    const mine = [app.home && { label: 'Home', run: () => setArea(app.home, app.radius, 'Home') }, ...app.saved.slice(0, 6).map((saved) => ({ label: saved.name, run: () => openSaved(saved) }))].filter(Boolean);
+    if (app.saved.some(isHere)) return mine;
+    return [...mine, { label: 'Save this area',
+      run() {
+        if (app.placeName) { saveArea(app.placeName); return flash(`Saved as “${app.placeName}”. It is here in the search box and under Saved areas.`); }
+        app.jump('area', 'saved');
+        return document.getElementById('save-name')?.focus();
+      } }];
+  }
   /** Everything the page does, by tab. Layers and map modes have their own menu. */
   function browse() {
     const groups = Object.groupBy(features().filter((item) => item.group), (item) => item.group);
@@ -3007,16 +3209,29 @@ function buildControls() {
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
       const used = store.get('used', []);
       const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
-      return show(chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+      const examples = QUESTIONS.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
+      return show(chips('My places', myPlaces()), chips('Used lately', pick(used)), chips('Ask', examples), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
     }
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
+    const answered = answers(query);
+    asked = new Set(answered?.needs);
+    if (asked.size) wake();
+    const shown = new Set(answered?.places?.map((place) => place.id));
+    const direct = (answered?.rows || []).map(({ title, text, note, open, stay, run: go }) => el('button', { type: 'button', class: 'answer', onclick: () => { if (!stay) return run({ run: go }); go(); $('query').focus(); suggest(); } },
+      el('span', { class: 'dim' }, title), el('b', {}, text), note && el('span', { class: open ? 'open' : open === false ? 'warn' : 'dim' }, note)));
     const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
-    const things = findThings(query, thingsHere()).map((thing) => line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)));
-    // A feature that has the word in its name comes before the things, one that only has it as a keyword after them.
-    return show(found.filter(([rank]) => rank < 3).map(([, node]) => node), things, found.filter(([rank]) => rank >= 3).map(([, node]) => node), line(`Search places for “${query}”`, 'Everywhere', () => $('search').requestSubmit()));
+    const things = findThings(query, thingsHere()).filter((thing) => !shown.has(thing.where.id)).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
+    const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
+    // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
+    // with the word in the middle of another.
+    return show(direct, found.filter(([rank]) => rank < 3).map(([, node]) => node), thingsWhere(false), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
   };
+  /** New data for the question that is still in the box. Not while somebody is choosing from the list, or it would move under them. */
+  answerAgain = () => { if (results.childElementCount && document.activeElement === $('query')) suggest(); };
   $('query').addEventListener('input', suggest);
   $('query').addEventListener('focus', suggest);
+  // The box keeps the focus after a choice, so the next tap in it is no new focus.
+  $('query').addEventListener('click', () => { if (!results.childElementCount) suggest(); });
   $('search').addEventListener('keydown', (event) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
     const choices = [$('query'), ...results.querySelectorAll('button')];
@@ -3030,15 +3245,20 @@ function buildControls() {
     if (!query) return;
     const point = parseCoordinates(query);
     if (point) return choose(point);
+    // The answer is there already: Enter only puts the keyboard of a phone away.
+    if (answers(query)) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
+    await searchEverywhere(query);
+  });
+  async function searchEverywhere(query) {
     show(say('Searching…'));
     try {
-      const found = await searchPlace(query);
-      if (found.length) results.replaceChildren(...found.map((place) => el('button', { type: 'button', onclick: () => choose(place) }, place.name)));
+      const found = await searchPlace(query, app.center);
+      if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => choose(place))));
       else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
     } catch (error) {
       show(say(`The search did not work: ${error.message}.`));
     }
-  });
+  }
   $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
   // By its path: a button in the results may have been replaced by what it did.
   document.addEventListener('click', (event) => { if (!event.composedPath().includes($('search'))) results.replaceChildren(); });
@@ -3047,6 +3267,7 @@ function buildControls() {
       report.close();
       results.replaceChildren();
       setLayerMenu(false);
+      if (!$('more-menu').hidden) { setMoreMenu(false); $('more').focus(); }
       if (app.route.drawing) setDrawing(false);
       measure.set(false);
     }
@@ -3070,28 +3291,86 @@ function openAlertsNow() {
 /** The panel: 'half' beside the map, 'map' without it, and on a phone 'full' over the map. */
 const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'map' : document.body.classList.contains('panel-full') ? 'full' : 'half');
 const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
+/** While the panel is away the grip leads back to the list that brought up the map, or tells the weather. */
+function nameGrip(state = sheetState()) {
+  $('grip-text').replaceChildren(...(wayBack.name ? [el('b', { class: 'way-back' }, `Back to ${wayBack.name}`)]
+    : [el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather || ''}`]));
+  $('grip').setAttribute('aria-label', state !== 'map' ? GRIP[state] : wayBack.name ? $('grip-text').textContent : `${$('grip-text').textContent}. ${GRIP.map}`);
+}
+const wayBack = createWayBack($('panel'), {
+  map, state: sheetState,
+  sectionOf(element) {
+    const section = element.closest('.view section');
+    const tab = element.closest('.view').id.slice(5);
+    const [key, title] = LAYOUT[tab].find(([name]) => panel.bodies[name].section === section) || [];
+    return { section, name: key && title && title !== 'Now' ? title : tabs.find((one) => one.dataset.tab === tab).textContent };
+  },
+});
+/** To the list, and the map to where it was. */
+function goBack() {
+  map.closePopup();
+  setSheet(wayBack.state);
+}
+const backChanged = createBackButton(() => {
+  if (!$('layer-menu').hidden) return () => setLayerMenu(false);
+  if (!$('more-menu').hidden) return () => setMoreMenu(false);
+  if (!onPhone.matches) return null;
+  if (wayBack.name) return goBack;
+  if (document.querySelector('.leaflet-popup:not(.leaving)')) return () => map.closePopup();
+  return sheetState() === 'full' ? () => setSheet('half') : null;
+}, matchMedia('(pointer: coarse)').matches ? globalThis.CloseWatcher : null);
 function setSheet(state, { still = false } = {}) {
+  lowered = null;
   const before = sheetState();
   document.body.classList.toggle('panel-hidden', state === 'map');
   document.body.classList.toggle('panel-full', state === 'full');
-  $('grip').setAttribute('aria-label', GRIP[state]);
+  nameGrip(state);
   $('panel-toggle').setAttribute('aria-expanded', String(state !== 'map'));
   $('panel-toggle').textContent = state === 'map' ? 'Show panel' : 'Hide panel';
   // Behind a full sheet nobody sees the map.
   if (state !== 'full') map.invalidateSize({ pan: !still });
   if (state === before) return;
-  if (before === 'map') wake();
+  if (before === 'map') {
+    if (card.open) map.closePopup();
+    const last = wayBack.arrive();
+    if (last?.view) map.setView(...last.view, { animate: false });
+    nameGrip(state);
+    wake();
+  }
+  backChanged();
   if (teamTabOpen()) setUnread(0);
 }
 const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
-const onPhone = matchMedia('(max-width: 760px)');
-const showMapOnPhone = () => { if (onPhone.matches) setPanel(false); };
+/** The panel is a sheet over the map: upright phones. On its side it stands beside the map. As in style.css. */
+const onPhone = matchMedia('(max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px)');
+function showMapOnPhone(keepView = false) {
+  lowered = null;
+  if (!onPhone.matches || sheetState() === 'map') return;
+  wayBack.leave(keepView);
+  setPanel(false);
+}
 onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
+let lowered = null; // how high the panel was before a card took its place
+const card = createCard(map, {
+  active: onPhone,
+  shown() {
+    offerSpot();
+    const height = sheetState();
+    if (height === 'map') return;
+    setSheet('map', { still: true });
+    lowered = height;
+  },
+  gone() {
+    if (lowered) setSheet(lowered, { still: true });
+    offerSpot();
+  },
+});
 
 // --- Start ----------------------------------------------------------------------------------------
 
 app.player = createPlayer($('player'), () => { panel.render('radio'); panel.render('hazards'); });
 const panel = createPanel(app);
+const answers = createAnswers(app, panel.inWords);
 panel.day = shared.day;
 const teamPanel = createTeamPanel(app, panel.bodies);
 buildControls();
@@ -3104,7 +3383,8 @@ teamPanel.mode();
 // Not animated: the animation would end after, and undo, the view that a link asks for below.
 setArea(app.center, app.radius, shared.name, { animate: false });
 if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
-panel.welcome(store.get('welcome', null) === 'open');
+panel.welcome();
+started = true;
 createPinKeys(map);
 Object.keys(NATIONAL).forEach((key) => load(key));
 map.on('moveend', askInSight);
@@ -3122,13 +3402,16 @@ ride.resume();
 // From the icon on the home screen.
 if (/(^|&)go=home(&|$)/.test(sharedLink)) app.goHome();
 recorder.resume();
-panel.render('tracks', 'loops');
+panel.render('tracks', 'loops', 'myroutes');
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));
 if (shared.section && lastTab === shared.tab) holdSection(shared.tab, shared.section);
 if (shared.hidden) setPanel(false);
+// What came with the link is not left behind a closed heading.
+if (app.receivedPlan) panel.unfold('tripplan');
 if (app.linkNotes.length) {
+  panel.unfold('notes');
   setLayer('notes', true);
   // One note in the very centre is somebody showing a place: open it.
   if (app.linkNotes.length === 1 && distance(app.linkNotes[0], app.center) < 20) { focus(app.linkNotes[0]); notesLayer.show(app.linkNotes[0].id); }
@@ -3162,7 +3445,7 @@ let nowDrawn = Date.now();
 function redrawNow() {
   if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
   nowDrawn = Date.now();
-  for (const key of ['glance', 'now', 'roadsnow']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
+  for (const key of ['glance', 'now', 'roadsnow', 'departures']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
 }
 setInterval(redrawNow, 10000);
 setInterval(() => panel.tripPlan.tick(), 20000);

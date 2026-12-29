@@ -1,7 +1,7 @@
 // "What's on" in the News tab: a month to tap, the list under it, and where more can be added.
-import { KINDS, REACHES, addMonths, cityCalendars, countByDay, isLong, monthWeeks, onDay } from './happenings.js';
+import { KINDS, REACHES, addDays, addMonths, cityCalendars, countByDay, isLong, monthWeeks, onDay, weekendFrom } from './happenings.js';
 import { hasSource } from './coverage.js';
-import { calendarDayKey, comingDay, el, formatClock, formatComing, formatDistance, inFinland } from './util.js';
+import { calendarDayKey, comingDay, el, formatClock, formatComing, formatDistance, inFinland, finePrint } from './util.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const at = (day) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 12); };
@@ -9,9 +9,25 @@ const at = (day) => { const [y, m, d] = day.split('-').map(Number); return new D
 /** 'Fri 15 Jan to Sat 16 Jan', 'today 18:00 to 20:00' */
 export function whenText(item, now = Date.now()) {
   const day = (key) => comingDay(at(key), now);
-  if (item.allDay) return item.first === item.last ? day(item.first) : item.start <= now ? `until ${day(item.last)}` : `${day(item.first)} to ${day(item.last)}`;
+  if (item.allDay) return item.first === item.last ? day(item.first) : item.start <= now ? `until ${day(item.last)}` : `${day(item.first).replace(item.first.slice(0, 4) === item.last.slice(0, 4) ? / \d{4}$/ : /$^/, '')} to ${day(item.last)}`;
   if (item.start < now) return item.end ? `on now, until ${item.last === calendarDayKey(now) ? formatClock(item.end) : formatComing(item.end, now)}` : `began ${formatClock(item.start)}`;
   return `${formatComing(item.start, now)}${item.end ? ` to ${item.first === item.last ? formatClock(item.end) : formatComing(item.end, now)}` : ''}`;
+}
+
+/** The same for a list, where the day or the time stands in front: {top, big, rest}. from: the first day the list is about, if one was chosen. */
+export function whenParts(item, now = Date.now(), from = null) {
+  const today = calendarDayKey(now);
+  const short = (key) => at(key).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  const day = { top: item.first === today ? 'Today' : at(item.first).toLocaleDateString('en-GB', { weekday: 'short' }), big: short(item.first) };
+  const several = item.first !== item.last;
+  if (item.allDay ? several && item.first <= today : item.start <= now) {
+    const rest = item.allDay || (item.end && item.last !== today) ? `Until ${short(item.last)}` : item.end ? `Until ${formatClock(item.end)}` : `Began ${formatClock(item.start)}`;
+    return { top: '', big: 'Now', rest };
+  }
+  if (item.allDay && from > item.first) return { top: 'Since', big: short(item.first), rest: `Until ${short(item.last)}` };
+  if (item.allDay) return { ...day, rest: several ? `Until ${short(item.last)}` : '' };
+  const end = item.end && (several ? `${short(item.last)} ${formatClock(item.end)}` : formatClock(item.end));
+  return item.first === today ? { top: 'Today', big: formatClock(item.start), rest: end ? `Until ${end}` : '' } : { ...day, rest: `${formatClock(item.start)}${end ? ` to ${end}` : ''}` };
 }
 
 export function createHappeningsSection(app, bodies, { hint, button, linkButton, row, outside, shortList }) {
@@ -24,7 +40,7 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
   }
 
   function month(all) {
-    const { month: shown, day: chosen } = calendar();
+    const { month: shown, day: chosen, until } = calendar();
     const counts = countByDay(all);
     const today = calendarDayKey(Date.now());
     const weeks = monthWeeks(shown, today);
@@ -36,8 +52,8 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
       const n = counts.get(day) || 0;
       const words = `${at(day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}, ${n ? plural(n, 'happening') : 'nothing listed'}`;
       return el('td', {}, el('button', {
-        type: 'button', class: ['day', !rolling && day.slice(0, 7) !== shown && 'outside', day === today && 'today', n && 'busy'].filter(Boolean).join(' '), 'data-day': day, disabled: day < today, 'aria-label': words, 'aria-pressed': String(day === chosen),
-        onclick: () => choose({ day: day === chosen ? null : day }, `[data-day="${day}"]`),
+        type: 'button', class: ['day', !rolling && day.slice(0, 7) !== shown && 'outside', day === today && 'today', n && 'busy'].filter(Boolean).join(' '), 'data-day': day, disabled: day < today, 'aria-label': words, 'aria-pressed': String(chosen !== null && day >= chosen && day <= (until || chosen)),
+        onclick: () => choose({ day: day === chosen && !until ? null : day }, `[data-day="${day}"]`),
       }, el('span', {}, day.endsWith('-01') ? at(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : String(Number(day.slice(8)))), el('span', { class: 'many' }, n ? String(n) : '')));
     };
     return el('div', { class: 'calendar' },
@@ -48,10 +64,24 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
 
   const chips = (label, options, chosen, pick) => el('div', { class: 'chips', role: 'group', 'aria-label': label }, options.map(([key, text]) => el('button', { type: 'button', class: 'chip', 'data-pick': `${label}/${key}`, 'aria-pressed': String(key === chosen), onclick: () => pick(key) }, text)));
 
-  /** Where, when and what, under the name. */
+  /** When in front, then what and where, and at the end how far away. */
   function line(item) {
-    const name = item.lat === undefined ? el('span', {}, item.name) : linkButton(item.name, () => app.showHappening(item));
-    return row(name, el('span', { class: 'dim' }, item.cancelled && el('strong', { class: 'warn' }, 'Cancelled. '), `${whenText(item)}. `, [KINDS[item.kind].one, item.place, item.distance != null && !(item.rough && item.distance < 10000) && `${formatDistance(item.distance)} away`].filter(Boolean).join(', ')));
+    const { top, big, rest } = whenParts(item, Date.now(), calendar().day);
+    const inside = [
+      el('span', { class: 'when' }, top && el('span', {}, top), el('b', {}, big)),
+      el('span', { class: 'ride-to' }, el('b', {}, item.name), item.cancelled && el('strong', { class: 'warn' }, 'Cancelled'), el('span', { class: 'dim' }, [rest, KINDS[item.kind].one, item.place].filter(Boolean).join(', '))),
+      el('span', { class: 'ride-in' }, item.distance != null && !(item.rough && item.distance < 10000) && el('b', {}, formatDistance(item.distance))),
+    ];
+    return el('li', {}, item.lat === undefined ? el('div', { class: 'ride happening' }, inside) : el('button', { type: 'button', class: 'ride happening', onclick: () => app.showHappening(item) }, inside));
+  }
+
+  /** The days people ask for most. The calendar has the others. */
+  function quickDays(today) {
+    const { day, until } = calendar();
+    const { day: saturday, until: sunday } = weekendFrom(today);
+    const days = [['any', 'Any day', null, null], ['today', 'Today', today, null], ['tomorrow', 'Tomorrow', addDays(today, 1), null], ['weekend', at(today).getDay() % 6 ? 'Weekend' : 'This weekend', saturday, sunday]];
+    return el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'When' }, days.map(([key, label, first, last]) => el('button', { type: 'button', class: 'chip', 'data-pick': `When/${key}`, 'aria-pressed': String(day === first && until === last),
+      onclick: () => choose({ day: first, until: last, month: (first || today).slice(0, 7) }, `[data-pick="When/${key}"]`) }, label)));
   }
 
   /** What each source has to say about itself: on its way, missing or cut short. */
@@ -59,13 +89,14 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
     const { events: city, happenings: list, tickets } = app.sources;
     const failed = (key, what) => app.sources[key].state === 'error' && el('p', { class: 'error' }, `${what} did not load. `, button('Try again', () => app.load(key)));
     const loading = [[list, 'the list of Finland'], [city, 'city events'], [tickets, 'Ticketmaster']].filter(([source]) => source.state === 'loading').map(([, name]) => name);
-    return [
+    return { state: [
       loading.length > 0 && hint(`Loading ${loading.join(' and ')}…`),
       failed('happenings', 'The list of Finland'), failed('events', 'The cities’ events'), failed('tickets', 'Ticketmaster (is the key right?)'),
-      city.state === 'ready' && city.data.total > city.data.read && hint(`${city.data.total} city events on ${calendar().day ? 'this day' : 'these days'}: the first ${city.data.read} by time were read. A smaller area shows the rest.`),
-      !calendar().day && hasSource('events', app.center, app.radius) && hint('City events here are read for three days. Tap a later day to read its own.'),
+    ], limits: [
+      city.state === 'ready' && city.data.total > city.data.read && hint(`${city.data.total} city events on ${calendar().day && !calendar().until ? 'this day' : 'these days'}: the first ${city.data.read} by time were read. A smaller area shows the rest.`),
+      !calendar().day && hasSource('events', app.center, app.radius) && hint('City events here are read for three days. Choose a later day to read its own.'),
       tickets.state === 'ready' && tickets.data.total > tickets.data.items.length && hint('Ticketmaster has more than could be read at once. Choose a shorter distance.'),
-    ];
+    ] };
   }
 
   function more() {
@@ -80,31 +111,41 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
       app.calendars.length > 0 && el('ul', { class: 'rows' }, app.calendars.map(({ name, items }, i) => row(name, plural(items.length, 'event'), button('Remove', () => app.removeCalendar(i))))))];
   }
 
+  let picking = Boolean(calendar().day);
   function events() {
-    const { day, kind, reach } = calendar();
+    const { day, until, kind, reach } = calendar();
     const all = app.happeningsNear();
     const known = Object.keys(KINDS).filter((key) => all.some((item) => item.kind === key));
     const wanted = all.filter((item) => !kind || item.kind === kind);
-    const chosen = day ? onDay(wanted, day) : wanted;
+    const chosen = day ? onDay(wanted, day, until) : wanted;
+    const after = day ? wanted.filter((item) => item.first > (until || day) && !item.cancelled).slice(0, 3) : [];
     const cities = cityCalendars(app.center);
-    const nothing = day ? 'Nothing listed for this day.' : 'Nothing listed ahead within this distance.';
+    const nothing = day ? `Nothing listed for ${until && until !== day ? 'these days' : 'this day'}.` : 'Nothing listed ahead within this distance.';
     const settled = ['happenings', 'events', 'tickets'].every((key) => !['loading', 'error'].includes(app.sources[key].state));
     const week = wanted.filter((item) => !isLong(item) && !item.cancelled && item.start < Date.now() + 7 * 86400000).length;
+    const { state, limits } = notes();
+    const dayName = (key) => at(key).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+    // What is on its way arrives while somebody is choosing.
+    const { pick, day: picked } = (bodies.events.body.contains(document.activeElement) && document.activeElement.dataset) || {};
     bodies.events(week && !day ? `${week} in 7 days` : '',
+      quickDays(calendarDayKey(Date.now())),
+      el('details', { class: 'fold-out picker', open: picking, ontoggle: (event) => { picking = event.target.open; } }, el('summary', {}, `Calendar, distance, kind: ${[REACHES[reach][0], kind && KINDS[kind].label].filter(Boolean).join(', ').toLowerCase()}`),
       month(wanted),
       chips('How far', Object.entries(REACHES).map(([key, [label]]) => [key, label]), reach, (key) => choose({ reach: key }, `[data-pick="How far/${key}"]`)),
-      known.length > 1 && chips('What kind', [['', 'All kinds'], ...known.map((key) => [key, KINDS[key].label])], kind, (key) => choose({ kind: key }, `[data-pick="What kind/${key}"]`)),
-      el('h3', {}, day ? at(day).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : 'Coming up'),
-      day && button('Show all days', () => choose({ day: null }, `[data-day="${day}"]`)),
-      ...notes(),
-      chosen.length ? shortList('events', chosen, line, { limit: 6 }) : settled && hint(nothing),
+      known.length > 1 && chips('What kind', [['', 'All kinds'], ...known.map((key) => [key, KINDS[key].label])], kind, (key) => choose({ kind: key }, `[data-pick="What kind/${key}"]`))),
+      day && el('h3', {}, until && until !== day ? `${dayName(day)} and ${dayName(until)}` : dayName(day)),
+      ...state,
+      chosen.length ? shortList('events', chosen, line, { limit: 6 }) : settled && [hint(nothing), after.length > 0 && [el('h3', {}, 'After that'), el('ul', { class: 'rows' }, after.map(line))]],
+      ...limits,
       chosen.length > 0 && el('div', { class: 'actions' }, button(app.layers.has('events') ? 'Hide from the map' : 'Show on the map', () => app.toggleLayer('events'), { 'aria-pressed': String(app.layers.has('events')) })),
       el('p', {}, 'Open every week: ', linkButton('market places, flea markets and farm shops', () => app.showServices('market')), '.'),
       cities.length > 0 && el('p', {}, 'The city’s own full calendar: ', cities.map(({ name, url }, i) => [i ? ', ' : '', outside(url, name)]).flat(), '.'),
       ...more(),
-      hint(...(inFinland(app.center) ? [`Only part of what goes on.${app.sources.happenings.data ? ` The list of Finland was read on ${at(app.sources.happenings.data.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}: check the date at the source before you go.` : ''} From `,
+      hint(inFinland(app.center) ? 'Only part of what goes on. Check the date at the source before you go.' : 'The built-in list covers Finland. Elsewhere, add Ticketmaster or a calendar file.'),
+      inFinland(app.center) && finePrint(`${app.sources.happenings.data ? `The list of Finland was read on ${at(app.sources.happenings.data.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. ` : ''}From `,
         outside('https://festivals.fi/en/festivals/', 'Finland Festivals'), ', ', outside('https://www.autourheilu.fi/kalenterit/kilpailukalenteri/', 'AKK (all races)'), ', ', outside('https://www.eurooppamarkkinat.fi/', 'International Grand Markets'), ', ', outside('https://www.ouka.fi/tapahtumat', 'City of Oulu'),
-        ' and, by day in the Helsinki region, ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' (CC BY 4.0).'] : ['The built-in list covers Finland. Elsewhere, add Ticketmaster or a calendar file.'])));
+        ' and, by day in the Helsinki region, ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' (CC BY 4.0).'));
+    if (pick || picked) bodies.events.body.querySelector(pick ? `[data-pick="${pick}"]` : `[data-day="${picked}"]`)?.focus({ preventScroll: true });
   }
-  return { renderers: { events }, uses: { events: ['events'], happenings: ['events', 'glance'], tickets: ['events'] } };
+  return { renderers: { events }, uses: { events: ['events', 'newsnow'], happenings: ['events', 'newsnow', 'glance'], tickets: ['events', 'newsnow'] } };
 }

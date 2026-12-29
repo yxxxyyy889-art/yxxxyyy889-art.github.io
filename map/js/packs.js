@@ -194,7 +194,7 @@ export function searchContent({ names, water, places, lipas, services }, query) 
     ...[...(places?.places || []), ...(lipas || []), ...(services?.places || [])].filter(({ name }) => name).map((place) => ({ ...place, kind: PLACE_CATEGORIES[place.category]?.one.toLowerCase() })),
   ];
   const rank = (name) => { const text = plain(name); return text === wanted ? 0 : text.startsWith(wanted) ? 1 : text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(wanted)) ? 2 : text.includes(wanted) ? 3 : 9; };
-  return wanted.length < 2 ? [] : all.map((one) => ({ lat: one.lat, lon: one.lon, title: one.name, name: [one.name, one.kind].filter(Boolean).join(', '), rank: rank(one.name) })).filter((one) => one.rank < 9).sort((a, b) => a.rank - b.rank);
+  return wanted.length < 2 ? [] : all.map((one) => ({ lat: one.lat, lon: one.lon, title: one.name, about: one.kind || '', name: [one.name, one.kind].filter(Boolean).join(', '), rank: rank(one.name) })).filter((one) => one.rank < 9).sort((a, b) => a.rank - b.rank);
 }
 export async function searchSaved(query, limit = 6) {
   const found = (await Promise.all(packs().map((pack) => openPack(pack.id).then((content) => searchContent(content, query).map((one) => ({ ...one, name: `${one.name}, ${formatDistance(distance(pack, one))} ${direction(pack, one)} (saved area ${pack.name})` })), () => [])))).flat().sort((a, b) => a.rank - b.rank);

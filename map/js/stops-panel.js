@@ -1,10 +1,10 @@
 // The list of possible stops along a way, the same in Directions and in "Along the route".
-import { PLACE_CATEGORIES } from './config.js';
+import { PLACE_CATEGORIES, placeName } from './config.js';
 import { stateThen } from './facts.js';
 import { ON_THE_WAY, SHORT } from './on-the-way.js';
 import { el, formatDistance, formatTime } from './util.js';
 
-const nameOf = (place) => place.name || PLACE_CATEGORIES[place.category].one;
+const nameOf = (place) => placeName(place);
 
 /**
  * found: null or {kind, state, list, best, all, partial, saved, error}. find(kind), show(place), add(place), redraw().

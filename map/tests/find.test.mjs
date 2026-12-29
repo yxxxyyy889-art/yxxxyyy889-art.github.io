@@ -35,6 +35,8 @@ test('things in the area: by name, by kind, also in Finnish, nearest first', () 
   assert.deepEqual([found('nearest toilet'), found('Lähin vessa'), found('wc')], [[60], [60], []]);
   assert.deepEqual([found('nearest'), found('zzz')], [[], []]);
   assert.equal(findThings('laavu', things, 2).length, 2);
+  const beaches = [place('Epävirallinen uimaranta', 'swim', 100), place('Rallikeskus', 'shelter', 900)];
+  assert.deepEqual(findThings('ralli', beaches).map((thing) => [thing.distance, thing.inside]), [[900, false], [100, true]]);
 });
 
 test('every shortcut leads somewhere, and every kind of place has other words', () => {

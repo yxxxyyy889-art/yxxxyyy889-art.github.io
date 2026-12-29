@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeFlow, normalizeMaintenance, normalizeRoads, normalizeShips, normalizeTrains } from '../js/live.js';
+import { normalizeFlow, normalizeMaintenance, normalizeRoads, normalizeShips, normalizeTrains, nameTrains, portName, speedsText } from '../js/live.js';
 import { normalizeArticles, normalizeNature, normalizeNews, normalizeScenes } from '../js/media.js';
 import { finnishRadio, normalizeRadio, yleFor } from '../js/radio.js';
-import { fromNow, mergePlaces, normalizeLipas, normalizeMetForecast, normalizePhoton } from '../js/sources.js';
+import { fromNow, mergePlaces, normalizeLipas, normalizeMetForecast, normalizeNominatim, normalizePhoton } from '../js/sources.js';
 import { heightOf, pixelOf, planTiles } from '../js/terrain.js';
 import { boxAround, distance } from '../js/util.js';
 
@@ -17,7 +17,7 @@ test('traffic speed: the slower direction counts, old readings do not', () => {
   const speeds = (time) => [sensor('KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1', 90, time), sensor('KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1', 98, time), sensor('KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2', 40, time), sensor('KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2', 45, time), sensor('OHITUKSET_5MIN_LIUKUVA_SUUNTA1', 600, time)];
   const [one, ...rest] = normalizeFlow(list, { stations: [{ id: 1, sensorValues: speeds() }, { id: 2, sensorValues: speeds('2026-12-28T09:00:00Z') }] }, now);
   assert.equal(rest.length, 0);
-  assert.deepEqual([one.name, one.speed, one.free, one.speeds, one.cars], ['vt1 Espoo', 40, 45, [90, 40], 600]);
+  assert.deepEqual([one.name, one.speed, one.free, one.speeds, one.cars], ['Road 1, Espoo', 40, 45, [90, 40], 600]);
 });
 
 test('road conditions need a line and known conditions', () => {
@@ -102,7 +102,7 @@ test('MET Norway forecast, and a saved forecast without its past', () => {
 });
 
 test('backup search', () => {
-  assert.deepEqual(normalizePhoton({ features: [{ geometry: point(24.5, 60.3), properties: { name: 'Nuuksio', city: 'Espoo', country: 'Finland' } }] }), [{ lat: 60.3, lon: 24.5, name: 'Nuuksio, Espoo, Finland' }]);
+  assert.deepEqual(normalizePhoton({ features: [{ geometry: point(24.5, 60.3), properties: { name: 'Nuuksio', city: 'Espoo', country: 'Finland' } }] }), [{ lat: 60.3, lon: 24.5, name: 'Nuuksio, Espoo', title: 'Nuuksio', about: 'Espoo, Finland' }]);
 });
 
 test('terrain pictures: tiles, pixels and heights', () => {
@@ -117,4 +117,31 @@ test('the box holds the circle', () => {
   const { west, north } = boxAround(center, 10000);
   assert.ok(Math.abs(distance(center, { lat: north, lon: center.lon }) - 10000) < 60);
   assert.ok(Math.abs(distance(center, { lat: center.lat, lon: west }) - 10000) < 60);
+});
+
+test('trains are named by what they are and where they go', () => {
+  const train = (trainNumber, name, category, station, commuterLineid = '') => ({ departureDate: '2026-12-29', trainNumber, commuterLineid, trainType: { name, trainCategory: { name: category } }, timeTableRows: station ? [{ station: { name: station } }] : [] });
+  assert.deepEqual([...nameTrains([train(28, 'IC', 'Long-distance', 'Helsinki asema'), train(8170, 'HL', 'Commuter', 'Kerava', 'K'), train(5627, 'T', 'Cargo'), train(9, 'XYZ', 'Shunting', 'Pori')])],
+    [['2026-12-29/28', 'IC 28 to Helsinki'], ['2026-12-29/8170', 'Commuter train K to Kerava'], ['2026-12-29/5627', 'Freight train 5627'], ['2026-12-29/9', 'Shunting engine 9 to Pori']]);
+});
+test('ports in capitals become words, codes stay', () => assert.deepEqual(['OLKILUOTO', 'SUOMENLINNA FERRY', 'FIOUL', 'FI HEL>EE TLL', 'Oulu', 'TURKU', 'HÄMEENSAARI', ''].map(portName), ['Olkiluoto', 'Suomenlinna Ferry', 'FIOUL', 'FI HEL>EE TLL', 'Oulu', 'Turku', 'Hämeensaari', '']));
+test('speeds of both directions', () => assert.deepEqual([[44, 44], [40, 90], [63]].map(speedsText), ['44 km/h both ways', '40 and 90 km/h', '63 km/h']));
+
+test('place names: what and where, without twins, and the country only where it says something', () => {
+  const oulu = { lat: 65.01, lon: 25.47 };
+  const row = (name, type, lat, address, more) => ({ name, type, category: 'place', lat: String(lat), lon: '25.4', display_name: `${name || '5'}, X`, address: { country: 'Finland', ...address }, ...more });
+  const found = normalizeNominatim([
+    row('Kauppatori', 'bus_stop', 65.013, { city: 'Oulu' }), row('Kauppatori', 'bus_stop', 65.0131, { city: 'Oulu' }),
+    row('', 'house', 65.02, { road: 'Kauppakatu', house_number: '5', town: 'Liminka' }),
+    row('Haltia', 'village', 61.3, { village: 'Haltia', town: 'Pälkäne' }),
+    row('Paris', 'administrative', 48.86, { city: 'Paris', country: 'France' }, { addresstype: 'suburb' }),
+    row('Paris', 'administrative', 48.85, { city: 'Paris', country: 'France', country_code: 'fr' }, { addresstype: 'city' }),
+    row('Tehtaankatu', 'tertiary', 60.1, { city: 'Helsinki', country: 'Suomi / Finland', country_code: 'fi' }, { category: 'highway' }),
+    row('F-Musiikki', 'musical_instrument', 60.2, { city: 'Vantaa' }, { category: 'shop' }),
+  ], oulu);
+  assert.deepEqual(found.map(({ title, about, name }) => [title, about, name]), [
+    ['Kauppatori', 'bus stop, Oulu', 'Kauppatori, Oulu'], ['Kauppakatu 5', 'Liminka', 'Kauppakatu 5, Liminka'], ['Haltia', 'village, Pälkäne', 'Haltia, Pälkäne'], ['Paris', 'city, France', 'Paris'],
+    ['Tehtaankatu', 'street, Helsinki', 'Tehtaankatu, Helsinki'], ['F-Musiikki', 'musical instrument shop, Vantaa', 'F-Musiikki, Vantaa'],
+  ]);
+  assert.equal(normalizeNominatim([row('Oulu', 'administrative', 65, { city: 'Oulu' }, { addresstype: 'city' })], { lat: 48.8, lon: 2.3 })[0].about, 'city, Finland');
 });

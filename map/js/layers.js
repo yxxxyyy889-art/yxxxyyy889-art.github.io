@@ -2,11 +2,12 @@
 import { HARM_TEXT } from './accidents.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
+import { createCrowd } from './crowd.js';
 import { SPORTS, sportWords } from './sports.js';
 import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
-import { CONDITIONS } from './live.js';
-import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS } from './config.js';
+import { CONDITIONS, speedsText } from './live.js';
+import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, placeKind, placeName } from './config.js';
 import { decodeRoute, flatten } from './route.js';
 import { LEVELS, when } from './alerts.js';
 import { readSeasons, stateNow, stateThen } from './facts.js';
@@ -18,7 +19,7 @@ import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { LIGHT_COLORS, LIGHT_WORDS, waitText } from './lights.js';
 import { stationText } from './rentals.js';
-import { departureTime, lateness } from './transit.js';
+import { departureTime, lateness, rideName, trackOf } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
 
@@ -120,19 +121,21 @@ export function createMilitaryLayer(map) {
   const group = L.layerGroup();
   map.createPane('military').style.zIndex = 385;
   const areas = new Map();
+  const draw = (a) => L.geoJSON(a.geometry, { pane: 'military', style: { color: '#f472b6', weight: 2, dashArray: '6 4', fillColor: '#f472b6', fillOpacity: 0.12 } });
+  const about = (a) => plain(a.name, a.what !== a.name && a.what, `${a.km2} km²`, 'Often closed to the public. Follow the signs.', 'From OpenStreetMap');
   return {
     layer: group,
+    alone: (a) => openAlone(map, a, about(a), [draw(a)]),
     set(list) {
       group.clearLayers();
       areas.clear();
       for (const a of list) {
-        const shape = L.geoJSON(a.geometry, { pane: 'military', style: { color: '#f472b6', weight: 2, dashArray: '6 4', fillColor: '#f472b6', fillOpacity: 0.12 } })
-          .bindPopup(() => plain(a.name, a.what !== a.name && a.what, `${a.km2} km²`, 'Often closed to the public. Follow the signs.', 'From OpenStreetMap'));
+        const shape = draw(a).bindPopup(() => about(a));
         areas.set(a.id, shape);
         group.addLayer(shape);
       }
     },
-    show: (id) => areas.get(id)?.openPopup(),
+    show: (id) => Boolean(areas.get(id)?.openPopup()),
   };
 }
 
@@ -160,7 +163,15 @@ function createTerrainLayer(kind, options) {
 const badge = (text, kind) => L.divIcon({ className: `pin pin-${kind}`, html: el('span', {}, text), iconSize: [24, 24] });
 
 const link = (href, text) => safeUrl(href) && el('a', { href: safeUrl(href), target: '_blank', rel: 'noopener' }, text);
-const plain = (title, ...lines) => el('div', { class: 'popup' }, el('strong', {}, title), ...lines.filter(Boolean).map((line) => el('div', {}, line)));
+// Every card reads the same way: what it is, what kind of thing, the one fact somebody taps for, the other facts, and small at the end how fresh it is and from whom.
+const plain = (title, ...lines) => el('div', { class: 'popup' }, el('strong', { class: 'popup-title' }, title), ...lines.filter(Boolean).map((line) => (line instanceof Element && line.dataset.own !== undefined ? line : el('div', {}, line))));
+const kindLine = (...words) => (words.some(Boolean) ? el('div', { class: 'popup-kind', 'data-own': '' }, words.filter(Boolean).join(', ')) : null);
+/** tone: open, warn or bad */
+const lead = (words, tone = '') => (words ? el('div', { class: `popup-lead ${tone}`, 'data-own': '' }, words) : null);
+/** [name, value] pairs; one without a value is left out. */
+const facts = (...pairs) => { const told = pairs.filter(([, value]) => value); return told.length ? el('dl', { class: 'popup-facts', 'data-own': '' }, told.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)])) : null; };
+const small = (...words) => el('div', { class: 'popup-small', 'data-own': '' }, words.filter(Boolean).join(' · '));
+const number = (value, words) => Number.isFinite(value) && words(value);
 
 const goButton = ([what, label, more = '']) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what }, label);
 /** The same buttons for every pin and for an empty spot. app.js handles them for whichever popup is open. */
@@ -179,17 +190,8 @@ const popup = (...parts) => {
   return box;
 };
 
-const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', sport: 'places for sports', event: 'events', heritage: 'old places', accident: 'road accidents', street: 'street photos', rescue: 'rescue and health points' };
-const cluster = (kind) => L.markerClusterGroup({
-  maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
-  iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
-});
-
-/** Groups that are still splitting after a change of zoom forget what they are asked to show. */
-const whenStill = (group, act) => (group._inZoomAnimation ? group.once('animationend', act) : act());
-
 export function createCameraLayer(onOpen) {
-  const group = cluster('camera');
+  const group = createCrowd('camera');
   return {
     layer: group,
     set(cameras) {
@@ -203,7 +205,7 @@ export function createCameraLayer(onOpen) {
 /** What it means for a driver first, then the Finnish title and place as announced. */
 export function trafficPopup(n) {
   const now = n.notice && noticeNow(n.notice, Date.now());
-  return popup(n.notice?.name || n.title || n.type, now?.words && el('span', now.finnish ? { lang: 'fi' } : {}, upper(now.words)), n.notice?.type || n.type, n.notice && !now && new Date(n.start) <= new Date() && 'Not in force right now',
+  return popup(n.notice?.name || n.title || n.type, kindLine(n.notice?.type || n.type), now?.words && lead(el('span', now.finnish ? { lang: 'fi' } : {}, upper(now.words)), 'warn'), n.notice && !now && new Date(n.start) <= new Date() && 'Not in force right now',
     new Date(n.start) > new Date() && `Starts ${formatComing(n.start)}`, n.end && `Until ${formatComing(n.end)}`, el('span', { class: 'dim', lang: 'fi' }, [!n.city && n.title, n.where].filter(Boolean).join(' ')), n.url && link(n.url, 'More about it'),
     n.city ? link('https://www.oulunliikenne.fi/', 'City of Oulu / Oulunliikenne') : link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
 }
@@ -213,8 +215,13 @@ export function outlineNotice(n, box, map, color = '#fb923c') {
   const drawn = L.layerGroup(shapes.filter(({ points }) => points.length > 1).map(({ area, points }) => L[area ? 'polygon' : 'polyline'](points, { color, weight: area ? 3 : 6, opacity: 0.9, fillOpacity: 0.25, interactive: false }))).addTo(map);
   box.once('remove', () => drawn.remove());
 }
+/** One thing while its layer is off: its popup, and its shapes for as long as that is open. */
+function openAlone(map, spot, content, shapes = []) {
+  const drawn = L.layerGroup(shapes).addTo(map);
+  L.popup().setLatLng(spot).setContent(content).on('remove', () => drawn.remove()).openOn(map);
+}
 export function createTrafficLayer() {
-  const group = cluster('traffic');
+  const group = createCrowd('traffic');
   return {
     layer: group,
     set(notices) {
@@ -232,24 +239,36 @@ export function createTrafficLayer() {
 export function createLabelLayer(map, kind = '', spacing = 46) {
   const group = L.layerGroup();
   let items = [];
-  let shown = new Map(); // item -> marker. Those that stay are left alone, or their open popup would close.
+  let shown = new Map(); // place and name -> {marker, item}. Those that stay are kept, also with newer data, or their open popup would close.
+  const nameOf = (item) => `${item.lat},${item.lon},${item.title}`;
   const draw = () => {
     if (!map.hasLayer(group)) return;
     const before = shown;
     shown = new Map();
     const bounds = map.getBounds().pad(0.1);
     const placed = [];
-    for (const item of items) {
-      if (!bounds.contains(item)) continue;
+    // The one that somebody is reading has its place first.
+    const read = [...before].find(([, { marker }]) => marker.isPopupOpen())?.[0];
+    const inOrder = read ? [...items].sort((a, b) => (nameOf(b) === read) - (nameOf(a) === read)) : items;
+    for (const item of inOrder) {
+      const name = nameOf(item);
+      if (name !== read && !bounds.contains(item)) continue;
       const point = map.latLngToLayerPoint(item);
       if (placed.some((other) => Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing / 2)) continue;
       placed.push(point);
-      if (before.has(item)) { shown.set(item, before.get(item)); continue; }
       const icon = L.divIcon({ className: `value-label ${kind}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
-      shown.set(item, L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup));
+      const known = before.get(name);
+      if (!known) { shown.set(name, { item, marker: L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup) }); continue; }
+      const { marker } = known;
+      shown.set(name, { item, marker });
+      if (known.item === item) continue;
+      if (!marker.isPopupOpen()) marker.getPopup().setContent(item.popup);
+      if (known.item.label === item.label && known.item.color === item.color) continue;
+      marker.setIcon(icon);
+      marker.getElement()?.setAttribute('aria-label', `${item.title}, ${item.label}`);
     }
-    before.forEach((marker, item) => { if (!shown.has(item)) group.removeLayer(marker); });
-    shown.forEach((marker) => group.addLayer(marker));
+    before.forEach(({ marker }, name) => { if (!shown.has(name)) group.removeLayer(marker); });
+    shown.forEach(({ marker }) => group.addLayer(marker));
   };
   map.on('moveend', draw);
   group.on('add', draw);
@@ -269,9 +288,10 @@ export function stationLabels(stations, metric) {
     popup: () => stationPopup(s),
   }));
 }
-export const stationPopup = (s) => popup(s.name, `Air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `Road ${formatTemp(s.road)}`, `Wind ${formatWind(s.wind)}, max ${formatWind(s.gust)}`,
-  Number.isFinite(s.snow) && `Snow ${s.snow.toFixed(0)} cm`, s.onPath > 0 && `${Math.round(s.onPath)} mm of snow on the cycleway`, Number.isFinite(s.visibility) && `Visibility ${(s.visibility / 1000).toFixed(0)} km`,
-  Number.isFinite(s.humidity) && `Humidity ${s.humidity} %`, `Measured ${formatTime(s.time)}`, s.city && 'City of Oulu / Oulunliikenne (CC BY 4.0)');
+export const stationPopup = (s) => popup(s.name, lead(upper([number(s.air, (t) => `air ${formatTemp(t)}`), number(s.road, (t) => `road ${formatTemp(t)}`)].filter(Boolean).join(', '))),
+  facts(['Wind', number(s.wind, (w) => `${formatWind(w)}${Number.isFinite(s.gust) ? `, gusts ${formatWind(s.gust)}` : ''}`)], ['Snow', number(s.snow, (cm) => `${cm.toFixed(0)} cm`)], ['On the cycleway', s.onPath > 0 && `${Math.round(s.onPath)} mm of snow`],
+    ['Visibility', number(s.visibility, (m) => `${(m / 1000).toFixed(0)} km`)], ['Humidity', number(s.humidity, (h) => `${h} %`)]),
+  small(`Measured ${formatTime(s.time)}`, s.city && 'City of Oulu / Oulunliikenne (CC BY 4.0)'));
 
 /** Speed as a share of free traffic: green flows, red crawls. */
 export const flowColor = (free) => (free >= 80 ? '#4ade80' : free >= 50 ? '#facc15' : '#ef4444');
@@ -279,7 +299,7 @@ export const flowLabels = (counters) => counters.map((c) => ({
   lat: c.lat, lon: c.lon, title: `Traffic speed: ${c.name}`, label: String(Math.round(c.speed)), color: flowColor(c.free),
   popup: () => flowPopup(c),
 }));
-export const flowPopup = (c) => popup(c.name, `${c.speeds.join(' and ')} km/h by direction`, `${c.free} % of the speed in free traffic`, `${c.cars} vehicles per hour`, `Measured ${formatTime(c.time)}`);
+export const flowPopup = (c) => popup(c.name, lead(speedsText(c.speeds), c.free >= 80 ? 'open' : c.free >= 50 ? 'warn' : 'bad'), facts(['Of the speed on a clear road', `${c.free} %`], ['Traffic', `${c.cars} vehicles an hour`]), small(`Measured ${formatTime(c.time)}`));
 
 const iceColor = ({ total }) => (total == null ? '#ef4444' : total < 10 ? '#fb923c' : total < 25 ? '#7dd3fc' : '#3b82f6');
 export const describeIce = (ice) => (ice.total == null ? 'ice too weak to measure' : [`ice ${ice.total} cm`, ice.solid > 0 && ice.slush > 0 && `(${ice.solid} solid, ${ice.slush} slush ice)`, ice.snow > 0 && `under ${ice.snow} cm of snow`].filter(Boolean).join(' '));
@@ -289,11 +309,12 @@ export const iceLabels = (spots) => spots.filter((s) => s.ice).map((s) => ({
 }));
 const upper = (words) => words.replace(/^./, (c) => c.toUpperCase());
 export const describeLevel = ({ change, days }) => (change === 0 ? `level unchanged in ${days} days` : `${Math.abs(change)} cm ${change > 0 ? 'up' : 'down'} in ${days} days`);
-export const lakePopup = (s) => popup(s.name, s.ice && upper(describeIce(s.ice)), s.water != null && `Surface water ${formatTemp(s.water)}`, s.days != null && `Water level: ${describeLevel(s)}`,
-  `Measured ${formatDay(s.time)}${s.ice ? ' at one spot. Other places can be weaker.' : ''}`, 'Finnish Environment Institute (Syke), CC BY 4.0');
+export const lakePopup = (s) => popup(s.name, lead(s.ice ? upper(describeIce(s.ice)) : s.water != null ? `Surface water ${formatTemp(s.water)}` : s.days != null && upper(describeLevel(s))), s.ice && 'At one spot. Other places can be weaker.',
+  facts(['Surface water', s.ice && s.water != null && formatTemp(s.water)], ['Water level', (s.ice || s.water != null) && s.days != null && describeLevel(s)]),
+  small(`Measured ${formatDay(s.time)}`, 'Finnish Environment Institute (Syke), CC BY 4.0'));
 export const seaWords = (s) => [Number.isFinite(s.water) && `water ${formatTemp(s.water)}`, Number.isFinite(s.level) && `level ${s.level > 0 ? '+' : ''}${s.level} cm from average`, Number.isFinite(s.waves) && `waves ${s.waves.toFixed(1)} m`].filter(Boolean);
-export const seaPopup = (s) => popup(s.name, ...seaWords(s).map(upper), `Measured ${formatTime(s.time)}`, 'Finnish Meteorological Institute');
-export const airPopup = (s) => popup(s.name, `Air quality: ${STATION_AIR[s.index - 1].toLowerCase()} on the Finnish index`, `Measured ${formatTime(s.time)}`, 'Finnish Meteorological Institute');
+export const seaPopup = (s) => popup(s.name, lead(upper(seaWords(s)[0] || '')), ...seaWords(s).slice(1).map(upper), small(`Measured ${formatTime(s.time)}`, 'Finnish Meteorological Institute'));
+export const airPopup = (s) => popup(s.name, lead(`Air quality: ${STATION_AIR[s.index - 1].toLowerCase()}`), small('On the Finnish index', `measured ${formatTime(s.time)}`, 'Finnish Meteorological Institute'));
 
 /** Roads coloured by their condition now. */
 export function createRoadLayer(map) {
@@ -320,20 +341,26 @@ export function createRoadLayer(map) {
   };
 }
 
-const lightPopup = (l) => plain(l.name, `Coming from the ${l.from}`, `${LIGHT_WORDS[l.level]}, ${waitText(l)}`, `Measured ${formatTime(l.time)}`, 'City of Oulu / Oulunliikenne (CC BY 4.0), street names from OpenStreetMap');
+const lightPopup = (l) => plain(l.name, kindLine(`Coming from the ${l.from}`), lead(`${LIGHT_WORDS[l.level]}, ${waitText(l)}`), small(`Measured ${formatTime(l.time)}`, 'City of Oulu / Oulunliikenne (CC BY 4.0), street names from OpenStreetMap'));
 /** The ways to the traffic lights, coloured by how the traffic runs there. */
 export function createLightLayer(map) {
   const group = L.featureGroup([], { attribution: '<a href="https://www.oulunliikenne.fi/">Oulunliikenne</a> (CC BY 4.0)' });
+  const draw = (light) => L.polyline(light.line, { color: LIGHT_COLORS[light.level], weight: light.level ? 7 : 4, opacity: light.level ? 0.95 : 0.6 });
   let lines = new Map();
   let open = null;
   return {
     layer: group,
+    alone(light) {
+      const line = draw(light);
+      map.fitBounds(line.getBounds(), { padding: [30, 30], maxZoom: 16, animate: false });
+      openAlone(map, light.line[Math.floor(light.line.length / 2)], lightPopup(light), [line]);
+    },
     set(lights) {
       const kept = open;
       group.clearLayers();
       // The busy ones last, on top.
       lines = new Map([...lights].sort((a, b) => a.level - b.level).map((light) => {
-        const line = L.polyline(light.line, { color: LIGHT_COLORS[light.level], weight: light.level ? 7 : 4, opacity: light.level ? 0.95 : 0.6 }).bindPopup(() => lightPopup(light));
+        const line = draw(light).bindPopup(() => lightPopup(light));
         line.on('popupopen', () => { open = light.id; }).on('popupclose', () => { open = null; });
         group.addLayer(line);
         return [light.id, line];
@@ -371,13 +398,15 @@ export function createPathLayer() {
 /** Things that move: a marker is moved, not replaced, so that its popup stays open. */
 /** `grouped` things share a counter when they are close, for places where several are at one spot. */
 export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = false) {
-  const group = grouped ? cluster(kind) : L.layerGroup();
+  const group = grouped ? createCrowd(kind) : L.layerGroup();
   const markers = new Map();
   return {
     layer: group,
     set(items) {
       const now = new Set(items.map((item) => item.id));
-      for (const [id, marker] of markers) if (!now.has(id)) { group.removeLayer(marker); markers.delete(id); }
+      const gone = [...markers].filter(([id]) => !now.has(id));
+      const added = [];
+      gone.forEach(([id]) => markers.delete(id));
       for (const item of items) {
         let marker = markers.get(item.id);
         if (marker) marker.setLatLng(item);
@@ -386,15 +415,23 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
           marker.bindPopup(() => contentOf(marker.item));
           marker.on('popupopen', ({ popup: box }) => { if (marker.item.shapes) outlineNotice(marker.item, box, marker._map, '#2563eb'); });
           markers.set(item.id, marker);
-          group.addLayer(marker);
+          added.push(marker);
         }
         marker.item = item;
       }
+      if (grouped) { group.removeLayers(gone.map(([, marker]) => marker)); group.addLayers(added); }
+      else { gone.forEach(([, marker]) => group.removeLayer(marker)); added.forEach((marker) => group.addLayer(marker)); }
     },
     show(id) {
       const marker = markers.get(id);
-      if (marker && grouped) whenStill(group, () => group.zoomToShowLayer(marker, () => marker.openPopup()));
+      if (marker && grouped) group.open(marker);
       else marker?.openPopup();
+      return Boolean(marker);
+    },
+    alone(item, map) {
+      const box = L.popup().setLatLng(item).setContent(contentOf(item));
+      if (item.shapes) outlineNotice(item, box, map, '#2563eb');
+      box.openOn(map);
     },
   };
 }
@@ -402,17 +439,17 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
 /** A notice on a planned drive, with the words of the notice itself, which are Finnish. */
 export const noticePopup = (n) => plain(`${n.type}: ${n.name}`, [...n.effects, ...n.other].join(', '), n.title, link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
 export const signTitle = (s) => `Road sign: ${s.words || (s.limit ? `limit ${s.limit} km/h` : 'temperature')}`;
-export const signPopup = (s) => popup(s.kind === 'message' ? s.words : s.limit ? `Limit ${s.limit} km/h` : 'Electronic road sign', s.more, s.air !== undefined && `Air ${s.air} °C`, s.surface !== undefined && `Road ${s.surface} °C`, s.wind !== undefined && `Wind ${s.wind} m/s`,
-  s.road && `Beside road ${s.road}, for one direction`, s.since && `Shown since ${formatTime(s.since)}`, 'Fintraffic / digitraffic.fi (CC BY 4.0)');
-export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
-export const shipPopup = (s) => plain(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
+export const signPopup = (s) => popup(s.kind === 'message' ? s.words : s.limit ? `Limit ${s.limit} km/h` : 'Electronic road sign', kindLine(s.road && `Beside road ${s.road}, for one direction`), s.more, facts(['Air', s.air !== undefined && `${s.air} °C`], ['Road', s.surface !== undefined && `${s.surface} °C`], ['Wind', s.wind !== undefined && `${s.wind} m/s`]),
+  small(s.since && `Shown since ${formatTime(s.since)}`, 'Fintraffic / digitraffic.fi (CC BY 4.0)'));
+export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', lead(upper(formatAgo(new Date(m.time).getTime()))));
+export const shipPopup = (s) => plain(s.name, lead(number(s.knots, (k) => (k > 0.5 ? `${k.toFixed(1)} knots` : 'At rest'))), s.destination && `To ${s.destination} (as the crew entered it)`, small(formatAgo(s.time)));
 export function eventPopup(e, when, kind, keep) {
-  const box = popup(e.name, e.cancelled && el('strong', { class: 'warn' }, 'Cancelled'), when, [kind, e.place].filter(Boolean).join(', '), e.about, e.rough && el('span', { class: 'dim' }, 'The pin shows the town, not the exact spot.'), link(e.url, 'More about it'));
+  const box = popup(e.name, kindLine(kind, e.place), e.cancelled && lead('Cancelled', 'bad'), lead(upper(when)), e.about, e.rough && el('span', { class: 'dim' }, 'The pin shows the town, not the exact spot.'), link(e.url, 'More about it'));
   if (!e.cancelled) box.querySelector('.actions')?.before(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: keep }, 'Add to my calendar')));
   return box;
 }
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
-export const rescuePopup = (r) => popup(r.name || r.what, r.name && r.name !== r.what && r.what, r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
+export const rescuePopup = (r) => popup(r.name || r.what, kindLine(r.name && r.name !== r.what && r.what), r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
 
 const STROKE_AGES = [[1, '#fff06a'], [3, '#ff9d2e'], [Infinity, '#e0457b']]; // hours
 /** Strokes as dots, the newest brightest and on top. A storm has thousands, so they go on one canvas. */
@@ -433,20 +470,20 @@ export function createLightningLayer(map) {
     },
   };
 }
-export const strokePopup = (s) => plain('Lightning', `${formatTime(s.time)}, ${formatAgo(s.time)}`, s.cloud ? 'Between clouds' : 'Down to the ground');
+export const strokePopup = (s) => plain('Lightning', lead(`${formatTime(s.time)}, ${formatAgo(s.time)}`), s.cloud ? 'Between clouds' : 'Down to the ground');
 export const radiationLabels = (list) => list.map((s) => ({
   lat: s.lat, lon: s.lon, title: `Radiation: ${s.name}`, label: s.dose.toFixed(2), color: s.dose >= DOSE.avoid ? '#ef4444' : s.dose > DOSE.usual[1] ? '#fb923c' : '#4ade80',
   popup: () => radiationPopup(s),
 }));
-export const radiationPopup = (s) => popup(s.name, `${s.dose.toFixed(2)} µSv/h`, `Usual in Finland: ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)}`, `Measured ${formatTime(s.time)}`, 'Radiation and Nuclear Safety Authority (STUK)');
+export const radiationPopup = (s) => popup(s.name, lead(`${s.dose.toFixed(2)} µSv/h`, s.dose >= DOSE.avoid ? 'bad' : s.dose > DOSE.usual[1] ? 'warn' : 'open'), `Usual in Finland: ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)}`, small(`Measured ${formatTime(s.time)}`, 'Radiation and Nuclear Safety Authority (STUK)'));
 
 /** Details of a train are fetched when somebody opens it. */
 export function trainPopup(train, fetchTrain) {
   const details = el('div', {}, 'Loading…');
   fetchTrain(train.id).then((t) => details.replaceChildren(...[
-    `${t.type}, ${t.from} to ${t.to}`, Number.isFinite(t.late) && (t.late > 1 ? `${t.late} min late` : 'On time'), t.next && `Next: ${t.next.name} ${formatTime(t.next.time)}`,
+    `${train.name.includes(' to ') ? 'From' : `${t.type}, from`} ${t.from} to ${t.to}`, Number.isFinite(t.late) && (t.late > 1 ? `${t.late} min late` : 'On time'), t.next && `Next: ${t.next.name} ${formatTime(t.next.time)}`,
   ].filter(Boolean).map((line) => el('div', {}, line))), (error) => details.replaceChildren(`No details: ${error.message}`));
-  return plain(`Train ${train.number}`, `${train.speed} km/h`, details);
+  return plain(train.name, `${train.speed} km/h`, details);
 }
 
 /** notices: what is wrong with the stop now */
@@ -454,7 +491,7 @@ export function stopPopup(stop, fetchStopDepartures, open, notices = []) {
   const details = el('div', { class: 'departures' }, 'Loading departures…');
   fetchStopDepartures(stop.id).then((list) => details.replaceChildren(...(list.length ? list.map((d) => el('div', {}, el('button', { type: 'button', class: 'link', onclick: () => open(d) }, `${departureTime(d)} ${d.line}`), ` ${d.to} `, el('span', { class: 'dim' }, lateness(d)))) : ['No departures coming up'])),
     (error) => details.replaceChildren(`No departures: ${error.message}`));
-  return popup(stop.name, [`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' '), notices.length > 0 && el('div', { class: 'warn', lang: 'fi' }, notices.slice(0, 2).map(({ title, url }) => el('div', {}, url ? link(url, title) : title))), details);
+  return popup(stop.name, kindLine([`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' ')), notices.length > 0 && el('div', { class: 'warn', lang: 'fi' }, notices.slice(0, 2).map(({ title, url }) => el('div', {}, url ? link(url, title) : title))), details);
 }
 
 /** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. */
@@ -469,26 +506,27 @@ export function runPopup(d, fetchRun, { drawn, whole }) {
       ...run.notices.slice(0, 3).map((notice) => el('div', { class: 'warn' }, notice.url ? link(notice.url, notice.title) : notice.title)),
       last ? el('div', {}, `${last.name} ${time(last)}, ${next.length === 1 ? 'the next stop' : `${next.length} stops`}`) : el('div', {}, 'It ends here.'),
       next.length > 1 && el('ol', { class: 'run-stops', tabindex: '0', 'aria-label': 'Stops after this one' }, next.map((stop) => el('li', { class: stop.cancelled ? 'warn' : null }, el('b', {}, time(stop)), ` ${stop.name}${stop.cancelled ? ', does not stop' : ''}`))),
+      run.onward && el('div', { class: 'dim' }, `Then it goes on as ${run.onward}`),
       (run.bikes || run.wheelchair) && el('div', { class: 'dim' }, [run.wheelchair && 'Wheelchair access', run.bikes && 'Bikes allowed'].filter(Boolean).join(', ')),
       next.length > 0 && el('button', { type: 'button', class: 'link', onclick: whole }, 'Show the whole way on the map'),
     ].filter(Boolean));
     drawn(run);
   }, (error) => { details.replaceChildren(`No stops: ${error.message}`); });
-  const box = popup(`${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${lateness(d)}`), details);
+  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`), details);
   box.dataset.name = d.stop; // the buttons are about the stop
   return box;
 }
-export const runEndPopup = (d, last) => popup(last.name, `${d.mode} ${d.line} gets here at ${departureTime(last)}`);
+export const runEndPopup = (d, last) => popup(last.name, `${rideName({ ...d, to: '' })} gets here at ${departureTime(last)}`);
 /** The way of one departure from its stop on, with the stops. */
 export function createRunLayer(map) {
   const group = L.layerGroup().addTo(map);
   return {
     clear: () => group.clearLayers(),
-    set({ line, stops }) {
+    set({ line, stops, straight }) {
       group.clearLayers();
       // The part before the stop is of no use to somebody who gets on there.
       const from = line.reduce((best, point, i) => { const off = distance(point, stops[0]); return off < best.off ? { i, off } : best; }, { i: 0, off: Infinity }).i;
-      for (const [weight, color] of [[8, '#fff'], [4, '#1f6feb']]) group.addLayer(L.polyline(line.slice(from), { color, weight, interactive: false }));
+      for (const [weight, color] of [[8, '#fff'], [4, '#1f6feb']]) group.addLayer(L.polyline(line.slice(from), { color, weight, interactive: false, dashArray: straight && weight === 4 ? '8 8' : null }));
       for (const stop of stops.slice(1)) group.addLayer(L.circleMarker(stop, { radius: 4, color: '#1f6feb', weight: 2, fillColor: '#fff', fillOpacity: 1, bubblingMouseEvents: false })
         // The map closes its popup, and this line with it, before a tap gets here.
         .on('preclick', L.DomEvent.stopPropagation).bindTooltip(`${departureTime(stop)} ${stop.name}`)
@@ -507,23 +545,23 @@ export function rentalLink(one) {
   const href = one.links?.[system] || one.links?.web;
   return href ? link(href, one.brand ? `Open in ${one.brand}` : 'Open in the operator’s app') : null;
 }
-export const garagePopup = (garage) => popup(garage.name, upper(spacesText(garage)), 'Parking garage', 'City of Oulu / Oulunliikenne');
-export const sportPopup = (s) => (s.listed ? popup(s.name, upper(s.facts || SPORTS[s.kind].label), s.about && el('span', { class: 'dim', lang: 'fi' }, s.about), 'Whether it is in use now is not known here',
-  link(hasOulu(s) && ['ski', 'ice'].includes(s.kind) ? 'https://oulu.fluentprogress.fi/outdoors/' : '', 'Maintenance now (City of Oulu)'), link(s.url, 'Website'), link(`https://www.lipas.fi/liikuntapaikat/${s.lipasId}`, 'LIPAS')) : popup(s.name, s.facts, upper(sportWords(s, formatTime)), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities')));
-export const boatingPopup = (b) => popup(b.title, b.kind === 'fault' ? upper(b.text) : b.text, [b.place, b.area].filter(Boolean).join(', '), b.time && `${b.kind === 'fault' ? 'Reported' : `Warning ${b.number}, given`} ${formatDay(b.time)}`, b.kind === 'fault' ? 'Fintraffic / digitraffic.fi' : 'Traficom');
-export const accidentPopup = (a) => popup(HARM_TEXT[a.harm], upper(a.who), `${a.when}${a.hour == null ? '' : `, between ${a.hour} and ${a.hour + 1} o’clock`}`, 'Known to the police. Statistics Finland');
+export const garagePopup = (garage) => popup(garage.name, kindLine('Parking garage'), lead(upper(spacesText(garage))), small('City of Oulu / Oulunliikenne'));
+export const sportPopup = (s) => (s.listed ? popup(s.name, kindLine(upper(s.facts || SPORTS[s.kind].label)), s.about && el('span', { class: 'dim', lang: 'fi' }, s.about), 'Whether it is in use now is not known here',
+  link(hasOulu(s) && ['ski', 'ice'].includes(s.kind) ? 'https://oulu.fluentprogress.fi/outdoors/' : '', 'Maintenance now (City of Oulu)'), link(s.url, 'Website'), link(`https://www.lipas.fi/liikuntapaikat/${s.lipasId}`, 'LIPAS')) : popup(s.name, kindLine(s.facts), lead(upper(sportWords(s, formatTime))), s.algae && `Blue-green algae: ${s.algae.toLowerCase()}`, s.notice && el('span', { lang: 'fi' }, s.notice), link(s.url, 'Website'), link('https://ulkoliikunta.fi/', 'Outdoor Exercise Map of the cities')));
+export const boatingPopup = (b) => popup(b.title, kindLine(b.place, b.area), b.kind === 'fault' ? lead(upper(b.text), 'warn') : b.text, small(b.time && `${b.kind === 'fault' ? 'Reported' : `Warning ${b.number}, given`} ${formatDay(b.time)}`, b.kind === 'fault' ? 'Fintraffic / digitraffic.fi' : 'Traficom'));
+export const accidentPopup = (a) => popup(HARM_TEXT[a.harm], upper(a.who), `${a.when}${a.hour == null ? '' : `, between ${a.hour} and ${a.hour + 1} o’clock`}`, small('Known to the police', 'Statistics Finland'));
 /** All that happened at one place, newest first. */
 export function accidentsPopup({ list }) {
   const most = 6;
   const word = { death: ', somebody died', serious: ', serious injury', injury: '' };
   return popup(`${list.length} accidents with injuries here`,
-    el('ul', { class: 'plain-list' }, list.slice(0, most).map((a) => el('li', {}, `${a.when}: ${a.who || 'not told who'}${word[a.harm]}`)), list.length > most && el('li', {}, `and ${list.length - most} more`)), 'Known to the police. Statistics Finland');
+    el('ul', { class: 'plain-list' }, list.slice(0, most).map((a) => el('li', {}, `${a.when}: ${a.who || 'not told who'}${word[a.harm]}`)), list.length > most && el('li', {}, `and ${list.length - most} more`)), small('Known to the police', 'Statistics Finland'));
 }
-export const heritagePopup = (s) => popup(s.name, `${upper(heritageText(s))}${s.years ? ` (${s.years})` : ''}`, s.ancient && 'Protected by law: do not dig, move stones or search it with a metal detector', link(s.url, 'In the register (in Finnish)'));
-export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
+export const heritagePopup = (s) => popup(s.name, kindLine(`${upper(heritageText(s))}${s.years ? ` (${s.years})` : ''}`), s.ancient && 'Protected by law: do not dig, move stones or search it with a metal detector', link(s.url, 'In the register (in Finnish)'));
+export const rentalPopup = (one) => popup(one.name, lead(one.kind === 'station' ? stationText(one) : 'Free to take'), rentalLink(one));
 
 export function createArticleLayer() {
-  const group = cluster('article');
+  const group = createCrowd('article');
   return {
     layer: group,
     set(articles) {
@@ -551,34 +589,33 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 
 /** here: {center, offset}: the middle of the area, and how far its clocks are ahead of UTC. */
 export function placePopup(place, { center, offset, arrival = null }) {
-  const { one } = PLACE_CATEGORIES[place.category];
   const local = (arrival ?? Date.now()) + offset;
   const state = arrival ? stateThen(place, local) : stateNow(place, local);
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
-  const facts = [...(place.facts || []), seasons && !seasons.off && seasons.text].filter(Boolean);
-  const kind = place.kind || (place.name && one);
-  const box = popup(place.name || one, `${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`.replace(/^./, (c) => c.toUpperCase()),
+  const kind = place.name && placeKind(place);
+  const known = [...(place.facts || []).filter((fact) => fact !== placeName(place) && fact !== kind), seasons && !seasons.off && seasons.text].filter(Boolean);
+  const box = popup(placeName(place), kindLine(upper(`${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`)),
     place.warn && el('b', { class: 'warn' }, place.warn),
-    place.live && el('b', { class: place.live.open ? 'open' : place.live.open === false ? 'warn' : 'dim' }, place.live.text),
+    place.live && lead(place.live.text, place.live.open ? 'open' : place.live.open === false ? 'warn' : ''),
     ...(place.points || []),
-    state && !(place.live && place.hours === '24/7') && el('b', { class: state.open ? 'open' : state.open === false ? 'warn' : 'dim' }, state.text),
+    state && !(place.live && place.hours === '24/7') && lead(state.text, state.open ? 'open' : state.open === false ? 'warn' : ''),
     place.hours && place.hours !== '24/7' && `Hours: ${place.hours}`,
-    facts.length > 0 && facts.join(' · '), place.about,
+    known.length > 0 && known.join(' · '), place.about,
     el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, place.phone), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),
-    place.checked && el('span', { class: 'dim' }, `Somebody checked this in ${new Date(`${place.checked}-15`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`));
+    place.checked && small(`Somebody checked this in ${new Date(`${place.checked}-15`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`));
   box.dataset.kind = place.category;
   return box;
 }
 
 export function createPlacesLayer(here) {
-  const group = cluster('place');
+  const group = createCrowd('place');
   const markers = new Map(); // place id -> {marker, place, look}
   let wanted = null; // the place that is being zoomed to
   function show(id) {
     const marker = markers.get(id)?.marker;
     if (!marker) return;
     wanted = id;
-    whenStill(group, () => group.zoomToShowLayer(marker, () => { wanted = null; marker.openPopup(); }));
+    group.open(marker, () => { wanted = null; });
   }
   return {
     layer: group,
@@ -697,7 +734,7 @@ export function createTeamLayer(map) {
   };
 }
 
-export const airfieldPopup = (a) => popup(a.name || a.kind, a.name && a.kind, a.code, link(a.url, 'OpenStreetMap'));
+export const airfieldPopup = (a) => popup(a.name || a.kind, kindLine(a.name && a.kind, a.code), link(a.url, 'OpenStreetMap'));
 export function createAirfieldLayer() {
   const group = L.layerGroup();
   return {
@@ -947,7 +984,7 @@ export function createTripLayer(map, popupOf) {
     /** Possible stops, to choose from. */
     offer(places) {
       offers.clearLayers();
-      for (const place of places) offers.addLayer(L.marker(place, { icon: badge(PLACE_CATEGORIES[place.category].badge, 'offer'), title: place.name || PLACE_CATEGORIES[place.category].one, alt: `Possible stop: ${place.name || PLACE_CATEGORIES[place.category].one}`, zIndexOffset: 2400 }).bindPopup(() => popupOf(place), { maxWidth: 290, autoPanPaddingTopLeft: [10, 60] }));
+      for (const place of places) offers.addLayer(L.marker(place, { icon: badge(PLACE_CATEGORIES[place.category].badge, 'offer'), title: placeName(place), alt: `Possible stop: ${placeName(place)}`, zIndexOffset: 2400 }).bindPopup(() => popupOf(place), { maxWidth: 290, autoPanPaddingTopLeft: [10, 60] }));
     },
     set(trip, to, via = []) {
       group.clearLayers();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasAloft, isIcing, nextFlight, normalizeAloft, withAloft } from '../js/aloft.js';
+import { flightFactors, hasAloft, isIcing, nextFlight, normalizeAloft, whyNot, withAloft } from '../js/aloft.js';
 import { assessHour } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 
@@ -33,4 +33,26 @@ test('air higher up: the longest good time, else a marginal one, else none', () 
   assert.equal(nextFlight(day(20, null, 20), limits).level, 1);
   assert.equal(nextFlight(day(20, 30), limits), null);
   assert.deepEqual([[60.2, 24.5], [48.8, 2.3], [65, 40]].map(([lat, lon]) => hasAloft({ lat, lon })), [true, false, false]);
+});
+
+test('why an hour is less than good, in words', () => {
+  assert.equal(whyNot([]), '');
+  assert.equal(whyNot(['dark', 'visibility 2.6 km']), 'Dark, visibility 2.6 km');
+  assert.equal(whyNot(['no gusts data', 'dark', 'no visibility data']), 'Dark, not known: gusts, visibility');
+  assert.equal(whyNot(['no gusts data']), 'Not known: gusts');
+});
+
+test('each thing that decides about flying, and the worst of them is the level of the hour', () => {
+  const { limits } = ACTIVITIES.drone;
+  const fine = { isDay: 1, isLight: true, rain: 0, rainChance: 10, visibility: 20000, wind: 3, gust: 5, wind120: 6, temp: 12, cloudBase: 800, icing: null, levels: [], kp: 2 };
+  const of = (hour) => Object.fromEntries(flightFactors(hour, limits).map(({ name, value, level }) => [name, [value, level]]));
+  assert.ok(flightFactors(fine, limits).every(({ level }) => level === 0));
+  assert.deepEqual(of({ ...fine, isDay: 0, isLight: false }).Light, ['Dark', 2]);
+  assert.deepEqual(of({ ...fine, icing: 120 })['Clouds, ice'], ['Ice at 120 m', 1]);
+  assert.deepEqual(of({ ...fine, gust: null }).Gusts, ['Not known', null]);
+  assert.deepEqual(of({ ...fine, kp: 6 }).GPS, ['Kp 6', 2]);
+  for (const change of [{}, { isDay: 0 }, { isDay: 0, isLight: false }, { rain: 0.4 }, { rainChance: 80 }, { visibility: 900 }, { wind: 7 }, { gust: 12 }, { wind120: 9 }, { temp: -20 }, { temp: 38 }, { cloudBase: 60 }, { icing: 60 }, { kp: 7 }]) {
+    const hour = { ...fine, ...change };
+    assert.equal(Math.max(...flightFactors(hour, limits).map(({ level }) => level)), assessHour(hour, limits).level, JSON.stringify(change));
+  }
 });

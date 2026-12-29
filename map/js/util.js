@@ -13,6 +13,8 @@ export function el(tag, props = {}, ...children) {
   node.append(...children.flat().filter((c) => c != null && c !== false));
   return node;
 }
+/** Sources and method: a section shows this only behind its "About this". What somebody must know stays in plain sight, in a hint. */
+export const finePrint = (...text) => el('p', { class: 'hint fine-print' }, ...text);
 
 /** Only let http(s) links from outside sources through. */
 export function safeUrl(value) {
@@ -174,6 +176,12 @@ async function request(url, read, { signal, timeout = 30000, fresh = false, ...o
     throw error;
   }
 }
+/** "vt4_Oulu_Intiö" and "Vt 4: Oulu - Muhos" -> "Road 4, Oulu Intiö" and "Road 4, Oulu – Muhos" */
+export const roadName = (value) => String(value ?? '').replaceAll('_', ' ').trim()
+  .replace(/^(?:vt|kt|st|yt|mt|tie) ?(\d+)[:,]? *(?=(.?))/i, (whole, number, more) => `Road ${number}${more ? ', ' : ''}`).replace(/ - /g, ' – ');
+/** Stations that the road authority only tries out. Their readings may be anything. */
+export const isTrial = (name) => /^TEST[ _]|[ _]testi$/i.test(name ?? '');
+
 export const fetchJson = (url, options) => request(url, 'json', options);
 export const fetchText = (url, options) => request(url, 'text', options);
 

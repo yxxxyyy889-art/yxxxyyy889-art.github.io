@@ -7,6 +7,11 @@ const MML = '&copy; <a href="https://www.maanmittauslaitos.fi/en">National Land 
 const mml = (layer, type) => ({ url: `https://avoin-karttakuva.maanmittauslaitos.fi/avoin/wmts/1.0.0/${layer}/default/WGS84_Pseudo-Mercator/{z}/{y}/{x}.${type}?api-key={key}`, needsKey: true, maxNativeZoom: 18, attribution: MML });
 
 export const DEFAULT_AREA = { lat: 60.2941, lon: 24.5567, name: 'Nuuksio' };
+/** To start with on a first visit, without telling where one is. */
+export const START_CITIES = [
+  { name: 'Helsinki', lat: 60.1699, lon: 24.9384 }, { name: 'Tampere', lat: 61.4978, lon: 23.761 }, { name: 'Turku', lat: 60.4518, lon: 22.2666 },
+  { name: 'Oulu', lat: 65.0121, lon: 25.4651 }, { name: 'Jyväskylä', lat: 62.2426, lon: 25.7473 }, { name: 'Rovaniemi', lat: 66.5039, lon: 25.7294 },
+];
 export const RADII_KM = [2, 5, 10, 20, 30];
 
 export const BASEMAPS = {
@@ -145,7 +150,8 @@ export const EMERGENCY_NUMBERS = [
   { name: 'Road users’ line', number: '0200 2100', call: '02002100', about: 'Something dangerous on a main road, such as ice, water or a stuck lorry. Day and night, at the price of an ordinary call.' },
 ];
 
-export const DEFAULT_LAYERS = ['cameras', 'stations', 'places', 'notes', 'team', 'airfields', 'zones', 'imagery'];
+/** Besides those of the activity. Few, so that the map can be read: the rest is a tap away. */
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team', 'zones', 'imagery'];
 
 export const NOTE_KINDS = {
   note: { label: 'Note', badge: 'N' },
@@ -165,7 +171,16 @@ export const ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.
 
 export const PERSON_COLORS = ['#8bb8ff', '#ffb454', '#6ee7a0', '#ff9acb', '#c9a7ff', '#5fe0e0', '#ffe27a', '#ff9a8b'];
 
+/** What a place is, as exactly as is known, and what to call it when it has no name. */
+export const placeKind = (place) => place.kind || PLACE_CATEGORIES[place.category].one;
+export const placeName = (place) => place.name || placeKind(place);
+
 /** `match` lists OSM tag sets, `lipas` type codes of the Finnish register; a place belongs to the first category with a match. `*` means any value. */
+/** For the row of kinds to swipe through on a phone. The others are short already. */
+export const SHORT_KINDS = {
+  shelter: 'Shelters', fire: 'Fire spots', view: 'Views', nature: 'Nature', camp: 'Camping', swim: 'Swimming', ski: 'Winter sports', bike: 'Bike repair', model: 'Model aircraft', water: 'Water',
+  info: 'Information', food: 'Cafés', gear: 'Sports shops', health: 'Health care', market: 'Markets', school: 'Schools',
+};
 export const PLACE_CATEGORIES = {
   shelter: { label: 'Shelters and huts', one: 'Shelter or hut', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }], lipas: [301, 302, 304] },
   fire: { label: 'Fire and barbecue spots', one: 'Fire or barbecue spot', badge: 'Fi', match: [{ leisure: 'firepit' }, { amenity: 'bbq' }], lipas: [206] },
@@ -221,15 +236,15 @@ export const ACTIVITIES = {
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [15, 35], ok: [20, 32], wind: 8, gust: 14, rain: 0.5, daylight: 'preferred' } },
   skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, ground: 'snow', limits: { temp: [-25, 5], ok: [-15, 1], chill: true, wind: 10, gust: 16, rain: 1, snow: 2 } },
   photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-25, 32], ok: [-15, 27], chill: true, wind: 8, gust: 14, rain: 0.3, snow: 0.5, visibility: 5000, daylight: 'preferred' } },
-  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: ['airfields'], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
   aurora: { label: 'Northern lights', places: ['view', 'shelter', 'fire', 'parking'], overlays: [], limits: { cloud: 40, aurora: true, dark: true } },
 };
 
 export const STATION_METRICS = {
-  air: { label: 'Air temperature', unit: '°' },
-  road: { label: 'Road surface temperature', unit: '°' },
-  wind: { label: 'Average wind (m/s)', unit: '' },
-  snow: { label: 'Snow depth (cm)', unit: '' },
+  air: { label: 'Air temperature', short: 'Temperature', unit: '°' },
+  road: { label: 'Road surface temperature', short: 'Road temperature', unit: '°' },
+  wind: { label: 'Average wind (m/s)', short: 'Measured wind', unit: '' },
+  snow: { label: 'Snow depth (cm)', short: 'Snow depth', unit: '' },
 };
 
 export const DEFAULT_SPEED = 4.5;
@@ -284,6 +299,8 @@ export const PLACE_WORDS = {
   sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', school: 'koulu koulut päiväkoti päiväkodit tarha esikoulu lukio kindergarten nursery preschool', health: 'apteekki lääkäri terveysasema terveyskeskus sairaala hammaslääkäri doctor pharmacy hospital dentist', play: 'leikkipaikka leikkipuisto playpark', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
 };
 
+/** Questions that an empty search box shows as examples: js/answers.js answers them. */
+export const QUESTIONS = ['Weather tomorrow', 'Next bus', 'Open shop', 'What’s on today'];
 /** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */
 export const SHORTCUTS = {
   general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds', 'roads/maintenance'], swimming: ['weather/sea', 'weather/lakes', 'places/sports'], skiing: ['places/sports', 'layer/slopes', 'layer/trails'],

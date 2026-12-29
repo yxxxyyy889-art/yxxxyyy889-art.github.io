@@ -21,7 +21,7 @@ test('when a road is poor', () => {
 
 test('the main roads in one line, the worst named', () => {
   const road = (name, ...list) => ({ name, steps: steps(...list) });
-  assert.deepEqual(drivingText([road('A', N, N), road('B', N, N)], clock), { level: 0, text: 'Normal on all 2 main roads until 06:00' });
+  assert.deepEqual(drivingText([road('A', N, N), road('B', N, N)], clock), { level: 0, quiet: true, text: 'Normal on all 2 main roads until 06:00' });
   assert.deepEqual(drivingText([road('A', N, P, N), road('B', N, X, N), road('C', N, N, N)], clock), { level: 2, text: 'Very poor on 2 of 3 main roads. B: from 06:00 to 08:00 (snow)' });
   assert.equal(drivingText([road('A', N, N, P), road('B', N, P, N)], clock).text, 'Poor on 2 of 2 main roads. B: from 06:00 to 08:00 (snow)', 'the earlier one');
   assert.equal(drivingText([], clock), null);
@@ -38,7 +38,7 @@ test('closures and accidents come before nearer roadworks', () => {
   assert.equal(closuresText(sortNotices(list.slice(0, 2), T), String).text, 'No closures or accidents. 1 place where you may have to wait');
   assert.equal(closuresText(sortNotices([{ distance: 1, notice: notice('Notice', 0, { other: ['Epäkunnossa'] }) }], T), String).text, 'No closures or accidents. 1 other notice');
   assert.equal(closuresText(sortNotices([{ distance: 1, notice: notice('Notice', 3, { effects: ['ferry not running'] }) }], T), String).text, 'Ferry not running: Notice 3, 1');
-  assert.deepEqual(closuresText([], String), { level: 0, text: 'No closures or accidents' });
+  assert.deepEqual(closuresText([], String), { level: 0, quiet: true, text: 'No closures or accidents' });
 });
 
 test('traffic speed', () => {

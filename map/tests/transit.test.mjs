@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { departureTime, lateness, normalizeDepartures, normalizeRun, normalizeStops } from '../js/transit.js';
+import { departureTime, groupRides, lateness, leavesIn, nextRide, nextRides, normalizeDepartures, normalizeRun, normalizeStops } from '../js/transit.js';
 
 const place = { name: 'Haltia', stopId: 'fi-hsl_1', lat: 60.294, lon: 24.557, tz: 'Europe/Helsinki', scheduledDeparture: '2026-12-28T16:46:00Z', departure: '2026-12-28T16:49:00Z', pickupType: 'NORMAL' };
 const trip = { place, mode: 'BUS', routeShortName: '245', headsign: 'Espoon keskus', realTime: true, cancelled: false };
@@ -37,6 +37,30 @@ test('where a departure goes from its stop on', () => {
   assert.equal(run.stops[1].cancelled, true);
   assert.deepEqual([run.notices.length, run.wheelchair, run.bikes, run.line.length], [1, true, false, 5]);
   assert.equal(normalizeRun({ legs: [leg] }, { stopId: 'B', time: Date.parse('2026-12-28T16:39:00Z') }).stops.length, 2, 'the second time it comes by');
-  assert.equal(normalizeRun({ legs: [leg, { ...leg, from: at('D', 50), intermediateStops: [], to: at('E', 55) }] }, { stopId: 'C', time: 0 }).stops.at(-1).name, 'E');
+  // The same bus turns round at D and goes on as another line.
+  const chain = { legs: [{ ...leg, routeShortName: '21' }, { ...leg, routeShortName: '8', headsign: 'Centre', from: at('D', 50), intermediateStops: [], to: at('E', 55) }] };
+  const names = (stopId, minute) => normalizeRun(chain, { stopId, time: Date.parse(`2026-12-28T16:${minute}:00Z`) }).stops.map((stop) => stop.name);
+  assert.deepEqual([names('C', 30), names('D', 50)], [['C', 'B', 'D'], ['D', 'E']]);
+  assert.equal(normalizeRun(chain, { stopId: 'C', time: 0 }).onward, '8 to Centre');
+  assert.equal(normalizeRun(chain, { stopId: 'D', time: Date.parse('2026-12-28T16:50:00Z') }).onward, '');
   assert.deepEqual(normalizeRun({}, { stopId: 'B', time: 0 }).stops, []);
+});
+
+test('one row for each line and direction, from its nearest stop', () => {
+  const now = Date.parse('2026-12-29T17:00:00Z');
+  const at = (line, minutes, more) => ({ mode: 'Bus', line, to: 'Keskusta', time: now + minutes * 60000, distance: 200, zone: 'Europe/Helsinki', cancelled: false, ...more });
+  const rides = groupRides([at('3', 2, { distance: 500 }), at('8', 5), at('3', 4), at('3', 19), at('3', 9, { to: 'Hiukkavaara' }), at('5', -3), at('9', 1, { cancelled: true }), at('9', 31), at('7', 6, { cancelled: true })], now);
+  assert.deepEqual(rides.map((d) => [d.line, d.to, leavesIn(d, now), d.later.length, d.dropped.length]), [['3', 'Keskusta', '4 min', 1, 0], ['8', 'Keskusta', '5 min', 0, 0], ['7', 'Keskusta', '6 min', 0, 0], ['3', 'Hiukkavaara', '9 min', 0, 0], ['9', 'Keskusta', '31 min', 0, 1]]);
+  assert.equal(nextRide([{ ...at('1', 1), later: [at('1', 6)] }, { ...at('2', 4), later: [] }], now).line, '2', 'the one in a minute is gone before one has walked there');
+  assert.equal(nextRide([], now), undefined);
+  assert.equal(rides[2].cancelled, true, 'a line with only cancelled ones is still told');
+  assert.deepEqual([0.5, 59.9, 60].map((minutes) => leavesIn(at('1', minutes), now)), ['now', '59 min', '20:00']);
+});
+
+test('the next departures are those one can still walk to, one for each line', () => {
+  const now = 1e12;
+  const at = (line, minutes, distance = 300) => ({ line, to: 'x', time: now + minutes * 60000, distance, later: [] });
+  const list = nextRides([{ ...at('1', 1), later: [at('1', 9)] }, at('2', 5), { ...at('3', 6), cancelled: true }, at('4', 2, 3000)], now);
+  assert.deepEqual(list.map((d) => [d.line, (d.time - now) / 60000]), [['2', 5], ['1', 9]]);
+  assert.equal(nextRides([at('1', 9), at('2', 10)], now, 1).length, 1);
 });

@@ -9,7 +9,7 @@ import { COMPARED_HOURS, SURFACES, bestPerDay, bestStart, betterStart, compareSt
 import { climb, formatHours, routeLength, travelHours } from './route.js';
 import { localText } from './sources.js';
 import { isSunUp, sunTimes } from './sun.js';
-import { el, formatDistance, formatTemp } from './util.js';
+import { el, formatDistance, formatTemp, finePrint } from './util.js';
 
 const HOUR = 3600000;
 const WAKING = [6, 21]; // starts worth suggesting for anything that does not need the dark
@@ -57,7 +57,8 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
       Object.keys(kinds).length > 0 && el('p', {}, `Ways: ${parts(kinds, total).map(([name, metres]) => `${name} ${formatDistance(metres)}`).join(', ')}.`),
       el('p', {}, lit / total > MIN_SHARE ? `Lit: ${formatDistance(lit)}, ${percent(lit / total)}. The rest is unlit or not recorded.` : 'No lighting is recorded on this route.'),
       hard && el('p', { class: 'error' }, `Demanding mountain path: ${formatDistance(demanding)}.`),
-      hint('From OpenStreetMap, so it can be out of date. It does not know about snow, ice or mud. Choose a surface to see it on the map.'));
+      hint('Choose a surface to see it on the map.'),
+      finePrint('From OpenStreetMap, so it can be out of date. It does not know about snow, ice or mud.'));
   }
 
   // --- Accidents and history on the way ---
@@ -210,7 +211,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
       options.length > 0 && el('ul', { class: 'rows' }, options.map((one) => el('li', { class: 'split' },
         el('span', { class: `fit-${one.level}` }, fitText(one)), button(clock(one.start, offset), () => app.setRouteStart(one.start)),
         el('span', { class: 'dim' }, factsText(one, darkHours(one.start, hours, points[0])))))),
-      hint(`Read at ${places.length === 1 ? 'the middle of the route' : `${places.length} places along the route`}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), '.'),
+      finePrint(`Read at ${places.length === 1 ? 'the middle of the route' : `${places.length} places along the route`}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), '.'),
     ].filter(Boolean));
     // The field stays in the page, so that typing in it is not cut short.
     if (!frame.isConnected) bodies.onway('', frame);
@@ -222,7 +223,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
       now && el('li', {}, goTo('onway', `Start ${clock(start, offset)}, finish about ${clock(end, offset, start)}`), el('span', { class: `fit-${now.level}` }, fitText(now)), el('span', { class: 'dim' }, factsText(now, dark)),
         noteOnGround(rows.map(({ hour }) => hour)) && el('span', { class: 'warn' }, noteOnGround(rows.map(({ hour }) => hour)))),
       better && el('li', { class: 'split' }, el('span', { class: `fit-${better.level}` }, `${now.lamp && !better.lamp ? 'In daylight' : 'Better'} ${clock(better.start, offset)}: ${lower(fitText(better))}`),
-        button('Start then', () => app.setRouteStart(better.start), { 'aria-label': `Start ${clock(better.start, offset)} instead` }),
+        button('Start then', () => app.setRouteStart(better.start), { 'aria-label': `Start then, ${clock(better.start, offset)}` }),
         el('span', { class: 'dim' }, factsText(better, darkHours(better.start, hours, points[0])))),
     ]);
   }

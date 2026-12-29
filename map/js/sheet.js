@@ -16,7 +16,7 @@ export function restAt(height, speed, whole) {
 }
 
 /** hooks: state(), set(state, {still}): still when the map must not move, grow(): the map now reaches under the sheet. active: a media query. */
-export function createSheet({ main, panel, grip, handles, active, state, set, grow }) {
+export function createSheet({ main, panel, grip, handles, active, state, set, back, grow }) {
   let pull = null; // {id, y, height, whole, moving, last: [[time, y]]}
 
   function down(event) {
@@ -61,7 +61,7 @@ export function createSheet({ main, panel, grip, handles, active, state, set, gr
     // Without this the browser takes a flick for a scroll that glides on, and swallows the taps of the next half second.
     handle.addEventListener('touchmove', (event) => { if (pull) event.preventDefault(); }, { passive: false });
   }
-  grip.addEventListener('click', () => set(state() === 'half' ? 'full' : 'half'));
+  grip.addEventListener('click', () => (state() === 'map' ? back() : set(state() === 'half' ? 'full' : 'half')));
   grip.addEventListener('keydown', (event) => {
     const step = { ArrowUp: 1, ArrowDown: -1 }[event.key];
     if (!step) return;

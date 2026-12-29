@@ -2,6 +2,7 @@
 import { numberList } from './emergency.js';
 import { LEVELS, SORTS, dayLevels, groupAlerts, sortAlerts } from './alerts.js';
 import { alertCard, badge, cannotRead } from './alert-list.js';
+import { stateNow } from './facts.js';
 import { calm } from './folds.js';
 import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
@@ -9,8 +10,10 @@ import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } fro
 import { POWER_CUTS, ahead, cents, cheapest, renderPrices, span } from './power.js';
 import { listenButton } from './radio.js';
 import { TOPICS, securityLinks } from './security.js';
-import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store } from './util.js';
+import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store, finePrint } from './util.js';
 
+const SEVERE = 3; // of LEVELS
+const SORTABLE = 4; // alerts from which on an order is worth choosing
 const NEAR_RADIATION = 100000;
 const FRESH_QUAKE = 7 * 86400000;
 
@@ -22,6 +25,21 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       inFinland(app.center) ? el('details', { class: 'fold-out' }, el('summary', {}, 'Other numbers: medical help 116 117, poisons, sea, roads'), numberList(app.center).slice(1)) : numberList(app.center));
   }
 
+  const openGroups = new Set(); // folded groups that somebody opened, until the page is closed
+  /** A group of alerts on one line that says what is in it. It opens with a tap, or when one of its alerts was asked for from elsewhere. */
+  function foldedAlerts(key, title, list, card) {
+    const kinds = [...new Set(list.map((a) => a.title.toLowerCase()))];
+    const details = el('details', { class: 'fold-out alert-fold', 'data-id': `group-${key}`, open: openGroups.has(key) || list.some((a) => app.openAlerts.has(a.id)) },
+      el('summary', {}, el('span', {}, el('b', {}, `${title} (${list.length})`), ' ', el('span', { class: 'dim' }, `${kinds.slice(0, 3).join(', ')}${kinds.length > 3 ? ' and more' : ''}`)), badge(list[0].level)),
+      ...shortList('hazards', list, card, { limit: 5, kind: 'alerts', id: `hazards-${key}` }));
+    details.addEventListener('toggle', () => {
+      if (details.open) return openGroups.add(key);
+      openGroups.delete(key);
+      list.forEach((a) => app.openAlerts.delete(a.id));
+    });
+    return details;
+  }
+
   /** Everything that matters now, the most serious first, however it was found out. */
   function hazards() {
     const { ready, alerts, known, head, checked, unread, covered } = app.watching;
@@ -31,33 +49,38 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump });
     const [count, onWay] = [main.filter((a) => a.here).length, main.filter((a) => !a.here && a.onRoute).length];
     // By time it is one list, but by weight what is about you stands apart from the rest.
-    const groups = sortKey() === 'weight' ? groupAlerts(main, inFinland(app.center)) : null;
+    const byWeight = sortKey() === 'weight' || main.length < SORTABLE;
+    const groups = byWeight ? groupAlerts(main, inFinland(app.center)) : null;
     const nothing = ready && groups?.length > 0 && !count && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : 'Nothing serious here.');
-    const parts = groups?.map(({ key, title, list }) => el('div', { class: 'alert-group', 'data-group': key },
+    // What is far away and not severe takes one line.
+    const parts = groups?.map(({ key, title, list }) => (['finland', 'abroad'].includes(key) && list[0].level < SEVERE ? foldedAlerts(key, title, list, card) : el('div', { class: 'alert-group', 'data-group': key },
       el('h3', {}, `${title} (${list.length})`, !['here', 'danger'].includes(key) && [' ', badge(list[0].level)]),
-      shortList('hazards', list, card, { limit: key === 'here' ? 5 : 2, kind: 'alerts', id: `hazards-${key}` })));
-    const focused = document.activeElement?.closest('.alert')?.dataset.id;
+      shortList('hazards', list, card, { limit: key === 'here' ? 5 : 2, kind: 'alerts', id: `hazards-${key}` }))));
+    const focused = document.activeElement?.closest('.alert, .alert-fold')?.dataset.id;
     bodies.hazards(main.length ? `${count} here${onWay ? `, ${onWay} on your way` : ''}, ${main.length - count - onWay} elsewhere` : '',
       unread.length > 0 && el('p', { class: 'error' }, `Not read now: ${unread.join(', ')}. `, button('Try again', () => app.checkAlerts())),
       !ready && source.state !== 'error' && hint('Loading…'),
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Nothing in what could be read.' : 'Nothing serious in what this page reads.'),
       nothing, ...(parts || (main.length ? shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }) : [])),
+      minor.length > 0 && foldedAlerts('minor', 'Good to know', sortAlerts(minor), card),
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
-      main.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', choose),
+      main.length >= SORTABLE && el('label', { class: 'inline-choice' }, 'Order ', choose),
       ready && known && days(),
-      minor.length > 0 && [el('h3', {}, `Good to know (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
-      checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
+      checked && hint(`Official warnings read ${formatTime(checked)}.`),
+      checked && !unread.length && finePrint('Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'),
       app.watching.spot?.country && el('p', { class: 'hint' }, app.watching.spot.whole && app.watching.spot.country === 'Germany' ? 'The official warnings are from ' : `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
       !covered && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
-      cannotRead(!app.watching.spot?.country && listenButton(app.player, app.center)));
-    if (focused) [...bodies.hazards.body.querySelectorAll('.alert')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
+      cannotRead(),
+      !app.watching.spot?.country && el('div', { class: 'actions' }, listenButton(app.player, app.center)));
+    if (focused) [...bodies.hazards.body.querySelectorAll('.alert, .alert-fold')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
   }
   /** The next days at a glance, here and in the saved areas. */
   function days() {
     const { all, places } = app.watching;
     const rows = [app.watching.covered && ['Here', null], ...places.filter((area) => isCovered(area) || all.some((a) => a.places?.includes(area.name))).slice(0, 6).map((area) => [area.route ? linkButton(area.name.replace(/^y/, 'Y'), () => (area.name === 'your trip' ? app.fitTrip() : app.fitRoute())) : linkButton(area.name, () => app.openSaved(area)), area.name])].filter(Boolean)
       .map(([label, name]) => [label, dayLevels(all, name)]);
-    if (!rows.length || (rows.length === 1 && !rows[0][1].some((d) => d.level))) return null;
+    // Today alone is in the list above.
+    if (!rows.length || (rows.length === 1 && !rows[0][1].slice(1).some((d) => d.level))) return null;
     return el('table', { class: 'alert-days' },
       el('caption', { class: 'unseen' }, 'The worst level of each day'),
       el('thead', {}, el('tr', {}, el('td'), rows[0][1].map((d, i) => el('th', { scope: 'col' }, i ? new Date(d.date).toLocaleDateString('en-GB', { weekday: 'short' }) : 'Today')))),
@@ -84,7 +107,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       areas.state === 'error' ? el('p', { class: 'error' }, `Did not load: ${areas.error}. `, button('Try again', () => app.load('military'))) : areas.state !== 'ready' ? hint('Loading…')
         : areas.data.length ? [...shortList('security', areas.data, (a) => row(linkButton(a.name, () => app.showMoving('military', a)), [a.what !== a.name && a.what, `${a.km2} km²`, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')), { limit: 4, id: 'military' }), el('div', { class: 'actions' }, onMap('military'))]
           : hint('None on OpenStreetMap in this area.'),
-      hint('From OpenStreetMap, so some can be missing. Shooting times are in the Defence Forces’ notices below.'),
+      finePrint('Military areas are from OpenStreetMap, so some can be missing. Shooting times are in the Defence Forces’ notices.'),
       el('h3', {}, 'Look closer'),
       el('ul', { class: 'links' }, securityLinks(app.center).map(([href, label]) => el('li', {}, outside(href, label)))));
   }
@@ -100,16 +123,17 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       saved && hint(`The servers did not answer. This is what was saved ${formatDay(saved)}.`),
       inside.length > 0 && el('div', { class: 'actions' }, onMap('rescue')),
       groups.flatMap(([kind, label, sorted]) => { const { list, first } = nearestHelp(sorted); const [rows, more] = shortList('rescue', list, (r) => row(linkButton(r.name || r.what, () => app.showMoving('rescue', r)),
-        [`${formatDistance(r.distance)} ${direction(app.center, r)}`, r.name && r.name !== r.what && r.what.toLowerCase(), r.about, r.hours].filter(Boolean).join(', ')), { limit: first, id: `rescue-${kind}` }); return [el('div', { class: 'heading-row' }, el('h3', {}, label), more), rows]; }),
+        [`${formatDistance(r.distance)} ${direction(app.center, r)}`, r.name && r.name !== r.what && r.what.toLowerCase(), r.about?.replace(/\.(?=,|$)/g, ''), r.hours && (stateNow(r, Date.now() + app.localOffset())?.text.toLowerCase() || r.hours)].filter(Boolean).join(', ')), { limit: first, id: `rescue-${kind}` }); return [el('div', { class: 'heading-row' }, el('h3', {}, label), more), rows]; }),
       !inside.length && hint('OpenStreetMap has no rescue or health points in this area. Try a larger radius.'),
-      hint('Distances are from the centre of the area. The data is from OpenStreetMap: many defibrillators are missing, and some are behind locked doors.'));
+      hint('Many defibrillators are missing here, and some are behind locked doors.'),
+      finePrint('Distances are from the centre of the area. From OpenStreetMap.'));
   }
 
   function power() {
     const links = [[POWER_CUTS, 'Power cuts now, all of Finland (Sähkökatkokartta)'], ['https://www.suomi.fi/guides/preparedness/how-to-prepare-for-incidents-and-crises/power-cut', 'What to do in a power cut (Suomi.fi)'], ['https://www.fingrid.fi/en/grid/information-regarding-electricity-shortages/', 'Is there enough electricity (Fingrid)']];
     const about = [
       el('ul', { class: 'links' }, links.map(([href, label]) => el('li', {}, outside(href, label)))),
-      hint('This page cannot read power cuts itself. Keep well away from a fallen line and treat it as live: call 112 if anybody is in danger, otherwise the local network company.'),
+      hint('Keep well away from a fallen line and treat it as live. Call 112 if anybody is in danger, otherwise the local network company.'),
       el('h3', {}, 'Market price')];
     if (!inFinland(app.center)) return bodies.power(calm('not shown here'), hint('Shown for Finland only.'));
     const wait = pending('prices');
@@ -126,7 +150,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       el('details', { class: 'fold-out' }, el('summary', {}, 'All hours as a table'), el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Prices as a table' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Hour', 'c/kWh'].map((name) => el('th', { scope: 'col' }, name)))),
         el('tbody', {}, hours.map((hour) => el('tr', {}, el('th', { scope: 'row' }, span(hour, hour, now.day)), el('td', {}, hour.price.toFixed(1)))))))),
-      hint('Means of each hour, with VAT, without transfer and your seller’s margin. Tomorrow’s prices come in the afternoon. From ', outside('https://spot-hinta.fi/', 'spot-hinta.fi'), '.'));
+      finePrint('This page cannot read power cuts itself. Prices are means of each hour, with VAT, without transfer and your seller’s margin. Tomorrow’s prices come in the afternoon. From ', outside('https://spot-hinta.fi/', 'spot-hinta.fi'), '.'));
   }
 
   function lightning() {
@@ -143,7 +167,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
         row(linkButton(`Closest one ${formatDistance(closest.distance)} ${direction(app.center, closest)}`, () => app.showHere('stroke', closest)), formatTime(closest.time)),
         row(`${hour.length} in the last hour`, `${strokes.length} in ${LIGHTNING.hours} hours, ${strokes.filter((s) => !s.cloud).length} of them down to the ground`)),
       el('div', { class: 'actions' }, onMap('lightning')),
-      hint('Within 100 km, updated every 5 minutes. If you hear thunder, you are close enough to be struck: go into a building or a car.'));
+      hint('If you hear thunder, you are close enough to be struck: go into a building or a car.'),
+      finePrint('Within 100 km, updated every 5 minutes.'));
   }
 
   function radiation() {
@@ -159,7 +184,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       usual && el('p', {}, `${first.dose.toFixed(2)} µSv/h in ${first.name}, ${formatDistance(first.distance)} away, at ${formatClock(first.time)}. That is usual.`),
       shortList('radiation', all, (s) => row(linkButton(s.name, () => app.showHere('radiation', s)), el('span', {}, `${s.dose.toFixed(2)} µSv/h`), `${formatDistance(s.distance)}, ${formatTime(s.time)}`), { limit: usual ? 0 : 3 }),
       el('div', { class: 'actions' }, onMap('radiation')),
-      hint(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual. Rain and snow can lift it for a while. A station reports itself at ${DOSE.alarm}, which is not dangerous. Staying indoors is advised from ${DOSE.avoid} and needed from ${DOSE.shelter}. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
+      // What the figures mean is only small print while they are usual.
+      (usual ? finePrint : hint)(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual. Rain and snow can lift it for a while. A station reports itself at ${DOSE.alarm}, which is not dangerous. Staying indoors is advised from ${DOSE.avoid} and needed from ${DOSE.shelter}. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
   }
 
   function quakes() {
@@ -170,7 +196,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     return bodies.quakes(!list.length ? calm('none in a year') : latest < Date.now() - FRESH_QUAKE ? calm(`last one ${formatDay(latest)}`) : `last one ${formatAgo(latest)}`,
       list.length ? shortList('quakes', list, (q) => row(q.url ? outside(q.url, `Magnitude ${q.magnitude.toFixed(1)}, ${q.place}`) : `Magnitude ${q.magnitude.toFixed(1)}, ${q.place}`, `${formatTime(q.time)}, ${formatDistance(q.distance)} away`), { limit: 4 })
         : el('p', {}, `None listed within ${QUAKES.km} km in the past year.`),
-      hint(`Within ${QUAKES.km} km in the past year, from the `, outside('https://earthquake.usgs.gov/earthquakes/map/', 'U.S. Geological Survey'), '. Outside the United States it lists mostly those above magnitude 4.'));
+      finePrint(`Within ${QUAKES.km} km in the past year, from the `, outside('https://earthquake.usgs.gov/earthquakes/map/', 'U.S. Geological Survey'), '. Outside the United States it lists mostly those above magnitude 4.'));
   }
 
   return {

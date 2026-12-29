@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bestOpen, closedEnds, openStops, passedOver, withWalks } from '../js/open-stop.js';
+import { allByBike, bestOpen, closedEnds, openStops, passedOver, quickest, toPlatform, withWalks } from '../js/open-stop.js';
 
 const NOW = Date.now();
 const MIN = 60000;
@@ -59,4 +59,29 @@ test('the walks end and begin with the rides, in place of what the planner walke
   assert.deepEqual([before.start / MIN, before.end / MIN, before.seconds, before.metres], [7, 40, 33 * 60, 1200]);
   const after = withWalks(trip, null, foot);
   assert.deepEqual([after.legs.length, after.start / MIN, after.end / MIN], [3, 10, 40]);
+});
+
+test('a hired scooter to the stop: in several parts, and only when it saves enough', () => {
+  const stops = [at('A', 500), at('B', 5000)];
+  const trip = { mode: 'transit', changes: 0, start: 12 * MIN, end: 35 * MIN, legs: [bus(stops, 12 * MIN, 35 * MIN)] };
+  const hire = { seconds: 240, legs: [walk(100 * MIN, 101 * MIN), { ...walk(101 * MIN, 104 * MIN), hire: { kind: 'scooter' } }] };
+  const joined = withWalks(trip, hire, hire);
+  assert.deepEqual(joined.legs.map((leg) => [leg.start / MIN, leg.end / MIN]), [[8, 9], [9, 12], [12, 35], [35, 36], [36, 39]]);
+  assert.deepEqual([joined.start / MIN, joined.end / MIN], [8, 39]);
+  const foot = (seconds) => ({ seconds, legs: [] });
+  assert.equal(quickest(foot(600), hire), hire);
+  assert.equal(quickest(foot(300), hire).seconds, 300, 'a minute is not worth paying for');
+  assert.equal(quickest(foot(300), null).seconds, 300);
+  assert.equal(quickest(undefined, null), null);
+});
+
+test('on a bike the closed stop is sooner reached again, so less time is given to the platforms', () => {
+  const [open, shut] = [at('A', 0), at('B', 180)];
+  assert.ok(toPlatform(open, shut, 'bike') < toPlatform(open, shut, 'walk'));
+});
+
+test('a short way is as quick by bike alone', () => {
+  const [from, to] = [at('A', 0), at('B', 3000)]; // about 15 min
+  assert.ok(Math.abs(allByBike({ seconds: 900 }, from, to) / MIN - 15.5) < 0.2);
+  assert.equal(allByBike({ seconds: 600 }, from, to), null);
 });

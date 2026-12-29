@@ -18,7 +18,7 @@ test('a light tells its streets, where one comes from and the wait', () => {
   assert.deepEqual([b.name, b.from, waitText(b)], ['Lights on Kajaanintie', 'west', 'wait about 83 s, some for more than one green']);
   assert.equal(c.name, 'Traffic lights');
   assert.deepEqual(sortLights([a, c, b]).map(({ id }) => id), ['b', 'a', 'c']);
-  assert.equal(lightsText([a, b]).text, 'Heavier than normal at 1 of 2 ways to traffic lights, the most on Lights on Kajaanintie');
+  assert.equal(lightsText([a, b]).text, 'Heavier than normal on 1 way to traffic lights, the most on Kajaanintie');
   assert.equal(lightsText([a]).level, 0);
   assert.equal(lightsText([]), null);
 });
@@ -45,3 +45,5 @@ test('the saved names are one or two streets', () => {
   assert.ok(Object.keys(lights).length > 300);
   for (const names of Object.values(lights)) assert.ok(names.length <= 2 && names.some(Boolean) && names[0] !== names[1]);
 });
+
+test('a long wait is told in minutes', () => assert.deepEqual([89, 104, 120, 179].map((wait) => waitText({ wait })), ['wait about 89 s', 'wait about 1 min 40 s', 'wait about 2 min', 'wait about 3 min']));

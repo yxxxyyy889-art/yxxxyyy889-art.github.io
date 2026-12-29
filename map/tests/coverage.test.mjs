@@ -10,7 +10,7 @@ const at = (lat, lon) => ({ lat, lon });
 const PARIS = at(48.85, 2.35);
 const HELSINKI = at(60.17, 24.94);
 const OULU = at(65.012, 25.465);
-const ROADS = [['roadsnow', 'Now'], ['onmap'], ['traffic', 'Traffic notices'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters']];
+const ROADS = [['roadsnow', 'Now'], ['traffic', 'Traffic notices'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters']];
 
 test('the edges of Finland are in, the neighbours are out', () => {
   for (const [lat, lon] of [[59.82, 22.97], [60.1, 19.94], [59.78, 21.37], [69.05, 20.79], [70.08, 27.88], [60.55, 27.7], [62.67, 30.93], [65.85, 24.15], [63.1, 21.6], [65.97, 29.2], [68.48, 28.3]]) assert.ok(hasSection('cameras', at(lat, lon)), `${lat}, ${lon}`);

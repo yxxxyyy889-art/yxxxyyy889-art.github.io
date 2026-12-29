@@ -1,19 +1,22 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
 import { easternBorder, flightChecks } from './reserves.js';
-import { EVERYWHERE, extrasHere, hasSection, hasSource, missingText } from './coverage.js';
+import { EVERYWHERE, extrasHere, hasLayer, hasSection, hasSource, missingText } from './coverage.js';
 import { hasOulu } from './oulu.js';
 import { sumPaths } from './upkeep.js';
 import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
-import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
+import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_CITIES, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
-import { firstGood, lightText, rainText } from './brief.js';
+import { firstGood, lightText, rainText, wetWord } from './brief.js';
+import { addDays, isOver, onDay } from './happenings.js';
+import { ahead, cents, cheapest, span } from './power.js';
+import { departureTime, lateness, rideName, trackOf } from './transit.js';
 import { createJourneySections } from './journey-panel.js';
 import { worksOnTheWay } from './way-facts.js';
 import { withAloft } from './aloft.js';
@@ -26,15 +29,16 @@ import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
-import { closuresText, pathsText, sortNotices } from './roads-now.js';
-import { dayParts, isFresh, partFacts, renderSoon, soonText, stepsAhead } from './nowcast.js';
+import { closuresText, drivingText, pathsText, sortNotices } from './roads-now.js';
+import { isFresh, renderSoon, soonText, stepsAhead } from './nowcast.js';
+import { renderStrip, skyIcon, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
-import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment } from './util.js';
+import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -44,8 +48,10 @@ const NEAREST_KINDS = 4;
 const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 /** Offered for every activity. */
-const EVERYDAY = ['grocery', 'food'];
-const kindOf = (place) => (place.service ? place.kind : PLACE_CATEGORIES[place.category].one);
+/** What stands first in its tab and says by itself what it is: a phone needs no heading there. */
+const SELF_EVIDENT = ['now', 'roadsnow', 'nearby', 'newsnow', 'flying', 'directions'];
+const EVERYDAY = ['grocery', 'food', 'toilet', 'water'];
+const kindOf = placeKind;
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const outside = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
@@ -53,22 +59,25 @@ const button = (text, onclick, props = {}) => el('button', { type: 'button', cla
 const linkButton = (text, onclick) => el('button', { type: 'button', class: 'link', onclick }, text);
 const row = (title, ...details) => el('li', {}, title, details.filter(Boolean).map((detail) => (typeof detail === 'string' ? el('span', { class: 'dim' }, detail) : detail)));
 const clock = (time) => time.slice(11, 16);
+const STRIP_HOURS = 24;
 
-/** tab -> its sections, in order. */
+/** tab -> its sections, in order: [key, title, what it holds, where its heading has no fact to tell]. */
 export const LAYOUT = {
-  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby'], ['extras', 'What is known here'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
+  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
-  roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
-  places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles'], ['heritage', 'History and protected nature']],
-  safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
-  news: [['events', 'What’s on'], ['news', 'News'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
-  drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['tripplan', 'Send the trip'], ['loops', 'Round trips'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
+  places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
+  safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
+  news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
+  drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['loops', 'Round trips', 'suggested walks and rides'], ['myroutes', 'Saved routes', 'none yet'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
-/** Tabs with so many sections that they get a row of links to them. */
-const JUMP_TABS = ['weather', 'roads', 'safety', 'news', 'plan'];
+const KEPT_REACH = 100000; // metres: a camera somebody has kept is listed from this far
+/** Sections with a layer of their own, which they can show and hide: key -> {layer: name, where one word is not enough}. */
+const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic: { traffic: '' }, cameras: { cameras: '' }, maintenance: { maintenance: '' }, measured: { stations: '' }, transit: { trains: 'trains', ships: 'ships' } };
+export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
 
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along', 'past'];
@@ -79,6 +88,24 @@ export function createPanel(app) {
   // Lists from before there were two of them hold what was folded.
   const before = store.get('folded', []);
   const folds = createFolds(Array.isArray(before) ? { closed: before, opened: [] } : before, (saved) => store.set('folded', saved));
+  function mapSwitch(key) {
+    const layers = Object.entries(ON_MAP[key] || {}).filter(([layer]) => hasLayer(layer, app.center, app.radius));
+    return layers.length ? [el('div', { class: 'actions' }, layers.map(([layer, name]) => {
+      const on = app.layers.has(layer);
+      return button(on ? `Hide ${name || ''}`.trim() + ' from the map' : `Show ${name || ''}`.trim() + ' on the map', () => app.toggleLayer(layer), { 'aria-pressed': String(on) });
+    }))] : [];
+  }
+  const explained = new Set(); // sections whose small print is open, until the page is closed
+  /** What ends a section: the switches for the map, and the small print behind a link on the same row. */
+  function foot(key, title, small, row) {
+    const switches = [row, ...mapSwitch(key)].filter(Boolean);
+    if (!small.length) return switches;
+    const text = el('div', { class: 'small-print' }, ...small);
+    const about = el('button', { type: 'button', class: 'link about-this', 'aria-label': `About this: ${title}`, onclick: () => { if (!explained.delete(key)) explained.add(key); show(); } }, 'About this');
+    const show = () => { text.hidden = !explained.has(key); about.setAttribute('aria-expanded', String(!text.hidden)); };
+    show();
+    return [el('div', { class: 'foot' }, ...switches, about), text];
+  }
   function showFold(key) {
     const { heading, body } = bodies[key];
     if (!heading) return;
@@ -86,51 +113,40 @@ export function createPanel(app) {
     body.hidden = folds.isFolded(key);
   }
   for (const [tab, sections] of Object.entries(LAYOUT)) {
-    for (const [key, title] of sections) {
+    for (const [key, title, about] of sections) {
       const count = el('span', { class: 'count' });
       const body = el('div');
       const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); app.woken(); } }, el('span', {}, title), ' ', count);
-      const section = el('section', {}, title && el('h2', {}, heading), body);
+      const say = (text) => { count.textContent = text || about || ''; count.classList.toggle('about', !text); };
+      say('');
+      const section = el('section', { class: SELF_EVIDENT.includes(key) ? 'self-evident' : null }, title && el('h2', {}, heading), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
         const parts = content.flat(2).filter(Boolean);
         // A heading that stands alone also says when its answer is an old copy, kept for when there is no connection.
         const saved = Math.min(...Object.entries(uses).filter(([source, names]) => names.includes(key) && app.sources[source]?.oldFrom).map(([source]) => app.sources[source].oldFrom));
-        const text = folds.say(key, label, parts.some((part) => part.className === 'error'));
-        count.textContent = folds.isFolded(key) && Number.isFinite(saved) ? `${text}, read ${formatTime(saved)}` : text;
-        body.replaceChildren(...parts);
+        const failed = parts.some((part) => part.className === 'error' && part.textContent);
+        const text = folds.say(key, label, failed);
+        count.classList.toggle('loud', folds.isLoud(key, label, failed));
+        say(folds.isFolded(key) && Number.isFinite(saved) ? `${text}, read ${formatTime(saved)}` : text);
+        const small = parts.filter((part) => part.classList?.contains('fine-print'));
+        const main = parts.filter((part) => !small.includes(part));
+        // A row of buttons that ends the section takes the link along.
+        const row = small.length && main.at(-1)?.classList?.contains('actions') ? main.pop() : null;
+        body.replaceChildren(...main, ...foot(key, title, small, row));
         showFold(key);
       };
-      Object.assign(bodies[key], { section, heading, body, say: (text) => { count.textContent = text; } });
+      Object.assign(bodies[key], { section, heading, body, say });
       showFold(key);
     }
   }
 
-  const jumps = {};
   const away = {}; // tab -> the line about what is not known here
-  for (const tab of JUMP_TABS) {
-    const nav = el('nav', { class: 'jumps', 'aria-label': 'Sections of this tab' }, LAYOUT[tab].filter(([, title]) => title).map(([key, title]) => el('button', { type: 'button', 'data-section': key, onclick: () => app.jump(tab, key) }, title)));
-    document.getElementById(`sections-${tab}`).prepend(nav);
-    jumps[tab] = nav;
-    document.getElementById(`view-${tab}`).addEventListener('scroll', () => markJump(tab), { passive: true });
-  }
-  /** Marks the link of the section that is at the top now. */
-  function markJump(tab) {
-    const nav = jumps[tab];
-    const now = sectionAt(tab);
-    if (!nav || nav.dataset.now === String(now)) return;
-    nav.dataset.now = String(now);
-    for (const link of nav.children) {
-      const current = link.dataset.section === now;
-      link.setAttribute('aria-current', String(current));
-      if (current) nav.scrollTo({ left: link.offsetLeft - nav.clientWidth / 2 + link.offsetWidth / 2 });
-    }
-  }
   /** Key of the section at the top of an open tab, or null at its very top. */
   function sectionAt(tab) {
     const view = document.getElementById(`view-${tab}`);
     if (view.scrollTop < 20) return null;
-    const top = view.getBoundingClientRect().top + (jumps[tab]?.offsetHeight || 0);
+    const { top } = view.getBoundingClientRect();
     return LAYOUT[tab].find(([key]) => bodies[key].section.getBoundingClientRect().bottom > top + 30)?.[0];
   }
 
@@ -158,11 +174,9 @@ export function createPanel(app) {
   function showReach() {
     for (const [tab, sections] of Object.entries(LAYOUT)) {
       for (const [key] of sections) {
-        if (NEED_ROUTE.includes(key)) continue;
+        if (NEED_ROUTE.includes(key) || tab === 'team') continue;
         const on = hasSection(key, app.center, app.radius);
         bodies[key].section.hidden = !on;
-        const link = jumps[tab]?.querySelector(`[data-section="${key}"]`);
-        if (link) link.hidden = !on;
       }
       const missing = missingText(sections, app.center, app.radius);
       if (missing && !away[tab]) document.getElementById(`sections-${tab}`).append(away[tab] = el('p', { class: 'hint away', tabindex: '-1' }));
@@ -175,10 +189,12 @@ export function createPanel(app) {
   /** Leaves out the sections about a route while there is none. */
   function showRouteSections() {
     const on = app.route.points.length > 1;
-    for (const key of NEED_ROUTE) {
-      bodies[key].section.hidden = !on;
-      jumps.plan.querySelector(`[data-section="${key}"]`).hidden = !on;
-    }
+    for (const key of NEED_ROUTE) bodies[key].section.hidden = !on;
+    // Without a route, most come here to get somewhere.
+    const [first, second] = on || app.route.drawing ? [bodies.route.section, bodies.directions.section] : [bodies.directions.section, bodies.route.section];
+    if (first.parentNode.firstElementChild === first) return;
+    first.parentNode.prepend(first);
+    if (first === bodies.route.section) bodies[NEED_ROUTE.at(-1)].section.after(second); else first.after(second);
   }
 
   /** Placeholder for a source without data, or null when it is ready to show. */
@@ -190,6 +206,7 @@ export function createPanel(app) {
 
   let selectedDay = null;
   const near = (list, radius = app.radius) => within(list, app.center, radius);
+  const keptFirst = (list) => app.keptCameras.map((id) => list.find((camera) => camera.id === id)).filter(Boolean);
   const limits = () => ACTIVITIES[app.activity].limits;
   const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(point === app.center ? withAloft(forecast.hours, app.sources.aloft.data) : forecast.hours, app.sources.kp.data, point);
   const stations = () => ['stations', 'observations'].flatMap((key) => app.sources[key].data || []);
@@ -210,12 +227,100 @@ export function createPanel(app) {
     return `${dayName(hours[best.start].time.slice(0, 10), all)} ${clock(hours[best.start].time)}–${clock(localText(hours[best.end].t + 3600000, offset))}`;
   }
 
+  // --- In a few words, for the Area tab and the search box ---
+
+  /** {temp, air, rain, sky} of right now in words, or null when the saved forecast is too old for that. */
+  function weatherWords({ hours: all, offset }) {
+    const hours = hoursLeft(all);
+    if (!hours.length) return null;
+    const at = (ms) => clock(localText(ms, offset));
+    const now = weatherNow();
+    return {
+      temp: formatTemp(now.temp), sky: skyOf(withRadar(hours, now.steps)[0]), rain: soonText(now.steps, now.temp, at) || rainText(hours, at),
+      air: [Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 && `feels like ${wholeDegrees(now.feels)}`, `wind ${wholeDegrees(now.wind)} m/s`].filter(Boolean).join(', '),
+    };
+  }
+  function weatherText(data) {
+    const said = weatherWords(data);
+    return said ? [said.temp, said.air, said.rain].filter(Boolean).join(', ') : 'the saved forecast is too old';
+  }
+  function kpText(steps) {
+    const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
+    const needed = kpNeeded(app.center);
+    return now && `${now.kp.toFixed(1)}, ${app.activity === 'drone' ? now.kp > limits().kp ? 'can disturb GPS' : 'GPS should work normally' : now.kp >= needed ? 'enough for northern lights here' : `northern lights need about ${Math.ceil(needed)} here`}`;
+  }
+
+  /** Answers for the search box, by what is asked: (day) => {title, text, note, run}, or null. day: days from today, null for now. */
+  const inWords = (() => {
+    const today = () => localText(Date.now(), app.localOffset()).slice(0, 10);
+    const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
+    const at = (ms) => clock(localText(ms, app.localOffset()));
+    /** From the hours of one day, or that the forecast does not reach it. */
+    const ofDay = (title, day, section, read) => {
+      const hours = hoursLeft(allHours()).filter((hour) => hour.time.startsWith(addDays(today(), day)));
+      return { title: `${title} ${name(day)}`, text: hours.length ? read(hours) : 'The forecast does not reach that day', run: () => { if (hours.length) pickDay(addDays(today(), day)); app.jump('weather', section); } };
+    };
+    const wet = (hours) => {
+      const some = hours.filter((hour) => hour.rain >= 0.1);
+      if (!hours.every((hour) => Number.isFinite(hour.rain))) return 'rain not known for every hour';
+      return some.length ? `${hours.reduce((sum, hour) => sum + hour.rain, 0).toFixed(1)} mm of ${wetWord(some)} between ${at(some[0].t)} and ${at(some.at(-1).t + 3600000)}` : 'dry';
+    };
+    return {
+      weather: (day) => (day === null ? { title: 'Weather now', text: weatherText(app.sources.forecast.data), run: () => app.jump('weather', 'now') }
+        : ofDay('Weather', day, 'outlook', (hours) => { const { min, max, wind } = summarizeHours(hours, limits()); return `${wholeDegrees(min)} to ${wholeDegrees(max)} °C, wind up to ${wholeDegrees(wind)} m/s, ${wet(hours)}`; })),
+      rain: (day) => {
+        if (day > 0) return ofDay('Rain', day, 'outlook', wet);
+        const hours = hoursLeft(allHours());
+        const { steps, temp } = weatherNow();
+        return { title: 'Rain', text: (hours.length && (soonText(steps, temp, at) || rainText(hours, at))) || 'Not known', run: () => app.jump('weather', 'now') };
+      },
+      wind: (day) => {
+        const text = (hours) => { const top = hours.reduce((a, b) => (b.wind > a.wind ? b : a)); return `up to ${formatWind(top.wind)} around ${at(top.t)}`; };
+        if (day !== null) return ofDay('Wind', day, 'conditions', text);
+        const { wind, gust, from } = weatherNow();
+        return { title: 'Wind now', text: `${formatWind(wind)}${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`, run: () => app.jump('weather', 'conditions') };
+      },
+      sun: (day) => {
+        const run = () => app.jump('weather', 'sun');
+        const { always, rise, set } = sunTimes(Date.now() + (day || 0) * 86400000, app.center);
+        if (always) return { title: `Sun ${day ? name(day) : 'today'}`, text: always === 'up' ? 'It does not set' : 'It does not rise', run };
+        return { title: `Sun ${day ? name(day) : 'today'}`, text: `up ${at(rise)}, down ${at(set)}`, note: day ? null : lightText(Date.now(), app.center, app.localOffset(), at, formatHours), run };
+      },
+      price: (day) => {
+        const all = ahead(app.sources.prices.data);
+        if (!inFinland(app.center) || !all.length) return null;
+        const [now] = all;
+        const run = () => app.jump('safety', 'power');
+        const hours = day ? all.filter((hour) => hour.day === addDays(now.day, day)) : all;
+        if (!hours.length) return { title: `Electricity ${name(day)}`, text: day === 1 ? 'Tomorrow’s prices come out in the afternoon' : 'Not known yet', run };
+        const best = cheapest(hours);
+        return { title: `Electricity ${name(day || null)}`, text: day ? `${cents(Math.min(...hours.map((hour) => hour.price)))} to ${cents(Math.max(...hours.map((hour) => hour.price)))}/kWh` : `${cents(now.price)}/kWh`, note: best && `Cheapest three hours ${span(best.from, best.to, now.day)}, ${cents(best.price)}`, run };
+      },
+      aurora: () => { const text = kpText(app.sources.kp.data); return text ? { title: 'Solar activity (Kp)', text, run: () => app.jump('drone', 'space') } : null; },
+      alerts: () => { const { level, text, more } = app.watching.head; return { title: level == null ? 'Alerts' : `Alerts: ${ALERT_LEVELS[level].name}`, text: `${text}${more > 0 ? ` and ${more} more` : ''}`, run: () => app.jump('safety', 'hazards') }; },
+      events: (day) => {
+        const run = () => app.jump('news', 'events');
+        if (day === null) return { title: 'What’s on', text: app.nextHappening() || 'Nothing known within 50 km in two weeks', run };
+        const list = onDay(app.happeningsNear(), addDays(today(), day)).filter((item) => !item.cancelled && !isOver(item));
+        return { title: `What’s on ${name(day)}`, text: list.length ? `${list[0].name}${list.length > 1 ? `, and ${list.length - 1} more` : ''}` : 'Nothing known near here', run };
+      },
+      roads: () => { const said = drivingText(app.sources.roadcond.data, at, Date.now()); return said && { title: 'Road conditions', text: said.text, run: () => app.jump('roads', 'roadcond') }; },
+      // Where somebody wants to get off matters more than where the train ends.
+      ride: (d, call) => ({ title: `${departureTime(d)} ${rideName(d)}`, text: `${call ? `${call.name} ${departureTime(call)}, from ` : ''}${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, note: lateness(d), run: () => app.showHere('departure', d) }),
+    };
+  })();
+
   // --- Area ---
 
   /** The day in a few lines. What has nothing to say is left out, or is one of the links below. */
   function glance() {
     const { forecast, places: found, cameras: roads, traffic: notices, observations, kp } = app.sources;
-    const line = (label, value, tab, section) => el('button', { type: 'button', class: 'brief-row', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, el('span', { class: 'dim' }, label), el('span', {}, value));
+    const go = (tab, section) => () => (section ? app.jump(tab, section) : app.openTab(tab));
+    /** One fact to press. Two fit beside each other, and what is long gets the whole width. */
+    const line = (label, value, tab, section) => el('button', { type: 'button', class: `brief-row brief-fact${value.length > 44 ? ' wide' : ''}`, 'data-pick': label, onclick: go(tab, section) }, el('span', { class: 'dim' }, label), ' ', el('span', {}, value));
+    /** Several things to press behind one word, in a row to swipe. */
+    const swipe = (label, chips) => el('div', { class: 'brief-row brief-swipe' }, el('span', { class: 'dim' }, label), el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': label, 'data-swipe': label }, chips));
+    const chip = (text, onclick, props) => el('button', { type: 'button', class: 'chip', 'data-pick': text, onclick, ...props }, text);
     /** A line for a source: what it says, or that it is on its way or missing. An empty answer leaves the line out. */
     const from = (source, label, read, tab, section) => {
       const value = source.state === 'ready' ? read(source.data) : source.state === 'error' ? 'did not load' : 'loading…';
@@ -224,27 +329,24 @@ export function createPanel(app) {
     const { label } = ACTIVITIES[app.activity];
     const isFlying = app.activity === 'drone';
 
-    // The alert bar's own words: they also tell when nothing is known, which must not look like "no warnings".
-    const alertText = () => {
-      const { level, text, more } = app.watching.head;
-      return level == null ? [text] : [badge(level), ` ${text}`, more > 0 && ` and ${more} more`].filter(Boolean);
-    };
-    const weatherText = ({ hours: all, offset }) => {
-      const hours = hoursLeft(all);
-      if (!hours.length) return 'the saved forecast is too old';
-      const at = (ms) => clock(localText(ms, offset));
-      const now = weatherNow();
-      const rain = soonText(now.steps, now.temp, at) || rainText(hours, at);
-      return `${formatTemp(now.temp)}${Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 ? `, feels like ${wholeDegrees(now.feels)}` : ''}, wind ${wholeDegrees(now.wind)} m/s${rain ? `, ${rain}` : ''}`;
+    /** The weather and whether it suits the activity: the first thing to read. */
+    const weatherNews = () => {
+      const said = forecast.state === 'ready' && weatherWords(forecast.data);
+      if (!said) return line('Weather', forecast.state === 'error' ? 'did not load' : forecast.state === 'ready' ? 'the saved forecast is too old' : 'loading…', 'weather', 'now');
+      const { level, text } = goodText();
+      return [
+        el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())))),
+        el('button', { type: 'button', class: `brief-row brief-good is-${level}`, 'data-pick': 'Good', onclick: go('weather', 'outlook') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, text)),
+      ];
     };
     const goodText = () => {
       const hours = allHours();
       const soon = bestText(hours.slice(0, 24), hours);
-      if (soon) return soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}`;
+      if (soon) return { level: 0, text: soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}` };
       const lamp = bestText(hours.slice(0, 24), hours, true);
-      if (lamp) return `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}`;
+      if (lamp) return { level: 1, text: `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}` };
       const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
-      return later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10), hours))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast';
+      return { level: 2, text: later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10), hours))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast' };
     };
     const snowText = () => {
       const station = snowStation();
@@ -267,25 +369,28 @@ export function createPanel(app) {
       const shut = notices.state === 'ready' ? pathsText(sortNotices(near(notices.data), Date.now()), formatDistance) : { level: 0 };
       return [latest ? `${share} % maintained in 24 h, latest ${formatTime(latest)}` : 'No maintenance reported in 3 days', station && `surface ${formatTemp(station.road)}`, shut.level > 0 && shut.text].filter(Boolean).join('. ');
     };
-    const kpText = (steps) => {
-      const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
-      const needed = kpNeeded(app.center);
-      return now && `${now.kp.toFixed(1)}, ${isFlying ? now.kp > limits().kp ? 'can disturb GPS' : 'GPS should work normally' : now.kp >= needed ? 'enough for northern lights here' : `northern lights need about ${Math.ceil(needed)} here`}`;
-    };
     const roadText = () => {
-      const [cams, news] = [near(roads.data || []), near(notices.data || [])];
+      const news = near(notices.data || []);
       const { level, text } = closuresText(sortNotices(news, Date.now()), formatDistance);
-      return (news.length > 0 || cams.length > 0) && [level > 0 ? `${text}.` : news.length > 0 && `${plural(news.length, 'traffic notice')},`, cams.length > 0 && `${plural(cams.length, 'camera')}, nearest ${formatDistance(cams[0].distance)}`].filter(Boolean).join(' ').replace(/,$/, '');
+      return news.length > 0 && (level > 0 ? text : plural(news.length, 'traffic notice'));
+    };
+    /** The nearest cameras open at once: their pictures say more than any line. */
+    const cameraLinks = () => {
+      const all = near(roads.data || []);
+      // The ones that somebody has chosen to keep come first, also from a little outside the area.
+      const kept = keptFirst(near(roads.data || [], KEPT_REACH)).slice(0, 4);
+      const cams = [...kept, ...all.filter(({ id }) => !kept.some((one) => one.id === id))];
+      return cams.length > 0 && swipe('Cameras', [...cams.slice(0, Math.max(4, kept.length + 2)).map((camera) => chip(`${kept.includes(camera) ? '★ ' : ''}${camera.name} ${formatDistance(camera.distance)}`, () => app.openCamera(camera))),
+        all.length > 4 && chip(`All ${all.length}`, () => app.jump('roads', 'cameras'), { 'aria-label': `All ${all.length} cameras` })]);
     };
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
-      if (found.state !== 'ready') return from(found, 'Nearest', () => null, 'places');
+      if (found.state !== 'ready') return from(found, 'Nearest places', () => null, 'places');
       const chosen = near(app.allPlaces()).filter(app.isWanted);
-      if (!chosen.length) return app.filters.size ? line('Nearest', 'No place passes the filters', 'places') : null;
+      if (!chosen.length) return app.filters.size ? line('Nearest places', 'None passes the filters', 'places') : null;
       const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).slice(0, NEAREST_KINDS).map(({ place }) => place);
-      return el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Nearest'), el('span', { class: 'brief-links' },
-        first.map((p) => el('button', { type: 'button', class: 'link', title: p.name || null, onclick: () => app.showPlace(p) }, `${PLACE_CATEGORIES[p.category].one} ${formatDistance(p.distance)}`)),
-        el('button', { type: 'button', class: 'link', onclick: () => app.openTab('places') }, `All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`)));
+      return swipe('Nearest', [...first.map((p) => chip(`${placeKind(p)} ${formatDistance(p.distance)}`, () => app.showPlace(p), { title: p.name || null })),
+        chip(`All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`, () => app.openTab('places'))]);
     };
     const airfieldText = ({ airfields, waiting: loading }) => (airfields ? `${plural(near(airfields, airfieldRadius()).length, 'airfield')} within ${airfieldRadius() / 1000} km` : loading ? 'loading…' : 'did not load');
 
@@ -294,28 +399,35 @@ export function createPanel(app) {
     const localOffset = app.localOffset();
     const leaving = tripPlan.card();
     const notesHere = app.allNotes().length;
-    const link = (text, tab, section) => el('button', { type: 'button', class: 'chip', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, text);
+    const link = (text, tab, section) => chip(text, go(tab, section));
+    // This is drawn anew with every source that answers. The finger and the swiped rows stay where they are.
+    const { body } = bodies.glance;
+    const rows = () => [...body.querySelectorAll('[data-swipe]')];
+    const swiped = new Map(rows().map((row) => [row.dataset.swipe, row.scrollLeft]));
+    const held = body.contains(document.activeElement) && document.activeElement.dataset.pick;
     bodies.glance('',
       el('div', { class: 'brief' },
         leaving && line('Trip plan', leaving.join(', '), 'plan', 'tripplan'),
-        line('Alerts', el('span', {}, ...alertText()), 'safety', 'hazards'),
-        from(forecast, 'Now', weatherText, 'weather', 'now'),
-        from(forecast, label, goodText, 'weather', 'outlook'),
+        ...[weatherNews()].flat(),
         app.activity === 'cycling' && hasOulu(app.center) && from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance'),
         ['skiing', 'swimming'].includes(app.activity) && hasSection('sports', app.center, app.radius) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : app.sources.sports.data?.listed ? 'Swim at' : 'Water', trackText, 'places', 'sports'),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
-        inFinland(app.center) && from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events'),
+        notices.state === 'error' ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(notices, 'Roads', roadText, 'roads'),
         observations.state === 'ready' && from(observations, 'Snow', snowText, 'weather', 'measured'),
         (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),
         isFlying && from(found, 'Airfields', airfieldText, 'drone', 'drone'),
+        inFinland(app.center) && from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events'),
         nearest(),
-        [roads, notices].some((source) => source.state === 'error') ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(roads, 'Roads', roadText, 'roads')),
+        roads.state === 'error' ? line('Cameras', 'did not load', 'roads', 'cameras') : cameraLinks()),
       el('div', { class: 'chips' },
-        link(points.length > 1 ? `Route, ${formatDistance(routeLength(points))}` : 'Draw a route', 'plan', 'route'),
-        link(notesHere ? plural(notesHere, 'note') : 'Notes', 'plan', 'notes'),
-        link(team ? `Team, ${1 + [...team.people.values()].filter((p) => p.online).length} here` : 'Team', 'team'),
-        link('Help nearby', 'safety', 'rescue'), link('What’s on', 'news', 'events'), link('News, pictures and radio', 'news', 'news')));
+        // What is somebody's own. Everything else has its tab.
+        points.length > 1 && link(`Route, ${formatDistance(routeLength(points))}`, 'plan', 'route'),
+        notesHere > 0 && link(plural(notesHere, 'note'), 'plan', 'notes'),
+        team && link(`Team, ${1 + [...team.people.values()].filter((p) => p.online).length} here`, 'team'),
+        link('Help nearby', 'safety', 'rescue')));
+    for (const row of rows()) row.scrollLeft = swiped.get(row.dataset.swipe) || 0;
+    if (held) [...body.querySelectorAll('[data-pick]')].find((one) => one.dataset.pick === held)?.focus({ preventScroll: true });
   }
 
   function notes() {
@@ -324,7 +436,8 @@ export function createPanel(app) {
       list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
         linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
         el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
-      hint('Tap or click the map and choose “Save”. Notes stay in this browser unless you share them with a team.'),
+      !list.length && hint('Tap the map and choose “Save”.'),
+      finePrint('Notes stay in this browser unless you share them with a team.'),
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
 
@@ -354,7 +467,8 @@ export function createPanel(app) {
         el('button', { type: 'button', class: 'link', 'aria-expanded': String(track === shown), onclick: () => app.showTrack(track === shown ? null : track) }, track.name),
         el('span', { class: 'dim' }, trackFacts(track)),
         track === shown && details(track)))),
-      hint('Records while this page is on your screen: a web page gets no position in the background. Tracks stay in this browser.'));
+      hint('Records only while this page is on your screen.'),
+      finePrint('A web page gets no position in the background. Tracks stay in this browser.'));
   }
 
   function data() {
@@ -370,13 +484,14 @@ export function createPanel(app) {
     const covered = packAt(app.center);
     const reach = Math.min(app.radius, PACK_REACH) / 1000;
     return bodies.offline(list.length ? `${list.length} saved` : '',
-      hint(`Saves the map, paths, places and heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most at once)' : ''}, so that routes and place search work there without a connection. For a route only, see Route on the Plan tab.`),
+      hint(`Saves the map, paths, places and heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most at once)' : ''}, for use without a connection.`),
+      finePrint('Routes and place search work there too. To save only the surroundings of a route, see Route on the Plan tab. '),
       savingBox, list.length > 0 && el('ul', { class: 'rows' }, list.map((pack) => el('li', { class: 'split' },
         linkButton(pack.name, () => app.openPack(pack)),
         el('span', { class: 'dim' }, `${pack.reach / 1000} km${pack.line ? ' around the route' : ''}, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}${pack.look === LOOK ? '' : '. Save it again to add forests and buildings to its map'}`),
         button('Delete', () => app.removePack(pack), { 'aria-label': `Delete the saved area ${pack.name}` })))),
-      hint(`Maps you have looked at (${plural(tiles, 'picture')}) and the latest data also stay for a while. On your home screen, this page opens like an app and is less likely to lose what it saved. `,
-        tiles > 0 && button('Delete what I have viewed', () => app.clearStored())),
+      finePrint(`Maps you have looked at (${plural(tiles, 'picture')}) and the latest data also stay for a while. On your home screen, this page opens like an app and is less likely to lose what it saved.`),
+      tiles > 0 && el('div', { class: 'actions' }, button('Delete what I have viewed', () => app.clearStored())),
       saving(covered));
   }
   const savingBox = el('div', { class: 'actions', 'aria-live': 'polite' });
@@ -390,7 +505,7 @@ export function createPanel(app) {
   }
 
   function saved() {
-    const name = el('input', { type: 'text', maxlength: '60', value: app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
+    const name = el('input', { id: 'save-name', type: 'text', maxlength: '60', value: app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
     const worst = (area) => Math.max(0, ...app.watching.all.filter((a) => a.places?.includes(area.name)).map((a) => a.level));
     const form = el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); app.saveArea(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
     bodies.saved(app.saved.length ? String(app.saved.length) : '', form,
@@ -444,14 +559,32 @@ export function createPanel(app) {
   }
 
   /** For somebody who opens the page for the first time, until they choose an area or close it. */
-  function welcome(open) {
+  /** For a first visit: where, and then what for. One tap each, and both can be passed by. */
+  function welcome() {
     const box = document.getElementById('welcome');
-    box.hidden = !open;
-    if (!open) return box.replaceChildren();
-    const done = (text, run, props) => button(text, () => { app.endWelcome(); run?.(); }, props);
-    return box.replaceChildren(el('h2', {}, 'Everything about one area, on one map'),
-      el('p', {}, 'Choose a place and what you want to do there. You get the weather and the best time to go, road cameras, places, routes, news and more. Shown now: Nuuksio near Helsinki.'),
-      el('div', { class: 'actions' }, done('Use my location', () => app.locate(), { class: 'btn main' }), done('Find a place', () => document.getElementById('query').focus()), done('Look around here')));
+    const step = app.welcomeStep;
+    box.hidden = !['open', 'what'].includes(step);
+    if (box.hidden) return box.replaceChildren();
+    const held = box.contains(document.activeElement);
+    const chips = (list) => el('div', { class: 'chips' }, list.map(([text, run]) => el('button', { type: 'button', class: 'chip', onclick: run }, text)));
+    const head = (title, away) => el('div', { class: 'heading-row' }, el('h2', { tabindex: '-1' }, title), el('button', { type: 'button', class: 'link', onclick: () => app.welcome('done') }, away));
+    if (step === 'what') {
+      const name = app.placeName ? `in ${app.placeName.split(',')[0]}` : 'here';
+      box.replaceChildren(head(`What do you want to do ${name}?`, 'Skip'),
+        chips(Object.entries(ACTIVITIES).map(([key, { label }]) => [label, () => { app.welcome('done'); app.chooseActivity(key); }])),
+        el('p', { class: 'hint' }, 'It decides the best time to go and which places come first. Change it any time above.'));
+    } else {
+      const said = el('p', { role: 'status' }, 'Weather, warnings, roads, places and news of one area, on one map.');
+      const mine = button('Use my location', async () => {
+        mine.disabled = true;
+        said.textContent = 'Finding where you are…';
+        await app.locate((why) => { said.textContent = why; mine.disabled = false; });
+      }, { class: 'btn main' });
+      box.replaceChildren(head('Where do you want to look?', 'Not now'), said,
+        el('div', { class: 'actions' }, mine, button('Search a place', () => document.getElementById('query').focus())),
+        chips(START_CITIES.map((city) => [city.name, () => app.startAt(city)])));
+    }
+    if (held) box.querySelector('h2').focus({ preventScroll: true });
   }
   function about() {
     bodies.about('', el('p', {}, 'A free hobby project with open source code (MIT licence). Data comes from many open services, so check anything important at its source.'),
@@ -472,6 +605,7 @@ export function createPanel(app) {
 
   // --- Weather ---
 
+  const WORTH_DRAWING = 0.5; // mm an hour; below that the words say it all
   const hoursLeft = (hours) => hours.filter((hour) => hour.t > Date.now() - 3600000);
   /** The latest there is: what the radars and stations say where they reach, otherwise the forecast. */
   function weatherNow() {
@@ -494,43 +628,59 @@ export function createPanel(app) {
     const soon = soonText(steps, temp, at);
     const later = soon ? null : rainText(hours, at);
     const radar = app.layers.has('radar');
-    const focused = document.activeElement?.dataset.kind === 'now-radar';
+    // Drawn again every few minutes, so whoever swiped or tabbed there stays where they were.
+    const rows = ['#sections-weather .strip', '.next-days'];
+    const swiped = rows.map((one) => document.querySelector(one)?.scrollLeft || 0);
+    const focused = ['[data-kind="now-radar"]', '#sections-weather .strip', ...(document.activeElement?.dataset.next ? [`[data-next="${document.activeElement.dataset.next}"]`] : [])].find((one) => document.activeElement?.matches(one));
+    const coming = withRadar(hours.slice(0, STRIP_HOURS), steps);
+    if (coming[0].t <= Date.now()) coming[0] = { ...coming[0], temp };
+    const sky = skyOf(coming[0]);
+    const temps = hours.slice(0, 24).map((hour) => hour.temp).filter(Number.isFinite);
+    const span = temps.length > 0 && [...new Set([Math.min(...temps), Math.max(...temps)].map(wholeDegrees))].join(' to ');
+    const today = hours[0].time.slice(0, 10);
+    const next = summarizeDays(allHours(), limits()).filter((day) => day.date > today && day.hours.at(-1).t - day.hours[0].t >= 12 * 3600000); // the last day can be a scrap
     bodies.now([formatTemp(temp), soon || later].filter(Boolean).join(', '),
-      el('p', { class: 'now' }, el('b', {}, formatTemp(temp)), Number.isFinite(feels) && el('span', {}, `feels like ${wholeDegrees(feels)} °C`),
-        el('span', {}, `wind ${wholeDegrees(wind)} m/s${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`)),
+      el('p', { class: 'now' }, sky && skyIcon(sky, 34), el('b', {}, formatTemp(temp)), el('span', {}, [Number.isFinite(feels) && `Feels like ${wholeDegrees(feels)} °C`, span && `next 24 h: ${span} °C`].filter(Boolean).join(', ').replace(/^n/, 'N'),
+        el('br'), `Wind ${wholeDegrees(wind)} m/s${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`)),
       (soon || later) && el('p', { class: 'verdict' }, (soon || later).replace(/^./, (c) => c.toUpperCase())),
-      soon && steps.some((step) => step.rate > 0) && renderSoon(steps, at),
-      el('dl', { class: 'day-parts' }, dayParts(hours).map((part) => el('div', {}, el('dt', {}, part.name), partFacts(part).map((fact) => el('dd', {}, fact))))),
+      soon && steps.some((step) => step.rate >= WORTH_DRAWING) && renderSoon(steps, at),
+      renderStrip(coming, Date.now(), (hour) => clock(hour.time), (hour) => dayName(hour.time.slice(0, 10), hours)),
+      next.length > 0 && el('div', { class: 'days next-days', role: 'group', 'aria-label': 'Coming days' }, next.map((day) => el('button', { type: 'button', 'data-next': day.date, onclick: () => { pickDay(day.date); app.jump('weather', 'conditions'); } },
+        el('b', {}, dayName(day.date, hours)), el('span', {}, skyOfDay(day.hours) && skyIcon(skyOfDay(day.hours), 20), ` ${[...new Set([day.min, day.max].map(wholeDegrees))].join('…')}°`), el('span', { class: 'wet' }, day.rain >= 0.1 ? `${day.rain.toFixed(1)} mm` : 'dry')))),
       el('div', { class: 'actions' }, button(radar ? 'Hide the rain radar' : 'Rain radar on the map', () => app.toggleLayer('radar'), { 'aria-pressed': String(radar), 'data-kind': 'now-radar' })),
-      soon ? el('p', { class: 'hint' }, 'The next hour and a half from weather radars by ', outside('https://www.met.no/en', 'MET Norway'), ' (CC BY 4.0). A small shower can still surprise.')
+      soon ? finePrint('The next hour and a half from weather radars by ', outside('https://www.met.no/en', 'MET Norway'), ' (CC BY 4.0). A small shower can still surprise.')
         : hint(nowcast.state === 'error' ? 'The rain of the next hour could not be read from the radars, so this is from the forecast.' : nowcast.data?.steps.length ? 'What the radars told has run out, so this is from the forecast.' : nowcast.state === 'ready' ? 'No radar reaches here for the next hour, so this is from the forecast.' : ''));
-    if (focused) document.querySelector('[data-kind="now-radar"]').focus({ preventScroll: true });
+    rows.forEach((one, i) => { const node = swiped[i] && document.querySelector(one); if (node) node.scrollLeft = swiped[i]; });
+    if (focused) document.querySelector(focused)?.focus({ preventScroll: true });
   }
 
   /** The nearest station that measures snow, or null. */
   const snowStation = () => within((app.sources.observations.data || []).filter((s) => Number.isFinite(s.snow)), app.center, SNOW_REACH)[0] || null;
   const noteOnGround = (hours) => groundNote(ACTIVITIES[app.activity].ground, hours, snowStation());
 
+  function pickDay(date) {
+    selectedDay = date;
+    outlook();
+    conditions();
+    sun();
+    summary();
+  }
   function outlook() {
     const wait = pending('forecast');
     if (wait) return bodies.outlook('', wait);
     const hours = allHours();
     const days = summarizeDays(hours, limits());
     if (selectedDay && !days.some((day) => day.date === selectedDay)) selectedDay = null;
-    const pick = (date) => {
-      selectedDay = date;
-      outlook();
-      conditions();
-      sun();
-      summary();
-    };
+    const skyOf24 = (list) => { const sky = skyOfDay(list); return sky && skyIcon(sky, 22); };
     const facts = (day) => [
-      el('span', {}, `${wholeDegrees(day.min)}…${wholeDegrees(day.max)} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
+      el('span', {}, `${[...new Set([day.min, day.max].map(wholeDegrees))].join('…')} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
       el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : day.lamp ? 'fit-1' : 'fit-2' }, day.good || !day.lamp ? `${day.good} good h` : 'none in light'), day.lamp > 0 && el('span', {}, `${day.good ? '+' : ''}${day.lamp} h with a lamp`)];
-    return bodies.outlook('', el('div', { class: 'days' },
-      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
-      days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pick(day.date) },
-        el('b', {}, dayName(day.date, hours)), facts(day)))));
+    // The day with the most good hours, or simply how warm it gets.
+    const top = days.reduce((a, b) => ((b.good || 0) > (a.good || 0) ? b : a), days[0]);
+    return bodies.outlook(top?.good ? `best ${inSentence(dayName(top.date, hours))}, ${top.good} good h` : `no good day for ${ACTIVITIES[app.activity].label.toLowerCase()}`, el('div', { class: 'days' },
+      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pickDay(null) }, el('b', {}, 'Next 24 hours', skyOf24(hours.slice(0, 24))), facts(summarizeHours(hours.slice(0, 24), limits()))),
+      days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pickDay(day.date) },
+        el('b', {}, dayName(day.date, hours), skyOf24(day.hours)), facts(day)))));
   }
 
   let tableOpen = false;
@@ -559,7 +709,7 @@ export function createPanel(app) {
             el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'),
             el('td', { class: `fit-${level}` }, hourText(hour, limits())));
         }))))),
-      hint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
+      finePrint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
   }
 
   function sun() {
@@ -599,12 +749,14 @@ export function createPanel(app) {
   function cameras() {
     const wait = pending('cameras');
     if (wait) return bodies.cameras('', wait);
-    const inside = near(app.sources.cameras.data);
-    if (!inside.length) return bodies.cameras('0', hint('No road cameras in this area. These cover Finland only.'));
+    const all = near(app.sources.cameras.data);
+    const kept = keptFirst(all);
+    const inside = [...kept, ...all.filter((camera) => !kept.includes(camera))];
+    if (!inside.length) return bodies.cameras('none here', hint('No road cameras in this area. These cover Finland only.'));
     return bodies.cameras(String(inside.length),
       shortList('cameras', inside, (camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }),
-        el('span', {}, camera.name), el('span', { class: 'dim' }, formatDistance(camera.distance))), { kind: 'thumbs' }));
+        el('span', {}, `${kept.includes(camera) ? '★ ' : ''}${camera.name}`), el('span', { class: 'dim' }, formatDistance(camera.distance))), { kind: 'thumbs' }));
   }
 
   /** With the year when it is another one, as long roadworks last for years. */
@@ -617,7 +769,7 @@ export function createPanel(app) {
     const failed = app.sources.traffic.data.cityFailed && el('p', { class: 'warn' }, 'The city of Oulu’s own notices did not load. ', el('button', { type: 'button', class: 'link', onclick: () => app.load('traffic') }, 'Try again'));
     if (!inside.length) return bodies.traffic(failed ? 'city not read' : calm(inFinland(app.center) ? 'none here' : 'not shown here'), failed, hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length), failed,
-      hasOulu(app.center) && !failed && hint('Main roads from Fintraffic, streets and paths from the City of Oulu, in Finnish.'),
+      hasOulu(app.center) && !failed && finePrint('Main roads from Fintraffic, streets and paths from the City of Oulu, in Finnish.'),
       shortList('traffic', inside, (n) => row(linkButton(n.notice?.name || n.title || n.type, () => app.showHere('traffic', n)),
         n.now?.words && el('span', n.now.finnish ? { lang: 'fi' } : {}, n.now.words.replace(/^./, (c) => c.toUpperCase())),
         [n.notice?.type || n.type, n.foot && 'walking and cycling', formatDistance(n.distance), !n.now && 'not now', new Date(n.start) > new Date() && `from ${dayOf(n.start)}`, n.end && `until ${dayOf(n.end)}`].filter(Boolean).join(', '))));
@@ -625,6 +777,43 @@ export function createPanel(app) {
 
   // --- Places ---
 
+  /** A place in a list: what it is and whether it is open, and at the end how far away it is. */
+  function placeRow(p, show, local, more) {
+    const kind = p.offer || kindOf(p);
+    return el('button', { type: 'button', class: 'near-place', onclick: () => show(p) },
+      el('span', { class: 'place-is' }, el('b', {}, placeName(p)), el('span', { class: 'dim' }, [p.name && kind, `to the ${direction(app.center, p)}`, more].filter(Boolean).join(', ').replace(/^t/, 'T')), placeState(p, local)),
+      el('span', { class: 'ride-in' }, el('b', {}, formatDistance(p.distance))));
+  }
+
+  /** The kinds that suit the activity, the everyday ones and those that are on, to swipe through. The rest is one press away. */
+  function kindChips() {
+    const { waiting } = app.sources.places.data;
+    const { services } = app.sources;
+    const totals = Object.groupBy(near(app.allPlaces()), (p) => p.category);
+    const allKinds = Object.keys(PLACE_CATEGORIES);
+    const more = opened.has('kinds');
+    const suits = ACTIVITIES[app.activity].places;
+    const offered = more ? allKinds : [...new Set([...EVERYDAY, ...suits, ...app.categories])].filter((key) => allKinds.includes(key));
+    // Services are only counted once they have been asked for.
+    const isCounted = (key) => !isService(key) || (key === 'charging' && app.officialCharging() ? app.sources.charging : services).state === 'ready';
+    const none = waiting ? [] : offered.filter((key) => isCounted(key) && !totals[key]?.length && !app.categories.has(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
+    const chip = (id, label, change, props) => el('button', { type: 'button', class: 'chip', 'data-chip': id, ...props, onclick: () => {
+      change();
+      (bodies.nearby.body.querySelector(`[data-chip="${id}"]`) || bodies.nearby.body.querySelector('[data-chip]'))?.focus({ preventScroll: true });
+    } }, label);
+    // A filter is chosen further down, but holds here too: so it is seen here and can be taken off.
+    const filters = [...app.filters].map((key) => chip(`on-${key}`, `${FILTERS[key].label} ✕`, () => app.toggleFilter(key), { 'aria-pressed': 'true', title: 'Take this filter off' }));
+    const group = (keys, label, ...rest) => el('div', { class: more ? 'chips' : 'chips kind-chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label), keys === offered || keys[0] === offered[0] ? filters : null,
+      keys.filter((key) => !isCounted(key) || totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [(!more && SHORT_KINDS[key]) || PLACE_CATEGORIES[key].label, isCounted(key) && el('span', { class: 'dim' }, ` ${howMany(key, totals[key]?.length || 0)}`)].filter(Boolean), () => { justAsked = app.categories.has(key) ? null : key; app.toggleCategory(key); }, { 'aria-pressed': String(app.categories.has(key)) })), rest);
+    const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', () => { opened[more ? 'delete' : 'add']('kinds'); nearby(); }, { 'aria-expanded': String(more) });
+    return { none, chips: more ? [group(offered.filter((key) => !isService(key)), 'Outdoors'), group(offered.filter(isService), 'Everyday', turner)] : [group(offered, null, turner)] };
+  }
+
+  const mapButton = (n) => button(app.layers.has('places') ? 'Hide from the map' : `Show ${n > 1 ? `all ${n}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) });
+  /** Of shops and other services only the nearest are read. */
+  const howMany = (key, n) => `${n}${isService(key) && n >= SERVICE_CAP ? '+' : ''}`;
+  let justAsked = null; // the kind that was turned on last, whose nearest one comes first
   /** One line for each chosen kind: the nearest one, and the way to all of that kind. */
   function nearby() {
     const wait = pending('places');
@@ -634,12 +823,14 @@ export function createPanel(app) {
     const found = nearestOfKinds(near(app.allPlaces()).filter(app.isWanted), local);
     const has = new Set(found.map(({ place }) => place.category));
     const far = (app.sources.services.data?.beyond || []).filter((p) => app.categories.has(p.category) && !has.has(p.category) && !(p.category === 'charging' && app.officialCharging()));
-    const rowOf = (p, show, more, all) => el('div', { class: 'near-row' },
-      el('button', { type: 'button', class: 'near-place', onclick: () => show(p) }, el('span', { class: 'dim' }, PLACE_CATEGORIES[p.category].one),
-        el('span', {}, `${p.name ? `${p.name}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, more && el('span', { class: 'dim' }, more), placeState(p, local))), all);
+    const rowOf = (p, show, more, all) => el('div', { class: 'near-row' }, placeRow(p, show, local, more), all);
     // Only said of what was asked for and answered.
-    const none = waiting || osmError || app.filters.size ? [] : [...app.categories].filter((key) => !has.has(key) && !isService(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
-    return bodies.nearby('', found.map(({ place, count, nearer }) => rowOf(place, app.showPlace, nearer > 0 && `. ${nearer === 1 ? 'A nearer one is' : `${nearer} nearer ones are`} closed or private`, count > 1 && el('button', {
+    const missing = waiting || osmError || app.filters.size ? [] : [...app.categories].filter((key) => !has.has(key) && !isService(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    const { chips, none } = kindChips();
+    const swiped = bodies.nearby.body.querySelector('.kind-chips')?.scrollLeft || 0;
+    const asked = [...app.categories].filter((key) => isService(key) && !has.has(key));
+    const focused = bodies.nearby.body.contains(document.activeElement) && document.activeElement.dataset.chip;
+    bodies.nearby('', chips, asked.length > 0 && app.sources.services.state === 'loading' && hint('Looking for shops and services…'), [...found.map(({ place, count, nearer }) => ({ of: place.category, node: rowOf(place, app.showPlace, nearer > 0 && `${nearer} nearer ${nearer === 1 ? 'one' : 'ones'} closed or private`, count > 1 && el('button', {
       type: 'button', class: 'near-all', 'aria-label': `List all ${count}: ${PLACE_CATEGORIES[place.category].label.toLowerCase()}`, onclick: () => { listed = place.category;
         places();
         // Straight to the list, past the switches.
@@ -649,10 +840,14 @@ export function createPanel(app) {
         list?.scrollIntoView({ block: 'start' });
         list?.focus({ preventScroll: true });
       },
-    }, `All ${count}`))),
-    far.map((p) => rowOf(p, app.showBeyond, ', none nearer')),
-    !found.length && !far.length && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose kinds of places below.'),
-    found.length > 0 && none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`));
+    }, `All ${howMany(place.category, count)}`)) })),
+    ...far.map((p) => ({ of: p.category, node: rowOf(p, app.showBeyond, 'none nearer') }))].sort((a, b) => (b.of === justAsked) - (a.of === justAsked)).map(({ node }) => node),
+    !found.length && !far.length && app.sources.services.state !== 'loading' && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose what to look for.'),
+    missing.length + none.length > 0 && hint(`None mapped here: ${[...missing, ...none].join(', ')}.`),
+      found.length > 0 && el('div', { class: 'actions' }, mapButton(near(app.allPlaces()).filter(app.isWanted).length)));
+    const strip = bodies.nearby.body.querySelector('.kind-chips');
+    if (strip) strip.scrollLeft = swiped;
+    if (focused) bodies.nearby.body.querySelector(`[data-chip="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   let listed = null; // the one kind that the list shows, or all chosen ones
@@ -680,16 +875,10 @@ export function createPanel(app) {
     } }, el('option', { value: '' }, 'Open on any day'),
     Object.entries(FILTERS).filter(([, { weekday }]) => weekday !== undefined).map(([key, { weekday }]) => ({ key, weekday, ...comingWeekday(weekday, local) })).sort((a, b) => a.ahead - b.ahead)
       .map(({ key, weekday, ahead, name }) => el('option', { value: key, selected: weekday === day }, `Open ${ahead > 1 ? 'on ' : ''}${name}`)));
-    // The kinds that suit the activity and those that are on. The rest is one press away.
-    const allKinds = Object.keys(PLACE_CATEGORIES);
-    const usual = allKinds.filter((key) => ACTIVITIES[app.activity].places.includes(key) || EVERYDAY.includes(key) || app.categories.has(key));
     // Services are only counted once they have been asked for.
     const official = app.officialCharging();
     const isCounted = (key) => !isService(key) || (key === 'charging' && official ? app.sources.charging : services).state === 'ready';
     const isMapped = (key) => !(key === 'charging' && official); // told by the operators instead
-    const more = opened.has('kinds');
-    const offered = more ? allKinds : usual;
-    const none = waiting ? [] : offered.filter((key) => isCounted(key) && !totals[key]?.length && !app.categories.has(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
     // Prices and access are only known for some places. Say so, or "no toilets" could be read as a fact.
     const silent = [...app.filters].filter((key) => FILTERS[key].missing).map((key) => [FILTERS[key].missing, ofKinds.filter((p) => !isKnown(p, key)).length]).filter(([, n]) => n);
     // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
@@ -697,15 +886,10 @@ export function createPanel(app) {
       change();
       bodies.places.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
     } }, label);
-    const kindChips = (keys, label, ...rest) => el('div', { class: 'chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label),
-      keys.filter((key) => !isCounted(key) || totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [el('b', {}, PLACE_CATEGORIES[key].badge), ` ${PLACE_CATEGORIES[key].label}${isCounted(key) ? ` (${totals[key]?.length || 0})` : ''}`], () => app.toggleCategory(key), { 'aria-pressed': String(app.categories.has(key)) })), rest);
-    const turnKinds = () => { opened[more ? 'delete' : 'add']('kinds'); places(); };
-    const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', turnKinds, { 'aria-expanded': String(more) });
     const beyond = (services.data?.beyond || []).filter((p) => app.categories.has(p.category) && isMapped(p.category));
     const nothingFar = services.data?.beyond && !services.data.saved ? [...app.categories].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
-      more ? [kindChips(offered.filter((key) => !isService(key)), 'Outdoors'), kindChips(offered.filter(isService), 'Everyday', turner)] : kindChips(offered, null, turner),
-      none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
+      chosen.length > 0 && el('div', { class: 'actions' }, mapButton(chosen.length)),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
         Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
         dayPicker,
@@ -723,10 +907,9 @@ export function createPanel(app) {
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       inList.length
-        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
-          `${p.name ? `${p.offer || kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: listed ? 8 : 5 })]
+        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => el('li', {}, placeRow(p, app.showPlace, local)), { limit: listed ? 8 : 5 })]
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.categories].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
-      beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showBeyond(p)), `${kindOf(p)}, ${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local))))],
+      beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => el('li', {}, placeRow(p, app.showBeyond, local))))],
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
   }
 
@@ -736,10 +919,24 @@ export function createPanel(app) {
     const state = day === null ? stateNow(place, local) : stateOn(place, day, local) || (place.service ? { open: null, text: 'Hours not known' } : null);
     if (day === null && place.live && place.live.open !== null) return el('span', { class: place.live.open ? 'open' : 'warn' }, place.live.text);
     const text = [place.warn, state && (place.service || state.text !== 'Open all the time') && state.text].filter(Boolean).join('. ');
-    return text && el('span', { class: place.warn || state.open === false ? 'warn' : state.open ? 'open' : 'dim' }, text);
+    return text && el('span', { class: place.warn || state.open === false || state.soon ? 'warn' : state.open ? 'open' : 'dim' }, text);
   }
 
   // --- Drone ---
+
+  /** What to know of the place itself before flying, from what has been read so far. */
+  function placeChecks() {
+    const { places: osm, protected: guarded, military } = app.sources;
+    const airfields = near(osm.data?.airfields || [], airfieldRadius());
+    return flightChecks({ center: app.center, zones: zonesInArea(app.zones, app.center, app.radius), airfields: airfields.filter((a) => a.kind !== 'Helipad' || a.name), military: military.data || [], reserves: guarded.data?.areas || [] });
+  }
+  /** The same in one line under the verdict on the weather. */
+  function flightRules() {
+    const [first, ...others] = placeChecks();
+    const open = linkButton('Before you fly', () => app.jump('drone', 'drone'));
+    return first ? el('p', { class: 'fly-rules' }, el('strong', { class: 'warn' }, first), others.length > 0 && `, and ${plural(others.length, 'other thing')} to check`, '. ', open)
+      : el('p', { class: 'fly-rules' }, 'That is only the weather. For the rules here, see ', open, '.');
+  }
 
   function drone() {
     const wait = pending('places');
@@ -751,21 +948,21 @@ export function createPanel(app) {
     const file = el('input', { type: 'file', accept: '.json,.geojson,application/json', hidden: true, id: 'zone-file', onchange: () => file.files[0] && app.importZones(file.files[0]) });
     const { protected: guarded, military } = app.sources;
     const reserves = guarded.data?.areas || [];
-    const checks = flightChecks({ center: app.center, zones, airfields: airfields.filter((a) => a.kind !== 'Helipad' || a.name), military: military.data || [], reserves });
+    const checks = placeChecks();
     const month = new Date().getMonth();
     return bodies.drone(checks.length ? `${plural(checks.length, 'thing')} to check` : '',
       checks.length > 0 && el('ul', { class: 'checks' }, checks.map((line) => el('li', {}, line))),
-      el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight: ',
-        outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'),
+      el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight',
+        inFinland(app.center) ? [': ', outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'] : '. Each country has its own.'),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
-        ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))
+        ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.name && a.kind, a.code, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')))
         : hint('None mapped in OpenStreetMap.')),
       hasSource('protected', app.center) && [
         el('h3', {}, 'Nature reserves'),
         pending('protected') || (reserves.length
           ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? formatDistance(one.distance) : 'around the centre'}`), { limit: 4, id: 'nature' }),
-            hint('Flying is allowed in many reserves if it disturbs neither people nor animals, but some have closed parts or rules of their own, and strict nature reserves are mostly closed. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.')]
+            hint('Many reserves allow flying if it disturbs nobody. Some have rules of their own, and strict nature reserves are mostly closed. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.')]
           : hint(`None within ${formatDistance(guarded.data.reach)}.`)),
       ],
       el('h3', {}, 'Military areas'),
@@ -781,7 +978,8 @@ export function createPanel(app) {
             ? el('ul', { class: 'rows' }, zones.map((z) => row(z.name, `${z.restriction}, ${z.lower || 'ground'} to ${z.upper || 'no stated limit'}, ${z.distance ? formatDistance(z.distance) : 'covers the centre'}`)))
             : hint('No zone in that file touches this area.'),
         ]
-        : hint('No zones loaded, so none are shown. Download the current UAS zone file from Droneinfo (ED-269 or GeoJSON) and import it here. It stays in this browser.'),
+        : hint(`No zones loaded, so none are shown. ${inFinland(app.center) ? 'Import the current file from Droneinfo.' : 'You can import the zone file of the country.'}`),
+      !app.zones.length && finePrint(`Download the current UAS zone file${inFinland(app.center) ? ' from Droneinfo' : ''} (ED-269 or GeoJSON). It stays in this browser.`),
       app.zoneError && el('p', { class: 'error', role: 'alert' }, app.zoneError),
       el('div', { class: 'actions' }, file, button('Import zone file', () => file.click()), app.zones.length > 0 && button('Remove zones', () => app.clearZones())));
   }
@@ -798,7 +996,8 @@ export function createPanel(app) {
     const limit = ACTIVITIES.drone.limits.kp;
     return bodies.space(`Kp ${now.kp.toFixed(1)}`,
       el('p', {}, `Kp ${now.kp.toFixed(1)} now, up to ${peak.kp.toFixed(1)} in the next 24 hours (${formatTime(peak.t)}). ${peak.kp > limit ? 'GPS and compass can be unreliable at the peak.' : 'GPS should work normally.'}`),
-      hint(`Northern lights need about Kp ${needed.toFixed(0)} here. `, 'Source: ', outside('https://www.swpc.noaa.gov/products/planetary-k-index', 'NOAA'), '.'),
+      hint(`Northern lights need about Kp ${needed.toFixed(0)} here.`),
+      finePrint('Source: ', outside('https://www.swpc.noaa.gov/products/planetary-k-index', 'NOAA'), '.'),
       app.activity !== 'aurora' && button('Check the sky for northern lights', () => { app.setActivity('aurora'); app.openTab('weather'); }));
   }
 
@@ -806,8 +1005,8 @@ export function createPanel(app) {
     const wait = pending('imagery');
     if (wait) return bodies.imagery('', wait);
     const images = imagesHere();
-    const source = hint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
-    if (!images.length) return bodies.imagery('0', hint('No open imagery in this area.'), source);
+    const source = finePrint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
+    if (!images.length) return bodies.imagery('none here', hint('No open imagery in this area.'), source);
     return bodies.imagery(String(images.length),
       shortList('imagery', images, (image) => row(image.title,
         [image.drone ? 'Drone' : image.platform, image.date, Number.isFinite(image.gsd) && `${Math.max(1, Math.round(image.gsd * 100))} cm per pixel`, image.provider].filter(Boolean).join(', '),
@@ -827,13 +1026,16 @@ export function createPanel(app) {
     const { points, drawing, elevation, name } = app.route;
     const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
     const long = points.length > 1;
+    const kept = long && app.keptRoute();
+    if (!long || kept) naming = false;
     const importing = button(long ? 'Import another GPX' : 'Import GPX', () => file.click());
     const actions = el('div', { class: 'actions' }, file,
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       long && button('Show whole route', () => app.fitRoute()),
+      long && !kept && !naming && button('Save this route', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }),
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       !long && importing,
-      app.routeBefore && button('Bring back the route I had', () => app.restoreRoute()),
+      app.routeBefore && !app.isKept(app.routeBefore) && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute(), { 'aria-label': 'Clear the route' }));
     const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),
       el('div', { class: 'actions' }, button('Fly along it in 3D', () => app.openModel({ flying: true })),
@@ -841,7 +1043,11 @@ export function createPanel(app) {
         button('Export GPX', () => app.exportGpx()), importing));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
     if (points.length < 2) {
-      return bodies.route('', hint(drawing ? 'Tap or click the map to add points.' : 'Draw it on the map, along paths and roads, or open a GPX file.'), problem, actions);
+      return bodies.route('', drawing && hint('Tap or click the map to add points.'), problem, actions,
+        !drawing && app.myRoutes.length > 0 && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Saved routes' }, el('h3', { class: 'chips-label' }, 'Saved'),
+          app.myRoutes.slice(0, 12).map((one) => el('button', { type: 'button', class: 'chip', onclick: () => app.openMyRoute(one) }, one.name, ' ', el('span', { class: 'dim' }, formatDistance(one.metres))))),
+        !drawing && folds.isFolded('loops') && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Suggest a round trip of' }, el('h3', { class: 'chips-label' }, 'Round trip'),
+          lengthsFor(app.activity).map((km) => el('button', { type: 'button', class: 'chip', onclick: () => { app.jump('plan', 'loops'); app.suggestLoops(km); } }, `${km} km`))));
     }
     const metres = routeLength(points);
     const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];
@@ -849,11 +1055,27 @@ export function createPanel(app) {
     return bodies.route(formatDistance(metres),
       name && el('p', { class: 'verdict' }, name),
       el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
-      ...routeWorks(), journey.glance, problem, actions,
-      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights are read at 100 points along the route, so short hills can be missing.')],
+      ...routeWorks(), journey.glance, problem, actions, naming && nameForm(),
+      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), finePrint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
       more);
+  }
+
+  let naming = false; // is a name being asked for the route
+  function nameForm() {
+    const name = el('input', { id: 'route-name', type: 'text', maxlength: '60', value: app.route.name || '', placeholder: 'Name this route', 'aria-label': 'Name for this route' });
+    return el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); naming = false; app.saveRoute(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
+  }
+  /** The routes that were kept, to open again. */
+  function myroutes() {
+    const { myRoutes: list } = app;
+    const open = list.length > 0 && app.keptRoute();
+    bodies.myroutes(list.length ? String(list.length) : calm('none yet'),
+      list.length > 0 ? el('ul', { class: 'rows' }, list.map((one) => el('li', { class: 'split' }, linkButton(one.name, () => app.openMyRoute(one)),
+        el('span', { class: 'dim' }, `${formatDistance(one.metres)}${one === open ? ', on the map' : ''}`), button('Delete', () => app.deleteMyRoute(one), { 'aria-label': `Delete ${one.name}` }))))
+        : hint('Draw a route, take a round trip or import a GPX file, and then choose “Save this route”.'),
+      list.length > 0 && hint('They are only in this browser. A backup (Area tab) takes them along.'));
   }
 
   /** Chosen kinds of places near the route, in the order you pass them. Kept until something changes. */
@@ -863,32 +1085,37 @@ export function createPanel(app) {
     const all = app.allPlaces();
     const kinds = [...app.categories, ...app.filters].join();
     if (onRoute.points !== points || onRoute.all !== all || onRoute.kinds !== kinds) {
-      const items = (all || []).filter(app.isWanted).map((p) => ({ ...p, name: p.name || PLACE_CATEGORIES[p.category].one }));
+      const items = (all || []).filter(app.isWanted).map((p) => ({ ...p, name: placeName(p) }));
       onRoute = { points, all, kinds, found: points.length > 1 ? alongRoute(points, items, ROUTE_REACH) : [] };
     }
     return onRoute.found;
   }
+
+  /** One press on a length looks for round trips of it. */
+  const loopLengths = () => el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Length of the round trip' }, lengthsFor(app.activity).map((km) => el('button', {
+    type: 'button', class: 'chip', 'data-km': km, 'aria-pressed': String(app.loops.km === km), onclick: () => {
+      app.suggestLoops(km);
+    } }, `${km} km`)));
 
   /** Suggestions for a walk or ride that ends where it starts. */
   function loops() {
     const { state, list = [], error, picked } = app.loops;
     const bike = app.activity === 'cycling';
     const { speed = DEFAULT_SPEED } = ACTIVITIES[app.activity];
-    const lengths = lengthsFor(app.activity);
-    const wanted = lengths.includes(app.loopLength) ? app.loopLength : bike ? 20 : 8;
-    const length = el('select', { id: 'loop-length', onchange: () => { app.loopLength = Number(length.value); } }, lengths.map((km) => el('option', { value: km, selected: km === wanted }, `about ${km} km`)));
-    const busy = state === 'loading';
+    const { km } = document.activeElement?.dataset || {};
     bodies.loops(list.length ? String(list.length) : '',
-      el('div', { class: 'actions' }, el('label', { class: 'loop-length' }, 'Length ', length),
-        button(busy ? 'Looking…' : list.length ? 'Suggest others' : 'Suggest round trips', () => app.suggestLoops(Number(length.value)), { disabled: busy, id: 'loop-go' }),
-        list.length > 0 && button('Clear', () => app.clearLoops())),
+      !list.length && state !== 'loading' && el('p', { class: 'hint' }, `A ${bike ? 'ride' : 'walk'} from the centre of the area and back, about:`),
+      loopLengths(),
+      state === 'loading' && el('p', { class: 'hint', role: 'status' }, 'Looking for paths…'),
+      list.length > 0 && el('div', { class: 'actions' }, button('Suggest others', () => app.suggestLoops(app.loops.km), { id: 'loop-go' }), button('Clear', () => app.clearLoops())),
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not suggest any: ${error}.`),
       state === 'ready' && !list.length && el('p', {}, 'No good round trip of this length starts here. Try another length, or move the centre of the area.'),
       list.length > 0 && el('ul', { class: 'rows' }, list.map((loop, i) => el('li', { class: `split loop${picked === i ? ' picked' : ''}`, onmouseenter: () => app.pointAtLoop(i), onmouseleave: () => app.pointAtLoop(null) },
         el('span', {}, el('b', { class: 'loop-badge', style: `background:${loop.color}` }, String(i + 1)), ` ${formatDistance(loop.metres)}, about ${formatHours(travelHours(loop.metres, loop.up || 0, speed))}`),
         el('span', { class: 'dim' }, [loop.up != null && `up ${loop.up.toFixed(0)} m`, `${Math.round(loop.easy * 100)} % on ${bike ? 'cycleways and quiet roads' : 'paths and tracks'}`, loop.repeated > 0.05 && `${Math.round(loop.repeated * 100)} % walked twice`].filter(Boolean).join(', ')),
         button('Use this', () => app.takeLoop(i), { 'aria-label': `Use round trip ${i + 1} as the route`, onfocus: () => app.pointAtLoop(i) })))),
-      hint('They start and end at the centre of the area. Paths are from OpenStreetMap, so check that they suit you and are open.'));
+      finePrint('They start and end at the centre of the area. Paths are from OpenStreetMap, so check that they suit you and are open.'));
+    if (km) bodies.loops.body.querySelector(`[data-km="${km}"]`)?.focus({ preventScroll: true });
   }
 
   /** How far a place is from the route: along the paths where that is known. */
@@ -970,11 +1197,11 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { nearby, glance, offline, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
+  const renderers = { nearby, glance, offline, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
-  const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours });
+  const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules });
   const ways = createDirectionsPanel({ app, bodies, button, linkButton, hint, outside });
   // The summary is a part of “Send the trip”.
   const companions = el('div');
@@ -982,12 +1209,12 @@ export function createPanel(app) {
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
-    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
+    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
     protected: ['drone'], places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];
   return {
-    bodies,
+    bodies, inWords,
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt, saving,
@@ -998,8 +1225,8 @@ export function createPanel(app) {
     tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),
     placesOnRoute, welcome,
-    /** How much of a tab's top the links cover. */
-    covered: (tab) => jumps[tab]?.offsetHeight || 0,
+    /** {temp, wind, …} at this moment, or null when it is not known. */
+    weatherNow: () => (app.sources.forecast.state === 'ready' && hoursLeft(app.sources.forecast.data.hours).length ? weatherNow() : null),
     render: (...names) => { if (!names.length) showReach(); (names.length ? names : Object.keys(renderers)).forEach((name) => renderers[name]()); },
     /** Goes to the line that says why a section is not there. */
     showAway: (tab) => away[tab]?.scrollIntoView({ block: 'end' }),

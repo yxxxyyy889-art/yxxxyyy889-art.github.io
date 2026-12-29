@@ -13,9 +13,9 @@ import { formatHours } from './route.js';
 import { createWayFacts, oldPlacesText, worksOnTheWay } from './way-facts.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
-import { closedEnds, passedOver } from './open-stop.js';
+import { allByBike, closedEnds, passedOver } from './open-stop.js';
 import { closedStopText, hasClosedStop } from './transit-notices.js';
-import { el, formatDay, formatDistance, formatTime } from './util.js';
+import { distance, el, formatDay, formatDistance, formatTime, finePrint } from './util.js';
 
 const link = (href, words, props = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...props }, words);
 const FEW = 3; // trips to choose from at first
@@ -90,17 +90,31 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       ]);
   }
   /** Where the car was left, when nothing else is being looked for. */
-  const carLine = () => app.car && (
-     el('div', { class: 'actions' }, button('Back to the car', () => app.backToCar()), el('span', { class: 'dim' }, `${app.car.name === 'The car' ? '' : `${app.car.name}, `}left ${formatTime(app.car.time)}`), button('Forget', () => app.setCar(null), { 'aria-label': 'Forget where the car is' })));
+  /** While somebody types: what is known here already. The rest of the world is asked with Find. */
+  function offers(text) {
+    const name = text.trim();
+    if (name.length < 3) return null;
+    return el('ul', { class: 'rows' }, app.targetsLike(name).map(({ place, about }) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name), el('span', { class: 'dim' }, about))), el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.findTarget(name) }, `Search everywhere for “${name}”`)));
+  }
 
-  /** Home and the saved areas, to go to with one press. */
-  const quickTargets = () => [
-    el('div', { class: 'actions' }, app.home
-      ? [button('Take me home', () => app.goHome(), { class: 'btn main' }), button('Forget home', () => app.setHome(null))]
-      : button('My home is here', () => app.homeIsHere(), { title: 'Saves where you are now as your home, in this browser' }),
-      !app.car && button('My car is here', () => app.carIsHere(), { title: 'Remembers where you are now, to find back to the car' })),
-    app.saved.length > 0 && el('div', { class: 'chips', role: 'group', 'aria-label': 'Saved areas' }, app.saved.slice(0, 6).map((area) => el('button', { type: 'button', class: 'chip', onclick: () => app.directionsTo(area) }, area.name))),
-  ];
+  const chip = (label, go, more = {}) => el('button', { type: 'button', class: 'chip', onclick: go, ...more }, label);
+  let lists = false; // are the buttons for forgetting shown
+  /** Home, the car, where somebody went lately and the saved areas, to go to with one press. What can be forgotten is folded away. */
+  function quickTargets() {
+    const { home, car, targets } = app;
+    const known = new Set(targets.map((place) => place.name));
+    return [
+      el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Go to' },
+        home && chip('Take me home', () => app.goHome()), car && chip('Back to the car', () => app.backToCar()),
+        targets.map((place) => chip(place.name, () => app.directionsTo(place), { title: 'You went there lately' })),
+        app.saved.filter((area) => !known.has(area.name)).slice(0, 6).map((area) => chip(area.name, () => app.directionsTo(area), { title: 'A saved area' })),
+        !home && chip('My home is here', () => app.homeIsHere(), { title: 'Saves where you are now as your home, in this browser' }),
+        !car && chip('My car is here', () => app.carIsHere(), { title: 'Remembers where you are now, to find back to the car' })),
+      (home || car || targets.length > 0) && el('details', { class: 'fold-out', open: lists, ontoggle: (event) => { lists = event.target.open; } },
+        el('summary', {}, car ? `The car was left ${formatTime(car.time)}${car.name === 'The car' ? '' : `, ${car.name}`}` : 'What this browser remembers'),
+        el('div', { class: 'actions' }, home && button('Forget home', () => app.setHome(null)), car && button('Forget the car', () => app.setCar(null)), targets.length > 0 && button('Forget where I went', () => app.forgetTargets()))),
+    ];
+  }
   /** The last bus or train of the night. */
   function lastRide() {
     const { last } = app.trip;
@@ -125,10 +139,16 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       !gone.length && ride && el('p', { class: 'first-ride' }, el('b', {}, departureTime({ time: ride.start, zone: ride.zone })), ` ${legName(ride)}, from ${ride.from.name}${ride.from.track ? `, track ${ride.from.track}` : ''}${ride.late !== null ? ` (${lateness(ride)})` : ''}`),
     ];
   }
+  /** A short way: with the bike along, the bus saves nothing. */
+  function cycleInstead() {
+    const { mode, access, via, list, picked, start, to } = app.trip;
+    const time = mode === 'transit' && access === 'bike' && !via.length && list[picked] && start && allByBike(list[picked], start, to);
+    return time ? [el('p', {}, `Cycling all the way takes about ${formatHours(time / 3600000)}, so the ride saves little. `, button('Cycle all the way', () => app.planTrip({ mode: 'bike' })))] : [];
+  }
   /** The way out of a closed stop: a trip from one that is open. */
   function openStop(trip, closed) {
     if (trip.instead) return [el('p', {}, `Uses ${trip.instead.map(({ closed: shut, open }) => `${open} instead of ${shut}, which is not in use`).join(', and ')}.`)];
-    const plain = app.trip.access === 'walk' && !app.trip.via.length;
+    const plain = !app.trip.via.length;
     const sooner = plain && passedOver(app.trip.list, trip);
     if (!closed.length && !sooner) return [];
     const { from, until } = closedEnds(trip);
@@ -213,7 +233,8 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
   function directions() {
     const focused = document.activeElement?.dataset?.kind;
     const { to, via, adding, onFoot, mode, from, state, list = [], picked, error, saved, known } = app.trip;
-    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Place or coordinates', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '' });
+    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Where to?', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '', oninput: () => offered.replaceChildren(...[offers(input.value)].filter(Boolean)) });
+    const offered = el('div', { class: 'offers' });
     const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
       [['me', 'From me'], ['center', 'From centre']].map(([value, label]) => el('option', { value, selected: value === from }, label)));
@@ -229,9 +250,9 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     // The chosen one always shows, also when it is further down.
     const few = whole === list || list.length <= FEW + 1 ? list : list.filter((trip, i) => i < FEW || i === picked);
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
-      search,
-      app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
-      !to && !app.trip.found && [quickTargets(), carLine(), app.route.points.length < 2 && hint(`Search for a place, or tap any pin on the map and choose Directions.${app.home ? '' : ' If you are not at home now, tap your home on the map and choose More, then Set as home.'}`)].flat(),
+      search, offered,
+      app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.title || place.name), el('span', { class: 'dim' }, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '))))),
+      !to && !app.trip.found && [quickTargets(), app.route.points.length < 2 && [finePrint('You can also tap a pin on the map and choose Directions. ', !app.home && 'Not at home now? Tap your home on the map, choose More and then Set as home. Home, the car and these lists stay in this browser.')]].flat(),
       to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
         el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),
         stop.around.extra !== null && el('span', { class: 'dim' }, extra(stop.around.extra)),
@@ -258,6 +279,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `${error} `, button('Try again', () => app.planTrip({}))),
       state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? (app.trip.access === 'walk' ? 'No bus or train found for this time.' : 'No bus or train found this way. Try walking to the stop.') : mode === 'hire' ? 'No shared bike or scooter that can be taken now gets you there within an hour. Many city bikes are away for the winter.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most the trip planner answers for. ${mode === 'car' ? 'Add a stop on the way' : 'Try another way of travelling'}.`),
       state === 'ready' && list.length > 0 && [
+        ...cycleInstead(),
         el('ul', { class: 'rows trips' }, few.map((trip) => [trip, list.indexOf(trip)]).map(([trip, i]) => el('li', { class: `split${i === picked ? ' picked' : ''}` },
           el('span', {}, el('b', {}, formatHours(trip.seconds / 3600)), mode === 'transit'
             ? ` ${departureTime({ time: trip.start, zone: trip.legs[0].zone })} to ${departureTime({ time: trip.end, zone: trip.legs[0].zone })}`
@@ -274,11 +296,12 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         chosen && onThisDrive(),
       ],
       to && !list.length && ['ready', 'error'].includes(state) && el('div', { class: 'actions' }, google(false)),
-      to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : `${known === 'me' ? 'Your location and the place were' : 'The two places were'} sent to Transitous to find the way. It does not know about closures, ice or snow.`),
+      to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : 'It does not know about closures, ice or snow.'),
+      to && !saved && finePrint(`${known === 'me' ? 'Your location and the place were' : 'The two places were'} sent to Transitous to find the way.`),
       mode === 'transit' && app.trip.access === 'bike' && list.length > 0 && hint('Not every train or bus takes bikes at busy times, and some want a ticket or a booking for it. Check with the operator.'),
       chosen?.legs.some((part) => part.hire) && hint(`${later ? 'Scooters and bikes move, so look again closer to the time.' : chosen.legs.some((part) => part.hire?.one) ? 'Free a moment ago, so somebody else may take it first.' : 'Whether it is still there could not be checked.'} The operator’s app tells the price and where you may ride and park.`),
       to && via.length > 0 && ['transit', 'hire'].includes(mode) && hint('No time is kept for the stops themselves.'),
-      to && !saved && el('p', { class: 'hint' }, 'By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap', mode === 'transit' && app.trip.changes === 'ready' && [', and announced changes by ', link('https://www.oulunliikenne.fi/', 'Oulunliikenne')], '.'));
+      to && !saved && finePrint('By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap', mode === 'transit' && app.trip.changes === 'ready' && [', and announced changes by ', link('https://www.oulunliikenne.fi/', 'Oulunliikenne')], '.'));
     if (focused) document.querySelector(`[data-kind="${focused}"]`)?.focus({ preventScroll: true });
   }
 

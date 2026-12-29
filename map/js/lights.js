@@ -55,13 +55,17 @@ export async function fetchLights(center, signal) {
 /** The worst first, then the longest wait. */
 export const sortLights = (lights) => [...lights].sort((a, b) => b.level - a.level || b.wait - a.wait);
 /** "wait about 83 s, some for a second green" */
-export const waitText = ({ wait, again }) => `wait about ${wait} s${again ? ', some for more than one green' : ''}`;
+export function waitText({ wait, again }) {
+  const tens = Math.round(wait / 10) * 10;
+  const long = [`${Math.floor(tens / 60)} min`, tens % 60 && `${tens % 60} s`].filter(Boolean).join(' ');
+  return `wait about ${wait < 90 ? `${wait} s` : long}${again ? ', some for more than one green' : ''}`;
+}
 /** {level, text}, or null without lights. */
 export function lightsText(lights) {
   if (!lights?.length) return null;
   const worst = sortLights(lights).find((one) => one.level > 0 && one.name !== UNNAMED);
   const heavy = lights.filter((one) => one.level > 0).length;
-  return heavy ? { level: 1, text: `Heavier than normal at ${heavy} of ${lights.length} ways to traffic lights${worst ? `, the most on ${worst.name}` : ''}` } : { level: 0, text: `Normal at the city’s traffic lights` };
+  return heavy ? { level: 1, text: `Heavier than normal on ${heavy} ${heavy === 1 ? 'way' : 'ways'} to traffic lights${worst ? `, the most ${worst.name.startsWith('Lights') ? worst.name.replace('Lights ', '') : `on ${worst.name}`}` : ''}` } : { level: 0, quiet: true, text: `Normal at the city’s traffic lights` };
 }
 
 /** Those of the lights that a way goes through, the way they are measured: [{...light, at}], one for each crossing. line: from lineOf() in js/drive.js */

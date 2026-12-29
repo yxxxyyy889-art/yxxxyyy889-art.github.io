@@ -82,7 +82,7 @@ export const closedStopText = ({ end, stop, notice }) => `${notice.effect === EF
 export function busNoticesText(notices, now = Date.now()) {
   const fresh = notices.filter((notice) => isFresh(notice, now));
   const [first] = fresh;
-  return first ? { level: first.weight, text: `${first.title}${fresh.length > 1 ? `, and ${fresh.length - 1} more` : ''}` } : { level: 0, text: 'Nothing new announced' };
+  return first ? { level: first.weight, text: `${first.title}${fresh.length > 1 ? `, and ${fresh.length - 1} more` : ''}` } : { level: 0, quiet: true, text: 'Nothing new announced' };
 }
 
 /** Null where nobody tells: outside these cities, Helsinki included. */

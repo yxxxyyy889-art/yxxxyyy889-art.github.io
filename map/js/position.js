@@ -2,6 +2,12 @@
 // screen, so the screen is kept on meanwhile where the browser allows it.
 import { keepAwake } from './awake.js';
 
+/** Where this device is, once: {lat, lon, accuracy}, or null when it cannot be told in time. */
+export const whereAmI = (timeout = 12000) => new Promise((resolve) => {
+  if (!navigator.geolocation) return resolve(null);
+  return navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude, accuracy: Math.round(coords.accuracy) }), () => resolve(null), { enableHighAccuracy: true, maximumAge: 30000, timeout });
+});
+
 /** on: place({lat, lon, accuracy, heading, time, more: {altitude, altitudeAccuracy, speed}}), failed(message). Returns a function that stops it. */
 export function watchPosition(on, { rough = false } = {}) {
   if (!navigator.geolocation) {

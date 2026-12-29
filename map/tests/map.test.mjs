@@ -34,7 +34,7 @@ test('cameras: views and stations out of use are dropped', () => {
     { geometry: point(24, 60), properties: { id: 'C1', name: 'kt51_Inkoo', collectionStatus: 'GATHERING', presets: [{ id: 'C101', inCollection: true }, { id: 'C102', inCollection: false }] } },
     { geometry: point(25, 60), properties: { id: 'C2', name: 'x', collectionStatus: 'REMOVED_TEMPORARILY', presets: [{ id: 'C201', inCollection: true }] } },
   ] });
-  assert.deepEqual(cameras, [{ lat: 60, lon: 24, id: 'C1', name: 'kt51 Inkoo', presets: ['C101'] }]);
+  assert.deepEqual(cameras, [{ lat: 60, lon: 24, id: 'C1', name: 'Road 51, Inkoo', presets: ['C101'] }]);
 });
 
 test('stations: old readings are dropped, zero is kept', () => {
@@ -282,4 +282,19 @@ test('times: one clock, words for the days close by, and the whole date in what 
   assert.deepEqual([alert(at(2027, 0, 1), at(2027, 0, 2, 23, 59)), alert(at(2026, 11, 31), at(2027, 0, 1)), alert(at(2027, 0, 3), null), alert(at(2026, 11, 31, 18), at(2027, 0, 1, 6))],
     ['tomorrow to the end of Sat 2 Jan', 'now until the end of today', 'from Sun 3 Jan', 'today 18:00 to tomorrow 06:00']);
   assert.equal(formatMoment(at(2026, 11, 9, 5, 2)), '9 Dec 2026 05:02');
+});
+
+test('the cameras before and after one, and what was measured beside it', async () => {
+  const { around, besides, measuredAt, shortReading } = await import('../js/camera.js');
+  const many = Array.from({ length: 10 }, (_, i) => i);
+  assert.deepEqual([around(many, 0, 2), around(many, 5, 2), around(many, 9, 2), around([1, 2], 1, 2)], [[0, 1, 2, 3, 4], [3, 4, 5, 6, 7], [5, 6, 7, 8, 9], [1, 2]]);
+  assert.deepEqual([shortReading({ lat: 65, lon: 25 }, [{ lat: 65, lon: 25, air: 1, road: -0.6 }]), shortReading({ lat: 65, lon: 25 }, [{ lat: 65, lon: 25, air: 1 }]), shortReading({ lat: 65, lon: 25 }, [])], ['road -0.6 °C', 'air 1.0 °C', '']);
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+  assert.deepEqual(besides({ id: 'a' }, list), { before: undefined, after: { id: 'b' }, place: 1, of: 3 });
+  assert.deepEqual(besides({ id: 'b' }, list), { before: { id: 'a' }, after: { id: 'c' }, place: 2, of: 3 });
+  assert.deepEqual(besides({ id: 'x' }, list), { of: 0 });
+  const camera = { lat: 65, lon: 25 };
+  assert.equal(measuredAt(camera, [{ lat: 65.01, lon: 25, air: 1, road: -0.6 }, { lat: 65.0001, lon: 25, air: null, road: 0.4 }]), 'Road 0.4 °C, measured here');
+  assert.equal(measuredAt(camera, [{ lat: 65.01, lon: 25, air: 1, road: -0.6 }]), 'Air 1.0 °C, road -0.6 °C, measured 1.1 km away');
+  assert.equal(measuredAt(camera, [{ lat: 65.1, lon: 25, air: 1, road: 0 }]), '');
 });

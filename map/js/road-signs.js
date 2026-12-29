@@ -79,7 +79,7 @@ export function groupSigns(signs) {
 export function signsText(signs, distanceText) {
   if (!signs.length) return null;
   const bad = groupSigns(signs).filter((one) => one.level > 0);
-  if (!bad.length) return { level: 0, text: `Nothing special on ${signs.length === 1 ? 'the only sign' : `${signs.length} signs`}` };
+  if (!bad.length) return { level: 0, quiet: true, text: `Nothing special on ${signs.length === 1 ? 'the only sign' : `${signs.length} signs`}` };
   const [{ words, level, signs: list }] = bad;
   return { level, text: `${words}, ${distanceText(list[0].distance)} away${bad.length > 1 ? `, and ${bad.length - 1} other ${bad.length === 2 ? 'message' : 'messages'}` : ''}` };
 }

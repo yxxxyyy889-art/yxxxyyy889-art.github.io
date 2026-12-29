@@ -1,9 +1,11 @@
-// Which sections are folded away. Quiet ones say all there is to say in their heading, and open by themselves when there is more.
+// Which sections are open. Each tab starts with what it is for; the rest is one line each that says its main fact and opens with a tap.
 
-/** Folded until somebody opens them: needed now and then, not on every visit. */
-const SELDOM = ['daily', 'charging', 'elsewhere', 'offline', 'data', 'about'];
-/** Folded as long as their heading says it all. */
-const QUIET = ['extras', 'residents', 'accidents', 'risks', 'past', 'boating', 'heritage', 'sports', 'rescue', 'power', 'garages', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'signs', 'flow', 'roadcond', 'maintenance'];
+/** Open from the start. */
+const LEADS = ['glance', 'hazards', 'now', 'roadsnow', 'nearby', 'newsnow', 'flying', 'route', 'directions', 'team', 'people', 'messages', 'routes'];
+/** Their heading always states something, so an empty one means that the answer has not come yet. */
+const STATES = ['residents', 'risks', 'past', 'boating', 'heritage', 'sports', 'rescue', 'power', 'garages', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'signs', 'flow', 'roadcond', 'maintenance', 'cameras', 'departures', 'outlook'];
+/** Worth a look as soon as they are not calm: their heading stands out then. */
+const WATCHED = ['lightning', 'radiation', 'quakes', 'roadcond', 'signs', 'flow', 'air', 'drone'];
 
 /** The heading of a section where the answer is all there is to it. */
 export const calm = (text) => ({ calm: text });
@@ -13,8 +15,7 @@ export function createFolds(saved, keep) {
   const closed = new Set(saved.closed);
   const opened = new Set(saved.opened);
   const asked = new Set(); // opened by a link or the search, for this visit
-  const resting = new Set(QUIET);
-  const byItself = (key) => SELDOM.includes(key) || resting.has(key);
+  const byItself = (key) => !LEADS.includes(key);
   const isFolded = (key) => !asked.has(key) && (closed.has(key) || (!opened.has(key) && byItself(key)));
   return {
     isFolded,
@@ -27,16 +28,12 @@ export function createFolds(saved, keep) {
       keep({ closed: [...closed], opened: [...opened] });
     },
     open: (key) => { asked.add(key); },
-    /**
-     * A section has something new to say; gives the text for its heading. It opens when that is worth a look, or when it
-     * could not be read. It never folds by itself, as somebody may be reading it.
-     */
+    /** Whether a heading should stand out: something is up, or could not be read where that matters. */
+    isLoud: (key, label, failed) => WATCHED.includes(key) && (failed || (Boolean(label) && label.calm === undefined)),
+    /** The text for a heading. What could not be read must never look quiet. */
     say(key, label, failed) {
-      if (!QUIET.includes(key)) return label;
-      if (failed) { resting.delete(key); return 'did not load'; }
-      if (label.calm !== undefined) return label.calm;
-      if (label) resting.delete(key);
-      return label || 'loading…';
+      if (failed && (!label || label.calm !== undefined || STATES.includes(key))) return 'did not load';
+      return label.calm ?? (label || (STATES.includes(key) ? 'loading…' : ''));
     },
   };
 }

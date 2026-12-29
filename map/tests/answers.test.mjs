@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readQuestion, ridesFor } from '../js/answers.js';
+
+const TUESDAY = 2;
+const ask = (text) => readQuestion(text, TUESDAY);
+
+test('a topic, with or without a day, in Finnish and English', () => {
+  for (const [text, topic, day] of [['weather', 'weather', null], ['Weather tomorrow', 'weather', 1], ['sää huomenna', 'weather', 1], ['will it rain on Friday', 'rain', 3], ['sataako lauantaina', 'rain', 4], ['tuuli tänään', 'wind', 0],
+    ['sähkön hinta', 'price', null], ['electricity price', 'price', null], ['northern lights', 'aurora', null], ['What’s on today', 'events', 0], ['milloin auringonlasku', 'sun', null], ['ylihuomenna sää', 'weather', 2]]) assert.deepEqual(ask(text), { topic, day }, text);
+});
+
+test('the day may be half typed, but only as the last of several words', () => {
+  assert.deepEqual(ask('weather tom'), { topic: 'weather', day: 1 });
+  assert.equal(ask('tom'), null);
+});
+
+test('buses by number and by where they go', () => {
+  assert.deepEqual(ask('bussi 21'), { topic: 'ride', mode: 'Bus', line: '21', to: null });
+  assert.deepEqual(ask('next train'), { topic: 'ride', mode: 'Train', line: null, to: null });
+  assert.deepEqual(ask('bus to Kaukovainio'), { topic: 'ride', mode: 'Bus', line: null, to: 'kaukovainio' });
+  const at = (line, to, more) => ({ mode: 'Bus', line, to, time: 1000000, ...more });
+  const list = [at('21', 'Kaukovainio'), at('8', 'Keskusta'), at('21A', 'Kaukovainio'), at('21', 'Gone', { time: 0 }), at('21', 'Cancelled', { cancelled: true })];
+  assert.deepEqual(ridesFor(list, ask('bus 21'), 1000000).map((d) => d.to), ['Kaukovainio']);
+  assert.equal(ridesFor(list, ask('bus kaukovainio'), 1000000).length, 2);
+  const train = [{ mode: 'Train', line: 'IC 28', to: 'Helsinki', time: 1000000 }];
+  assert.equal(ridesFor(train, ask('juna Helsinkiin'), 1000000).length, 1);
+  const stations = [at('K', 'Kerava', { distance: 8500 }), at('A', 'Leppävaara', { distance: 440, time: 1200000 })];
+  assert.deepEqual(ridesFor(stations, { mode: 'Bus' }, 1000000).map((d) => d.line), ['A']);
+  const trip = [at('21', 'Kaukovainio', { id: 'x', distance: 900 }), at('21', 'Kaukovainio', { id: 'x', distance: 300, time: 1100000 })];
+  assert.deepEqual(ridesFor(trip, ask('bus 21'), 1000000).map((d) => d.distance), [300]);
+  assert.equal(ridesFor(list, ask('train'), 1000000).length, 0);
+});
+
+test('services, one kind of them, and open ones', () => {
+  assert.deepEqual(ask('open shop'), { topic: 'place', category: 'grocery', kind: null, open: true });
+  assert.deepEqual(ask('apteekki auki'), { topic: 'place', category: 'health', kind: 'Pharmacy', open: true });
+  assert.deepEqual(ask('nearest coffee'), { topic: 'place', category: 'food', kind: 'Café', open: false });
+  assert.deepEqual(ask('bensa'), { topic: 'place', category: 'fuel', kind: null, open: false });
+});
+
+test('names of places and features are left to the search', () => {
+  for (const text of ['Rovaniemi', 'Aurinkokatu', 'sunset beach', 'rain radar', 'Bus station Helsinki tomorrow', 'laavu', 'weather stations', 'open', 'now', '', 'Kauppatori 3']) assert.equal(ask(text), null, text);
+});

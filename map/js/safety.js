@@ -7,9 +7,11 @@ import { boxAround, distance, fetchJson, fetchText, formatClock, formatDistance,
 const text = (value) => (value == null ? '' : String(value));
 
 /** A place belongs to the first kind that matches its OpenStreetMap tags. */
+/** A psychiatric clinic with its own emergency service is the wrong place for somebody who is hurt. */
+const isMental = (t) => /psychiatr/.test(t['healthcare:speciality'] || '') && !/;/.test(t['healthcare:speciality']) || /ps[yi][ck]h?iat/i.test(t.name || '');
 export const RESCUE_KINDS = {
   aed: { label: 'Defibrillators', one: 'Defibrillator', badge: 'AE', is: (t) => t.emergency === 'defibrillator' },
-  urgent: { label: 'Emergency departments', one: 'Emergency department', badge: 'ED', is: (t) => t.emergency === 'emergency_ward_entrance' || (t.amenity === 'hospital' && t.emergency === 'yes') },
+  urgent: { label: 'Emergency departments', one: 'Emergency department', badge: 'ED', is: (t) => t.emergency === 'emergency_ward_entrance' || (t.amenity === 'hospital' && t.emergency === 'yes' && !isMental(t)) },
   health: { label: 'Hospitals and health stations', one: 'Hospital or health station', badge: 'H', is: (t) => ['hospital', 'clinic'].includes(t.amenity) },
   pharmacy: { label: 'Pharmacies', one: 'Pharmacy', badge: 'Rx', is: (t) => t.amenity === 'pharmacy' },
   gear: { label: 'Life rings, ladders and first aid kits', one: 'Rescue equipment', badge: 'LR', is: (t) => ['life_ring', 'rescue_ladder', 'first_aid_kit'].includes(t.emergency) },

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, levelOf, named, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, routePlace, sortAlerts, weight, when } from '../js/alerts.js';
 import { isCovered, normalizeNorway as readNorway, normalizeSweden as readSweden, outlineOf, partsFor } from '../js/nordic.js';
 import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
-import { newAlerts, quietSound, remember } from '../js/watch.js';
+import { newAlerts, quietSound, remember, alarmFrom, upFront } from '../js/watch.js';
 import { distance } from '../js/util.js';
 
 const HOUR = 3600000;
@@ -325,4 +325,19 @@ test('a route is a place too, as far as it leaves the area', () => {
   const alert = { id: 'a', kind: 'wind', level: 2, official: true, regions: ['on'], where: 'finland' };
   assert.equal(newAlerts(atPlaces([alert], [place], regions), []).length, 0);
   assert.equal(newAlerts(atPlaces([alert], [{ ...place, underway: true }], regions), []).length, 1);
+});
+
+test('another level can hold for the alarm while the screen is dimmed, but never a lower one', () => {
+  assert.equal(alarmFrom({ from: 2, night: false, nightFrom: 4 }), 2);
+  assert.equal(alarmFrom({ from: 2, night: true, nightFrom: 4 }), 4);
+  assert.equal(alarmFrom({ from: 4, night: true, nightFrom: 3 }), 4);
+  assert.equal(alarmFrom({ from: 2, night: true }), 2);
+});
+
+test('the watch keeps in sight what is here, in saved places or severe', () => {
+  assert.equal(upFront({ level: 1, here: true }, 'here'), true);
+  assert.equal(upFront({ level: 1, places: ['Cottage'] }, 'here'), true);
+  assert.equal(upFront({ level: 1, places: [] }, 'here'), false);
+  assert.equal(upFront({ level: 1 }, 'finland'), true);
+  assert.equal(upFront({ level: 3 }, 'here'), true);
 });

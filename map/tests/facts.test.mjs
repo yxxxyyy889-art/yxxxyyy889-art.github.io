@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chosenDay, comingWeekday, isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons, stateOn, switchFilter } from '../js/facts.js';
+import { chosenDay, comingWeekday, isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons, stateOn, stateThen, switchFilter, kindFromTags } from '../js/facts.js';
+import { placeName } from '../js/config.js';
+import { isTrial, roadName } from '../js/util.js';
 
 const at = (text) => Date.parse(`${text}Z`); // 2026-12-28 is a Monday
 
@@ -116,4 +118,20 @@ test('a day filter hides what is closed then, and goes with no other about time'
   const at = Date.parse('2026-12-29T15:00Z');
   const shops = [{ hours: 'Mo-Fr 10:00-18:00' }, { hours: 'Sa 10:00-15:00' }, { hours: '' }, { hours: 'Sa 10:00-15:00', shut: true }].map((one) => ({ lat: 65, lon: 25, ...one }));
   assert.deepEqual(shops.map((one) => passes(one, new Set(['sat']), at)), [false, true, true, false]);
+});
+
+test('a place without a name is called what it is', () => {
+  const kind = kindFromTags({ man_made: 'tower', 'tower:type': 'observation' }, 'view');
+  assert.deepEqual([kind, placeName({ category: 'view', kind }), placeName({ category: 'peak', kind: kindFromTags({ natural: 'peak' }, 'peak') }), placeName({ category: 'swim', name: 'Kiikeli', kind: 'Beach' })], ['Observation tower', 'Observation tower', 'Peak', 'Kiikeli']);
+});
+test('roads are called the same everywhere, trial stations are known', () => {
+  assert.deepEqual(['vt4_Oulu_Intiö', 'Vt 4: Oulu - Muhos', 'kt51', 'Tie 815, Oulunsalo', 'Hki_Vartiokylä', null].map(roadName), ['Road 4, Oulu Intiö', 'Road 4, Oulu – Muhos', 'Road 51', 'Road 815, Oulunsalo', 'Hki Vartiokylä', '']);
+  assert.deepEqual(['TEST_vt4_Oulu_ICR', 'vt4_Oulu_Testi', 'vt4_Oulu'].map(isTrial), [true, true, false]);
+});
+
+test('a place that closes soon says so', () => {
+  const at = (clock) => Date.parse(`2026-12-28T${clock}Z`);
+  assert.deepEqual(openState('07:00-18:00', at('17:20')), { open: true, soon: true, text: 'Closes in 40 min, 18:00' });
+  assert.equal(openState('07:00-18:00', at('17:10')).soon, undefined);
+  assert.equal(stateThen({ hours: '07:00-18:00', lat: 48.8, lon: 2.3 }, at('17:20')).text, 'Closes 40 min after you get there, 18:00');
 });

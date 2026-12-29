@@ -7,6 +7,18 @@ const ACCESS = { private: 'Private', no: 'Not open to the public', customers: 'F
 const SHUT = ['private', 'no', 'members', 'residents'];
 const DRY = ['pitlatrine', 'bucket', 'dry_toilet', 'compost', 'composting', 'long_drop'];
 
+const KINDS = {
+  shelter: [['shelter_type', 'lean_to', 'Lean-to shelter'], ['shelter_type', 'basic_hut', 'Simple hut'], ['tourism', 'wilderness_hut', 'Simple hut']],
+  fire: [['leisure', 'firepit', 'Fire spot'], ['amenity', 'bbq', 'Barbecue spot']],
+  view: [['tourism', 'viewpoint', 'Viewpoint'], ['man_made', 'tower', 'Observation tower']],
+  nature: [['boundary', 'national_park', 'National park'], ['leisure', 'nature_reserve', 'Nature reserve']],
+  swim: [['natural', 'beach', 'Beach'], ['leisure', 'swimming_area', 'Swimming spot'], ['leisure', 'bathing_place', 'Swimming spot']],
+  bike: [['amenity', 'bicycle_rental', 'Bike rental'], ['amenity', 'bicycle_repair_station', 'Bike repair stand']],
+  water: [['amenity', 'drinking_water', 'Drinking water'], ['natural', 'spring', 'Spring']],
+};
+/** Which of the kinds in a category of places it is, or undefined. */
+export const kindFromTags = (tags, category) => KINDS[category]?.find(([key, value]) => tags[key] === value)?.[2];
+
 /** tags -> {facts, warn, shut, seasons, phone, about, checked}, without what the tags do not say. shut: no use to a visitor. */
 export function readFacts(tags, category) {
   const facts = [];
@@ -15,8 +27,6 @@ export function readFacts(tags, category) {
   const broken = is('operational_status', 'broken', 'out_of_order', 'closed');
   const warn = [ACCESS[tags.access], broken && 'Reported out of order', is('operational_status', 'needs_maintenance') && 'Reported to need repair'];
 
-  add(is('shelter_type', 'lean_to'), 'Lean-to');
-  add(is('tourism', 'wilderness_hut') || is('shelter_type', 'basic_hut'), 'Simple hut');
   if (category === 'water') {
     if (is('drinking_water', 'no')) warn.push('Not drinking water');
     else if (is('drinking_water', 'yes') || is('amenity', 'drinking_water')) facts.push('Drinking water');
@@ -93,7 +103,7 @@ export function stateNow(place, local) {
 /** The same said about a later time, when somebody gets there. */
 export const stateThen = (place, local) => {
   const state = stateNow(place, local);
-  return state && { ...state, text: state.text.replace(/^(Open|Closed) now/, '$1 when you get there').replace('holiday today', 'holiday then') };
+  return state && { ...state, text: state.text.replace(/^(Open|Closed) now/, '$1 when you get there').replace(/^Closes in (\d+ min)/, 'Closes $1 after you get there').replace('holiday today', 'holiday then') };
 };
 
 const LONG_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -144,6 +154,7 @@ const DAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_MS = 86400000;
+const SOON = 45; // minutes before it closes
 const MONTH = MONTHS.join('|');
 const DATE = ' \\d{1,2}(?!\\d|:\\d)'; // "Oct 08:00" is a time, not the 8th
 const RULE = new RegExp(`^(?:((?:${MONTH})(?:${DATE})?(?:-(?:(?:${MONTH})(?:${DATE})?|\\d{1,2}))?):? ?)?((?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH)(?:[-, ]+(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|SH))*)?:? ?(.*)$`);
@@ -247,7 +258,10 @@ export function openState(hours, local, holidays = () => false) {
   const now = joined.find(([from, to]) => local >= from && local < to);
   if (now && now[1] - local > 6 * DAY_MS) return { open: true, text: 'Open all the time' };
   if (known.unsure(new Date(local))) return { open: null, text: 'Public holiday today: check the hours' };
-  if (now) return { open: true, text: `Open now, closes ${at(now[1])}` };
+  if (now) {
+    const left = Math.ceil((now[1] - local) / 60000);
+    return left <= SOON ? { open: true, soon: true, text: `Closes in ${left} min, ${at(now[1])}` } : { open: true, text: `Open now, closes ${at(now[1])}` };
+  }
   const next = joined.find(([from]) => from > local);
   return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };
 }

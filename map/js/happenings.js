@@ -140,7 +140,13 @@ export function comingNear(items, center, metres, now = Date.now()) {
     .filter((item) => item.distance === null || item.distance <= metres)
     .sort((a, b) => dayOf(a) - dayOf(b) || isSmall(a) - isSmall(b) || a.start - b.start || (a.distance ?? 0) - (b.distance ?? 0));
 }
-export const onDay = (items, day) => items.filter(({ first, last }) => first <= day && last >= day).sort((a, b) => isLong(a) - isLong(b) || b.allDay - a.allDay || a.start - b.start);
+/** The coming Saturday and Sunday, or what is left of them. */
+export function weekendFrom(today) {
+  const weekday = new Date(midnight(today)).getDay();
+  return weekday === 0 ? { day: today, until: today } : { day: addDays(today, 6 - weekday), until: addDays(today, 7 - weekday) };
+}
+/** Those on a day, or on any of the days up to the last one. */
+export const onDay = (items, day, until = day) => items.filter(({ first, last }) => first <= (until || day) && last >= day).sort((a, b) => isLong(a) - isLong(b) || b.allDay - a.allDay || a.start - b.start);
 /** -> Map of day -> how many, without the long ones and the cancelled */
 export function countByDay(items) {
   const counts = new Map();
