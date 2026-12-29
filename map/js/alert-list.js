@@ -1,7 +1,11 @@
 // One alert as a row that opens into everything known about it. Used on the Alerts tab and in watch mode.
 import { KINDS, LEVELS, adviceOn, gradeText, placeText, regionNames, when } from './alerts.js';
 import { newsLinks } from './media.js';
+import { POWER_CUTS } from './power.js';
 import { el, formatTime } from './util.js';
+
+/** Weather that brings trees and snow down on the lines. */
+const CUTS_POWER = ['wind', 'thunder', 'snow'];
 
 const outside = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
 export const badge = (level) => el('span', { class: `level level-${level}` }, LEVELS[level].name);
@@ -26,6 +30,7 @@ export function alertCard(alert, { known, open, show, jump }) {
     names.length > 0 && fact('Areas', names.join(', ')),
     alert.sent && fact('Sent', formatTime(alert.sent)),
     fact('From', alert.url ? outside(alert.url, alert.source) : alert.source),
+    CUTS_POWER.includes(alert.kind) && alert.where !== 'abroad' && fact('Power cuts', outside(POWER_CUTS, 'map of all of Finland')),
     el('p', { class: 'dim' }, 'News about it: ', newsLinks({ name: alert.where === 'abroad' ? alert.title : `${kind.fi || alert.title} ${names[0] || ''}`.trim(), country: alert.where === 'abroad' ? '' : 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)])),
   ];
   const body = el('div', { class: 'alert-more' });

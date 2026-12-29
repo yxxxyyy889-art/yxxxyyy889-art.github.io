@@ -6,6 +6,7 @@ import { calm } from './folds.js';
 import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
 import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } from './safety.js';
+import { POWER_CUTS, ahead, cents, cheapest, renderPrices, span } from './power.js';
 import { TOPICS, securityLinks } from './security.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store } from './util.js';
 
@@ -100,6 +101,30 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       hint('Distances are from the centre of the area. The data is from OpenStreetMap: many defibrillators are missing, and some are behind locked doors.'));
   }
 
+  function power() {
+    const links = [[POWER_CUTS, 'Power cuts now, all of Finland (Sähkökatkokartta)'], ['https://www.suomi.fi/guides/preparedness/how-to-prepare-for-incidents-and-crises/power-cut', 'What to do in a power cut (Suomi.fi)'], ['https://www.fingrid.fi/en/grid/information-regarding-electricity-shortages/', 'Is there enough electricity (Fingrid)']];
+    const about = [
+      el('ul', { class: 'links' }, links.map(([href, label]) => el('li', {}, outside(href, label)))),
+      hint('This page cannot read power cuts itself. Keep well away from a fallen line and treat it as live: call 112 if anybody is in danger, otherwise the local network company.'),
+      el('h3', {}, 'Market price')];
+    if (!inFinland(app.center)) return bodies.power(calm('not shown here'), hint('Shown for Finland only.'));
+    const wait = pending('prices');
+    // A price that is missing is no reason to open the section.
+    if (wait) return bodies.power(app.sources.prices.state === 'error' ? calm('price did not load') : '', about, el('div', {}, wait));
+    const hours = ahead(app.sources.prices.data);
+    if (!hours.length) return bodies.power(calm('no price for now'), about, hint('The prices read last have run out. '), button('Try again', () => app.load('prices')));
+    const [now] = hours;
+    const best = cheapest(hours);
+    const dearest = hours.reduce((a, b) => (b.price > a.price ? b : a));
+    const rest = `Now ${cents(now.price)}/kWh.${best ? ` Cheapest three hours in a row ${span(best.from, best.to, now.day)}, ${cents(best.price)}.` : ''} Dearest ${span(dearest, dearest, now.day)}, ${cents(dearest.price)}.`;
+    return bodies.power(calm(`${cents(now.price)}/kWh now`), about,
+      hours.length > 2 ? renderPrices(hours, rest) : el('p', {}, rest),
+      el('details', { class: 'fold-out' }, el('summary', {}, 'All hours as a table'), el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Prices as a table' }, el('table', {},
+        el('thead', {}, el('tr', {}, ['Hour', 'c/kWh'].map((name) => el('th', { scope: 'col' }, name)))),
+        el('tbody', {}, hours.map((hour) => el('tr', {}, el('th', { scope: 'row' }, span(hour, hour, now.day)), el('td', {}, hour.price.toFixed(1)))))))),
+      hint('Means of each hour, with VAT, without transfer and your seller’s margin. Tomorrow’s prices come in the afternoon. From ', outside('https://spot-hinta.fi/', 'spot-hinta.fi'), '.'));
+  }
+
   function lightning() {
     if (!seesLightning(app.center)) return bodies.lightning(calm('not shown here'), hint('Lightning is shown for northern Europe only.'));
     const wait = pending('lightning');
@@ -145,8 +170,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   }
 
   return {
-    renderers: { emergency, hazards, security, rescue, lightning, radiation, quakes },
+    renderers: { emergency, hazards, security, rescue, power, lightning, radiation, quakes },
     // The alerts themselves are drawn by app.js, which puts them together from many sources.
-    uses: { warnings: ['hazards'], security: ['security'], military: ['security'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'] },
+    uses: { warnings: ['hazards'], security: ['security'], military: ['security'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'], prices: ['power'] },
   };
 }

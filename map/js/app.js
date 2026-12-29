@@ -8,6 +8,7 @@ import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadReg
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createSheet } from './sheet.js';
+import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
@@ -110,6 +111,7 @@ const ON_DEMAND = {
   lightning: { tab: 'safety', alerts: true, every: 300 * SECOND, fetch: (signal) => fetchLightning(app.center, signal) },
   radiation: { tab: 'safety', alerts: true, every: 1200 * SECOND, wide: true, fetch: fetchRadiation },
   quakes: { tab: 'safety', alerts: true, every: 1800 * SECOND, fetch: (signal) => fetchQuakes(app.center, signal) },
+  prices: { tab: 'safety', every: 1800 * SECOND, fetch: async (signal) => (inFinland(app.center) ? fetchPrices(signal) : []) },
   security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: fetchSecurity },
   military: { tab: 'safety', fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
   services: { wanted: () => [...app.categories].some(isService), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
