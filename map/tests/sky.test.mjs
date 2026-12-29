@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { skyOf, skyOfDay, withRadar } from '../js/sky.js';
+import { dayLabel } from '../js/conditions.js';
+import { skyOf, skyNow, skyOfDay, withRadar } from '../js/sky.js';
 
 const T = Date.UTC(2026, 11, 29, 16);
 const HOUR = 3600000;
@@ -28,4 +29,17 @@ test('the radars decide for the hours that they cover to the end', () => {
   const steps = Array.from({ length: 20 }, (_, i) => ({ t: T + 20 * 60000 + i * 300000, rate: i < 8 ? 0 : 1.2 }));
   assert.deepEqual(withRadar(hours, steps).map((hour) => hour.rain.toFixed(1)), ['0.0', '1.2', '0.5'], 'the third hour is only begun');
   assert.equal(withRadar(hours, []), hours);
+});
+
+test('late in the evening the forecast begins with tomorrow, and the days keep their names', () => {
+  assert.deepEqual(['2026-12-29', '2026-12-30', '2026-12-31'].map((date) => dayLabel(date, '2026-12-29')), ['Today', 'Tomorrow', 'Thu 31 Dec']);
+  assert.equal(dayLabel('2027-01-01', '2026-12-31'), 'Tomorrow');
+});
+
+test('the picture for now comes from the radars when the forecast begins later', () => {
+  const [now, minute] = [Date.parse('2026-12-29T21:05Z'), 60000];
+  const hours = [{ t: Date.parse('2026-12-29T22:00Z'), temp: 1, rain: 0.4, cloud: 100, isDay: false }];
+  const steps = Array.from({ length: 18 }, (_, i) => ({ t: now + i * 5 * minute, rate: 0 }));
+  assert.equal(skyNow(hours, steps, now).kind, 'cloudy');
+  assert.notEqual(skyNow(hours, [], now).kind, 'cloudy');
 });

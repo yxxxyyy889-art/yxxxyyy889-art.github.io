@@ -377,6 +377,7 @@ legend { padding: 0 4px; font-weight: 700; }
 .zoom-row button + button { border-left: 1px solid var(--border-inner); }
 .credits-button { display: none; }
 .narrow { display: none; }
+.back-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; vertical-align: middle; }
 .switch, .layer-chip span { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 32px; padding: 4px 11px; background: var(--box-bg); border: 1px solid var(--border); border-radius: 16px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
 .switch::before, .layer-chip span::before { content: ''; width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; }
 .switch:hover, .layer-chip span:hover { border-color: var(--link); }

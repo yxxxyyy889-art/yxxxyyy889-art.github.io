@@ -14,7 +14,7 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { openRoute, packRoute, withRoute } from './saved-routes.js';
@@ -3001,7 +3001,7 @@ function features() {
     { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else if (app.route.points.length > 1) app.jump('plan', 'along'); else { app.directionsTo(null); flash('First choose where you are going, or draw a route.'); } } },
     { label: app.car ? 'Back to the car' : 'Remember where the car is', where: 'Plan tab', words: 'missa auto on parkissa pysakointi parkkipaikka parked car find my car', run: () => { if (app.car) app.backToCar(); else { app.directionsTo(null); app.carIsHere(); } } },
     { label: 'Parking at the destination', where: 'Plan tab', words: 'pysakointi parkkipaikka parkki parkkihalli park the car', run: () => { if (!app.trip.to) { app.directionsTo(null); return flash('First choose where you are going.'); } app.jump('plan', 'directions'); if (app.trip.mode === 'car' && app.trip.state === 'ready') app.findParking(); else flash('Choose Drive first.'); } },
-    { label: 'Take me home', where: 'Plan tab', words: 'koti kotiin kotimatka vie minut home way home last bus viimeinen bussi juna illan viimeinen', run: () => app.goHome() },
+    { label: 'Take me home', where: 'Plan tab', aka: ['koti', 'kotiin', 'home'], words: 'koti kotiin kotimatka vie minut home way home last bus viimeinen bussi juna illan viimeinen', run: () => app.goHome() },
     { label: 'Guide me on a bus or train trip', where: 'Plan tab', words: 'get off alert milloin jaan pois pysakki bussi juna opastus halytys follow transit trip', run: () => { app.directionsTo(null); if (app.trip.mode === 'transit' && app.trip.list?.length) app.goAlong(); else flash('Choose where to go and Bus or train, then press Guide me.'); } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
@@ -3250,7 +3250,7 @@ function buildControls() {
   /** One tap to the areas somebody keeps, and to keep this one. */
   function myPlaces() {
     const isHere = (place) => distance(place, app.center) < 100;
-    const mine = [app.home && { label: 'Home', run: () => setArea(app.home, app.radius, 'Home') }, ...app.saved.slice(0, 6).map((saved) => ({ label: saved.name, run: () => openSaved(saved) }))].filter(Boolean);
+    const mine = [app.home && { label: 'Take me home', run: () => app.goHome() }, app.home && { label: 'Area around home', run: () => setArea(app.home, app.radius, 'Home') }, ...app.saved.slice(0, 6).map((saved) => ({ label: saved.name, run: () => openSaved(saved) }))].filter(Boolean);
     if (app.saved.some(isHere)) return mine;
     return [...mine, { label: 'Save this area',
       run() {
@@ -3276,8 +3276,8 @@ function buildControls() {
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
       const used = store.get('used', []);
       const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
-      const examples = QUESTIONS.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
-      return show(chips('My places', myPlaces()), chips('Used lately', pick(used)), chips('Ask', examples), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+      const ask = (list) => list.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
+      return show(chips('My places', myPlaces()), chips('Nearby', ask(NEARBY)), chips('Ask', ask(QUESTIONS)), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
     }
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
     const answered = answers(query);
@@ -3287,7 +3287,9 @@ function buildControls() {
     const direct = (answered?.rows || []).map(({ title, text, note, open, stay, run: go }) => el('button', { type: 'button', class: 'answer', onclick: () => { if (!stay) return run({ run: go }); go(); $('query').focus(); suggest(); } },
       el('span', { class: 'dim' }, title), el('b', {}, text), note && el('span', { class: open ? 'open' : open === false ? 'warn' : 'dim' }, note)));
     const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
-    const things = findThings(query, thingsHere()).filter((thing) => !shown.has(thing.where.id)).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
+    const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id))
+      // Several toilets of one building are one answer.
+      .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
     const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
     // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
     // with the word in the middle of another.

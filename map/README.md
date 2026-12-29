@@ -144,6 +144,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - A camera opens in the panel too, on an upright phone (`mount()` in `js/camera.js`); its corner button makes it a window of its own. Sideways and on a wide screen it is that from the start.
 - A satellite picture takes seconds, so its state is said in a line of the dock (`setScene()` in `js/app.js`), and a rough one comes first. Whatever takes longer than a second needs such a line where it cannot be missed, with what went wrong and "Try again".
 - What a tap opens comes into sight (`js/reveal.js`), for every `button[aria-expanded]` and `<details>` in any list that scrolls. Nothing moves when it is in sight already.
+- Days are named by the calendar of the area (`dayLabel()` in `js/conditions.js`), never by the first hour of a forecast, which late in the evening is tomorrow's.
 - Full screen is in the ⋯ menu (`fullScreen` in `js/app.js`). iPhones have it only for videos, so the menu then says how to put the page on the home screen.
 - The back button of Android closes what is on top (`js/back.js`).
 - A tap on the empty map does nothing; holding it, or a right click, opens the spot. One-handed zooming is in `js/gestures.js`.

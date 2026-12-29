@@ -42,6 +42,13 @@ export function withRadar(hours, steps) {
   });
 }
 
+/** Now, for the picture beside the temperature. A forecast that begins with the next hour says nothing about now, but the radars do. */
+export function skyNow(hours, steps, now) {
+  const [first] = withRadar(hours, steps);
+  const near = steps.filter((step) => step.t < now + HOUR);
+  return skyOf(first.t > now && near.length ? { ...first, rain: near.reduce((sum, step) => sum + step.rate, 0) / near.length } : first);
+}
+
 const CLOUD = 'M7 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6-1 4.5 4.5 0 0 1-.4 9z';
 const [SUN, GREY, WATER, SNOW] = ['#f5c84c', '#a9b3c4', 'var(--mark)', '#e8eefb'];
 const sun = (cx, cy, r) => [svg('circle', { cx, cy, r, fill: SUN }), svg('path', {

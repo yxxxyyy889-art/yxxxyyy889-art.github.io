@@ -53,3 +53,8 @@ test('a phrase at the start of the search words is found too', () => {
   assert.equal(findFeatures('auto on', items).length, 1);
   assert.equal(findFeatures('uto on', items).length, 0);
 });
+
+test('another name for a feature counts as its name', () => {
+  const [first] = findFeatures('Koti', [{ label: 'Kotipizza' }, { label: 'Take me home', aka: ['koti'] }]);
+  assert.deepEqual([first.label, first.rank], ['Take me home', 0]);
+});

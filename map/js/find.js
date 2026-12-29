@@ -2,10 +2,10 @@
 
 const plain = (words) => String(words).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
-/** Lower is better: whole name, start of the name, start of a word in it, start of a keyword, inside the name. */
-function rank(query, { label, words = '' }) {
+/** Lower is better: whole name or another name for it (`aka`), start of the name, start of a word in it, start of a keyword, inside the name. */
+function rank(query, { label, words = '', aka = [] }) {
   const name = plain(label);
-  if (name === query) return 0;
+  if (name === query || aka.includes(query)) return 0;
   if (name.startsWith(query)) return 1;
   const starts = (text) => text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(query));
   if (starts(name) || name.includes(` ${query}`)) return 2;

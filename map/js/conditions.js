@@ -146,6 +146,11 @@ export function summarizeHours(list, limits) {
     lamp: list.filter((hour) => needsLamp(hour, limits)).length,
   };
 }
+
+/** "Today", "Tomorrow" or "Fri 1 Jan", for dates like 2026-12-31. By the calendar: late in the evening a forecast may begin with tomorrow. */
+export const dayLabel = (date, today) => ['Today', 'Tomorrow'][(Date.parse(date) - Date.parse(today)) / 86400000]
+  || new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
+
 export const summarizeDays = (hours, limits) => Object.entries(Object.groupBy(hours, (hour) => hour.time.slice(0, 10))).map(([date, list]) => ({ date, hours: list, ...summarizeHours(list, limits) }));
 
 export function describeLimits(limits) {

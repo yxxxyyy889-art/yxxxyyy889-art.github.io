@@ -2,7 +2,9 @@
 import { PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
 import { hasSource } from './coverage.js';
 import { stateNow } from './facts.js';
-import { direction, formatDistance, within } from './util.js';
+import { direction, distance, formatDistance, within } from './util.js';
+
+const TOGETHER = 60; // m
 import { SERVICES } from './services.js';
 
 const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
@@ -139,7 +141,9 @@ export function createAnswers(app, facts) {
     const list = open ? all.filter(({ state }) => state?.open) : all;
     const name = kind || PLACE_CATEGORIES[category].label;
     if (!list.length) return [{ title: name, text: all.length ? 'None known to be open now' : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
-    return list.slice(0, SHOWN).map(({ place, state }) => ({
+    // Several toilets of one building are one answer.
+    const apart = list.filter(({ place }, i) => place.name || !list.slice(0, i).some((other) => !other.place.name && other.place.kind === place.kind && distance(other.place, place) < TOGETHER));
+    return apart.slice(0, SHOWN).map(({ place, state }) => ({
       title: `${place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind, note: state?.text, open: state?.open, place, run: () => app.showPlace(place),
     }));
   }

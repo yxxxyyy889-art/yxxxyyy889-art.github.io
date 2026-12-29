@@ -301,10 +301,12 @@ export const PLACE_WORDS = {
 };
 
 /** Questions that an empty search box shows as examples: js/answers.js answers them. */
-export const QUESTIONS = ['Weather tomorrow', 'Next bus', 'Open shop', 'What’s on today'];
-/** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */
+export const QUESTIONS = ['Weather tomorrow', 'Next bus', 'What’s on today'];
+/** Kinds of place that an empty search box offers. */
+export const NEARBY = ['Food shop', 'Pharmacy', 'Fuel', 'Café', 'Toilet', 'Cash machine'];
+/** What an empty search box offers: for everybody, then for the activity. Ids as features() in app.js makes them. */
 export const SHORTCUTS = {
   general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds', 'roads/maintenance'], swimming: ['weather/sea', 'weather/lakes', 'places/sports'], skiing: ['places/sports', 'layer/slopes', 'layer/trails'],
   photography: ['weather/sun', 'news/images'], drone: ['drone/drone', 'drone/space'], aurora: ['drone/space', 'layer/clouds'],
-  all: ['weather/now', 'layer/radar', 'plan/directions', 'roads/departures', 'safety/rescue', 'roads/cameras'],
+  all: ['plan/directions', 'roads/departures', 'layer/radar', 'roads/cameras', 'safety/rescue'],
 };
