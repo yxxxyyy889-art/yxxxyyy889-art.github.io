@@ -1039,7 +1039,7 @@ async function importData(file) {
     app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
     keepNotes();
     const route = data.route.points.length > 1 && !app.route.points.length;
-    if (route) setRoute(data.route.points, data.route.name);
+    if (route) { keepRoute(); setRoute(data.route.points, data.route.name); }
     flash(`Imported. New areas: ${areas.length}, notes: ${notes.length}, tracks: ${tracks}${route ? ', and a route' : data.route.points.length ? '. Your own route was kept' : ''}.`);
   } catch (error) {
     flash(`Could not import ${file.name}: ${error.message}.`);
@@ -1097,6 +1097,7 @@ async function copyInvite() {
 }
 function takeRoute(points, name) {
   if (app.route.points.length && !confirm('This replaces your own route. Continue?')) return;
+  keepRoute();
   setRoute(points, name || null);
   app.fitRoute();
 }
@@ -1323,12 +1324,15 @@ function turnsNow() {
   if (turnCache.points !== points) turnCache = { points, turns: points.length > 2 ? turnsOnRoute(points) : [] };
   return turnCache.turns;
 }
-/** Keeps your own route when another takes its place. */
-function keepRoute() {
-  const { points, stops, name, guide } = app.route;
-  if (points.length < 2 || guide) return;
-  app.routeBefore = { points, stops: stopIndexes(stops), name };
+/** Keeps the route for "Bring back", and the one kept before it. */
+function remember({ points, stops, name, guide = null }) {
+  const { before: _, ...earlier } = app.routeBefore || {};
+  app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
   store.set('routeBefore', app.routeBefore);
+}
+/** Keeps your own route when another takes its place. A planned trip is easy to ask for again. */
+function keepRoute() {
+  if (app.route.points.length > 1 && !app.route.guide) remember(app.route);
 }
 const pathMode = () => app.route.guide?.mode || (app.activity === 'cycling' ? 'bike' : 'foot');
 /** A way on foot or by bike, both ends included. */
@@ -1559,9 +1563,7 @@ Object.assign(app, {
       const next = sideTrip({ points, indexes: stopIndexes(stops), turns: turnsNow(), named: guide?.named }, spot, way, place.name, onFrom(points, place.side));
       const mode = pathMode();
       // The way there can be long, such as around a lake, so this can always be taken back.
-      const { before: _, ...earlier } = app.routeBefore || {};
-      app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
-      store.set('routeBefore', app.routeBefore);
+      remember({ points, stops, name, guide });
       setStops(toStops(next.points, next.indexes), name, true, null, { speed: guide?.speed, mode, turns: next.turns, named: next.named, changed: true });
       panel.render('route', 'along');
       flash(`${place.name} is now on the route: ${formatDistance(routeLength(next.points) - routeLength(points))} longer.`);
@@ -1964,6 +1966,7 @@ Object.assign(app, {
     if (app.route.points.length > 1 && !confirm('Replace your route with this round trip?')) return;
     const { points, stops } = app.loops.list[index];
     app.clearLoops();
+    keepRoute();
     setRoute(points, `Round trip${app.placeName ? `, ${app.placeName}` : ''}`, true, stops);
     app.jump('plan', 'route');
   },
@@ -2038,6 +2041,7 @@ Object.assign(app, {
   trackToRoute(track) {
     if (app.route.points.length > 1 && !confirm('Replace your route with this track?')) return;
     app.showTrack(null);
+    keepRoute();
     setRoute(simplifyRoute(track.parts.flat(), 500).map(({ lat, lon }) => ({ lat, lon })), track.name);
     app.jump('plan', 'route');
   },
@@ -2091,6 +2095,7 @@ function areaToRoute() {
 }
 function clearRoute() {
   app.route.drawing = false;
+  keepRoute();
   setRoute([], null);
 }
 
@@ -2098,6 +2103,7 @@ async function importGpx(file) {
   try {
     const points = parseGpx(await file.text());
     app.route.drawing = false;
+    keepRoute();
     setRoute(points, file.name.replace(/\.gpx$/i, ''));
     routeLayer.fit();
   } catch (error) {

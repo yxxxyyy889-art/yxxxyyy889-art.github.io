@@ -188,6 +188,18 @@ export function compareStarts(points, places, hours, limits, now = Date.now()) {
 /** The first of the least bad starts, or null. Of two that are as bad, the one with fewer things wrong. */
 export const bestStart = (starts) => starts.reduce((best, one) => (!best || one.bad < best.bad || (one.bad === best.bad && one.flaws < best.flaws) ? one : best), null);
 
+/** A start worth changing to: it takes the trip out of its worst hours, or halves what is wrong with it. Or null. */
+export const betterStart = (now, best) => (best && now.level > 0 && best.start !== now.start && (best.level < now.level || best.bad * 2 <= now.bad) ? best : null);
+
+/** What the feet get, in a few words: "mostly gravel", "gravel and natural ground". */
+export function groundText(surfaces, total) {
+  const known = Object.entries(surfaces).filter(([key]) => !['unknown', 'off'].includes(key)).sort((a, b) => b[1] - a[1]);
+  if (!known.length || known.reduce((sum, [, metres]) => sum + metres, 0) < total * 0.4) return 'mostly not recorded';
+  const name = (key) => SURFACES[key].label.toLowerCase();
+  if (known[0][1] > total * 0.6) return `mostly ${name(known[0][0])}`;
+  return known.filter(([, metres], i) => !i || metres > total * 0.15).slice(0, 2).map(([key]) => name(key)).join(' and ');
+}
+
 /** The best start of each day, for days as `dayOf(ms)` names them. */
 export function bestPerDay(starts, dayOf) {
   const days = new Map();

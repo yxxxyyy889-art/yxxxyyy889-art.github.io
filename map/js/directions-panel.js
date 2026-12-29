@@ -83,16 +83,15 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       ]);
   }
   /** Where the car was left, when nothing else is being looked for. */
-  const carLine = () => (app.car
-    ? el('div', { class: 'actions' }, button('Back to the car', () => app.backToCar()), el('span', { class: 'dim' }, `${app.car.name === 'The car' ? '' : `${app.car.name}, `}left ${formatTime(app.car.time)}`), button('Forget', () => app.setCar(null), { 'aria-label': 'Forget where the car is' }))
-    : el('div', { class: 'actions' }, button('Remember where the car is', () => app.carIsHere())));
+  const carLine = () => app.car && (
+     el('div', { class: 'actions' }, button('Back to the car', () => app.backToCar()), el('span', { class: 'dim' }, `${app.car.name === 'The car' ? '' : `${app.car.name}, `}left ${formatTime(app.car.time)}`), button('Forget', () => app.setCar(null), { 'aria-label': 'Forget where the car is' })));
 
   /** Home and the saved areas, to go to with one press. */
   const quickTargets = () => [
     el('div', { class: 'actions' }, app.home
       ? [button('Take me home', () => app.goHome(), { class: 'btn main' }), button('Forget home', () => app.setHome(null))]
-      : button('Home is where I am now', () => app.homeIsHere())),
-    !app.home && hint('Or tap your home on the map and choose More, then Set as home. It stays in this browser.'),
+      : button('My home is here', () => app.homeIsHere(), { title: 'Saves where you are now as your home, in this browser' }),
+      !app.car && button('My car is here', () => app.carIsHere(), { title: 'Remembers where you are now, to find back to the car' })),
     app.saved.length > 0 && el('div', { class: 'chips', role: 'group', 'aria-label': 'Saved areas' }, app.saved.slice(0, 6).map((area) => el('button', { type: 'button', class: 'chip', onclick: () => app.directionsTo(area) }, area.name))),
   ];
   /** The last bus or train of the night. */
@@ -173,7 +172,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search,
       app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
-      !to && !app.trip.found && [quickTargets(), hint('Search for a place, or tap any pin on the map and choose Directions.'), carLine()].flat(),
+      !to && !app.trip.found && [quickTargets(), carLine(), app.route.points.length < 2 && hint(`Search for a place, or tap any pin on the map and choose Directions.${app.home ? '' : ' If you are not at home now, tap your home on the map and choose More, then Set as home.'}`)].flat(),
       to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
         el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),
         stop.around.extra !== null && el('span', { class: 'dim' }, extra(stop.around.extra)),

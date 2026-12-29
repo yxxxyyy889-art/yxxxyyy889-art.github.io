@@ -1,7 +1,7 @@
 // The Plan tab's two sections about the way itself: what is underfoot, and the weather when you get there.
 import { ACTIVITIES, DEFAULT_SPEED } from './config.js';
 import { LEVELS, addKp } from './conditions.js';
-import { COMPARED_HOURS, SURFACES, bestPerDay, bestStart, compareStarts, weatherOnWay } from './journey.js';
+import { COMPARED_HOURS, SURFACES, bestPerDay, bestStart, betterStart, compareStarts, groundText, tripFit, weatherOnWay } from './journey.js';
 import { climb, formatHours, routeLength, travelHours } from './route.js';
 import { localText } from './sources.js';
 import { isSunUp, sunTimes } from './sun.js';
@@ -23,20 +23,36 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
   /** [[key, metres, share]], in the fixed order of `keys` or longest first. */
   const parts = (list, total, keys) => (keys || Object.keys(list).sort((a, b) => list[b] - list[a])).filter((key) => list[key] / total > MIN_SHARE).map((key) => [key, list[key], list[key] / total]);
 
+  // What matters most about the route, for the top of its section. Each part fills in when it is known.
+  const glance = el('ul', { class: 'rows route-glance' });
+  const told = { way: [], ground: [] };
+  const drawGlance = (part, rows) => {
+    told[part] = rows.filter(Boolean);
+    glance.replaceChildren(...told.way, ...told.ground);
+    glance.hidden = !glance.childElementCount;
+  };
+  const goTo = (section, text) => el('button', { type: 'button', class: 'link', onclick: () => app.jump('plan', section) }, text);
+
   function underfoot() {
     const wait = waiting(app.route.ground, () => app.loadJourney('ground'));
-    if (wait) return bodies.underfoot('', wait);
+    if (wait) {
+      drawGlance('ground', []);
+      return bodies.underfoot('', wait);
+    }
     const { total, surfaces, kinds, lit, demanding } = app.route.ground.data;
+    const feel = groundText(surfaces, total);
+    const hard = demanding / total > MIN_SHARE;
+    drawGlance('ground', [el('li', {}, goTo('underfoot', `Underfoot: ${feel}`), hard && el('span', { class: 'warn' }, `Demanding mountain path: ${formatDistance(demanding)}`))]);
     const shares = parts(surfaces, total, Object.keys(SURFACES));
     const { shown } = app.route.ground;
-    return bodies.underfoot('',
+    return bodies.underfoot(feel,
       el('div', { class: 'share-bar', role: 'img', 'aria-label': shares.map(([key, , share]) => `${SURFACES[key].label} ${percent(share)}`).join(', ') }, shares.map(([key, metres]) => el('i', { style: `flex-grow:${metres};background:${SURFACES[key].color}`, title: `${SURFACES[key].label}, ${formatDistance(metres)}` }))),
       el('ul', { class: 'rows' }, shares.map(([key, metres, share]) => el('li', { class: 'split' },
         el('span', {}, el('i', { class: 'dot', style: `background:${SURFACES[key].color}` }), el('button', { type: 'button', class: 'link', 'aria-pressed': String(shown === key), title: 'Show or hide on the map', onclick: () => app.showSurface(shown === key ? null : key) }, SURFACES[key].label), shown === key && ' (on the map)'),
         el('span', { class: 'dim' }, `${formatDistance(metres)}, ${percent(share)}`)))),
       Object.keys(kinds).length > 0 && el('p', {}, `Ways: ${parts(kinds, total).map(([name, metres]) => `${name} ${formatDistance(metres)}`).join(', ')}.`),
       el('p', {}, lit / total > MIN_SHARE ? `Lit: ${formatDistance(lit)}, ${percent(lit / total)}. The rest is unlit or not recorded.` : 'No lighting is recorded on this route.'),
-      demanding / total > MIN_SHARE && el('p', { class: 'error' }, `Demanding mountain path: ${formatDistance(demanding)}.`),
+      hard && el('p', { class: 'error' }, `Demanding mountain path: ${formatDistance(demanding)}.`),
       hint('From OpenStreetMap, so it can be out of date. It does not know about snow, ice or mud. Choose a surface to see it on the map.'));
   }
 
@@ -127,7 +143,10 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
 
   function onway() {
     const wait = waiting(app.route.ahead, () => app.loadJourney('ahead'));
-    if (wait) return bodies.onway('', wait);
+    if (wait) {
+      drawGlance('way', []);
+      return bodies.onway('', wait);
+    }
     const places = placesAhead();
     const { offset, source, timezone } = places[0].forecast;
     const { points } = app.route;
@@ -170,6 +189,16 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     ].filter(Boolean));
     // The field stays in the page, so that typing in it is not cut short.
     if (!frame.isConnected) bodies.onway('', frame);
+    const now = rows && { start, ...tripFit(rows, hours) };
+    const better = now && betterStart(now, best);
+    const lower = (text) => text[0].toLowerCase() + text.slice(1);
+    bodies.onway.say(now ? `${LEVELS[now.level].toLowerCase()} from ${clock(start, offset)}` : '');
+    drawGlance('way', [
+      now && el('li', {}, goTo('onway', `Start ${clock(start, offset)}, finish about ${clock(end, offset, start)}`), el('span', { class: `fit-${now.level}` }, fitText(now)), el('span', { class: 'dim' }, factsText(now, dark))),
+      better && el('li', { class: 'split' }, el('span', { class: `fit-${better.level}` }, `Better ${clock(better.start, offset)}: ${lower(fitText(better))}`),
+        button('Start then', () => app.setRouteStart(better.start), { 'aria-label': `Start ${clock(better.start, offset)} instead` }),
+        el('span', { class: 'dim' }, factsText(better, darkHours(better.start, hours, points[0])))),
+    ]);
   }
 
   /** For the trip summary and the report: only what is already known. */
@@ -189,5 +218,5 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     }
     return list;
   }
-  return { renderers: { underfoot, onway }, lines, tripHours: () => (app.route.points.length > 1 ? tripHours() : 0) };
+  return { renderers: { underfoot, onway }, glance, lines, tripHours: () => (app.route.points.length > 1 ? tripHours() : 0) };
 }

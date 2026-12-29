@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bestPerDay, bestStart, compareStarts, forecastSpots, groundSql, readGround, surfaceOf, tripFit, weatherOnWay, windOnRoute } from '../js/journey.js';
+import { betterStart, groundText, bestPerDay, bestStart, compareStarts, forecastSpots, groundSql, readGround, surfaceOf, tripFit, weatherOnWay, windOnRoute } from '../js/journey.js';
 
 const at = (lat, lon) => ({ lat, lon });
 const near = (value, wanted, spare) => assert.ok(Math.abs(value - wanted) <= spare, `${value} is not near ${wanted}`);
@@ -67,4 +67,21 @@ test('a trip in short', () => {
   assert.deepEqual(fit, { level: 2, share: 0.5, reasons: ['dark', 'gusts 12 m/s'], bad: 9, flaws: 4, rain: 3, wind: 9, end: 'tailwind' });
   assert.equal(tripFit([row(0, [], 'headwind', { wind: 2 }), row(0, [], 'headwind', { wind: 2 })], 1).end, null, 'too weak to feel');
   assert.deepEqual([tripFit([row(0, [], null, { wind: null, rain: null })], 1)].map(({ rain, wind }) => [rain, wind]), [[null, null]]);
+});
+
+test('a better start is one that changes something', () => {
+  const now = { start: 1, level: 1, bad: 4 };
+  assert.equal(betterStart(now, { start: 2, level: 0, bad: 0 }).start, 2);
+  assert.equal(betterStart(now, { start: 2, level: 1, bad: 2 }).start, 2);
+  assert.equal(betterStart(now, { start: 2, level: 1, bad: 3 }), null);
+  assert.equal(betterStart({ start: 1, level: 0, bad: 0 }, { start: 2, level: 0, bad: 0 }), null);
+  assert.equal(betterStart(now, { ...now }), null);
+});
+
+test('the ground in a few words', () => {
+  assert.equal(groundText({ gravel: 70, unknown: 30 }, 100), 'mostly gravel');
+  assert.equal(groundText({ gravel: 37, ground: 35, paved: 5, unknown: 23 }, 100), 'gravel and natural ground');
+  assert.equal(groundText({ paved: 55, gravel: 5, off: 40 }, 100), 'paved');
+  assert.equal(groundText({ paved: 20, unknown: 80 }, 100), 'mostly not recorded');
+  assert.equal(groundText({}, 0), 'mostly not recorded');
 });

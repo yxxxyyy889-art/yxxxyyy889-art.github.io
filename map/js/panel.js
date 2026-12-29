@@ -55,7 +55,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['directions', 'Directions'], ['route', 'Route'], ['loops', 'Round trips'], ['underfoot', 'Underfoot'], ['onway', 'Weather on the way'], ['along', 'Along the route'], ['tripplan', 'Send the trip'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['along', 'Along the route'], ['directions', 'Directions'], ['tripplan', 'Send the trip'], ['loops', 'Round trips'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -93,7 +93,7 @@ export function createPanel(app) {
         body.replaceChildren(...parts);
         showFold(key);
       };
-      Object.assign(bodies[key], { section, heading, body });
+      Object.assign(bodies[key], { section, heading, body, say: (text) => { count.textContent = text; } });
       showFold(key);
     }
   }
@@ -704,23 +704,27 @@ export function createPanel(app) {
 
   // --- Plan ---
 
+  let moreOpen = false; // the route's less used buttons, as somebody left them
   function route() {
     showRouteSections();
     const { points, drawing, elevation, name } = app.route;
     const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
+    const long = points.length > 1;
+    const importing = button(long ? 'Import another GPX' : 'Import GPX', () => file.click());
     const actions = el('div', { class: 'actions' }, file,
-      points.length > 1 && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
-      points.length > 1 && button('Fly along it in 3D', () => app.openModel({ flying: true })),
+      long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
+      long && button('Show whole route', () => app.fitRoute()),
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
-      button('Import GPX', () => file.click()),
-      points.length > 1 && button('Export GPX', () => app.exportGpx()),
-      points.length > 1 && canWorkOffline() && button('Save for offline use', () => app.saveRouteOffline()),
-      points.length > 1 && button('Show whole route', () => app.fitRoute()),
+      !long && importing,
       app.routeBefore && button('Bring back the route I had', () => app.restoreRoute()),
-      points.length > 0 && button('Clear', () => app.clearRoute()));
+      points.length > 0 && button('Clear', () => app.clearRoute(), { 'aria-label': 'Clear the route' }));
+    const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),
+      el('div', { class: 'actions' }, button('Fly along it in 3D', () => app.openModel({ flying: true })),
+        canWorkOffline() && button('Save for offline use', () => app.saveRouteOffline()),
+        button('Export GPX', () => app.exportGpx()), importing));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
     if (points.length < 2) {
-      return bodies.route('', hint(drawing ? 'Tap or click the map to add points.' : 'Draw a route on the map, or open a GPX file. A drawn route follows paths and roads unless you turn that off. It stays in this browser.'), problem, actions);
+      return bodies.route('', hint(drawing ? 'Tap or click the map to add points.' : 'Draw it on the map, along paths and roads, or open a GPX file.'), problem, actions);
     }
     const metres = routeLength(points);
     const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];
@@ -728,10 +732,11 @@ export function createPanel(app) {
     return bodies.route(formatDistance(metres),
       name && el('p', { class: 'verdict' }, name),
       el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
+      journey.glance, problem, actions,
       elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
-      problem, actions);
+      more);
   }
 
   /** Chosen kinds of places near the route, in the order you pass them. Kept until something changes. */
