@@ -40,6 +40,9 @@ const SHAPES = {
 }
 // What can be in a crate, and how often.
 export const CRATES = { health: 3, gun: 2, ammo: 1, power: 1, shield: 1, speed: 1, rapid: 1, ghost: 1 }
+// The same under some rules, without what never comes: kinds has a factor for
+// each, barred the weapons that are in no crate.
+export const loot = ({ kinds, barred }) => Object.keys(CRATES).map(k => [k, CRATES[k] * kinds[k]]).filter(([k, n]) => n > 0 && (k !== 'gun' || LOANS.some(g => !barred.includes(g))))
 // These last for a while. So does the cold.
 const TIMED = ['power', 'shield', 'speed', 'rapid', 'ghost', 'cold']
 const LASTS = 720
@@ -48,7 +51,8 @@ export function fair(from) {
   const num = (v, a, b, other) => Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : other, f = from ?? {}
   return {
     hp: num(f.hp, 10, 500, 100), reload: num(f.reload, 0, 4, 1), gravity: num(f.gravity, .2, 3, 1), respawn: num(f.respawn, 30, 600, 130) | 0,
-    lottery: !!f.lottery, friendly: !!f.friendly, refill: !!f.refill, grow: !!f.grow, kinds: Object.keys(CRATES).filter(k => !Array.isArray(f.kinds) || f.kinds.includes(k))
+    lottery: !!f.lottery, friendly: !!f.friendly, refill: !!f.refill, grow: !!f.grow,
+    kinds: Object.fromEntries(Object.keys(CRATES).map(k => [k, num(f.kinds?.[k], 0, 10, 1)])), barred: LOANS.filter(k => Array.isArray(f.barred) && f.barred.includes(k))
   }
 }
 const ZONE_TIME = 1500
@@ -56,7 +60,8 @@ const ZONE_TIME = 1500
 export class Game {
   // players: [{name, color, bot, level, weapons}]
   // mode: kills, lives, zone or forever. goal: kills, lives to begin with, or
-  // seconds. Forever has none: its crates and its dirt come back instead.
+  // seconds. Forever has none: its crates come back, and its dirt unless the
+  // rules say no.
   // level: what the editor makes, {w, h, cells, theme, starts, spots}. size: one
   // of SIZES, without a level. crates: 0 to 3. rules: see fair(). teams: 1 for
   // two of them, 2 for people against bots. A player can ask for a team, 1 or 2.
@@ -64,7 +69,8 @@ export class Game {
     [this.w, this.h] = level ? [level.w, level.h] : SIZES[size] ?? SIZES.normal
     // Next to the normal size.
     this.area = this.w * this.h / 256000
-    this.rules = fair(rules)
+    this.rules = fair({ grow: mode === 'forever', ...rules })
+    this.loot = loot(this.rules)
     this.full = this.rules.hp
     this.gravity = GRAVITY * this.rules.gravity
     this.mode = mode
@@ -90,7 +96,7 @@ export class Game {
     this.events = []
     this.makeGround(level)
     // How the ground was, for what grows back.
-    this.first = this.endless || this.rules.grow ? level?.first ?? this.cells.slice() : null
+    this.first = level?.first ?? (this.rules.grow ? this.cells.slice() : null)
     this.worms = []
     players.forEach((p, k) => this.add(p, players.slice(k + 1)))
     for (const w of this.worms) this.spawn(w)
@@ -513,7 +519,11 @@ export class Game {
   take(w, c) {
     if (c.gone) return
     if (c.kind === 'health') { if (w.hp >= this.full) return; w.hp = Math.min(this.full, w.hp + this.full * .45) }
-    else if (c.kind === 'gun') { const free = LOANS.filter(k => !w.slots.some(s => s.key === k)); this.lend(w, free[Math.random() * free.length | 0]) }
+    else if (c.kind === 'gun') {
+      // One that it doesn't have, unless the rules leave no other.
+      const all = LOANS.filter(k => !this.rules.barred.includes(k)), others = all.filter(k => !w.slots.some(s => s.key === k)), free = others.length ? others : all
+      this.lend(w, free[Math.random() * free.length | 0])
+    }
     else if (c.kind === 'ammo') for (const s of w.slots) Object.assign(s, { ammo: s.def.clip, load: 0 })
     else w[c.kind] = LASTS
     c.gone = true
@@ -935,22 +945,21 @@ export class Game {
 
   room() { return Math.max(1, Math.round((this.plenty > 2 ? 16 : this.plenty * 4) * this.area)) }
 
-  lot(kinds) {
-    let n = Math.random() * kinds.reduce((sum, k) => sum + CRATES[k], 0)
-    return kinds.find(k => (n -= CRATES[k]) < 0) ?? kinds[0]
+  lot() {
+    let n = Math.random() * this.loot.reduce((sum, [, much]) => sum + much, 0)
+    return (this.loot.find(([, much]) => (n -= much) < 0) ?? this.loot[0])[0]
   }
 
   // Levels can say where crates turn up.
   drop() {
-    const { kinds } = this.rules
-    if (this.crates.length >= this.room() || !kinds.length) return
+    if (this.crates.length >= this.room() || !this.loot.length) return
     const { last } = this, free = this.spots.filter(([x, y]) => !(this.spots.length > 1 && last && Math.abs(last.x - x) < 9 && Math.abs(last.y - y) < 40) && !this.crates.some(c => Math.abs(c.x - x) < 14 && Math.abs(c.y - y) < 40))
     if (this.spots.length && !free.length) return
     for (let n = 0; n < 40; n++) {
       const [x, y] = free.length ? free[Math.random() * free.length | 0] : [Math.round(rand(20, this.w - 20)), Math.round(rand(20, this.h - 20))]
       if (free.length) this.carve(x, y, 6)
       else if (this.blocked(x, y) || n < 25 && this.worms.some(w => !w.dead && Math.hypot(w.x - x, w.y - y) < 70)) continue
-      const c = { id: ++this.count, x, y, vy: 0, kind: this.lot(kinds), gone: false }
+      const c = { id: ++this.count, x, y, vy: 0, kind: this.lot(), gone: false }
       this.crates.push(c)
       this.log?.push(['k', c.id, x, y, c.kind])
       return
