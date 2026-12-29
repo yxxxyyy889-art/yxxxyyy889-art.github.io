@@ -2,10 +2,11 @@
 import { TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './directions.js';
 import { createDrivePanel, driveHeadline, worstNotice } from './drive-panel.js';
 import { ON_THE_WAY } from './on-the-way.js';
+import { bestParking } from './parking.js';
 import { formatHours } from './route.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
-import { el, formatDistance } from './util.js';
+import { el, formatDistance, formatTime } from './util.js';
 
 const link = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
 
@@ -37,9 +38,44 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
     });
   };
 
+  const costOf = (place) => {
+    const price = (place.facts || []).find((fact) => /^(Free$|Costs )/.test(fact));
+    return price || 'Price not told';
+  };
+  /** Parking near the end of a drive, nearest on foot first. */
+  function parkingList() {
+    const { parking, onFoot, to } = app.trip;
+    if (!parking) return null;
+    const { state, list, rough, partial, error, all } = parking;
+    const shown = all ? list : bestParking(list);
+    return el('div', { class: 'on-way parking' },
+      el('h3', {}, `Parking near ${(onFoot?.to || to).name}`),
+      el('div', { role: 'status' }, state === 'loading' && hint('Looking for parking…'), state === 'ready' && !list.length && el('p', {}, 'No public parking is mapped within 3 km.')),
+      state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not look for parking: ${error}. `, button('Try again', () => app.findParking())),
+      list.length > 0 && [
+        partial && hint('The map servers did not answer, so only parking that was already loaded is here.'),
+        el('ul', { class: 'rows stops' }, shown.map((place) => {
+          const name = place.name || (place.street ? 'Parking along the street' : 'Parking');
+          const about = (place.facts || []).filter((fact) => !/^(Free$|Costs |Run by|Along the street)/.test(fact));
+          return el('li', { class: 'split' },
+            el('button', { type: 'button', class: 'link', onclick: () => app.showStop(place) }, name),
+            button('Park here', () => app.parkAt(place), { 'aria-label': `Park here: ${name}` }),
+            el('span', { class: 'dim' }, el('b', {}, `${rough ? 'about ' : ''}${formatHours(place.walk / 3600)}`), ` on foot, ${costOf(place).toLowerCase().replace('eur', '€')}`),
+            about.length > 0 && el('span', { class: 'dim' }, about.join(', ')),
+            place.warn && el('span', { class: 'warn' }, place.warn));
+        })),
+        list.length > shown.length && button(`Show all ${list.length}`, () => { parking.all = true; directions(); }),
+        hint('From OpenStreetMap. Nobody tells how full they are, and signs on the spot come first.'),
+      ]);
+  }
+  /** Where the car was left, when nothing else is being looked for. */
+  const carLine = () => (app.car
+    ? el('div', { class: 'actions' }, button('Back to the car', () => app.backToCar()), el('span', { class: 'dim' }, `${app.car.name === 'The car' ? '' : `${app.car.name}, `}left ${formatTime(app.car.time)}`), button('Forget', () => app.setCar(null), { 'aria-label': 'Forget where the car is' }))
+    : el('div', { class: 'actions' }, button('Remember where the car is', () => app.carIsHere())));
+
   function directions() {
     const focused = document.activeElement?.dataset?.kind;
-    const { to, via, adding, mode, from, state, list = [], picked, error, saved, known } = app.trip;
+    const { to, via, adding, onFoot, mode, from, state, list = [], picked, error, saved, known } = app.trip;
     const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Place or coordinates', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '' });
     const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
@@ -55,7 +91,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search,
       app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
-      !to && !app.trip.found && hint('Search for a place, or tap any pin on the map and choose Directions.'),
+      !to && !app.trip.found && [hint('Search for a place, or tap any pin on the map and choose Directions.'), carLine()],
       to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
         el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),
         stop.around.extra !== null && el('span', { class: 'dim' }, extra(stop.around.extra)),
@@ -66,9 +102,13 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
           button('Remove', () => app.planTrip({ via: via.toSpliced(i, 1) }), { 'aria-label': `Remove ${stop.name}` })))))),
       to && !adding && el('div', { class: 'actions' },
         button('Add a stop', () => app.addingStop()),
+        mode === 'car' && state === 'ready' && list.length > 0 && !app.trip.parking && button(onFoot ? 'Other parking' : 'Find parking there', () => app.findParking()),
         via.length > 1 && !via.some((stop) => stop.around) && button('Shortest order', () => app.sortVia())),
+      to && onFoot && el('p', { class: 'on-foot' }, `Then ${formatHours(onFoot.walk / 3600)} on foot to `, el('b', {}, onFoot.to.name), '. ',
+        button('Parked, walk on', () => app.walkOn()), ' ', button('Drive to the door', () => app.planTrip({ to: onFoot.to }))),
       adding && hint('Search, or tap a pin on the map and choose Add as a stop.'),
       adding && state === 'ready' && ON_THE_WAY[mode] && list.length > 0 && onTheWay(),
+      mode === 'car' && to && parkingList(),
       to && [
         el('div', { class: 'modes', role: 'group', 'aria-label': 'How to get there' }, Object.entries(TRAVEL).map(([key, { label }]) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(key === mode), onclick: () => app.planTrip({ mode: key }) }, label))),
         el('div', { class: 'actions' }, start, choice, at),

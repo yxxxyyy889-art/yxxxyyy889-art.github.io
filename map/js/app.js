@@ -15,6 +15,7 @@ import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchR
 import { FILTERS, passes } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
+import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
@@ -1361,6 +1362,7 @@ const tripLayer = createTripLayer(map, (place) => placePopup(place, { center: ap
 let tripRequest;
 let stopRequest;
 let driveRequest;
+let parkRequest;
 const OFF_DRIVE = 500; // metres; farther away than this nobody can say how much of the drive is done
 const DRIVE_EVERY = 5 * 60000;
 /** Whether the drive that Directions shows is under way or about to be. */
@@ -1413,7 +1415,8 @@ Object.assign(app, {
   },
   /** Opens the search for a stop, when there is a trip to add it to. */
   addingStop(on = true) {
-    Object.assign(app.trip, { adding: on, found: null, onWay: null });
+    parkRequest?.abort();
+    Object.assign(app.trip, { adding: on, found: null, onWay: null, parking: null });
     tripLayer.offer([]);
     panel.render('directions');
     if (on) $('trip-to').focus({ preventScroll: true });
@@ -1515,6 +1518,52 @@ Object.assign(app, {
     showMapOnPhone();
     tripLayer.show(place);
   },
+  /** Looks for parking near the end of the drive. app.trip.parking: {state, list, rough, partial, all, error}. */
+  async findParking() {
+    parkRequest?.abort();
+    stopRequest?.abort();
+    const { signal } = parkRequest = new AbortController();
+    const { trip } = app;
+    const parking = trip.parking = { state: 'loading', list: [] };
+    Object.assign(trip, { onWay: null, adding: false });
+    tripLayer.offer([]);
+    panel.render('directions');
+    try {
+      Object.assign(parking, { state: 'ready', ...await findParking(trip.onFoot?.to || trip.to, app.allPlaces(), signal) });
+      if (signal.aborted) return;
+      tripLayer.offer(parking.list);
+      if (parking.list.length) tripLayer.around(trip.onFoot?.to || trip.to, bestParking(parking.list));
+    } catch (error) {
+      if (signal.aborted) return;
+      Object.assign(parking, { state: 'error', error: error.message });
+    }
+    panel.render('directions');
+  },
+  /** The drive ends here, and the rest is walked. */
+  parkAt(place) {
+    const end = app.trip.onFoot?.to || app.trip.to;
+    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || `Parking near ${end.name}` }, onFoot: { to: end, walk: place.walk } });
+  },
+  /** Where the car was left: {lat, lon, name, time}. Only in this browser. */
+  car: store.get('car', null),
+  setCar(car) {
+    app.car = car;
+    store.set('car', car);
+    panel.render('directions');
+  },
+  async carIsHere() {
+    try {
+      app.setCar({ ...await whereAmI(), name: 'The car', time: Date.now() });
+      flash('Remembered where the car is.');
+    } catch (error) { flash(error.message); }
+  },
+  backToCar: () => { app.jump('plan', 'directions'); app.planTrip({ to: app.car, via: [], adding: false, mode: 'foot', from: 'me' }); },
+  /** Out of the car, and on to the place itself. */
+  walkOn() {
+    const { lat, lon, name } = app.trip.to;
+    app.setCar({ lat, lon, name, time: Date.now() });
+    app.planTrip({ mode: 'foot', from: 'me' });
+  },
   sortVia: () => app.planTrip({ via: bestOrder(app.trip.start || app.center, app.trip.via, app.trip.to) }),
   async findTarget(text) {
     const spot = parseCoordinates(text);
@@ -1536,6 +1585,10 @@ Object.assign(app, {
     tripLayer.offer([]);
     const { signal } = tripRequest = new AbortController();
     // A way around a closed road is for this drive only.
+    if (changes.to && !changes.onFoot) changes = { ...changes, onFoot: null };
+    // Without the car the way goes to the place itself again, not to where the car stands.
+    else if (app.trip.onFoot && changes.mode && changes.mode !== 'car') changes = { ...changes, to: app.trip.onFoot.to, onFoot: null };
+    if (changes.to || changes.mode) { parkRequest?.abort(); app.trip.parking = null; }
     if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
     const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null });
     driveRequest?.abort();
@@ -1651,7 +1704,8 @@ Object.assign(app, {
     driveRequest?.abort();
     document.body.classList.remove('has-trip');
     tripLayer.offer([]);
-    Object.assign(app.trip, { onWay: null, drive: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
+    parkRequest?.abort();
+    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     panel.render('directions');
     updateAlerts();
@@ -2189,6 +2243,8 @@ function features() {
     { label: recorder.active ? 'Finish recording' : 'Record my track', where: 'Plan tab', words: 'tallenna jalki nauhoita lenkki gps log', run: () => (recorder.active ? recorder.finish() : app.record('start')) },
     { label: 'Turn back in time', where: 'While following a route', words: 'time limit turnaround back by sunset aikaraja takaisin kaannos home before dark kotiin', run: () => { if (follower.active) follower.openMore(); else { app.jump('plan', 'route'); flash('Follow a route first. The limit is under More in its bar.'); } } },
     { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else if (app.route.points.length > 1) app.jump('plan', 'along'); else { app.directionsTo(null); flash('First choose where you are going, or draw a route.'); } } },
+    { label: app.car ? 'Back to the car' : 'Remember where the car is', where: 'Plan tab', words: 'missa auto on parkissa pysakointi parkkipaikka parked car find my car', run: () => { if (app.car) app.backToCar(); else { app.directionsTo(null); app.carIsHere(); } } },
+    { label: 'Parking at the destination', where: 'Plan tab', words: 'pysakointi parkkipaikka parkki parkkihalli park the car', run: () => { if (!app.trip.to) { app.directionsTo(null); return flash('First choose where you are going.'); } app.jump('plan', 'directions'); if (app.trip.mode === 'car' && app.trip.state === 'ready') app.findParking(); else flash('Choose Drive first.'); } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },

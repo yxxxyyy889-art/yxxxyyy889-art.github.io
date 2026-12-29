@@ -149,6 +149,8 @@ async function secondsTo(one, many, mode, back, signal, matching = 250) {
   return many.map((_, i) => (Number.isFinite(answer[i]?.duration) ? answer[i].duration : null));
 }
 
+/** How long the walk to one place takes from each of many. */
+export const walksTo = (one, many, signal) => secondsTo(one, many, 'foot', true, signal);
 /** The same by car between spots that are on a road, so that the opposite carriageway is not taken for this one. */
 export const roundTimes = (one, many, back, signal) => secondsTo(one, many, 'car', back, signal, 12);
 

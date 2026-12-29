@@ -756,3 +756,5 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 @media (max-width: 600px) {
   .xr-overlay .btn { min-height: 44px; padding: 4px 6px; font-size: 13px; }
 }
+.on-foot { margin: 0 0 8px; }
+.on-foot .btn { margin: 4px 4px 0 0; }

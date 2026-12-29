@@ -32,6 +32,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Food shops, cafés, fuel, EV charging, beds, cash, libraries | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
 | Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |
 | Car charging with what is free now, and prices | Digitraffic's charging network (AFIR), CC BY 4.0. `js/charging-worker.js` reads all of Finland (42 MB unpacked, about 2 MB over the network) away from the page and keeps a compact copy for a day; after that it asks only for changes. OpenStreetMap when it fails | Finland; elsewhere OpenStreetMap, without what is free |
+| Parking at the end of a drive | OpenStreetMap (`js/parking.js`; Postpass, then Overpass at Private.coffee), with walking times from Transitous. Asked for when wanted, within 3 km, private parking left out. How full it is cannot be read: Fintraffic's park-and-ride service (`parking.fintraffic.fi`) refuses other web pages, so it would need a scheduled job | World |
 | Shared bikes and scooters | Transitous (`js/rentals.js`), from the operators' open feeds; within 3 km of the centre. Scooter "stations" are places to park whose counts do not match what stands there, so they are left out | World, in Finland Dott's scooters for now and city bikes in season |
 | Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |
@@ -145,6 +146,7 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 | --- | --- | --- | --- |
 | Alarms while the phone is locked | Web Push | - | Needs a server that checks the warnings and sends the message. Watch mode only works while the page runs |
 | Emergency warnings (vaaratiedote) | 112.fi | 2 min | The site refused automated requests when tried, so ask the Emergency Response Centre Agency first |
+| Free spaces at park and ride | parking.fintraffic.fi | 5 min | Open data (CC BY 4.0), but it answers other web pages with "Invalid CORS request" |
 | Shooting and noise notices | puolustusvoimat.fi | daily | Refused automated requests too. Now a link |
 | GPS disturbance by day | gpsjam.org CSV files | daily | Readable, but not from a web page. Now a link |
 | Military aircraft | adsb.lol `/v2/mil` | 1 min | 500 requests a day per address, and web pages may not read it (no CORS header, checked December 2026). Now a link to ADS-B Exchange |

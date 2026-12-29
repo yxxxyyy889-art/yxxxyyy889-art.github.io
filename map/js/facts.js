@@ -39,9 +39,16 @@ export function readFacts(tags, category) {
   add(category === 'swim' && is('surface', 'sand'), 'Sand');
   add(category === 'swim' && is('surface', 'rocky', 'rock', 'stone', 'pebblestone'), 'Rocky');
   const capacity = Number(tags.capacity);
-  if (capacity > 0) add(true, ({ parking: `${capacity} spaces`, charging: `${capacity} charging points`, food: `${capacity} seats`, bike: `Room for ${capacity} bikes`, shelter: `Room for ${capacity}`, camp: `Room for ${capacity}` })[category] || `Room for ${capacity}`);
+  if (capacity > 0) add(true, ({ parking: `${capacity} ${capacity === 1 ? 'space' : 'spaces'}`, charging: `${capacity} charging points`, food: `${capacity} seats`, bike: `Room for ${capacity} bikes`, shelter: `Room for ${capacity}`, camp: `Room for ${capacity}` })[category] || `Room for ${capacity}`);
   const height = tags.ele == null ? NaN : Number.parseFloat(tags.ele);
   add(['peak', 'view'].includes(category) && Number.isFinite(height), `${Math.round(height)} m above sea level`);
+  if (category === 'parking') {
+    add(is('parking', 'underground', 'multi-storey'), is('parking', 'underground') ? 'Underground' : 'Parking house');
+    add(is('parking', 'lane', 'street_side', 'on_kerb', 'half_on_kerb'), 'Along the street');
+    add(tags.maxstay && !is('maxstay', 'no', 'none', 'unlimited'), `At most ${text(tags.maxstay, 30)}`);
+    add(Number.parseFloat(tags.maxheight) > 0, `Height limit ${Number.parseFloat(tags.maxheight)} m`);
+    add(is('park_ride', 'yes', 'train', 'bus', 'metro'), 'Park and ride');
+  }
   add(is('wheelchair', ...YES), 'Wheelchair access');
   add(is('wheelchair', 'limited'), 'Limited wheelchair access');
   add(is('wheelchair', 'no'), 'No wheelchair access');

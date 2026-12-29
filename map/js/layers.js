@@ -778,6 +778,8 @@ export function createTripLayer(map, popupOf) {
       map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14), { animate: false });
       marker.openPopup();
     },
+    /** Close enough to tell the possible stops around a place apart. */
+    around: (place, some) => map.fitBounds(L.latLngBounds([place, ...some].map(({ lat, lon }) => [lat, lon])), { padding: [40, 40], maxZoom: 17 }),
     /** Possible stops, to choose from. */
     offer(places) {
       offers.clearLayers();
