@@ -21,11 +21,8 @@ const MAX_CHECKS = [
 /** {level: 0 good | 1 marginal | 2 poor, reasons: []}. A missing value never counts as good. */
 export function assessHour(hour, limits) {
   let level = 0;
-  const reasons = [];
-  const flag = (to, reason) => {
-    level = Math.max(level, to);
-    reasons.push(reason);
-  };
+  const found = [];
+  const flag = (value, reason) => { level = Math.max(level, value); found.push([value, reason]); };
   const has = (key, name) => {
     if (Number.isFinite(hour[key])) return true;
     flag(1, `no ${name} data`);
@@ -59,6 +56,10 @@ export function assessHour(hour, limits) {
     if (hour.cloud > limits.cloud) flag(2, `${Math.round(hour.cloud)} % cloud`);
     else if (hour.cloud > limits.cloud * 0.6) flag(1, `${Math.round(hour.cloud)} % cloud`);
   }
+  if (limits.icing) {
+    if (hour.icing != null) flag(1, `icing possible at ${hour.icing} m`);
+    if (hour.cloudBase != null && hour.cloudBase < 120) flag(1, `clouds from ${Math.round(hour.cloudBase / 10) * 10} m up`);
+  }
   // Kp is forecast for three days only, so a missing value says nothing about the hour.
   if (limits.kp != null && hour.kp > limits.kp) flag(2, `Kp ${hour.kp.toFixed(0)} can disturb GPS`);
   if (limits.aurora && has('kp', 'Kp')) {
@@ -67,7 +68,8 @@ export function assessHour(hour, limits) {
   }
   if (limits.dark && !hour.isDark) flag(2, 'not dark');
   if (limits.daylight && !hour.isDay) flag(limits.daylight === 'required' ? 2 : 1, 'dark');
-  return { level, reasons };
+  // What weighs most is said first.
+  return { level, reasons: found.sort((a, b) => b[0] - a[0]).map(([, reason]) => reason) };
 }
 
 /**

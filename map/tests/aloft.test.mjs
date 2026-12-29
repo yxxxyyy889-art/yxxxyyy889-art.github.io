@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { hasAloft, isIcing, nextFlight, normalizeAloft, withAloft } from '../js/aloft.js';
+import { assessHour } from '../js/conditions.js';
+import { ACTIVITIES } from '../js/config.js';
+
+const { limits } = ACTIVITIES.drone;
+const T = Date.parse('2026-12-29T10:00:00Z');
+const HOUR = 3600000;
+const coverage = (fields, rows) => `<gmlcov:positions>${rows.map((_, i) => `60.2 24.5 ${(T + i * HOUR) / 1000}`).join('\n')}</gmlcov:positions>
+<gml:doubleOrNilReasonTupleList>${rows.map((row) => row.join(' ')).join('\n')}</gml:doubleOrNilReasonTupleList>${fields.map((name) => `<swe:field name="${name}"/>`).join('')}`;
+const high = (rows) => coverage(['WindSpeedMS', 'WindDirection', 'Temperature', 'Humidity'], rows);
+const calm = { temp: 5, wind: 2, gust: 4, wind120: 5, rain: 0, rainChance: 0, visibility: 9000, isDay: 1 };
+
+test('air higher up: heights, sight and clouds by hour, and nothing past the end of the model', () => {
+  const aloft = normalizeAloft([[30, high([[5, 158, -1, 90], ['NaN', 'NaN', 'NaN', 'NaN']])], [120, high([[8, 160, -2, 99], ['NaN', 'NaN', 'NaN', 'NaN']])]],
+    coverage(['Visibility', 'CloudBase'], [[4425.9, 'NaN'], ['NaN', 'NaN']]));
+  assert.deepEqual(aloft, [{ t: T, visibility: 4425.9, cloudBase: null, levels: [{ height: 30, wind: 5, from: 158, temp: -1, humidity: 90 }, { height: 120, wind: 8, from: 160, temp: -2, humidity: 99 }] }]);
+  const [first, second] = withAloft([{ t: T, wind120: null, visibility: null }, { t: T + HOUR, wind120: null }], aloft);
+  assert.deepEqual([first.wind120, first.visibility, first.icing, second.wind120], [8, 4425.9, 120, null]);
+  assert.equal(withAloft([{ t: T, wind120: 3, visibility: 100 }], aloft)[0].wind120, 3);
+});
+
+test('air higher up: freezing moisture and low clouds are reasons to doubt', () => {
+  assert.deepEqual([[-2, 99], [0.4, 99], [-2, 80], [null, 99], [-2, null]].map(([temp, humidity]) => isIcing({ temp, humidity })), [true, false, false, false, false]);
+  assert.deepEqual(assessHour({ ...calm, icing: 60, cloudBase: 84 }, limits), { level: 1, reasons: ['icing possible at 60 m', 'clouds from 80 m up'] });
+  assert.equal(assessHour({ ...calm, icing: null, cloudBase: 300 }, limits).level, 0);
+});
+
+test('air higher up: the longest good time, else a marginal one, else none', () => {
+  const day = (...winds) => winds.map((wind120, i) => ({ ...calm, t: T + i * HOUR, wind120 }));
+  assert.deepEqual(nextFlight(day(20, 5, 5, 20, 5), limits), { level: 0, from: T + HOUR, to: T + 3 * HOUR });
+  assert.equal(nextFlight(day(20, null, 20), limits).level, 1);
+  assert.equal(nextFlight(day(20, 30), limits), null);
+  assert.deepEqual([[60.2, 24.5], [48.8, 2.3], [65, 40]].map(([lat, lon]) => hasAloft({ lat, lon })), [true, false, false]);
+});

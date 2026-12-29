@@ -10,6 +10,8 @@ import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText } from './brief.js';
 import { createJourneySections } from './journey-panel.js';
+import { withAloft } from './aloft.js';
+import { createFlightSection } from './flight-panel.js';
 import { createMoreSections } from './more-panel.js';
 import { calm, createFolds } from './folds.js';
 import { createTripPlan } from './trip-plan-panel.js';
@@ -54,7 +56,7 @@ export const LAYOUT = {
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
-  drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
+  drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
   plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['along', 'Along the route'], ['directions', 'Directions'], ['tripplan', 'Send the trip'], ['loops', 'Round trips'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
@@ -164,7 +166,7 @@ export function createPanel(app) {
   let selectedDay = null;
   const near = (list, radius = app.radius) => within(list, app.center, radius);
   const limits = () => ACTIVITIES[app.activity].limits;
-  const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(forecast.hours, app.sources.kp.data, point);
+  const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(point === app.center ? withAloft(forecast.hours, app.sources.aloft.data) : forecast.hours, app.sources.kp.data, point);
   const stations = () => ['stations', 'observations'].flatMap((key) => app.sources[key].data || []);
   const imagesHere = () => app.sources.imagery.data.images.filter((image) => distanceToOutline(app.center, image.outline) <= app.radius);
   const airfieldRadius = () => Math.max(app.radius, AIRFIELD_RADIUS);
@@ -661,7 +663,6 @@ export function createPanel(app) {
     return bodies.drone('',
       el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight: ',
         outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'),
-      app.activity !== 'drone' && el('p', {}, button('Check weather for drone flying', () => app.setActivity('drone'))),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
         ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.kind, a.code, formatDistance(a.distance)].filter(Boolean).join(', ')))
@@ -861,17 +862,18 @@ export function createPanel(app) {
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
+  const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours });
   const ways = createDirectionsPanel({ app, bodies, button, hint });
   // The summary is a part of “Send the trip”.
   const companions = el('div');
   bodies.summary = (label, ...content) => companions.replaceChildren(...content);
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
-  Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
+  Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
     nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
     places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
-  for (const [source, names] of Object.entries(safety.uses)) uses[source] = [...(uses[source] || []), ...names];
+  for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];
   return {
     bodies,
     get day() { return selectedDay; },

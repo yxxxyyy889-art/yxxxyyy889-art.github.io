@@ -16,6 +16,7 @@ import { FILTERS, passes } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
+import { fetchAloft } from './aloft.js';
 import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
@@ -104,6 +105,7 @@ const SECOND = 1000;
  */
 const ON_DEMAND = {
   nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
+  aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
@@ -2330,7 +2332,7 @@ function setActivity(key) {
   saveState();
   wake();
   drawPlaces();
-  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'lakes', 'sea', 'drone', 'space', 'route', 'loops', 'onway', 'along', 'summary');
+  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'lakes', 'sea', 'drone', 'flying', 'space', 'route', 'loops', 'onway', 'along', 'summary');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);

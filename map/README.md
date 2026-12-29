@@ -56,10 +56,12 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Radio | Radio Browser | World |
 | Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist, Panoramax | World |
 | Kp index | NOAA | World |
+| Wind, temperature and icing at 30, 60 and 120 m, visibility and cloud base | Harmonie model of the Finnish Meteorological Institute, 66 hours ahead (`js/aloft.js`) | Nordic countries |
 | Open drone and aerial imagery | OpenAerialMap, saved in `data/imagery.json` | Finland |
 | Drone zones | A GeoJSON or ED-269 file the user imports | The file |
 
 - Map modes, layers, place types and activity limits: `js/config.js`
+- The activity limits are rules of thumb. The heat limits lean on the steps FMI warns at, the cold ones on wind chill, and the drone ones on what makers of small drones state
 - One function per data source: `js/sources.js`
 - Things that move: `js/live.js`. News, radio, pictures and articles: `js/media.js`. Both load only while somebody looks at them, see `ON_DEMAND` in `js/app.js`
 - “Send the trip” on the Plan tab holds the summary for companions and the trip plan. Trip plan: `js/trip-plan.js` (the message, checking, calendar file), `js/trip-plan-panel.js`. The link holds the whole plan (`t=`), and nothing is stored on a server, so the page cannot know whether somebody came back

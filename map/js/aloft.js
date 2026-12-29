@@ -1,0 +1,60 @@
+// The air a drone flies in: wind, temperature and moisture at some heights, how far one can see and where the clouds
+// begin. From the Harmonie model of the Finnish Meteorological Institute, for the Nordic countries, 66 hours ahead.
+import { assessHour, bestWindow } from './conditions.js';
+import { parseCoverage } from './sources.js';
+import { fetchText } from './util.js';
+
+const HOUR = 3600000;
+const HARMONIE = 'https://opendata.fmi.fi/wfs?service=WFS&version=2.0.0&request=getFeature&storedquery_id=fmi::forecast::harmonie::';
+export const HEIGHTS = [30, 60, 120];
+const AT_HEIGHT = { WindSpeedMS: 'wind', WindDirection: 'from', Temperature: 'temp', Humidity: 'humidity' };
+const BELOW = { Visibility: 'visibility', CloudBase: 'cloudBase' };
+/** Farther out the model has nothing, and the question would only take time. */
+export const hasAloft = ({ lat, lon }) => lat > 54 && lat < 72 && lon > 4 && lon < 32;
+
+/** Moisture freezes on the propellers in air this cold and this damp. */
+export const isIcing = ({ temp, humidity }) => temp != null && humidity != null && temp <= 0 && humidity > 95;
+
+/** levels: [[height, xml]] -> [{t, levels: [{height, wind, from, temp, humidity}], visibility, cloudBase}] */
+export function normalizeAloft(levels, surface) {
+  const hours = new Map();
+  const at = (t) => hours.get(t) || hours.set(t, { t, levels: [], visibility: null, cloudBase: null }).get(t);
+  for (const { time, visibility, cloudBase } of parseCoverage(surface, BELOW)) if (visibility != null) Object.assign(at(time), { visibility, cloudBase });
+  for (const [height, xml] of levels) {
+    for (const { time, wind, from, temp, humidity } of parseCoverage(xml, AT_HEIGHT)) if (wind != null) at(time).levels.push({ height, wind, from, temp, humidity });
+  }
+  return [...hours.values()].sort((a, b) => a.t - b.t);
+}
+
+export async function fetchAloft(point, signal, now = Date.now()) {
+  if (!hasAloft(point)) return [];
+  const iso = (ms) => `${new Date(ms).toISOString().slice(0, 13)}:00:00Z`;
+  const ask = (query, names) => fetchText(`${HARMONIE}${query}&latlon=${point.lat.toFixed(4)},${point.lon.toFixed(4)}&timestep=60&starttime=${iso(now)}&endtime=${iso(now + 66 * HOUR)}&parameters=${Object.keys(names)}`, { signal, timeout: 20000 });
+  const [surface, ...levels] = await Promise.all([
+    ask('surface::point::multipointcoverage', BELOW),
+    ...HEIGHTS.map((height) => ask(`hybrid::point::multipointcoverage&height=${height}`, AT_HEIGHT)),
+  ]);
+  return normalizeAloft(levels.map((xml, i) => [HEIGHTS[i], xml]), surface);
+}
+
+/** The forecast's hours with what is known about the air above. What the forecast tells itself stays. */
+export function withAloft(hours, aloft) {
+  if (!aloft?.length) return hours;
+  const known = new Map(aloft.map((hour) => [hour.t, hour]));
+  return hours.map((hour) => {
+    const above = known.get(hour.t);
+    if (!above) return hour;
+    const top = above.levels.find((level) => level.height === 120);
+    return { ...hour, levels: above.levels, cloudBase: above.cloudBase, wind120: hour.wind120 ?? top?.wind ?? null, visibility: hour.visibility ?? above.visibility, icing: above.levels.find(isIcing)?.height ?? null };
+  });
+}
+
+/** The next run of hours that are good, or else marginal, for flying: {level, from, to} in ms, or null. */
+export function nextFlight(hours, limits) {
+  const levels = hours.map((hour) => assessHour(hour, limits).level);
+  for (const level of [0, 1]) {
+    const best = bestWindow(levels.map((one) => (one <= level ? 0 : 2)));
+    if (best) return { level, from: hours[best.start].t, to: hours[best.end].t + HOUR };
+  }
+  return null;
+}
