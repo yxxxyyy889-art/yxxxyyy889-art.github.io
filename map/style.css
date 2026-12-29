@@ -210,6 +210,9 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .cursor line { stroke: var(--text-muted); }
 .cursor circle { fill: var(--mark); stroke: var(--box-bg); stroke-width: 2; }
 
+/* Where somebody was before the map came up. */
+.came-back { animation: came-back 1.6s; }
+@keyframes came-back { 0%, 60% { background: rgba(139, 184, 255, 0.16); } }
 .rows { margin: 0 0 8px; padding: 0; list-style: none; }
 .rows li { display: grid; justify-items: start; gap: 2px; padding: 6px 0; border-top: 1px solid var(--border-inner); }
 .rows li:first-child { border-top: 0; }
@@ -733,6 +736,8 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   .panel-hidden:not(.sheet-pulled) #panel > :not(.grip) { display: none; }
   .panel-hidden:not(.sheet-pulled) .grip { height: 48px; }
   .panel-hidden:not(.sheet-pulled) .grip::before { top: 7px; }
+  .way-back { color: var(--link); }
+  .way-back::before { content: ''; display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 3px; border: solid; border-width: 0 0 2px 2px; transform: rotate(45deg); }
   .panel-hidden:not(.sheet-pulled) .grip span { display: block; padding: 18px 12px 0; overflow: hidden; font-size: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   .tab-row { touch-action: none; }
   .area-form { align-items: center; gap: 8px; padding: 0 10px 8px; }

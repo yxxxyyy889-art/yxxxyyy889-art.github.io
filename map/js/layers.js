@@ -484,6 +484,7 @@ export function runPopup(d, fetchRun, { drawn, whole }) {
       ...run.notices.slice(0, 3).map((notice) => el('div', { class: 'warn' }, notice.url ? link(notice.url, notice.title) : notice.title)),
       last ? el('div', {}, `${last.name} ${time(last)}, ${next.length === 1 ? 'the next stop' : `${next.length} stops`}`) : el('div', {}, 'It ends here.'),
       next.length > 1 && el('ol', { class: 'run-stops', tabindex: '0', 'aria-label': 'Stops after this one' }, next.map((stop) => el('li', { class: stop.cancelled ? 'warn' : null }, el('b', {}, time(stop)), ` ${stop.name}${stop.cancelled ? ', does not stop' : ''}`))),
+      run.onward && el('div', { class: 'dim' }, `Then it goes on as ${run.onward}`),
       (run.bikes || run.wheelchair) && el('div', { class: 'dim' }, [run.wheelchair && 'Wheelchair access', run.bikes && 'Bikes allowed'].filter(Boolean).join(', ')),
       next.length > 0 && el('button', { type: 'button', class: 'link', onclick: whole }, 'Show the whole way on the map'),
     ].filter(Boolean));

@@ -1,4 +1,5 @@
 // Ties state, sources, map layers and the panel together.
+import { createBackButton, createWayBack } from './back.js';
 import { fetchReserves } from './reserves.js';
 import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
 import { fetchPeople } from './people.js';
@@ -265,7 +266,7 @@ const app = {
     roads.show(road.id);
   },
   showLight(light) {
-    showMapOnPhone();
+    showMapOnPhone(true);
     if (app.layers.has('flow')) lights.show(light.id);
     else lights.alone(light);
   },
@@ -451,7 +452,7 @@ const app = {
     if (!app.categories.has(place.category)) toggleCategory(place.category);
     if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
     setLayer('places', true);
-    showMapOnPhone();
+    showMapOnPhone(true);
     places.show(place.id);
   },
 };
@@ -749,7 +750,7 @@ function showWhole() {
 }
 
 function focus(point, animate = undefined) {
-  showMapOnPhone();
+  showMapOnPhone(true);
   map.setView(point, Math.max(map.getZoom(), 14), { animate });
 }
 
@@ -978,7 +979,6 @@ const updateAlerts = debounce(() => {
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
-  $('grip-text').replaceChildren(el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather}`);
   nameGrip();
   if (!watch.showing) popup.show(extreme(all));
   if (app.layers.has('warnings')) drawWarnings();
@@ -1040,6 +1040,7 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   if (!validPoint(center.lat, center.lon)) return;
   if (app.loops.state !== 'idle') app.clearLoops();
   app.center = { lat: center.lat, lon: center.lon };
+  wayBack.moved();
   app.radius = radius;
   app.placeName = name;
   $('radius').value = String(radius / 1000);
@@ -2883,6 +2884,7 @@ function setMoreMenu(open) {
   $('more-menu').hidden = !open;
   $('more').setAttribute('aria-expanded', String(open));
   if (open) { setLayerMenu(false); $('directions').focus({ preventScroll: true }); }
+  backChanged();
 }
 function setLayerMenu(open) {
   if (open) setMoreMenu(false);
@@ -2890,6 +2892,7 @@ function setLayerMenu(open) {
   $('layers').setAttribute('aria-expanded', String(open));
   // On a phone it covers everything, so whoever uses a keyboard or a screen reader has to be taken along.
   if (open) $('layers-close').focus({ preventScroll: true });
+  backChanged();
 }
 
 function buildControls() {
@@ -2987,7 +2990,7 @@ function buildControls() {
   });
   createSheet({
     main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tab-row')], active: onPhone,
-    state: sheetState, set: setSheet, grow: () => map.invalidateSize({ pan: false }),
+    state: sheetState, set: setSheet, back: () => (wayBack.name ? goBack() : setSheet('half')), grow: () => map.invalidateSize({ pan: false }),
   });
   nameGrip();
   $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
@@ -3015,7 +3018,9 @@ function buildControls() {
   $('model').addEventListener('click', () => app.openModel());
   $('tools').addEventListener('click', () => app.openTools());
   // The buttons in the popup of whatever is open on the map.
-  map.on('popupopen', ({ popup }) => { opened = popup; });
+  map.on('popupopen', ({ popup }) => { opened = popup; backChanged(); });
+  // Its box stays for a moment while it fades.
+  map.on('popupclose', ({ popup }) => { popup.getElement()?.classList.add('leaving'); backChanged(); });
   map.getContainer().addEventListener('popupgrown', showWhole);
   document.addEventListener('click', ({ target }) => {
     const go = target.closest?.('[data-go]')?.dataset.go;
@@ -3142,10 +3147,34 @@ function openAlertsNow() {
 /** The panel: 'half' beside the map, 'map' without it, and on a phone 'full' over the map. */
 const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'map' : document.body.classList.contains('panel-full') ? 'full' : 'half');
 const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
-/** While the panel is away the grip shows the weather, so its name says that too. */
+/** While the panel is away the grip leads back to the list that brought up the map, or tells the weather. */
 function nameGrip(state = sheetState()) {
-  $('grip').setAttribute('aria-label', state === 'map' ? `${$('grip-text').textContent}. ${GRIP.map}` : GRIP[state]);
+  $('grip-text').replaceChildren(...(wayBack.name ? [el('b', { class: 'way-back' }, `Back to ${wayBack.name}`)]
+    : [el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather || ''}`]));
+  $('grip').setAttribute('aria-label', state !== 'map' ? GRIP[state] : wayBack.name ? $('grip-text').textContent : `${$('grip-text').textContent}. ${GRIP.map}`);
 }
+const wayBack = createWayBack($('panel'), {
+  map, state: sheetState,
+  sectionOf(element) {
+    const section = element.closest('.view section');
+    const tab = element.closest('.view').id.slice(5);
+    const [key, title] = LAYOUT[tab].find(([name]) => panel.bodies[name].section === section) || [];
+    return { section, name: key && title && title !== 'Now' ? title : tabs.find((one) => one.dataset.tab === tab).textContent };
+  },
+});
+/** To the list, and the map to where it was. */
+function goBack() {
+  map.closePopup();
+  setSheet(wayBack.state);
+}
+const backChanged = createBackButton(() => {
+  if (!$('layer-menu').hidden) return () => setLayerMenu(false);
+  if (!$('more-menu').hidden) return () => setMoreMenu(false);
+  if (!onPhone.matches) return null;
+  if (wayBack.name) return goBack;
+  if (document.querySelector('.leaflet-popup-pane > .leaflet-popup:not(.leaving)')) return () => map.closePopup();
+  return sheetState() === 'full' ? () => setSheet('half') : null;
+}, matchMedia('(pointer: coarse)').matches ? globalThis.CloseWatcher : null);
 function setSheet(state, { still = false } = {}) {
   const before = sheetState();
   document.body.classList.toggle('panel-hidden', state === 'map');
@@ -3156,13 +3185,23 @@ function setSheet(state, { still = false } = {}) {
   // Behind a full sheet nobody sees the map.
   if (state !== 'full') map.invalidateSize({ pan: !still });
   if (state === before) return;
-  if (before === 'map') wake();
+  if (before === 'map') {
+    const last = wayBack.arrive();
+    if (last?.view) map.setView(...last.view, { animate: false });
+    nameGrip(state);
+    wake();
+  }
+  backChanged();
   if (teamTabOpen()) setUnread(0);
 }
 const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
 /** The panel is a sheet over the map: upright phones. On its side it stands beside the map. As in style.css. */
 const onPhone = matchMedia('(max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px)');
-const showMapOnPhone = () => { if (onPhone.matches) setPanel(false); };
+function showMapOnPhone(keepView = false) {
+  if (!onPhone.matches || sheetState() === 'map') return;
+  wayBack.leave(keepView);
+  setPanel(false);
+}
 onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
 
 // --- Start ----------------------------------------------------------------------------------------

@@ -69,14 +69,21 @@ export function lateness({ late, cancelled }) {
 
 /**
  * Where a departure goes after its stop: {stops, line, notices, bikes, wheelchair, url}. The first of the stops is the one it was
- * looked up at. Trips that go on under another number are one.
+ * looked up at. A bus may drive back and forth all day as one chain of legs: this is the one leg of the departure, and `onward`
+ * says when it goes on as another line.
  */
-export function normalizeRun({ legs = [] }, departure) {
-  const all = legs.flatMap((leg, i) => [...(i ? [] : [leg.from]), ...(leg.intermediateStops || []), leg.to]).map((stop) => {
+export function normalizeRun({ legs: chain = [] }, departure) {
+  const read = (stop) => {
     const planned = Date.parse(stop.scheduledDeparture || stop.scheduledArrival);
     const time = Date.parse(stop.arrival || stop.departure || stop.scheduledArrival || stop.scheduledDeparture);
     return { name: stop.name, id: stop.stopId, lat: stop.lat, lon: stop.lon, time, planned, zone: stop.tz, cancelled: Boolean(stop.cancelled) };
-  });
+  };
+  // Nobody gets on at the last stop of a leg: there the next one begins.
+  const offBy = (leg) => Math.min(...[leg.from, ...(leg.intermediateStops || [])].map(read).map((stop) => (stop.id === departure.stopId ? Math.abs(stop.time - departure.time) : Infinity)));
+  const index = chain.reduce((best, leg, i) => (offBy(leg) < offBy(chain[best]) ? i : best), 0);
+  const legs = chain.slice(index, index + 1);
+  const next = chain[index + 1];
+  const all = legs.flatMap((leg) => [leg.from, ...(leg.intermediateStops || []), leg.to]).map(read);
   // A round trip comes by twice, so of the same stops the one at the time of the departure.
   const here = all.map((stop, i) => ({ i, off: stop.id === departure.stopId ? Math.abs(stop.time - departure.time) : Infinity })).reduce((a, b) => (b.off < a.off ? b : a), { i: 0, off: Infinity }).i;
   const line = legs.flatMap((leg) => (leg.legGeometry?.points ? decodeRoute(leg.legGeometry.points, 10 ** (leg.legGeometry.precision ?? 5)) : []));
@@ -85,6 +92,7 @@ export function normalizeRun({ legs = [] }, departure) {
   return {
     stops: all.slice(here), line: line.length > 1 ? line : all.map(({ lat, lon }) => ({ lat, lon })), notices: [...notices.values()],
     bikes: legs.length > 0 && legs.every((leg) => leg.bikesAllowed === true), wheelchair: legs.length > 0 && legs.every((leg) => leg.wheelchairAccessible === 'ACCESSIBLE'), url: first?.routeUrl || '', agency: first?.agencyName || '',
+    onward: next && next.routeShortName !== first.routeShortName ? [next.routeShortName, next.headsign && `to ${next.headsign}`].filter(Boolean).join(' ') : '',
   };
 }
-export const fetchRun = async (departure) => normalizeRun(await askTransit('v5/trip', { tripId: departure.id }), departure);
+export const fetchRun = async (departure) => normalizeRun(await askTransit('v5/trip', { tripId: departure.id, joinInterlinedLegs: 'false' }), departure);

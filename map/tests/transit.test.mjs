@@ -37,6 +37,11 @@ test('where a departure goes from its stop on', () => {
   assert.equal(run.stops[1].cancelled, true);
   assert.deepEqual([run.notices.length, run.wheelchair, run.bikes, run.line.length], [1, true, false, 5]);
   assert.equal(normalizeRun({ legs: [leg] }, { stopId: 'B', time: Date.parse('2026-12-28T16:39:00Z') }).stops.length, 2, 'the second time it comes by');
-  assert.equal(normalizeRun({ legs: [leg, { ...leg, from: at('D', 50), intermediateStops: [], to: at('E', 55) }] }, { stopId: 'C', time: 0 }).stops.at(-1).name, 'E');
+  // The same bus turns round at D and goes on as another line.
+  const chain = { legs: [{ ...leg, routeShortName: '21' }, { ...leg, routeShortName: '8', headsign: 'Centre', from: at('D', 50), intermediateStops: [], to: at('E', 55) }] };
+  const names = (stopId, minute) => normalizeRun(chain, { stopId, time: Date.parse(`2026-12-28T16:${minute}:00Z`) }).stops.map((stop) => stop.name);
+  assert.deepEqual([names('C', 30), names('D', 50)], [['C', 'B', 'D'], ['D', 'E']]);
+  assert.equal(normalizeRun(chain, { stopId: 'C', time: 0 }).onward, '8 to Centre');
+  assert.equal(normalizeRun(chain, { stopId: 'D', time: Date.parse('2026-12-28T16:50:00Z') }).onward, '');
   assert.deepEqual(normalizeRun({}, { stopId: 'B', time: 0 }).stops, []);
 });
