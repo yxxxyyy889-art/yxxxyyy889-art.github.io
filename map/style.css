@@ -150,6 +150,13 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 #sections-roads > section:first-of-type .brief { margin: -8px 0 0; border-top: 0; }
 .brief-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: baseline; width: 100%; padding: 8px 2px; background: none; border: 0; border-bottom: 1px solid var(--border-inner); color: var(--text); font: inherit; text-align: left; }
 button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
+.near-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--border-inner); }
+.near-place { flex: 1; min-width: 0; display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 8px 2px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
+.near-place .open, .near-place .warn { display: block; }
+.near-all { flex: none; padding: 0 4px 0 12px; background: none; border: 0; color: var(--link); font: inherit; font-size: 12px; }
+.near-place:hover, .near-all:hover { background: rgba(255, 255, 255, 0.04); }
+.list-kind { margin: 12px 0 2px; }
+.list-kind select { scroll-margin-top: 12px; width: 100%; min-height: 36px; color: var(--text); font-size: 13px; }
 .brief-links { display: flex; flex-wrap: wrap; gap: 3px 14px; }
 
 .inline { display: flex; gap: 6px; margin-bottom: 6px; }

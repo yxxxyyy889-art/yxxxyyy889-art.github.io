@@ -30,6 +30,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
 | Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
 | Food shops, cafés, fuel, EV charging, beds, cash, libraries | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
+| "Nearest" in the Places tab | The loaded places: for each chosen kind the nearest that is not known to be closed or private (`nearestOfKinds` in `js/facts.js`) | World |
 | "Now" in the Traffic tab | Fintraffic's road condition forecast, notices and counters with the next departure, in four lines (`js/roads-now.js`; what a notice means is in `js/notices.js`). An answer that is old says when it was read and has no colour | Finland, departures worldwide |
 | Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |
 | Car charging with what is free now, and prices | Digitraffic's charging network (AFIR), CC BY 4.0. `js/charging-worker.js` reads all of Finland (42 MB unpacked, about 2 MB over the network) away from the page and keeps a compact copy for a day; after that it asks only for changes. OpenStreetMap when it fails | Finland; elsewhere OpenStreetMap, without what is free |

@@ -5,7 +5,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } 
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
-import { FILTERS, isKnown, stateNow } from './facts.js';
+import { FILTERS, isKnown, stateNow, nearestOfKinds } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText } from './brief.js';
@@ -51,7 +51,7 @@ export const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['maintenance', 'Ploughs and maintenance']],
-  places: [['places', 'Places in the area'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
+  places: [['nearby', 'Nearest'], ['places', 'All places'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
@@ -235,7 +235,7 @@ export function createPanel(app) {
       if (found.state !== 'ready') return from(found, 'Nearest', () => null, 'places');
       const chosen = near(app.allPlaces()).filter(app.isWanted);
       if (!chosen.length) return app.filters.size ? line('Nearest', 'No place passes the filters', 'places') : null;
-      const first = [...new Map(chosen.toReversed().map((p) => [p.category, p])).values()].sort((a, b) => a.distance - b.distance).slice(0, NEAREST_KINDS);
+      const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).slice(0, NEAREST_KINDS).map(({ place }) => place);
       return el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Nearest'), el('span', { class: 'brief-links' },
         first.map((p) => el('button', { type: 'button', class: 'link', title: p.name || null, onclick: () => app.showPlace(p) }, `${PLACE_CATEGORIES[p.category].one} ${formatDistance(p.distance)}`)),
         el('button', { type: 'button', class: 'link', onclick: () => app.openTab('places') }, `All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`)));
@@ -540,7 +540,39 @@ export function createPanel(app) {
 
   // --- Places ---
 
+  /** One line for each chosen kind: the nearest one, and the way to all of that kind. */
+  function nearby() {
+    const wait = pending('places');
+    if (wait) return bodies.nearby('', wait);
+    const { waiting, osmError } = app.sources.places.data;
+    const local = Date.now() + app.localOffset();
+    const found = nearestOfKinds(near(app.allPlaces()).filter(app.isWanted), local);
+    const has = new Set(found.map(({ place }) => place.category));
+    const far = (app.sources.services.data?.beyond || []).filter((p) => app.categories.has(p.category) && !has.has(p.category) && !(p.category === 'charging' && app.officialCharging()));
+    const rowOf = (p, show, more, all) => el('div', { class: 'near-row' },
+      el('button', { type: 'button', class: 'near-place', onclick: () => show(p) }, el('span', { class: 'dim' }, PLACE_CATEGORIES[p.category].one),
+        el('span', {}, `${p.name ? `${p.name}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, more && el('span', { class: 'dim' }, more), placeState(p, local))), all);
+    // Only said of what was asked for and answered.
+    const none = waiting || osmError || app.filters.size ? [] : [...app.categories].filter((key) => !has.has(key) && !isService(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
+    return bodies.nearby('', found.map(({ place, count, nearer }) => rowOf(place, app.showPlace, nearer > 0 && `. ${nearer === 1 ? 'A nearer one is' : `${nearer} nearer ones are`} closed or private`, count > 1 && el('button', {
+      type: 'button', class: 'near-all', 'aria-label': `List all ${count}: ${PLACE_CATEGORIES[place.category].label.toLowerCase()}`, onclick: () => { listed = place.category;
+        places();
+        // Straight to the list, past the switches.
+        folds.open('places');
+        showFold('places');
+        const list = bodies.places.body.querySelector('[data-chip="listed"]');
+        list?.scrollIntoView({ block: 'start' });
+        list?.focus({ preventScroll: true });
+      },
+    }, `All ${count}`))),
+    far.map((p) => rowOf(p, app.showBeyond, ', none nearer')),
+    !found.length && !far.length && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose kinds of places below.'),
+    found.length > 0 && none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`));
+  }
+
+  let listed = null; // the one kind that the list shows, or all chosen ones
   function places() {
+    nearby();
     const wait = pending('places');
     if (wait) return bodies.places('', wait);
     const { truncated, waiting, osmError, lipasError, saved: savedAt } = app.sources.places.data;
@@ -549,6 +581,11 @@ export function createPanel(app) {
     const ofKinds = inside.filter((p) => app.categories.has(p.category));
     const chosen = ofKinds.filter(app.isWanted);
     const totals = Object.groupBy(inside, (p) => p.category);
+    const counts = Object.groupBy(chosen, (p) => p.category);
+    if (!counts[listed]) listed = null;
+    const inList = listed ? counts[listed] : chosen;
+    const picker = el('select', { 'aria-label': 'Which kinds to list', 'data-chip': 'listed', onchange: () => { listed = picker.value || null; places(); bodies.places.body.querySelector('[data-chip="listed"]')?.focus({ preventScroll: true }); } },
+      el('option', { value: '' }, `All chosen kinds (${chosen.length})`), Object.entries(counts).sort(([a], [b]) => PLACE_CATEGORIES[a].label.localeCompare(PLACE_CATEGORIES[b].label)).map(([key, some]) => el('option', { value: key, selected: key === listed }, `${PLACE_CATEGORIES[key].label} (${some.length})`)));
     const local = Date.now() + app.localOffset();
     // The kinds that suit the activity and those that are on. The rest is one press away.
     const allKinds = Object.keys(PLACE_CATEGORIES);
@@ -591,8 +628,8 @@ export function createPanel(app) {
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       chosen.length
-        ? shortList('places', chosen, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
-          `${p.name ? `${p.offer || kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: 8 })
+        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
+          `${p.name ? `${p.offer || kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: listed ? 8 : 5 })]
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.categories].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
       beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showBeyond(p)), `${kindOf(p)}, ${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local))))],
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
@@ -810,7 +847,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { glance, offline, about, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
+  const renderers = { nearby, glance, offline, about, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });

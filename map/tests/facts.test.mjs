@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isHoliday, isKnown, openState, passes, readFacts, readSeasons } from '../js/facts.js';
+import { isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons } from '../js/facts.js';
 
 const at = (text) => Date.parse(`${text}Z`); // 2026-12-28 is a Monday
 
@@ -76,4 +76,12 @@ test('on a public holiday the usual hours are not taken for granted', () => {
   assert.deepEqual(openState('Mo-Fr 10:00-20:00; PH 12:00-18:00', now, isHoliday), { open: true, text: 'Open now, closes 18:00' });
   assert.equal(openState('24/7', now, isHoliday).open, true);
   assert.equal(openState('Mo-Fr 10:00-20:00; PH off', now).open, true);
+});
+
+test('the nearest usable place of each kind', () => {
+  const noon = Date.UTC(2026, 11, 29, 12);
+  const place = (category, distance, more = {}) => ({ category, distance, ...more });
+  const list = [place('toilet', 10, { shut: true }), place('toilet', 20), place('fire', 30), place('toilet', 40), place('hut', 50, { shut: true }), place('hut', 60, { shut: true })];
+  assert.deepEqual(nearestOfKinds(list, noon).map(({ place: p, count, nearer }) => [p.category, p.distance, count, nearer]), [['toilet', 20, 3, 1], ['fire', 30, 1, 0], ['hut', 50, 2, 0]]);
+  assert.deepEqual(nearestOfKinds([], noon), []);
 });

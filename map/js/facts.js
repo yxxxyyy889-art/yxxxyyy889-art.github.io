@@ -213,3 +213,14 @@ export function openState(hours, local, holidays = () => false) {
   const next = joined.find(([from]) => from > local);
   return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };
 }
+
+/**
+ * The nearest place of each kind that can be used now, the nearest first: [{place, count, nearer}]. Where all of a kind
+ * are closed it is the nearest of those. nearer: how many closed ones lie nearer. places: sorted by distance.
+ */
+export function nearestOfKinds(places, local) {
+  return Object.values(Object.groupBy(places, (place) => place.category)).map((some) => {
+    const at = some.findIndex((place) => FILTERS.usable.test(place, local));
+    return { place: some[Math.max(at, 0)], count: some.length, nearer: Math.max(at, 0) };
+  }).sort((a, b) => a.place.distance - b.place.distance);
+}
