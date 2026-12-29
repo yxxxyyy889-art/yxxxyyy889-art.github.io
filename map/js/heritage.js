@@ -2,6 +2,7 @@
 // nature reserve the centre lies in, from the Finnish Environment Institute. The registers are in Finnish, so what is
 // common in them is named in English here, and the rest stays as it is.
 import { reserveType } from './reserves.js';
+import { boxesAlong, itemsOnRoute } from './route.js';
 import { distance, fetchJson, safeUrl } from './util.js';
 
 const REGISTER = 'https://geoserver.museovirasto.fi/geoserver/rajapinta_suojellut/wfs';
@@ -68,10 +69,14 @@ function readBuilding({ geometry, properties: p }) {
   return [{ id: `building-${p.KOHDEID}`, name: clean(p.kohdenimi) || clean(p.rakennusnimi) || 'Protected building', kind: 'building', about: HERITAGE.building.one, ages: [], years: '', ancient: false, underwater: false, url: safeUrl(clean(p.url)), lat, lon }];
 }
 
-/** The nearest first. One site can have many points, and one estate many buildings: the nearest of them stands for all. */
-export function normalizeHeritage({ ancient, other, buildings }, center, reach) {
+function readAll({ ancient, other, buildings }) {
   const read = (answer, one) => { if (!Array.isArray(answer?.features)) throw new Error('the answer was not understood'); return answer.features.flatMap(one); };
-  const all = [...read(ancient, (f) => readSite(f, true)), ...read(other, (f) => readSite(f, false)), ...read(buildings, readBuilding)]
+  return [...read(ancient, (f) => readSite(f, true)), ...read(other, (f) => readSite(f, false)), ...read(buildings, readBuilding)];
+}
+
+/** The nearest first. One site can have many points, and one estate many buildings: the nearest of them stands for all. */
+export function normalizeHeritage(answers, center, reach) {
+  const all = readAll(answers)
     .map((site) => ({ ...site, distance: distance(site, center) })).filter((site) => site.distance <= reach).sort((a, b) => a.distance - b.distance);
   const seen = new Set();
   return all.filter(({ id }) => !seen.has(id) && seen.add(id));
@@ -99,19 +104,40 @@ function askReserves({ lat, lon }, signal) {
   return fetchJson(`${RESERVES}?${query}`, { signal }).then(normalizeReserves);
 }
 
+const SITE = 'mjtunnus,kohdenimi,tyyppi,alatyyppi,ajoitus,vedenalainen,url';
+const REGISTERS = { ancient: ['muinaisjaannos_piste', SITE], other: ['muu_kulttuuriperintokohde_piste', SITE], buildings: ['suojellut_rakennukset_piste', 'KOHDEID,kohdenimi,rakennusnimi,suojelun_tila,url'] };
+/** {answers: {ancient, other, buildings}, more}; where: the part of the question that says where */
+async function askRegisters(where, signal) {
+  const answers = await Promise.all(Object.entries(REGISTERS).map(async ([key, [type, fields]]) => [key, await fetchJson(`${REGISTER}?${new URLSearchParams({
+    service: 'WFS', version: '2.0.0', request: 'GetFeature', outputFormat: 'application/json', srsName: 'EPSG:4326', typeNames: `rajapinta_suojellut:${type}`, count: MOST, propertyName: `${fields},Shape`, ...where,
+  })}`, { signal, timeout: 30000 })]));
+  return { answers: Object.fromEntries(answers), more: answers.some(([, { features }]) => features?.length >= MOST) };
+}
+
 /** {sites, reach, more, reserves: [] or null when that did not answer} */
 export async function fetchHeritage(center, radius, signal) {
   const reach = Math.min(radius, HERITAGE_REACH);
   const dLat = reach / 111000;
   const dLon = dLat / Math.cos((center.lat * Math.PI) / 180);
   const bbox = [center.lon - dLon, center.lat - dLat, center.lon + dLon, center.lat + dLat].map((n) => n.toFixed(3)).join();
-  const ask = (type, fields) => fetchJson(`${REGISTER}?${new URLSearchParams({
-    service: 'WFS', version: '2.0.0', request: 'GetFeature', outputFormat: 'application/json', srsName: 'EPSG:4326', typeNames: `rajapinta_suojellut:${type}`, count: MOST, propertyName: `${fields},Shape`, bbox: `${bbox},EPSG:4326`,
-  })}`, { signal, timeout: 30000 });
-  const site = 'mjtunnus,kohdenimi,tyyppi,alatyyppi,ajoitus,vedenalainen,url';
-  const [ancient, other, buildings, reserves] = await Promise.all([
-    ask('muinaisjaannos_piste', site), ask('muu_kulttuuriperintokohde_piste', site), ask('suojellut_rakennukset_piste', 'KOHDEID,kohdenimi,rakennusnimi,suojelun_tila,url'),
+  const [{ answers, more }, reserves] = await Promise.all([
+    askRegisters({ bbox: `${bbox},EPSG:4326` }, signal),
     askReserves(center, signal).catch((error) => { if (signal?.aborted) throw error; return null; }),
   ]);
-  return { sites: normalizeHeritage({ ancient, other, buildings }, center, reach), reach, more: [ancient, other, buildings].some(({ features }) => features.length >= MOST), reserves };
+  return { sites: normalizeHeritage(answers, center, reach), reach, more, reserves };
+}
+
+/** A walk of a few minutes from the route. */
+export const BESIDE_ROUTE = 200;
+/** Each site once, at the point of it that is nearest to the route, in the order they are passed: {...site, at, distance} */
+export function heritageOnRoute(points, answers) {
+  const nearest = new Map();
+  for (const site of itemsOnRoute(points, readAll(answers), BESIDE_ROUTE)) if (!(nearest.get(site.id)?.distance <= site.distance)) nearest.set(site.id, site);
+  return [...nearest.values()].sort((a, b) => a.at - b.at);
+}
+/** {sites, more} */
+export async function fetchRouteHeritage(points, signal) {
+  const boxes = boxesAlong(points, BESIDE_ROUTE).map((box) => `BBOX(Shape,${[box.west, box.south, box.east, box.north].map((n) => n.toFixed(4)).join()},'EPSG:4326')`);
+  const { answers, more } = await askRegisters({ CQL_FILTER: boxes.join(' OR ') }, signal);
+  return { sites: heritageOnRoute(points, answers), more };
 }

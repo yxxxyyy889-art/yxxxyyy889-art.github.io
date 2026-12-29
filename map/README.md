@@ -61,7 +61,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Residents, homes, jobs, road accidents in the area and on a route | [Statistics Finland](https://geo.stat.fi/geoserver/) (`js/people.js`, `js/accidents.js`), CC BY 4.0. The newest editions are named by year: raise `POPULATION_YEAR` each spring, `POSTAL_YEAR` each January and `LAST_YEAR` when the accidents of a new year are out | Finland |
 | Nature reserves and bird areas within 5 km, for drones | [Finnish Environment Institute](https://www.syke.fi/en/environmental-data) (`js/reserves.js`), CC BY 4.0 | Finland |
 | Articles | Wikipedia, then Wikidata | World |
-| Ancient sites, other old places, protected buildings | [Finnish Heritage Agency](https://www.museovirasto.fi/en/) (`js/heritage.js`), CC BY 4.0, within 15 km at most. Common Finnish words of the register are put into English, the rest stays as it is | Finland |
+| Ancient sites, other old places, protected buildings, in the area and along a route | [Finnish Heritage Agency](https://www.museovirasto.fi/en/) (`js/heritage.js`), CC BY 4.0, within 15 km at most. Common Finnish words of the register are put into English, the rest stays as it is | Finland |
 | Nature reserves | Finnish Environment Institute (Syke), CC BY 4.0: a map layer, and which reserve the centre lies in | Finland |
 | Radio | Radio Browser | World |
 | Pictures | Sentinel-2 (Earth Search), NASA GIBS, iNaturalist, Panoramax | World |

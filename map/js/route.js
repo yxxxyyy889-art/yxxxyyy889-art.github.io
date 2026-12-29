@@ -1,5 +1,5 @@
 // Route maths and GPX. No map code in here, so the tests can use it.
-import { distance, nearestOnSegment, validPoint } from './util.js';
+import { distance, widen, nearestOnSegment, validPoint } from './util.js';
 
 export const routeLength = (points) => points.slice(1).reduce((sum, point, i) => sum + distance(points[i], point), 0);
 
@@ -56,6 +56,64 @@ export function alongRoute(points, items, reach) {
     }
     return best.distance <= reach ? [{ ...item, ...best }] : [];
   }).sort((a, b) => a.at - b.at);
+}
+
+/**
+ * As alongRoute, for many items on long routes: all bends are kept, and each item is only compared with what is near it.
+ */
+export function itemsOnRoute(points, items, reach) {
+  const size = Math.max(0.002, reach / 50000); // degrees of latitude, at least twice the reach; twice that of longitude
+  const cells = new Map();
+  const key = (lat, lon) => `${Math.floor(lat / size)},${Math.floor(lon / size / 2)}`;
+  let at = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const length = distance(a, b);
+    const piece = { a, b, at, length };
+    const steps = Math.ceil(length / 80) || 1;
+    for (let step = 0; step <= steps; step++) {
+      const spot = key(a.lat + ((b.lat - a.lat) * step) / steps, a.lon + ((b.lon - a.lon) * step) / steps);
+      if (!cells.has(spot)) cells.set(spot, new Set());
+      cells.get(spot).add(piece);
+    }
+    at += length;
+  }
+  return items.flatMap((one) => {
+    let best = { distance: Infinity };
+    for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) for (const { a, b, at: start, length } of cells.get(key(one.lat + i * size, one.lon + j * size * 2)) || []) {
+      const spot = nearestOnSegment(one, a, b);
+      if (spot.distance < best.distance) best = { distance: spot.distance, at: start + length * spot.t };
+    }
+    return best.distance <= reach ? [{ ...one, ...best }] : [];
+  }).sort((a, b) => a.at - b.at);
+}
+
+/** Boxes that together cover the route and `reach` metres around it: [{west, south, east, north}]. Many small ones ask for less than one large. */
+export function boxesAlong(points, reach, { length = 2000, most = 40 } = {}) {
+  const step = Math.max(length, routeLength(points) / most);
+  const boxes = [];
+  let box;
+  let left = step; // metres until the next cut
+  const start = ({ lat, lon }) => { box = { west: lon, south: lat, east: lon, north: lat }; };
+  const grow = ({ lat, lon }) => { box = { west: Math.min(box.west, lon), south: Math.min(box.south, lat), east: Math.max(box.east, lon), north: Math.max(box.north, lat) }; };
+  start(points[0]);
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const whole = distance(a, b);
+    let gone = 0;
+    while (whole - gone > left) {
+      gone += left;
+      const cut = { lat: a.lat + ((b.lat - a.lat) * gone) / whole, lon: a.lon + ((b.lon - a.lon) * gone) / whole };
+      grow(cut);
+      boxes.push(box);
+      start(cut);
+      left = step;
+    }
+    left -= whole - gone;
+    grow(b);
+  }
+  boxes.push(box);
+  return boxes.map((one) => widen(one, reach));
 }
 
 /** Middle of the route and the distance from there to its farthest point. */

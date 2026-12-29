@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HERITAGE, heritageText, normalizeHeritage, normalizeReserves, ofHeritage } from '../js/heritage.js';
+import { HERITAGE, heritageOnRoute, heritageText, normalizeHeritage, normalizeReserves, ofHeritage } from '../js/heritage.js';
 
 const CENTER = { lat: 60.29, lon: 24.55 };
 const at = (lat, lon, properties) => ({ geometry: { type: 'Point', coordinates: [lon, lat] }, properties });
@@ -44,4 +44,13 @@ test('the reserve around a point', () => {
   assert.deepEqual(normalizeReserves({ features: [reserve('a.1'), reserve('a.2'), reserve('PS.ProtectedSitesEramaaAlue.3', { nimi: 'Muotkatunturi', tyyppilyhenne: '' }), reserve('a.4', { nimi: 'Vanha', olotila: 'Lakkautettu' })] }),
     [{ name: 'Nuuksion kansallispuisto', type: 'national park' }, { name: 'Muotkatunturi', type: 'wilderness area' }]);
   assert.deepEqual(normalizeReserves({ features: [] }), []);
+});
+
+test('old places on a route, each once, in the order they are passed', () => {
+  const route = [{ lat: 60.3, lon: 24.4 }, { lat: 60.3, lon: 24.6 }];
+  const at = (id, lat, lon, more = {}) => { const one = site(id, more, lat); one.geometry.coordinates[0] = lon; return one; };
+  const features = (...list) => ({ features: list });
+  const found = heritageOnRoute(route, { ancient: features(at(2, 60.3015, 24.55), at(2, 60.3002, 24.56), at(1, 60.301, 24.45), at(3, 60.303, 24.5)), other: features(), buildings: features() });
+  assert.deepEqual(found.map(({ id }) => id), ['site-1', 'site-2']);
+  assert.ok(found[1].distance < 30 && Math.abs(found[1].at - 8817) < 60, JSON.stringify(found[1]));
 });

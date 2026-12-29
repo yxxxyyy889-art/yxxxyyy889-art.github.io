@@ -4,7 +4,7 @@ import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './a
 import { fetchPeople } from './people.js';
 import { loadSheets } from './charts.js';
 import { fetchBoating } from './boating.js';
-import { HERITAGE, fetchHeritage, ofHeritage } from './heritage.js';
+import { HERITAGE, fetchHeritage, fetchRouteHeritage, ofHeritage } from './heritage.js';
 import { asksSpot, fetchSpotWarnings, fetchAway, joinSpot, plansAway } from './spot-warnings.js';
 import { hasLayer, hasSection, hasSource, whereLayer, whereSection } from './coverage.js';
 import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
@@ -201,7 +201,7 @@ const app = {
   loadPosts,
   placeName: null,
   follow: store.get('follow', true),
-  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
+  route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
   endWelcome() {
     store.set('welcome', 'done');
     panel.welcome(false);
@@ -222,7 +222,7 @@ const app = {
   heritageKind: '',
   chooseHeritage(kind) {
     app.heritageKind = kind;
-    heritage.set(ofHeritage(app.sources.heritage.data?.sites || [], kind));
+    drawHeritage();
     panel.render('heritage');
   },
   openAlerts: new Set(), checkAlerts, showAlert, showFinland, startWatch: () => watch.start(),
@@ -351,7 +351,7 @@ const app = {
         L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
       },
     };
-    const contents = { accidents: () => accidentsPopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
+    const contents = { accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
     focus(item);
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
   },
@@ -504,6 +504,11 @@ function drawAccidents() {
 accidents.layer.options.attribution = 'Road accidents: <a href="https://stat.fi/org/avoindata/paikkatietoaineistot/tieliikenneonnettomuudet_en.html">Statistics Finland</a> (CC BY 4.0)';
 const heritage = createMovingLayer('heritage', (s) => HERITAGE[s.kind].badge, (s) => s.name, heritagePopup, true);
 heritage.layer.options.attribution = 'Ancient sites and buildings: <a href="https://www.museovirasto.fi/en/">Finnish Heritage Agency</a> (CC BY 4.0)';
+/** Those in the area and those on the route. */
+function drawHeritage() {
+  const all = [...(app.route.past.data?.sites || []), ...(app.sources.heritage.data?.sites || [])];
+  heritage.set(ofHeritage([...new Map(all.map((one) => [one.id, one])).values()], app.heritageKind));
+}
 rentals.layer.options.attribution = stops.layer.options.attribution;
 const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
 const boating = createMovingLayer('boating', (b) => (b.kind === 'fault' ? 'F' : '!'), (b) => b.title, boatingPopup);
@@ -617,6 +622,7 @@ function setLayer(key, on) {
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (key === 'warnings') panel.render('hazards');
   if (key === 'accidents') panel.render('risks');
+  if (key === 'heritage') panel.render('past');
   if (key === 'reserves') panel.render('heritage');
   if (key === 'chart') {
     panel.render('boating');
@@ -723,7 +729,7 @@ const draw = {
   rentals: (data) => rentals.set(takeable(data)),
   sports: (data) => sports.set((data || []).filter(isOn)),
   accidents: () => drawAccidents(),
-  heritage: (data) => heritage.set(ofHeritage(data?.sites || [], app.heritageKind)),
+  heritage: () => drawHeritage(),
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
   boating: (data) => boating.set([...(data.warnings || []), ...(data.faults || [])]),
@@ -1214,7 +1220,7 @@ function drawRoute() {
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
   creditPaths(app.route.stops.some(({ leg }) => leg?.length));
-  panel.render('glance', 'route', 'underfoot', 'risks', 'onway', 'along', 'summary', 'tripplan');
+  panel.render('glance', 'route', 'underfoot', 'risks', 'past', 'onway', 'along', 'summary', 'tripplan');
   teamPanel.routes();
 }
 
@@ -1225,8 +1231,9 @@ const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points
 function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
   const points = flatten(stops);
   clearAhead();
-  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, ahead: { state: 'idle' } });
+  Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' } });
   drawAccidents();
+  drawHeritage();
   Object.values(journeyRequests).forEach((request) => request.abort());
   if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide } : null);
   drawRoute();
@@ -1305,6 +1312,7 @@ const JOURNEY = {
     return { data: readGround(points, await fetchGround(points, signal)) };
   },
   risks: async (points, signal) => ({ data: await fetchRouteAccidents(points, signal) }),
+  past: async (points, signal) => ({ data: await fetchRouteHeritage(points, signal) }),
   ahead: async (points, signal) => ({ places: await Promise.all(forecastSpots(points).map(async (spot) => ({ ...spot, forecast: await fetchForecast(spot, signal) }))) }),
 };
 async function loadJourney(key) {
@@ -1315,6 +1323,7 @@ async function loadJourney(key) {
     app.route[key] = { time: Date.now(), ...state };
     if (key === 'ground' && state.state === 'ready') creditPaths(true);
     if (key === 'risks') { drawAccidents(); return panel.render('risks'); }
+    if (key === 'past') { drawHeritage(); return panel.render('past'); }
     panel.render('underfoot', 'onway', 'summary');
     report.draw();
   };
@@ -1329,6 +1338,7 @@ function wakeJourney() {
   if (app.route.points.length < 2 || seeking.size || !(tabOpen('plan') || report.wants('journey'))) return;
   if (app.route.ground.state === 'idle') loadJourney('ground');
   if (app.route.risks.state === 'idle' && tabOpen('plan') && app.route.points.some((point) => hasSource('accidents', point))) loadJourney('risks');
+  if (app.route.past.state === 'idle' && tabOpen('plan') && app.route.points.some((point) => hasSource('heritage', point))) loadJourney('past');
   const { state, time } = app.route.ahead;
   if (state === 'idle' || (state === 'ready' && Date.now() - time > 3600 * SECOND)) loadJourney('ahead');
 }

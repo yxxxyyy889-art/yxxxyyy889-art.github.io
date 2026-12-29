@@ -62,7 +62,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['images', 'Latest pictures'], ['posts', 'Public posts'], ['radio', 'Radio']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['directions', 'Directions'], ['tripplan', 'Send the trip'], ['loops', 'Round trips'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['tripplan', 'Send the trip'], ['loops', 'Round trips'], ['tracks', 'Recorded tracks'], ['notes', 'Notes']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -70,7 +70,7 @@ export const LAYOUT = {
 const JUMP_TABS = ['weather', 'roads', 'safety', 'news', 'plan'];
 
 /** Sections that say nothing before there is a route. */
-export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along'];
+export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along', 'past'];
 
 export function createPanel(app) {
   let uses = {}; // which sections show which source

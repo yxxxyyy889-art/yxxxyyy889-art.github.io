@@ -1,4 +1,5 @@
-// The Plan tab's sections about the way itself: what is underfoot, where accidents happened, and the weather when you get there.
+// The Plan tab's sections about the way itself: what is underfoot, where accidents happened, what is old there, and the weather when you get there.
+import { BESIDE_ROUTE, HERITAGE, heritageText, ofHeritage } from './heritage.js';
 import { ACCIDENT_KINDS, harmText, ofAccidents, ownKind, repeatedPlaces, routeRiskText, YEARS } from './accidents.js';
 import { hasSource } from './coverage.js';
 import { calm } from './folds.js';
@@ -88,6 +89,35 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
         el('span', { class: 'dim' }, [`${place.count} accidents`, place.bad > 0 && `${place.bad} with death or serious injury`].filter(Boolean).join(', '))))),
       places.length > MOST && el('button', { type: 'button', class: 'link', onclick: () => { allPlaces = !allPlaces; risks(); } }, allPlaces ? 'Show fewer' : `Show all ${places.length}`),
       hint('Busy roads have more accidents because more people pass. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
+  }
+
+  // --- History on the way ---
+
+  let [oldKind, allOld] = ['', false];
+  function past() {
+    const { points } = app.route;
+    if (points.length > 1 && !points.some((point) => hasSource('heritage', point))) return bodies.past(calm('only in Finland'), hint('Old places are known only in Finland.'));
+    const wait = waiting(app.route.past, () => app.loadJourney('past'));
+    if (wait) return bodies.past('', wait);
+    const { sites, more } = app.route.past.data;
+    const count = (kind) => ofHeritage(sites, kind).length;
+    if (oldKind && !count(oldKind)) oldKind = '';
+    const chosen = ofHeritage(sites, oldKind);
+    const shown = app.layers.has('heritage');
+    const picker = el('select', { 'aria-label': 'Which kinds of old places on the way', onchange: () => { oldKind = picker.value; past(); bodies.past.body.querySelector('select')?.focus({ preventScroll: true }); } },
+      el('option', { value: '' }, `All kinds (${sites.length})`),
+      Object.entries(HERITAGE).filter(([kind]) => count(kind)).map(([kind, { label }]) => el('option', { value: kind }, `${label} (${count(kind)})`)));
+    picker.value = oldKind;
+    return bodies.past(calm(sites.length ? `${sites.length}${more ? ' or more' : ''} old ${sites.length === 1 ? 'place' : 'places'}` : 'none known'),
+      sites.length ? el('div', { class: 'actions' }, picker.options.length > 2 && picker, button(shown ? 'Hide old places from the map' : 'Show old places on the map', () => app.toggleLayer('heritage'), { 'aria-pressed': String(shown) }))
+        : hint(`No ancient sites or protected buildings are registered within ${BESIDE_ROUTE} m of this route.`),
+      sites.length > 0 && el('ul', { class: 'rows' }, chosen.slice(0, allOld ? chosen.length : MOST).map((site) => el('li', {},
+        el('button', { type: 'button', class: 'link', onclick: () => app.showHere('heritage', site) }, site.name),
+        el('span', { class: 'dim' }, `at ${formatDistance(site.at)}, ${heritageText(site)}, ${site.distance < 20 ? 'on the route' : `${formatDistance(site.distance)} off the route`}`)))),
+      chosen.length > MOST && el('button', { type: 'button', class: 'link', onclick: () => { allOld = !allOld; past(); } }, allOld ? 'Show fewer' : `Show all ${chosen.length}`),
+      more && hint('The route is long, so some places are missing.'),
+      sites.some((site) => site.ancient) && hint('Ancient sites are protected by law: look, but do not dig, move stones or use a metal detector. Many are hard to see on the ground, and some are in private yards.'),
+      hint('Source: ', outside('https://www.museovirasto.fi/en/', 'Finnish Heritage Agency'), ' (CC BY 4.0).'));
   }
 
   // --- Weather on the way ---
@@ -253,5 +283,5 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     }
     return list;
   }
-  return { renderers: { underfoot, risks, onway }, glance, lines, tripHours: () => (app.route.points.length > 1 ? tripHours() : 0) };
+  return { renderers: { underfoot, risks, past, onway }, glance, lines, tripHours: () => (app.route.points.length > 1 ? tripHours() : 0) };
 }

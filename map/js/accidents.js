@@ -1,6 +1,7 @@
 // Road accidents with injuries that the police know of, from Statistics Finland, and the places where they repeat.
+import { itemsOnRoute } from './route.js';
 import { boxAround, STATISTICS } from './people.js';
-import { distance, fetchJson, nearestOnSegment, validPoint } from './util.js';
+import { distance, fetchJson, validPoint } from './util.js';
 
 /** The newest year with final figures; a new one comes every year, see README.md. */
 export const LAST_YEAR = 2024;
@@ -76,34 +77,7 @@ export async function fetchAccidents(center, radius, signal) {
 
 /** How far from the route still counts as on it: the police mark the road, and the path may run beside it. */
 export const ON_ROUTE = 30;
-const CELL = 0.002; // degrees of latitude, about 220 m; twice that of longitude
-
-/** Those on the route, in the order they are passed: {...accident, at, distance}. Long routes keep all their bends here. */
-export function accidentsOnRoute(points, accidents, reach = ON_ROUTE) {
-  const cells = new Map();
-  const key = (lat, lon) => `${Math.floor(lat / CELL)},${Math.floor(lon / CELL / 2)}`;
-  let at = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]];
-    const length = distance(a, b);
-    const piece = { a, b, at, length };
-    const steps = Math.ceil(length / 80) || 1;
-    for (let step = 0; step <= steps; step++) {
-      const spot = key(a.lat + ((b.lat - a.lat) * step) / steps, a.lon + ((b.lon - a.lon) * step) / steps);
-      if (!cells.has(spot)) cells.set(spot, new Set());
-      cells.get(spot).add(piece);
-    }
-    at += length;
-  }
-  return accidents.flatMap((one) => {
-    let best = { distance: Infinity };
-    for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) for (const { a, b, at: start, length } of cells.get(key(one.lat + i * CELL, one.lon + j * CELL * 2)) || []) {
-      const spot = nearestOnSegment(one, a, b);
-      if (spot.distance < best.distance) best = { distance: spot.distance, at: start + length * spot.t };
-    }
-    return best.distance <= reach ? [{ ...one, ...best }] : [];
-  }).sort((a, b) => a.at - b.at);
-}
+export const accidentsOnRoute = (points, accidents, reach = ON_ROUTE) => itemsOnRoute(points, accidents, reach);
 
 /** {accidents, missing} on a route */
 export async function fetchRouteAccidents(points, signal) {
