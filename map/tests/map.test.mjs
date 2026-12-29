@@ -1,7 +1,7 @@
 // Run with: node --test map/tests/*.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addKp, assessHour, bestWindow, kpNeeded, summarizeDays } from '../js/conditions.js';
+import { addKp, assessHour, groundNote, windChill, bestWindow, kpNeeded, summarizeDays } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
@@ -155,6 +155,40 @@ test('conditions: limits, near-limits and missing data', () => {
   assert.deepEqual(assessHour({ ...calm, isDay: false }, limits), { level: 2, reasons: ['dark'] });
   assert.deepEqual(assessHour({ ...calm, isDay: false }, ACTIVITIES.hiking.limits), { level: 1, reasons: ['dark'] });
   assert.deepEqual(assessHour({ ...calm, wind120: null }, limits), { level: 1, reasons: ['no wind at 120 m data'] });
+});
+
+test('conditions: cold with the wind, a middle step, and dry snow', () => {
+  const day = { temp: -1, wind: 3, gust: 5, rain: 0, rainChance: 0, visibility: 20000, isDay: 1 };
+  const [bike, walk, ski, drone] = ['cycling', 'general', 'skiing', 'drone'].map((name) => (more) => assessHour({ ...day, wind120: 5, ...more }, ACTIVITIES[name].limits));
+  assert.equal(Math.round(windChill(-10, 15 / 3.6)), -17);
+  assert.deepEqual([windChill(-10, 1), windChill(12, 10)], [-10, 12]);
+  assert.equal(bike({}).level, 0);
+  assert.deepEqual(bike({ temp: -8, wind: 4 }), { level: 1, reasons: ['feels like -14 °C'] });
+  assert.equal(bike({ temp: -16, wind: 4 }).level, 2);
+  assert.deepEqual([walk({ temp: -8 }).level, walk({ temp: -14 }).level, walk({ temp: -20 }).level], [0, 1, 2]);
+  assert.deepEqual(walk({ temp: -16, wind: 1 }).reasons, ['-16 °C is cold']);
+  assert.deepEqual([28, 31].map((temp) => walk({ temp }).level), [1, 2]);
+  assert.deepEqual(ski({ temp: 3 }), { level: 1, reasons: ['3 °C is mild'] });
+  assert.deepEqual(ski({ temp: -5, rain: 0.7, rainChance: 100 }), { level: 0, reasons: [] });
+  assert.deepEqual(walk({ temp: -5, rain: 0.7, rainChance: 100 }), { level: 1, reasons: ['0.7 mm/h snow'] });
+  assert.deepEqual(walk({ temp: 5, rain: 0.7 }), { level: 1, reasons: ['0.7 mm/h rain'] });
+  assert.deepEqual([0.2, 0.4, 0.6].map((rain) => bike({ temp: 5, rain }).level), [0, 1, 2]);
+  assert.equal(drone({ temp: 5, rain: 0.04 }).level, 2);
+  assert.deepEqual(drone({ temp: -5 }), { level: 1, reasons: ['-5 °C, cold for batteries'] });
+  assert.equal(drone({ temp: -12 }).level, 2);
+});
+
+test('the ground: snow to ski on, and ice to slip on', () => {
+  assert.match(groundNote('snow', [], { snow: 0, name: 'Nuuksio' }), /^No snow on the ground at Nuuksio/);
+  assert.match(groundNote('snow', [], { snow: 4, name: 'Nuuksio' }), /^Only 4 cm/);
+  assert.deepEqual([groundNote('snow', [], { snow: 30 }), groundNote('snow', [], null), groundNote(undefined, [{ temp: 0 }]), groundNote('grip', [{ temp: null }])], [null, null, null, null]);
+  assert.deepEqual([[3, 6], [-9, -4], [-3, 2], [0, 0]].map((temps) => Boolean(groundNote('grip', temps.map((temp) => ({ temp }))))), [false, false, true, true]);
+});
+
+test('activities: who can slip, and who needs to know how far one sees', () => {
+  assert.deepEqual(Object.entries(ACTIVITIES).filter(([, { ground }]) => ground).map(([key, { ground }]) => `${key} ${ground}`), ['general grip', 'hiking grip', 'cycling grip', 'skiing snow']);
+  const hour = { temp: 5, wind: 2, gust: 4, wind120: 5, rain: 0, rainChance: 0, visibility: null, isDay: 1 };
+  assert.deepEqual(['photography', 'drone'].map((name) => assessHour(hour, ACTIVITIES[name].limits).level), [0, 1]);
 });
 
 test('best window is the longest good run', () => {

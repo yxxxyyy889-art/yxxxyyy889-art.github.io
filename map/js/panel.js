@@ -2,7 +2,7 @@
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, PLACE_CATEGORIES } from './config.js';
-import { LEVELS, addKp, assessHour, bestWindow, describeLimits, kpNeeded, summarizeDays, summarizeHours } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, kpNeeded, summarizeDays, summarizeHours } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { FILTERS, isKnown, stateNow, nearestOfKinds } from './facts.js';
@@ -216,9 +216,9 @@ export function createPanel(app) {
       const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
       return later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10), hours))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast';
     };
-    const snowText = (stations) => {
-      const [station] = within(stations.filter((s) => Number.isFinite(s.snow)), app.center, SNOW_REACH);
-      return station?.snow > 0 && `${station.snow.toFixed(0)} cm at ${station.name}, ${formatDistance(station.distance)} away`;
+    const snowText = () => {
+      const station = snowStation();
+      return (station?.snow > 0 || (station && ACTIVITIES[app.activity].ground === 'snow')) && `${station.snow.toFixed(0)} cm at ${station.name}, ${formatDistance(station.distance)} away`;
     };
     const kpText = (steps) => {
       const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
@@ -430,6 +430,10 @@ export function createPanel(app) {
     if (focused) document.querySelector('[data-kind="now-radar"]').focus({ preventScroll: true });
   }
 
+  /** The nearest station that measures snow, or null. */
+  const snowStation = () => within((app.sources.observations.data || []).filter((s) => Number.isFinite(s.snow)), app.center, SNOW_REACH)[0] || null;
+  const noteOnGround = (hours) => groundNote(ACTIVITIES[app.activity].ground, hours, snowStation());
+
   function outlook() {
     const wait = pending('forecast');
     if (wait) return bodies.outlook('', wait);
@@ -463,6 +467,7 @@ export function createPanel(app) {
     const best = bestText(hours, all);
     return bodies.conditions(selectedDay ? dayName(selectedDay, all) : 'Next 24 hours',
       el('p', { class: 'verdict' }, best ? `Best time for ${label.toLowerCase()}: ${best}` : `No good hours for ${label.toLowerCase()} in this period`),
+      noteOnGround(hours) && el('p', { class: 'warn' }, noteOnGround(hours)),
       // Late in the evening today has too few hours left for lines.
       hours.length > 2 && renderHours(hours, limits(), label),
       el('details', { class: 'fold-out', open: tableOpen || hours.length < 3, ontoggle: (event) => { if (hours.length > 2) tableOpen = event.target.open; } }, el('summary', {}, 'All hours as a table'), el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Hourly forecast' }, el('table', {},
@@ -854,7 +859,7 @@ export function createPanel(app) {
 
   const renderers = { nearby, glance, offline, about, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
-  const journey = createJourneySections(app, bodies, { hint, button, outside, limits });
+  const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const ways = createDirectionsPanel({ app, bodies, button, hint });
   // The summary is a part of “Send the trip”.

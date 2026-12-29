@@ -11,7 +11,7 @@ const HOUR = 3600000;
 const WAKING = [6, 21]; // starts worth suggesting for anything that does not need the dark
 const MIN_SHARE = 0.005; // smaller parts are drawing errors more often than real
 
-export function createJourneySections(app, bodies, { hint, button, outside, limits }) {
+export function createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround }) {
   const NO_ROUTE = 'Draw or import a route first.';
   /** What to show while something is not there yet, or null. */
   const waiting = (part, reload) => {
@@ -194,7 +194,8 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     const lower = (text) => text[0].toLowerCase() + text.slice(1);
     bodies.onway.say(now ? `${LEVELS[now.level].toLowerCase()} from ${clock(start, offset)}` : '');
     drawGlance('way', [
-      now && el('li', {}, goTo('onway', `Start ${clock(start, offset)}, finish about ${clock(end, offset, start)}`), el('span', { class: `fit-${now.level}` }, fitText(now)), el('span', { class: 'dim' }, factsText(now, dark))),
+      now && el('li', {}, goTo('onway', `Start ${clock(start, offset)}, finish about ${clock(end, offset, start)}`), el('span', { class: `fit-${now.level}` }, fitText(now)), el('span', { class: 'dim' }, factsText(now, dark)),
+        noteOnGround(rows.map(({ hour }) => hour)) && el('span', { class: 'warn' }, noteOnGround(rows.map(({ hour }) => hour)))),
       better && el('li', { class: 'split' }, el('span', { class: `fit-${better.level}` }, `Better ${clock(better.start, offset)}: ${lower(fitText(better))}`),
         button('Start then', () => app.setRouteStart(better.start), { 'aria-label': `Start ${clock(better.start, offset)} instead` }),
         el('span', { class: 'dim' }, factsText(better, darkHours(better.start, hours, points[0])))),

@@ -177,19 +177,24 @@ export const PLACE_CATEGORIES = {
 
 /**
  * What each activity shows and which hourly conditions suit it. speed (km/h on flat ground) is for route times.
- * limits: temp [min, max] °C, wind/gust/wind120 max m/s, rain max mm/h, visibility min m,
+ * ground: what it needs from the ground: 'grip' or 'snow'.
+ * limits: temp [min, max] °C, outside of which it is poor, and ok [min, max], outside of which it is marginal;
+ * chill: the cold counts with the wind, as the wind chill index; coldWhy: words for the cold when it is not about people;
+ * wind/gust/wind120 max m/s, rain and snow max mm/h, marginal from half of it (snow as water; without `snow` it counts as rain), visibility min m (seen: not knowing it is a reason to doubt),
  * cloud max %, kp max, aurora (Kp must reach this latitude), dark,
  * daylight 'preferred' (dark hours are marginal) or 'required' (dark hours are poor).
- * These are rules of thumb, shown to the user next to the result. Edit freely.
+ * These are rules of thumb, shown to the user next to the result. Edit freely. What they lean on: the Finnish Meteorological
+ * Institute warns of heat above 27 and 30 °C; frostbite is likely on a longer trip at a wind chill of -25; ski races stop
+ * at -20 °C; many drones are made for -10 to 40 °C, with batteries warmed before a flight in the cold.
  */
 export const ACTIVITIES = {
-  general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, limits: { temp: [-15, 30], wind: 10, gust: 17, rain: 0.5, daylight: 'preferred' } },
-  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], speed: 4, limits: { temp: [-15, 27], wind: 12, gust: 18, rain: 0.5, daylight: 'preferred' } },
-  cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], speed: 16, limits: { temp: [0, 28], wind: 8, gust: 14, rain: 0.2, daylight: 'preferred' } },
-  swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [18, 35], wind: 8, gust: 14, rain: 0.2, daylight: 'preferred' } },
-  skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, limits: { temp: [-18, 1], wind: 10, gust: 16, rain: 1 } },
-  photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-20, 32], wind: 8, gust: 14, rain: 0.1, visibility: 5000, daylight: 'preferred' } },
-  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [0, 35], wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, kp: 5, daylight: 'required' } },
+  general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 27], chill: true, wind: 10, gust: 17, rain: 1, snow: 1, daylight: 'preferred' } },
+  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], speed: 4, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 25], chill: true, wind: 12, gust: 18, rain: 1, snow: 1, daylight: 'preferred' } },
+  cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], speed: 16, ground: 'grip', limits: { temp: [-20, 32], ok: [-10, 27], chill: true, wind: 8, gust: 14, rain: 0.5, snow: 0.5, daylight: 'preferred' } },
+  swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [15, 35], ok: [20, 32], wind: 8, gust: 14, rain: 0.5, daylight: 'preferred' } },
+  skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, ground: 'snow', limits: { temp: [-25, 5], ok: [-15, 1], chill: true, wind: 10, gust: 16, rain: 1, snow: 2 } },
+  photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-25, 32], ok: [-15, 27], chill: true, wind: 8, gust: 14, rain: 0.3, snow: 0.5, visibility: 5000, daylight: 'preferred' } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: [], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, kp: 5, daylight: 'required' } },
   aurora: { label: 'Northern lights', places: ['view', 'shelter', 'fire', 'parking'], overlays: [], limits: { cloud: 40, aurora: true, dark: true } },
 };
 

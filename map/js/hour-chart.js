@@ -103,7 +103,7 @@ export function renderHours(hours, limits, label) {
   }
   const all = (...keys) => hours.flatMap((hour) => keys.map((key) => hour[key]));
   const winds = range(all('wind', 'gust'), 8, 0);
-  chart({ name: 'Temperature, °C', series: [{ key: 'temp' }], height: 58, domain: range(all('temp'), 6), limits: limits.temp || [] });
+  chart({ name: 'Temperature, °C', series: [{ key: 'temp' }], height: 58, domain: range(all('temp'), 6), limits: limits.ok || limits.temp || [] });
   // Where the sky has to be clear, cloud says more than rain.
   if (limits.cloud != null) chart({ name: 'Cloud, %', series: [{ key: 'cloud' }], height: 42, domain: all('cloud').some(Number.isFinite) && [0, 100], limits: [limits.cloud] });
   else chart({ name: 'Rain or snow, mm an hour', series: [{ key: 'rain' }], height: 34, domain: range(all('rain'), 2, 0), limits: limits.rain ? [limits.rain] : [], bars: true });

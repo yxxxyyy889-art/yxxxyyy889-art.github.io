@@ -1,6 +1,16 @@
 // Compares forecast hours with an activity's limits. Pure functions.
 
+import { wetWord } from './brief.js';
+
 export const LEVELS = ['Good', 'Marginal', 'Poor'];
+
+/** Wind chill index, °C, from the air temperature and the wind in m/s at 10 m. The air temperature where the index does not apply. */
+export function windChill(temp, wind) {
+  const v = (wind * 3.6) ** 0.16;
+  return temp <= 10 && wind >= 1.4 ? Math.min(temp, 13.12 + 0.6215 * temp - 11.37 * v + 0.3965 * temp * v) : temp;
+}
+/** Degrees without "-0". */
+const degrees = (value) => `${Math.round(value) + 0} °C`;
 
 const MAX_CHECKS = [
   ['wind', 'wind', 'm/s'],
@@ -23,8 +33,10 @@ export function assessHour(hour, limits) {
   };
 
   if (limits.temp && has('temp', 'temperature')) {
-    if (hour.temp < limits.temp[0]) flag(2, `${hour.temp.toFixed(0)} °C is cold`);
-    if (hour.temp > limits.temp[1]) flag(2, `${hour.temp.toFixed(0)} °C is hot`);
+    const { temp, ok = temp, chill, coldWhy } = limits;
+    const felt = chill && Number.isFinite(hour.wind) ? windChill(hour.temp, hour.wind) : hour.temp;
+    if (felt < ok[0]) flag(felt < temp[0] ? 2 : 1, coldWhy ? `${degrees(felt)}, ${coldWhy}` : hour.temp - felt >= 2 ? `feels like ${degrees(felt)}` : `${degrees(felt)} is cold`);
+    if (hour.temp > ok[1]) flag(hour.temp > temp[1] ? 2 : 1, `${degrees(hour.temp)} is ${ok[1] < 15 ? 'mild' : 'hot'}`);
   }
   for (const [key, name, unit] of MAX_CHECKS) {
     if (limits[key] == null || !has(key, name)) continue;
@@ -32,10 +44,15 @@ export function assessHour(hour, limits) {
     else if (hour[key] > limits[key] * 0.8) flag(1, `${name} ${hour[key].toFixed(0)} ${unit}`);
   }
   if (limits.rain != null && has('rain', 'rain')) {
-    if (hour.rain > limits.rain) flag(2, hour.rain < 0.05 ? 'a little rain or snow' : `${hour.rain.toFixed(1)} mm/h rain or snow`);
-    else if (hour.rainChance > 50) flag(1, `rain ${hour.rainChance} %`);
+    // Dry snow wets nobody, so it takes more of it, and a chance of some is no reason to stay in.
+    const word = wetWord([hour]);
+    const snow = word === 'snow' && limits.snow != null;
+    const limit = snow ? limits.snow : limits.rain;
+    if (hour.rain > limit) flag(2, hour.rain < 0.05 ? `a little ${word}` : `${hour.rain.toFixed(1)} mm/h ${word}`);
+    else if (hour.rain > limit / 2) flag(1, `${hour.rain.toFixed(1)} mm/h ${word}`);
+    else if (!snow && hour.rainChance > 50) flag(1, `${word} ${hour.rainChance} %`);
   }
-  if (limits.visibility != null && has('visibility', 'visibility') && hour.visibility < limits.visibility) {
+  if (limits.visibility != null && (!limits.seen || has('visibility', 'visibility')) && hour.visibility != null && hour.visibility < limits.visibility) {
     flag(2, `visibility ${(hour.visibility / 1000).toFixed(1)} km`);
   }
   if (limits.cloud != null && has('cloud', 'cloud')) {
@@ -62,6 +79,21 @@ export function kpNeeded({ lat, lon }) {
   const pole = { lat: 80.8, lon: -72.8 };
   const magnetic = Math.asin(Math.sin(lat * rad) * Math.sin(pole.lat * rad) + Math.cos(lat * rad) * Math.cos(pole.lat * rad) * Math.cos((lon - pole.lon) * rad)) / rad;
   return Math.max(0, Math.min(9, (66 - Math.abs(magnetic)) / 2));
+}
+
+const THIN_SNOW = 10; // cm
+/**
+ * What the ground adds to the weather, or null. station: the nearest that measures snow, {snow, name}, or null. hours: of the outing.
+ * wanted: 'snow' for skiing, 'grip' for those who can slip.
+ */
+export function groundNote(wanted, hours, station) {
+  if (wanted === 'snow') {
+    if (!station || station.snow >= THIN_SNOW) return null;
+    return `${station.snow < 1 ? 'No snow on the ground' : `Only ${Math.round(station.snow)} cm of snow`} at ${station.name}, so check that tracks are open. Those made of artificial snow may be.`;
+  }
+  const temps = hours.map((hour) => hour.temp).filter(Number.isFinite);
+  if (wanted !== 'grip' || !temps.length || Math.min(...temps) > 1 || Math.max(...temps) < -2) return null;
+  return 'Around zero degrees, so paths and roads can be icy.';
 }
 
 /** Adds the Kp value of each hour's three-hour step, where there is one. */
@@ -104,11 +136,11 @@ export const summarizeDays = (hours, limits) => Object.entries(Object.groupBy(ho
 
 export function describeLimits(limits) {
   const parts = [];
-  if (limits.temp) parts.push(`${limits.temp[0]} to ${limits.temp[1]} °C`);
+  if (limits.temp) parts.push(`${(limits.ok || limits.temp).join(' to ')} °C${limits.chill ? ' with wind chill' : ''}`);
   if (limits.wind != null) parts.push(`wind up to ${limits.wind} m/s`);
   if (limits.gust != null) parts.push(`gusts up to ${limits.gust} m/s`);
   if (limits.wind120 != null) parts.push(`wind at 120 m up to ${limits.wind120} m/s`);
-  if (limits.rain != null) parts.push(limits.rain ? `rain or snow up to ${limits.rain} mm/h` : 'no rain or snow');
+  if (limits.rain != null) parts.push(!limits.rain ? 'no rain or snow' : limits.snow ? `rain up to ${limits.rain} or snow up to ${limits.snow} mm/h` : `rain or snow up to ${limits.rain} mm/h`);
   if (limits.visibility != null) parts.push(`visibility over ${limits.visibility / 1000} km`);
   if (limits.cloud != null) parts.push(`cloud up to ${limits.cloud} %`);
   if (limits.kp != null) parts.push(`Kp up to ${limits.kp}`);
