@@ -13,9 +13,11 @@ export const SERVICE_CAP = 400;
 /** How far to look for the nearest of a kind that the area has none of, in metres. */
 export const FAR = 30000;
 const REUSE_MS = 12 * 3600000;
-const KEPT_LENGTH = 400000; // characters: the browser keeps about 5 million for the whole page
+const KEPT_LENGTH = 450000; // characters: the browser keeps about 5 million for the whole page
+/** What a kept answer can hold. An older one knows nothing of kinds that came later. */
+const KINDS = SERVICES.join();
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
-const KEYS = ['shop', 'amenity', 'tourism', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status',
+const KEYS = ['shop', 'amenity', 'tourism', 'leisure', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status',
   'socket:type2', 'socket:type2_cable', 'socket:type2_combo', 'socket:chademo', 'socket:type2:output', 'socket:type2_cable:output', 'socket:type2_combo:output', 'socket:chademo:output', 'charging_station:output'];
 
 const quoted = (words) => words.map((word) => `'${word}'`).join(',');
@@ -72,11 +74,16 @@ export function splitByArea(all, center, radius) {
   return { places: places.map(({ distance: _, ...place }) => place), beyond };
 }
 
+/** For keeping: without what is empty or can be made again from the rest. */
+export const slim = ({ url, service, ...place }) => Object.fromEntries(Object.entries(place).filter(([, value]) => value !== '' && value !== null));
+export const whole = (place) => ({ name: '', hours: '', website: null, ...place, service: true, url: `https://www.openstreetmap.org/${place.id.slice('service/'.length)}` });
+
 /** {places, beyond, saved?: ms} From two servers in turn, then from what this browser has kept. */
 export async function fetchServices(center, radius, signal) {
   const kept = store.get('services', []);
-  const earlier = kept.find((one) => one.radius === radius && distance(one.center, center) < 1);
-  if (Date.now() - earlier?.time < REUSE_MS) return { places: earlier.places, beyond: earlier.beyond };
+  const same = kept.find((one) => one.radius === radius && distance(one.center, center) < 1);
+  const earlier = same && { ...same, places: same.places.map(whole), beyond: same.beyond.map(whole) };
+  if (earlier?.kinds === KINDS && Date.now() - earlier.time < REUSE_MS) return { places: earlier.places, beyond: earlier.beyond };
   let problem;
   for (const ask of [
     () => askMap(servicesSql(center, Math.max(radius, FAR)), signal),
@@ -84,8 +91,8 @@ export async function fetchServices(center, radius, signal) {
   ]) {
     try {
       const { places, beyond } = splitByArea(normalizeServices(await ask()), center, radius);
-      const next = { center, radius, places, beyond, time: Date.now() };
-      if (JSON.stringify(next).length < KEPT_LENGTH) store.set('services', [next, ...kept.filter((one) => one !== earlier)].slice(0, 2));
+      const next = { kinds: KINDS, center, radius, places: places.map(slim), beyond: beyond.map(slim), time: Date.now() };
+      if (JSON.stringify(next).length < KEPT_LENGTH) store.set('services', [next, ...kept.filter((one) => one !== same)].slice(0, 2));
       return { places, beyond };
     } catch (error) {
       if (signal?.aborted) throw error;

@@ -55,7 +55,7 @@ const clock = (time) => time.slice(11, 16);
 
 /** tab -> its sections, in order. */
 export const LAYOUT = {
-  area: [['glance'], ['residents', 'People and homes'], ['extras', 'What is known here'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
+  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby'], ['extras', 'What is known here'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['onmap'], ['departures', 'Departures'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['cameras', 'Road cameras'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles'], ['heritage', 'History and protected nature']],
@@ -665,7 +665,7 @@ export function createPanel(app) {
     const turnKinds = () => { opened[more ? 'delete' : 'add']('kinds'); places(); };
     const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', turnKinds, { 'aria-expanded': String(more) });
     const beyond = (services.data?.beyond || []).filter((p) => app.categories.has(p.category) && isMapped(p.category));
-    const nothingFar = services.data?.beyond ? [...app.categories].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
+    const nothingFar = services.data?.beyond && !services.data.saved ? [...app.categories].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
       more ? [kindChips(offered.filter((key) => !isService(key)), 'Outdoors'), kindChips(offered.filter(isService), 'Everyday', turner)] : kindChips(offered, null, turner),
       none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
@@ -926,7 +926,7 @@ export function createPanel(app) {
   }
 
   const renderers = { nearby, glance, offline, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, along, summary };
-  const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
+  const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours });
@@ -938,7 +938,7 @@ export function createPanel(app) {
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
     nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
-    protected: ['drone'], places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
+    protected: ['drone'], places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];
   return {

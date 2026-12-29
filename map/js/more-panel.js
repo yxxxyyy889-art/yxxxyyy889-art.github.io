@@ -1,4 +1,6 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
+import { reachOf } from './services.js';
+import { A_WALK, dailyNeeds, dailyText, walkText } from './daily.js';
 import { hasLayer, hasSection } from './coverage.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { PATH_AGES, sumPaths } from './upkeep.js';
@@ -24,7 +26,7 @@ const FAIR_AIR = 40; // the European index; up to here the air is good or fair
 const ON_WATER = ['swimming', 'skiing'];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList }) {
+export function createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState }) {
   /** Outside Finland nobody has looked. */
   const nothing = () => (inFinland(app.center) ? 'none here' : 'not shown here');
   const dot = (color) => el('i', { class: 'dot', style: `background:${color}` });
@@ -263,6 +265,27 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       hint(`Residents at the end of ${POPULATION_YEAR}, in squares of 1 km. The postal code area is from the ${POSTAL_YEAR} edition, whose figures are a year or more older. Source: `, outside('https://stat.fi/en/services/statistical-data-services/statistical-databases/paavo', 'Statistics Finland'), ' (CC BY 4.0).'));
   }
 
+  function daily() {
+    const { services } = app.sources;
+    if (services.state === 'idle') return bodies.daily('', hint('Loading…'));
+    const wait = pending('services');
+    if (wait) return bodies.daily('', wait);
+    const { beyond, saved } = services.data;
+    const local = Date.now() + app.localOffset();
+    const needs = dailyNeeds(near(services.data.places), beyond);
+    const known = needs.filter(({ place }) => place);
+    const reach = reachOf(services.data.places, app.center); // where a kind had more than are read
+    const missing = needs.filter(({ place }) => !place).map(({ label }) => label.toLowerCase());
+    return bodies.daily(dailyText(needs),
+      saved && hint(`Everyday places did not load now, so these are from ${formatTime(saved)}.`),
+      known.length > 0 && el('ul', { class: 'rows' }, known.map(({ label, category, place, outside: far, count }) => row(
+        el('span', {}, place.name && el('span', { class: 'dim' }, `${label}: `), linkButton(place.name || label, () => (far ? app.showBeyond(place) : app.showPlace(place)))),
+        [`${formatDistance(place.distance)} ${direction(app.center, place)}`, walkText(place.distance), count > 1 && `${reach[category] < A_WALK ? 'at least ' : ''}${count} within 1 km`].filter(Boolean).join(', '), placeState(place, local)))),
+      missing.length > 0 && hint(`${saved ? 'Not in the saved data' : `None mapped within ${formatDistance(app.radius)}`}: ${missing.join(', ')}.`),
+      el('div', { class: 'actions' }, button('Departures', () => app.jump('roads', 'departures')), button('People and homes', () => app.jump('area', 'residents'))),
+      hint('From the centre of the area. Walking times are estimates from the straight line. From OpenStreetMap, where small places can be missing or closed for good.'));
+  }
+
   function accidents() {
     const wait = pending('accidents');
     if (wait) return bodies.accidents('', wait);
@@ -443,7 +466,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, residents, accidents, articles, news, posts, radio, images },
+    renderers: { air, lakes, sea, events, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
     uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

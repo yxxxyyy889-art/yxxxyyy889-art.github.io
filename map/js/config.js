@@ -193,6 +193,9 @@ export const PLACE_CATEGORIES = {
   gear: { label: 'Sports and bike shops', one: 'Sports or bike shop', badge: 'Ge', match: [], service: { shop: { sports: 'Sports shop', outdoor: 'Outdoor shop', bicycle: 'Bike shop' } } },
   cash: { label: 'Cash and post', one: 'Cash or post', badge: '€', match: [], service: { amenity: { atm: 'Cash machine', bank: 'Bank', post_office: 'Post office', parcel_locker: 'Parcel locker' } } },
   library: { label: 'Libraries', one: 'Library', badge: 'Li', match: [], service: { amenity: { library: 'Library' } } },
+  school: { label: 'Schools and daycare', one: 'School or daycare', badge: 'Sc', match: [], service: { amenity: { school: 'School', kindergarten: 'Daycare' } } },
+  health: { label: 'Health care and pharmacies', one: 'Health care or pharmacy', badge: 'He', match: [], service: { amenity: { pharmacy: 'Pharmacy', clinic: 'Clinic', doctors: 'Doctor', hospital: 'Hospital', dentist: 'Dentist' } } },
+  play: { label: 'Playgrounds', one: 'Playground', badge: 'Pl', match: [], service: { leisure: { playground: 'Playground' } } },
 };
 
 /**
@@ -241,6 +244,7 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
+  daily: 'arki palvelut lahella koulu paivakoti kauppa apteekki terveysasema leikkipaikka kirjasto naapurusto walk score neighbourhood amenities school daycare pharmacy',
   residents: 'vaesto asukkaat asukasluku asukasmaara vaestotiheys postinumero tilastot tulot asunnot mokit population residents density postal code statistics income homes cottages',
   past: 'historia reitilla muinaisjaannokset reitti vanhat paikat old places along the route history ruins forts trenches on the way',
   risks: 'liikenneonnettomuudet reitilla onnettomuudet reitti vaaralliset paikat crash history accident prone route dangerous junctions',
@@ -273,7 +277,7 @@ export const PLACE_WORDS = {
   nature: 'luonnonsuojelualue puisto kansallispuisto reserve', camp: 'leirintä telttailu tent', swim: 'uimaranta uimapaikka uinti', boat: 'veneluiska vene boat ramp', ski: 'hiihto latu laskettelu', bike: 'pyörä bicycle',
   model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'kuntosali frisbee urheilu playground', fishing: 'kalastus kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
   grocery: 'ruokakauppa kauppa supermarket market kioski leipomo grocery groceries shop store', food: 'kahvila ravintola ruoka lounas pikaruoka baari pub cafe coffee eat lunch', fuel: 'bensa bensiini diesel huoltoasema tankkaus petrol gas station', charging: 'sähköauto lataus latauspiste latausasema charger electric car',
-  sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
+  sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', school: 'koulu koulut päiväkoti päiväkodit tarha esikoulu lukio kindergarten nursery preschool', health: 'apteekki lääkäri terveysasema terveyskeskus sairaala hammaslääkäri doctor pharmacy hospital dentist', play: 'leikkipaikka leikkipuisto playpark', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
 };
 
 /** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */

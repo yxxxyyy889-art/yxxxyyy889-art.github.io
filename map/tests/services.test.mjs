@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PLACE_CATEGORIES } from '../js/config.js';
-import { SERVICES, SERVICE_CAP, normalizeServices, reachOf, splitByArea, servicesQuery, servicesSql } from '../js/services.js';
+import { SERVICES, SERVICE_CAP, normalizeServices, reachOf, slim, splitByArea, whole, servicesQuery, servicesSql } from '../js/services.js';
 import { placesQuery, placesSql } from '../js/sources.js';
 
 const center = { lat: 60.17, lon: 24.94 };
@@ -42,4 +42,14 @@ test('names the nearest one further away only for kinds that the area has none o
   const { places, beyond } = splitByArea([at(60.3, 'grocery'), at(60.25, 'grocery'), at(60.21, 'grocery', { shut: true }), at(60.171, 'food'), at(60.3, 'food')], center, 1000);
   assert.deepEqual(places, [at(60.171, 'food')]);
   assert.deepEqual(beyond.map((p) => [p.category, p.lat, Math.round(p.distance / 1000)]), [['grocery', 60.25, 9]]);
+});
+
+test('what is kept for later comes back as it was', () => {
+  const places = normalizeServices([
+    { type: 'N', id: 1, lat: 60.17, lon: 24.94, tags: { leisure: 'playground' } },
+    { type: 'W', id: 2, lat: 60.17, lon: 24.94, tags: { amenity: 'pharmacy', name: 'Apteekki', opening_hours: 'Mo-Fr 09:00-18:00', website: 'https://example.org/' } },
+  ]);
+  assert.deepEqual(places.map(({ category, kind }) => [category, kind]), [['play', 'Playground'], ['health', 'Pharmacy']]);
+  assert.deepEqual(JSON.parse(JSON.stringify(places.map(slim))).map(whole), places);
+  assert.ok(JSON.stringify(slim(places[0])).length < JSON.stringify(places[0]).length * 0.65);
 });

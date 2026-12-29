@@ -158,7 +158,7 @@ const ON_DEMAND = {
   protected: { tab: 'drone', fetch: (signal) => fetchReserves(app.center, app.radius, signal) },
   military: { tab: 'safety', wanted: () => tabOpen('drone'), fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
   charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
-  services: { wanted: () => [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
+  services: { wanted: () => (tabOpen('area') && panel.isOpen('daily')) || [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
   residents: { tab: 'area', fetch: (signal) => fetchPeople(app.center, app.radius, signal) },
   accidents: { tab: 'roads', fetch: (signal) => fetchAccidents(app.center, app.radius, signal) },
   heritage: { tab: 'places', fetch: (signal) => fetchHeritage(app.center, app.radius, signal) },

@@ -31,6 +31,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
 | Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
 | Food shops, cafés, fuel, EV charging, beds, cash, libraries | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
+| Everyday life nearby: food shop, daycare, school, pharmacy, health care, playground, library, café | OpenStreetMap, as above (`js/daily.js`) | World |
 | "Nearest" in the Places tab | The loaded places: for each chosen kind the nearest that is not known to be closed or private (`nearestOfKinds` in `js/facts.js`) | World |
 | "Now" in the Traffic tab | Fintraffic's road condition forecast, notices and counters with the next departure, in four lines (`js/roads-now.js`; what a notice means is in `js/notices.js`). An answer that is old says when it was read and has no colour | Finland, departures worldwide |
 | Where a departure goes | Transitous again, one request when a departure is opened: its stops with times, the line on the map, service notices, wheelchair access and bikes (`normalizeRun` in `js/transit.js`) | World |
