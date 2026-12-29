@@ -48,6 +48,8 @@ const NEAREST_KINDS = 4;
 const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 /** Offered for every activity. */
+/** What stands first in its tab and says by itself what it is: a phone needs no heading there. */
+const SELF_EVIDENT = ['now', 'roadsnow', 'nearby'];
 const EVERYDAY = ['grocery', 'food', 'toilet', 'water'];
 const kindOf = placeKind;
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());
@@ -117,7 +119,7 @@ export function createPanel(app) {
       const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); app.woken(); } }, el('span', {}, title), ' ', count);
       const say = (text) => { count.textContent = text || about || ''; count.classList.toggle('about', !text); };
       say('');
-      const section = el('section', {}, title && el('h2', {}, heading), body);
+      const section = el('section', { class: SELF_EVIDENT.includes(key) ? 'self-evident' : null }, title && el('h2', {}, heading), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
         const parts = content.flat(2).filter(Boolean);
@@ -779,8 +781,8 @@ export function createPanel(app) {
   function placeRow(p, show, local, more) {
     const kind = p.offer || kindOf(p);
     return el('button', { type: 'button', class: 'near-place', onclick: () => show(p) },
-      el('span', { class: 'place-is' }, el('b', {}, placeName(p)), (p.name || more) && el('span', { class: 'dim' }, [p.name && kind, more].filter(Boolean).join(', ')), placeState(p, local)),
-      el('span', { class: 'ride-in' }, el('b', {}, formatDistance(p.distance)), el('span', { class: 'dim' }, direction(app.center, p))));
+      el('span', { class: 'place-is' }, el('b', {}, placeName(p)), el('span', { class: 'dim' }, [p.name && kind, `to the ${direction(app.center, p)}`, more].filter(Boolean).join(', ').replace(/^t/, 'T')), placeState(p, local)),
+      el('span', { class: 'ride-in' }, el('b', {}, formatDistance(p.distance))));
   }
 
   /** The kinds that suit the activity, the everyday ones and those that are on, to swipe through. The rest is one press away. */
@@ -798,14 +800,17 @@ export function createPanel(app) {
     // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
     const chip = (id, label, change, props) => el('button', { type: 'button', class: 'chip', 'data-chip': id, ...props, onclick: () => {
       change();
-      bodies.nearby.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
+      (bodies.nearby.body.querySelector(`[data-chip="${id}"]`) || bodies.nearby.body.querySelector('[data-chip]'))?.focus({ preventScroll: true });
     } }, label);
-    const group = (keys, label, ...rest) => el('div', { class: more ? 'chips' : 'chips kind-chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label),
+    // A filter is chosen further down, but holds here too: so it is seen here and can be taken off.
+    const filters = [...app.filters].map((key) => chip(`on-${key}`, `${FILTERS[key].label} ✕`, () => app.toggleFilter(key), { 'aria-pressed': 'true', title: 'Take this filter off' }));
+    const group = (keys, label, ...rest) => el('div', { class: more ? 'chips' : 'chips kind-chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label), keys === offered || keys[0] === offered[0] ? filters : null,
       keys.filter((key) => !isCounted(key) || totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [(!more && SHORT_KINDS[key]) || PLACE_CATEGORIES[key].label, isCounted(key) && el('span', { class: 'dim' }, ` ${howMany(key, totals[key]?.length || 0)}`)].filter(Boolean), () => { justAsked = app.categories.has(key) ? null : key; app.toggleCategory(key); }, { 'aria-pressed': String(app.categories.has(key)) })), rest);
     const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', () => { opened[more ? 'delete' : 'add']('kinds'); nearby(); }, { 'aria-expanded': String(more) });
     return { none, chips: more ? [group(offered.filter((key) => !isService(key)), 'Outdoors'), group(offered.filter(isService), 'Everyday', turner)] : [group(offered, null, turner)] };
   }
 
+  const mapButton = (n) => button(app.layers.has('places') ? 'Hide from the map' : `Show ${n > 1 ? `all ${n}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) });
   /** Of shops and other services only the nearest are read. */
   const howMany = (key, n) => `${n}${isService(key) && n >= SERVICE_CAP ? '+' : ''}`;
   let justAsked = null; // the kind that was turned on last, whose nearest one comes first
@@ -838,7 +843,8 @@ export function createPanel(app) {
     }, `All ${howMany(place.category, count)}`)) })),
     ...far.map((p) => ({ of: p.category, node: rowOf(p, app.showBeyond, 'none nearer') }))].sort((a, b) => (b.of === justAsked) - (a.of === justAsked)).map(({ node }) => node),
     !found.length && !far.length && app.sources.services.state !== 'loading' && hint(app.filters.size ? 'No place passes the filters.' : app.categories.size ? 'Nothing found here for the chosen kinds.' : 'Choose what to look for.'),
-    missing.length + none.length > 0 && hint(`None mapped here: ${[...missing, ...none].join(', ')}.`));
+    missing.length + none.length > 0 && hint(`None mapped here: ${[...missing, ...none].join(', ')}.`),
+      found.length > 0 && el('div', { class: 'actions' }, mapButton(near(app.allPlaces()).filter(app.isWanted).length)));
     const strip = bodies.nearby.body.querySelector('.kind-chips');
     if (strip) strip.scrollLeft = swiped;
     if (focused) bodies.nearby.body.querySelector(`[data-chip="${focused}"]`)?.focus({ preventScroll: true });
@@ -883,7 +889,7 @@ export function createPanel(app) {
     const beyond = (services.data?.beyond || []).filter((p) => app.categories.has(p.category) && isMapped(p.category));
     const nothingFar = services.data?.beyond && !services.data.saved ? [...app.categories].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
-      chosen.length > 0 && el('div', { class: 'actions' }, button(app.layers.has('places') ? 'Hide from the map' : `Show ${chosen.length > 1 ? `all ${chosen.length}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) })),
+      chosen.length > 0 && el('div', { class: 'actions' }, mapButton(chosen.length)),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
         Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
         dayPicker,

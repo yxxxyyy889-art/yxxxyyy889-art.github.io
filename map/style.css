@@ -192,6 +192,7 @@ button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
 .place-is { display: grid; gap: 2px; min-width: 0; font-size: 12px; }
 .place-is b { font-size: 13px; }
 .rows li:has(> .near-place) { justify-items: stretch; padding: 0; }
+.near-place { align-items: center; }
 .near-place .open { color: var(--good); }
 .near-place .warn { color: var(--marginal); }
 .near-all { flex: none; min-width: 62px; padding: 0 4px 0 12px; text-align: right; background: none; border: 0; color: var(--link); font: inherit; font-size: 12px; }
@@ -232,7 +233,7 @@ div.happening:hover { background: none; }
 section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 /* On a phone the weather speaks for itself. The heading is there for screen readers and the keyboard. */
 @media (pointer: coarse) {
-  section:is(:has(.now), :has(> div > .brief)):not(#sections-area *) > :has(> .fold[aria-expanded="true"]):not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .self-evident > :has(> .fold[aria-expanded="true"]):not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .now span { color: var(--text-muted); }
 .soon { margin: 6px 0; }
