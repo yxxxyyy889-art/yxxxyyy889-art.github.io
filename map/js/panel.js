@@ -225,13 +225,20 @@ export function createPanel(app) {
 
   // --- In a few words, for the Area tab and the search box ---
 
-  function weatherText({ hours: all, offset }) {
+  /** {temp, air, rain, sky} of right now in words, or null when the saved forecast is too old for that. */
+  function weatherWords({ hours: all, offset }) {
     const hours = hoursLeft(all);
-    if (!hours.length) return 'the saved forecast is too old';
+    if (!hours.length) return null;
     const at = (ms) => clock(localText(ms, offset));
     const now = weatherNow();
-    const rain = soonText(now.steps, now.temp, at) || rainText(hours, at);
-    return `${formatTemp(now.temp)}${Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 ? `, feels like ${wholeDegrees(now.feels)}` : ''}, wind ${wholeDegrees(now.wind)} m/s${rain ? `, ${rain}` : ''}`;
+    return {
+      temp: formatTemp(now.temp), sky: skyOf(withRadar(hours, now.steps)[0]), rain: soonText(now.steps, now.temp, at) || rainText(hours, at),
+      air: [Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 && `feels like ${wholeDegrees(now.feels)}`, `wind ${wholeDegrees(now.wind)} m/s`].filter(Boolean).join(', '),
+    };
+  }
+  function weatherText(data) {
+    const said = weatherWords(data);
+    return said ? [said.temp, said.air, said.rain].filter(Boolean).join(', ') : 'the saved forecast is too old';
   }
   function kpText(steps) {
     const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
@@ -304,7 +311,12 @@ export function createPanel(app) {
   /** The day in a few lines. What has nothing to say is left out, or is one of the links below. */
   function glance() {
     const { forecast, places: found, cameras: roads, traffic: notices, observations, kp } = app.sources;
-    const line = (label, value, tab, section) => el('button', { type: 'button', class: 'brief-row', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, el('span', { class: 'dim' }, label), el('span', {}, value));
+    const go = (tab, section) => () => (section ? app.jump(tab, section) : app.openTab(tab));
+    /** One fact to press. Two fit beside each other, and what is long gets the whole width. */
+    const line = (label, value, tab, section) => el('button', { type: 'button', class: `brief-row brief-fact${value.length > 44 ? ' wide' : ''}`, 'data-pick': label, onclick: go(tab, section) }, el('span', { class: 'dim' }, label), ' ', el('span', {}, value));
+    /** Several things to press behind one word, in a row to swipe. */
+    const swipe = (label, chips) => el('div', { class: 'brief-row brief-swipe' }, el('span', { class: 'dim' }, label), el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': label, 'data-swipe': label }, chips));
+    const chip = (text, onclick, props) => el('button', { type: 'button', class: 'chip', 'data-pick': text, onclick, ...props }, text);
     /** A line for a source: what it says, or that it is on its way or missing. An empty answer leaves the line out. */
     const from = (source, label, read, tab, section) => {
       const value = source.state === 'ready' ? read(source.data) : source.state === 'error' ? 'did not load' : 'loading…';
@@ -313,19 +325,24 @@ export function createPanel(app) {
     const { label } = ACTIVITIES[app.activity];
     const isFlying = app.activity === 'drone';
 
-    // The alert bar's own words: they also tell when nothing is known, which must not look like "no warnings".
-    const alertText = () => {
-      const { level, text, more } = app.watching.head;
-      return level == null ? [text] : [badge(level), ` ${text}`, more > 0 && ` and ${more} more`].filter(Boolean);
+    /** The weather and whether it suits the activity: the first thing to read. */
+    const weatherNews = () => {
+      const said = forecast.state === 'ready' && weatherWords(forecast.data);
+      if (!said) return line('Weather', forecast.state === 'error' ? 'did not load' : forecast.state === 'ready' ? 'the saved forecast is too old' : 'loading…', 'weather', 'now');
+      const { level, text } = goodText();
+      return [
+        el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())))),
+        el('button', { type: 'button', class: `brief-row brief-good is-${level}`, 'data-pick': 'Good', onclick: go('weather', 'outlook') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, text)),
+      ];
     };
     const goodText = () => {
       const hours = allHours();
       const soon = bestText(hours.slice(0, 24), hours);
-      if (soon) return soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}`;
+      if (soon) return { level: 0, text: soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}` };
       const lamp = bestText(hours.slice(0, 24), hours, true);
-      if (lamp) return `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}`;
+      if (lamp) return { level: 1, text: `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}` };
       const later = firstGood(hours.map((hour) => assessHour(hour, limits()).level));
-      return later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10), hours))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast';
+      return { level: 2, text: later ? `No good time in the next 24 hours, then ${inSentence(dayName(hours[later[0]].time.slice(0, 10), hours))} ${clock(hours[later[0]].time)}–${clock(localText(hours[later[1]].t + 3600000, app.sources.forecast.data.offset))}` : 'No good time in this forecast' };
     };
     const snowText = () => {
       const station = snowStation();
@@ -356,19 +373,17 @@ export function createPanel(app) {
     /** The nearest cameras open at once: their pictures say more than any line. */
     const cameraLinks = () => {
       const cams = near(roads.data || []);
-      return cams.length > 0 && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Cameras'), el('span', { class: 'brief-links' },
-        cams.slice(0, 2).map((camera) => el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(camera) }, `${camera.name} ${formatDistance(camera.distance)}`)),
-        cams.length > 2 && el('button', { type: 'button', class: 'link', onclick: () => app.jump('roads', 'cameras') }, `All ${cams.length}`)));
+      return cams.length > 0 && swipe('Cameras', [...cams.slice(0, 4).map((camera) => chip(`${camera.name} ${formatDistance(camera.distance)}`, () => app.openCamera(camera))),
+        cams.length > 4 && chip(`All ${cams.length}`, () => app.jump('roads', 'cameras'), { 'aria-label': `All ${cams.length} cameras` })]);
     };
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
-      if (found.state !== 'ready') return from(found, 'Nearest', () => null, 'places');
+      if (found.state !== 'ready') return from(found, 'Nearest places', () => null, 'places');
       const chosen = near(app.allPlaces()).filter(app.isWanted);
-      if (!chosen.length) return app.filters.size ? line('Nearest', 'No place passes the filters', 'places') : null;
+      if (!chosen.length) return app.filters.size ? line('Nearest places', 'None passes the filters', 'places') : null;
       const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).slice(0, NEAREST_KINDS).map(({ place }) => place);
-      return el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Nearest'), el('span', { class: 'brief-links' },
-        first.map((p) => el('button', { type: 'button', class: 'link', title: p.name || null, onclick: () => app.showPlace(p) }, `${placeKind(p)} ${formatDistance(p.distance)}`)),
-        el('button', { type: 'button', class: 'link', onclick: () => app.openTab('places') }, `All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`)));
+      return swipe('Nearest', [...first.map((p) => chip(`${placeKind(p)} ${formatDistance(p.distance)}`, () => app.showPlace(p), { title: p.name || null })),
+        chip(`All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`, () => app.openTab('places'))]);
     };
     const airfieldText = ({ airfields, waiting: loading }) => (airfields ? `${plural(near(airfields, airfieldRadius()).length, 'airfield')} within ${airfieldRadius() / 1000} km` : loading ? 'loading…' : 'did not load');
 
@@ -377,30 +392,35 @@ export function createPanel(app) {
     const localOffset = app.localOffset();
     const leaving = tripPlan.card();
     const notesHere = app.allNotes().length;
-    const link = (text, tab, section) => el('button', { type: 'button', class: 'chip', onclick: () => (section ? app.jump(tab, section) : app.openTab(tab)) }, text);
+    const link = (text, tab, section) => chip(text, go(tab, section));
+    // This is drawn anew with every source that answers. The finger and the swiped rows stay where they are.
+    const { body } = bodies.glance;
+    const rows = () => [...body.querySelectorAll('[data-swipe]')];
+    const swiped = new Map(rows().map((row) => [row.dataset.swipe, row.scrollLeft]));
+    const held = body.contains(document.activeElement) && document.activeElement.dataset.pick;
     bodies.glance('',
       el('div', { class: 'brief' },
         leaving && line('Trip plan', leaving.join(', '), 'plan', 'tripplan'),
-        line('Alerts', el('span', {}, ...alertText()), 'safety', 'hazards'),
-        from(forecast, 'Now', weatherText, 'weather', 'now'),
-        from(forecast, label, goodText, 'weather', 'outlook'),
+        ...[weatherNews()].flat(),
         app.activity === 'cycling' && hasOulu(app.center) && from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance'),
         ['skiing', 'swimming'].includes(app.activity) && hasSection('sports', app.center, app.radius) && from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : app.sources.sports.data?.listed ? 'Swim at' : 'Water', trackText, 'places', 'sports'),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
-        inFinland(app.center) && from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events'),
+        notices.state === 'error' ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(notices, 'Roads', roadText, 'roads'),
         observations.state === 'ready' && from(observations, 'Snow', snowText, 'weather', 'measured'),
         (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),
         isFlying && from(found, 'Airfields', airfieldText, 'drone', 'drone'),
+        inFinland(app.center) && from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events'),
         nearest(),
-        roads.state === 'error' ? line('Cameras', 'did not load', 'roads', 'cameras') : cameraLinks(),
-        notices.state === 'error' ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(notices, 'Roads', roadText, 'roads')),
+        roads.state === 'error' ? line('Cameras', 'did not load', 'roads', 'cameras') : cameraLinks()),
       el('div', { class: 'chips' },
         // What is somebody's own. Everything else has its tab.
         points.length > 1 && link(`Route, ${formatDistance(routeLength(points))}`, 'plan', 'route'),
         notesHere > 0 && link(plural(notesHere, 'note'), 'plan', 'notes'),
         team && link(`Team, ${1 + [...team.people.values()].filter((p) => p.online).length} here`, 'team'),
         link('Help nearby', 'safety', 'rescue')));
+    for (const row of rows()) row.scrollLeft = swiped.get(row.dataset.swipe) || 0;
+    if (held) [...body.querySelectorAll('[data-pick]')].find((one) => one.dataset.pick === held)?.focus({ preventScroll: true });
   }
 
   function notes() {

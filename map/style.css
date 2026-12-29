@@ -156,6 +156,24 @@ h3 { margin: 10px 0 4px; font-size: 12px; }
 #sections-roads > section:first-of-type .brief { margin: -8px 0 0; border-top: 0; }
 .brief-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; align-items: baseline; width: 100%; padding: 8px 2px; background: none; border: 0; border-bottom: 1px solid var(--border-inner); color: var(--text); font: inherit; text-align: left; }
 .brief-row .link { padding: 4px 0; }
+/* The Area tab: the weather, whether it is good for the activity, then the other facts two by two. */
+#sections-area .brief { display: flex; flex-wrap: wrap; gap: 5px; border-top: 0; }
+#sections-area .brief-row { flex: 1 1 100%; padding: 6px 9px; background: var(--field-bg); border: 1px solid var(--border-inner); }
+#sections-area button.brief-row:hover { border-color: var(--border); }
+#sections-area .brief-fact { flex: 1 1 calc(50% - 5px); min-width: 0; width: auto; display: block; overflow-wrap: anywhere; }
+#sections-area .brief-fact.wide { flex-basis: 100%; }
+#sections-area .brief-fact > span { display: block; }
+#sections-area .brief-weather { display: flex; align-items: center; gap: 10px; }
+.brief-weather b { font-size: 24px; white-space: nowrap; }
+.brief-weather > span { min-width: 0; }
+.brief-weather span span { display: block; }
+#sections-area .brief-good { display: block; border-left-width: 4px; }
+#sections-area .brief-good > span { display: block; }
+#sections-area .brief-good.is-0 { border-left-color: var(--good); }
+#sections-area .brief-good.is-1 { border-left-color: var(--marginal); }
+#sections-area .brief-good.is-2 { border-left-color: var(--poor); }
+#sections-area .brief-swipe { grid-template-columns: 56px minmax(0, 1fr); align-items: center; padding: 0 0 0 9px; }
+.brief-swipe .chips { padding: 5px 0; margin: 0; }
 button.brief-row:hover { background: rgba(255, 255, 255, 0.04); }
 .near-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--border-inner); }
 .near-place { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; width: 100%; padding: 8px 2px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
