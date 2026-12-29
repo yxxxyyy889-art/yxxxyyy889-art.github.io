@@ -3,6 +3,8 @@ import { TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './di
 import { createDrivePanel, driveHeadline, worstNotice } from './drive-panel.js';
 import { ON_THE_WAY } from './on-the-way.js';
 import { bestParking } from './parking.js';
+import { rentalLink } from './layers.js';
+import { stationText } from './rentals.js';
 import { formatHours } from './route.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
@@ -19,6 +21,12 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
 
   /** One leg: what it is, when, and the turns or stops on it. */
   function leg(part) {
+    if (part.hire) {
+      const { one, station } = part.hire;
+      return el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.focus(one || part.hire) }, legName(part)),
+        el('span', { class: 'dim' }, `${formatDistance(part.metres)}, ${formatHours((part.end - part.start) / 3600000)}${station ? `, from ${station}${one?.kind === 'station' ? ` (${stationText(one)})` : ''}` : ''}`),
+        one && rentalLink(one), turns(part));
+    }
     const track = part.from.track && `, track ${part.from.track}`;
     return el('li', {},
       el('b', {}, legName(part)), el('span', { class: 'dim' }, part.ride
@@ -115,13 +123,14 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       ],
       state === 'loading' && hint(from === 'me' && !app.trip.start ? 'Finding where you are…' : 'Looking for the way…'),
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `${error} `, button('Try again', () => app.planTrip({}))),
-      state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? 'No bus or train found for this time.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most this page asks for. Try another way of travelling.`),
+      state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? 'No bus or train found for this time.' : mode === 'hire' ? 'No shared bike or scooter that can be taken now gets you there within an hour. Many city bikes are away for the winter.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most this page asks for. Try another way of travelling.`),
       state === 'ready' && list.length > 0 && [
         el('ul', { class: 'rows trips' }, list.map((trip, i) => el('li', { class: `split${i === picked ? ' picked' : ''}` },
           el('span', {}, el('b', {}, formatHours(trip.seconds / 3600)), mode === 'transit'
             ? ` ${departureTime({ time: trip.start, zone: trip.legs[0].zone })} to ${departureTime({ time: trip.end, zone: trip.legs[0].zone })}`
             : `, ${formatDistance(trip.metres)}`),
           mode === 'transit' && el('span', { class: 'dim' }, trip.legs.filter((part) => part.ride).map((part) => `${part.mode} ${part.line}`).join(', then ') || 'on foot'),
+          mode === 'hire' && el('span', { class: 'dim' }, `${trip.legs.find((part) => part.hire).mode}, ${formatDistance(trip.legs[0].hire ? 0 : trip.legs[0].metres)} from the start`),
           list.length > 1 && i !== picked && button('Show', () => app.pickTrip(i), { 'aria-label': `Show trip ${i + 1}` })))),
         chosen && el('div', { class: 'trip' },
           warning && el('p', { class: 'drive-warning' }, el('b', {}, warning), '. The way was found without knowing of it. ', onThisDrive.around(closed)),
@@ -136,7 +145,8 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       ],
       to && el('div', { class: 'actions' }, link(googleLink(to, mode, from === 'center' ? app.center : null, via), mode === 'car' ? 'Navigate in Google Maps' : 'Open in Google Maps'), button('Clear', () => app.clearTrip())),
       to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : `${known === 'me' ? 'Your location and the place are' : 'The two places are'} sent to Transitous to find the way. It does not know about closures, ice or snow.`),
-      to && via.length > 0 && mode === 'transit' && hint('No time is kept for the stops themselves.'),
+      mode === 'hire' && list.length > 0 && hint(`${chosen.legs.some((part) => part.hire?.one) ? 'Free a moment ago, so somebody else may take it first.' : 'Whether it is still there could not be checked.'} The operator’s app tells the price and where you may ride and park.`),
+      to && via.length > 0 && ['transit', 'hire'].includes(mode) && hint('No time is kept for the stops themselves.'),
       to && !saved && el('p', { class: 'hint' }, 'By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap.'));
     if (focused) document.querySelector(`[data-kind="${focused}"]`)?.focus({ preventScroll: true });
   }

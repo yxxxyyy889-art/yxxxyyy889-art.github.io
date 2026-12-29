@@ -1,6 +1,7 @@
 // Ways from one place to another: on foot, by bike, by car or by public transport, with the turns on the way.
 import { bearing } from './measure.js';
 import { decodeRoute, routeLength } from './route.js';
+import { HIRE_FORMS, RENTAL_REACH, fetchRentals, hireKind, realHires } from './rentals.js';
 import { askTransit, departureTime, modeOf } from './transit.js';
 import { distance } from './util.js';
 
@@ -9,6 +10,7 @@ export const TRAVEL = {
   foot: { label: 'Walk', ask: 'WALK', hours: 8, google: 'walking' },
   bike: { label: 'Cycle', ask: 'BIKE', hours: 8, google: 'bicycling' },
   transit: { label: 'Bus or train', google: 'transit' },
+  hire: { label: 'Scooter or bike', ask: 'RENTAL', hours: 1, google: 'bicycling' },
   car: { label: 'Drive', ask: 'CAR', hours: 6, google: 'driving' },
 };
 
@@ -70,10 +72,11 @@ export function normalizeTrips(data, mode) {
   return [...(data.direct || []), ...(data.itineraries || [])].map((trip) => {
     const legs = trip.legs.map((leg) => {
       const points = line(leg.legGeometry);
-      const ride = !['WALK', 'BIKE', 'CAR'].includes(leg.mode);
+      const ride = !['WALK', 'BIKE', 'CAR', 'RENTAL'].includes(leg.mode);
+      const hire = leg.mode === 'RENTAL' && { kind: hireKind(leg.rental?.formFactor), name: `Shared ${hireKind(leg.rental?.formFactor)}`, station: leg.rental?.fromStationName || '', lat: leg.from.lat, lon: leg.from.lon };
       const [start, end] = [Date.parse(leg.startTime), Date.parse(leg.endTime)];
       return {
-        ride, mode: ride ? modeOf(leg.mode)[0] : { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive' }[leg.mode], line: ride ? leg.routeShortName || leg.displayName || '' : '', to: leg.headsign || '',
+        ride, ...(hire && { hire }), mode: hire ? hire.name : ride ? modeOf(leg.mode)[0] : { WALK: 'Walk', BIKE: 'Cycle', CAR: 'Drive' }[leg.mode], line: ride ? leg.routeShortName || leg.displayName || '' : '', to: leg.headsign || '',
         from: { name: leg.from.name, track: leg.from.track || '' }, until: { name: leg.to.name, track: leg.to.track || '' }, zone: leg.from.tz,
         start, end, late: ride && leg.realTime ? Math.round((start - Date.parse(leg.scheduledStartTime)) / 60000) : null, cancelled: Boolean(leg.cancelled),
         metres: leg.distance ?? routeLength(points), points, turns: ride || !leg.steps ? [] : turnsAlong(points, crossingsOf(leg.steps, points), leg.mode === 'CAR' ? 60 : 25),
@@ -88,7 +91,7 @@ export function joinTrips(trips, via) {
   const [first, last] = [trips[0], trips.at(-1)];
   const whole = { mode: first.mode, start: first.start, end: last.end, metres: trips.reduce((sum, trip) => sum + trip.metres, 0), changes: trips.reduce((sum, trip) => sum + trip.changes, 0) };
   const legs = trips.flatMap((trip, i) => trip.legs.map((leg, k) => ({ ...leg, stop: k === trip.legs.length - 1 && via[i]?.name })));
-  if (first.mode === 'transit') return { ...whole, seconds: (last.end - first.start) / 1000, legs };
+  if (['transit', 'hire'].includes(first.mode)) return { ...whole, seconds: (last.end - first.start) / 1000, legs };
   const joined = { ...legs[0], points: [], turns: [], named: [], stop: null, metres: whole.metres, until: legs.at(-1).until };
   for (const [i, leg] of legs.entries()) {
     const at = routeLength(joined.points);
@@ -106,6 +109,14 @@ const place = ({ lat, lon }) => `${lat.toFixed(5)},${lon.toFixed(5)}`;
 export async function fetchTrips(from, to, mode, { time = null, arrive = false } = {}, signal) {
   const { ask, hours } = TRAVEL[mode];
   const query = { fromPlace: place(from), toPlace: place(to), ...(time && { time: new Date(time).toISOString(), arriveBy: arrive }), ...(ask ? { directModes: ask, transitModes: '', maxDirectTime: hours * 3600 } : { maxDirectTime: 0 }) };
+  if (mode === 'hire') {
+    // The planner knows of bikes in winter storage and of scooters that are gone, so what stands there is asked too.
+    const [data, found] = await Promise.all([
+      askTransit('v5/plan', { ...query, directRentalFormFactors: HIRE_FORMS }, signal),
+      fetchRentals(from, RENTAL_REACH, signal).catch((error) => { if (signal?.aborted) throw error; return null; }),
+    ]);
+    return realHires(normalizeTrips(data, mode), found);
+  }
   return normalizeTrips(await askTransit('v5/plan', query, signal), mode);
 }
 

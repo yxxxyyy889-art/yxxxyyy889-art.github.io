@@ -60,6 +60,30 @@ export const takeable = ({ vehicles = [], stations = [] }) => [...vehicles, ...s
 
 export const stationText = ({ bikes, docks }) => [bikes ? `${bikes} bike${bikes === 1 ? '' : 's'}` : 'no bikes', docks !== null && `${docks} free place${docks === 1 ? '' : 's'}`].filter(Boolean).join(', ');
 
+const AT = 25; // metres; the planner's vehicle has to stand this close to where it says
+const MOST = 3;
+/**
+ * Trips with a shared bike or scooter -> those whose vehicle is really there to take, one for each name, with the
+ * vehicle in `leg.hire.one`. found: what normalizeRentals gave, or null when it could not be read; then only the
+ * scooters that claim to stand at a "station", which is a place to park, can be told apart.
+ */
+export function realHires(trips, found) {
+  const names = new Set();
+  return trips.flatMap((trip) => {
+    const hire = trip.legs.find((leg) => leg.hire)?.hire;
+    if (!hire || (hire.kind === 'scooter' && hire.station)) return [];
+    const fits = (one) => (hire.kind === 'scooter' ? one.kind === 'scooter' : one.kind.endsWith('bike') || one.bikes > 0) && distance(one, hire) <= AT;
+    const one = found && [...found.vehicles, ...found.stations].filter(fits).sort((a, b) => distance(a, hire) - distance(b, hire))[0];
+    if (found && !one) return [];
+    const name = !one || one.kind === 'station' ? hire.name : one.name;
+    if (names.has(name)) return [];
+    names.add(name);
+    return [{ ...trip, legs: trip.legs.map((leg) => (leg.hire ? { ...leg, mode: name, hire: { ...hire, name, one } } : leg)) }];
+  }).slice(0, MOST);
+}
+export const HIRE_FORMS = Object.keys(KINDS).filter((form) => form !== 'MOPED').join(',');
+export const hireKind = (form) => KINDS[form] || 'bike';
+
 export async function fetchRentals(center, radius, signal) {
   const reach = Math.min(radius, RENTAL_REACH);
   const data = await askTransit('v1/rentals', { point: `${center.lat.toFixed(4)},${center.lon.toFixed(4)}`, radius: reach, withProviders: false, withZones: false }, signal);

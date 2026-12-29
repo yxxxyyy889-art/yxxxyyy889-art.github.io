@@ -353,11 +353,13 @@ export function stopPopup(stop, fetchStopDepartures) {
 }
 
 /** The operator's app is where one pays. Phones have their own links, which open it straight at this vehicle. */
-export function rentalPopup(one) {
+/** The operator's app, on the system this page runs on. */
+export function rentalLink(one) {
   const system = /android/i.test(navigator.userAgent) ? 'android' : /iphone|ipad/i.test(navigator.userAgent) ? 'ios' : 'web';
   const href = one.links?.[system] || one.links?.web;
-  return popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', href && link(href, one.brand ? `Open in ${one.brand}` : 'Open in the operator’s app'));
+  return href ? link(href, one.brand ? `Open in ${one.brand}` : 'Open in the operator’s app') : null;
 }
+export const rentalPopup = (one) => popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', rentalLink(one));
 
 export function createArticleLayer() {
   const group = cluster('article');
@@ -789,8 +791,11 @@ export function createTripLayer(map, popupOf) {
       group.clearLayers();
       via.filter((stop) => !stop.around).forEach((stop, i) => group.addLayer(L.marker(stop, { icon: badge(String(i + 1), 'trip'), title: stop.name, alt: `Stop ${i + 1}: ${stop.name}`, zIndexOffset: 2500 })));
       if (to) group.addLayer(L.marker(to, { icon: badge('To', 'trip'), title: to.name, alt: `Destination: ${to.name}`, zIndexOffset: 2600 }));
+      for (const { hire } of trip?.legs || []) {
+        if (hire) group.addLayer(L.marker(hire, { icon: badge(hire.kind === 'scooter' ? 'Sc' : 'Bi', 'trip'), title: hire.name, alt: `Take it here: ${hire.name}`, zIndexOffset: 2550 }).bindPopup(() => (hire.one ? rentalPopup(hire.one) : popup(hire.name, 'Could not be checked'))));
+      }
       for (const leg of trip?.legs || []) {
-        const dash = leg.ride || trip.mode !== 'transit' ? null : '2 9';
+        const dash = leg.ride || leg.hire || !['transit', 'hire'].includes(trip.mode) ? null : '2 9';
         for (const [weight, color] of [[9, '#fff'], [5, '#1f6feb']]) group.addLayer(L.polyline(leg.points, { color, weight, dashArray: dash, interactive: false }));
       }
     },

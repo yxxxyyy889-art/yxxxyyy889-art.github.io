@@ -9,7 +9,7 @@ function rank(query, { label, words = '' }) {
   if (name.startsWith(query)) return 1;
   const starts = (text) => text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(query));
   if (starts(name) || name.includes(` ${query}`)) return 2;
-  if (plain(words).includes(` ${query}`) || starts(plain(words))) return 3;
+  if (` ${plain(words)}`.includes(` ${query}`) || starts(plain(words))) return 3;
   return query.length > 2 && name.includes(query) ? 4 : Infinity;
 }
 

@@ -44,3 +44,10 @@ test('every shortcut leads somewhere, and every kind of place has other words', 
   assert.deepEqual(Object.keys(ACTIVITIES).filter((key) => !SHORTCUTS[key]), []);
   assert.deepEqual(Object.keys(PLACE_CATEGORIES).filter((key) => !PLACE_WORDS[key]), []);
 });
+
+test('a phrase at the start of the search words is found too', () => {
+  const items = [{ label: 'Back to the car', words: 'missa auto on parkissa' }];
+  assert.equal(findFeatures('missä auto on', items).length, 1);
+  assert.equal(findFeatures('auto on', items).length, 1);
+  assert.equal(findFeatures('uto on', items).length, 0);
+});

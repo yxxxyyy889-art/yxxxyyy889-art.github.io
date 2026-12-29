@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byName, normalizeRentals, stationText, takeable } from '../js/rentals.js';
+import { byName, normalizeRentals, stationText, takeable, realHires } from '../js/rentals.js';
 
 const HERE = { lat: 60, lon: 24 };
 const north = (metres) => ({ lat: 60 + metres / 111195, lon: 24 });
@@ -37,4 +37,19 @@ test('an operator with its bikes in a yard for the winter has none to take, scoo
   const heap = (n, more) => Array.from({ length: n }, (_, i) => scooter(`${more.providerId}${i}`, 20, more));
   const found = read([...heap(40, { providerId: 'kuopio' }), scooter('left', 900, { providerId: 'kuopio' }), ...heap(40, { providerId: 'dott' }), ...Array.from({ length: 50 }, (_, i) => scooter(`d${i}`, 200 * (i + 2), { providerId: 'dott' }))]);
   assert.deepEqual([found.stored, found.vehicles.length, found.vehicles.some((one) => one.id === 'left')], [41, 90, false]);
+});
+
+test('a trip is only offered with a vehicle that is really there', () => {
+  const at = { lat: 60.17, lon: 24.94 };
+  const trip = (kind, station, spot = at) => ({ mode: 'hire', legs: [{ mode: 'Walk' }, { mode: `Shared ${kind}`, hire: { kind, station, name: `Shared ${kind}`, ...spot } }] });
+  const dott = { kind: 'scooter', name: 'Dott scooter', ...at };
+  const found = { vehicles: [dott], stations: [{ kind: 'station', name: 'Kiosk', bikes: 2, lat: 60.18, lon: 24.94 }, { kind: 'station', name: 'Empty', bikes: 0, lat: 60.19, lon: 24.94 }] };
+  assert.deepEqual(realHires([trip('scooter', ''), trip('scooter', '')], found).map((one) => one.legs[1].mode), ['Dott scooter']);
+  assert.equal(realHires([trip('scooter', '')], found)[0].legs[1].hire.one, dott);
+  assert.equal(realHires([trip('scooter', 'Zone 1')], found).length, 0);
+  assert.equal(realHires([trip('bike', '')], found).length, 0);
+  assert.equal(realHires([trip('bike', 'Kiosk', { lat: 60.18, lon: 24.94 })], found)[0].legs[1].mode, 'Shared bike');
+  assert.equal(realHires([trip('bike', 'Empty', { lat: 60.19, lon: 24.94 })], found).length, 0);
+  assert.equal(realHires([{ mode: 'hire', legs: [{ mode: 'Walk' }] }], found).length, 0);
+  assert.equal(realHires([trip('scooter', '')], null)[0].legs[1].mode, 'Shared scooter');
 });
