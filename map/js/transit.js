@@ -44,6 +44,12 @@ export async function fetchDepartures(center, radius, signal) {
     if (soon.length >= ENOUGH || reach === reaches.at(-1)) return { list: list.slice(0, ROWS), reach };
   }
 }
+/** For a line or a train that does not stop close by: {list, reach}, soonest first. Between them they cover a long walk, and a ride to a station. */
+const ride = (reach, query, keep) => async (center, signal) => ({
+  list: normalizeDepartures(await askTransit('v5/stoptimes', { center: `${center.lat.toFixed(4)},${center.lon.toFixed(4)}`, radius: reach, ...query }, signal), center).filter(keep), reach,
+});
+export const fetchWiderRides = ride(2000, { n: 300 }, Boolean);
+export const fetchTrainRides = ride(15000, { n: 150, mode: 'RAIL' }, (d) => d.mode === 'Train'); // the service counts metros as rail
 export const fetchStopDepartures = async (stopId, signal) => normalizeDepartures(await askTransit('v5/stoptimes', { stopId, n: 8 }, signal), null).slice(0, 6);
 
 /** Two timetables often know the same stop; one copy is enough, because either gives all its departures. */

@@ -1,0 +1,150 @@
+// Direct answers in the search box: "weather tomorrow", "bussi 21", "apteekki auki", "sähkön hinta".
+import { PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
+import { hasSource } from './coverage.js';
+import { stateNow } from './facts.js';
+import { direction, formatDistance, within } from './util.js';
+import { SERVICES } from './services.js';
+
+const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+const split = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const wordsOf = (groups) => new Map(Object.entries(groups).flatMap(([key, words]) => words.split(' ').map((word) => [word, key])));
+
+const TOPICS = wordsOf({
+  weather: 'weather saa forecast ennuste saaennuste temperature lampotila cold warm kylma lammin',
+  rain: 'rain raining sade sataa sataako umbrella sateenvarjo snowing',
+  wind: 'wind windy tuuli tuulee tuuleeko',
+  sun: 'sunset sunrise sun auringonlasku auringonnousu aurinko daylight pimea dark',
+  price: 'electricity sahko sahkon porssisahko porssisahkon',
+  aurora: 'aurora auroras revontulet revontulia northern',
+  alerts: 'warnings warning alerts varoitukset varoitus varoituksia',
+  events: 'events happenings tapahtumat tapahtuma tapahtumia menovinkit',
+  roads: 'roads ajokeli keli slippery liukasta',
+});
+const MODES = wordsOf({ Bus: 'bus buses bussi bussit bussilla linjaauto', Train: 'train trains juna junat junalla', Tram: 'tram trams ratikka raitiovaunu', Metro: 'metro subway', Any: 'departures lahdot' });
+// Words that only hold a question together.
+const FILLER = new Set('the is it will a at for in on of to what when how much now nyt here taalla nearest closest lahin next seuraava milloin mika mita onko tuleeko paljonko price prices hinta hinnat lights there be going linja line'.split(' '));
+const OPEN = new Set(['open', 'auki', 'avoinna']);
+const DAYS = wordsOf({ 0: 'today tanaan', 1: 'tomorrow huomenna', 2: 'ylihuomenna' });
+const WEEKDAYS = ['sunday sunnuntai', 'monday maanantai', 'tuesday tiistai', 'wednesday keskiviikko', 'thursday torstai', 'friday perjantai', 'saturday lauantai'].map((names) => names.split(' '));
+/** One kind out of a group of services, by its Finnish or everyday name. The English names are in PLACE_CATEGORIES. */
+const KIND_NAMES = { apteekki: 'Pharmacy', hammaslaakari: 'Dentist', sairaala: 'Hospital', laakari: 'Doctor', terveysasema: 'Clinic', kahvila: 'Café', coffee: 'Café', ravintola: 'Restaurant', pikaruoka: 'Fast food', leipomo: 'Bakery', kioski: 'Kiosk', supermarket: 'Supermarket', hotelli: 'Hotel', koulu: 'School', paivakoti: 'Daycare' };
+
+/** Days from today, or null when the word is no day. `today` is a weekday, 0 = Sunday. The last word may still be half typed. */
+function dayOf(word, today, unfinished) {
+  const known = DAYS.get(word) ?? (unfinished && word.length > 2 ? [...DAYS].find(([name]) => name.startsWith(word))?.[1] : undefined);
+  if (known !== undefined) return Number(known);
+  if (word.length < 3) return null;
+  // "Monday", "mon", "maanantaina".
+  const weekday = WEEKDAYS.findIndex(([english, finnish]) => word === english || word === english.slice(0, 3) || word === finnish || word === `${finnish}na`);
+  return weekday < 0 ? null : (weekday - today + 7) % 7;
+}
+
+/** The group of services and the kind in it that all the words fit, or null. */
+function serviceOf(words) {
+  if (!words.length) return null;
+  const names = (key) => new Set(split([PLACE_WORDS[key], PLACE_CATEGORIES[key].label, ...Object.values(PLACE_CATEGORIES[key].service).flatMap(Object.values)].join(' ')));
+  // The everyday words first: "shop" is a food shop, although second-hand shops have the word in their name.
+  const category = SERVICES.find((key) => words.every((word) => split(PLACE_WORDS[key] || '').includes(word))) || SERVICES.find((key) => { const all = names(key); return words.every((word) => all.has(word)); });
+  if (!category) return null;
+  const kinds = Object.values(PLACE_CATEGORIES[category].service).flatMap(Object.values);
+  const kind = words.map((word) => (kinds.includes(KIND_NAMES[word]) ? KIND_NAMES[word] : kinds.find((name) => plain(name) === word))).find(Boolean) || null;
+  return { category, kind };
+}
+
+/**
+ * What somebody wants to know, or null when it is no such question.
+ * {topic, day} day: days from today, or null · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
+ */
+export function readQuestion(text, today = new Date().getDay()) {
+  if (/^what.?s on\b/i.test(text.trim())) text = text.replace(/^\s*what.?s on/i, 'events');
+  const all = split(text);
+  if (!all.length || all.length > 7) return null;
+  const last = /\s$/.test(text) ? -1 : all.length - 1;
+  let [day, topic, mode, open] = [null, null, null, false];
+  const rest = [];
+  all.forEach((word, i) => {
+    const said = dayOf(word, today, i === last && i > 0);
+    if (said !== null) day = said;
+    else if (!topic && !mode && TOPICS.has(word)) topic = TOPICS.get(word);
+    else if (!topic && !mode && MODES.has(word)) mode = MODES.get(word);
+    else if (OPEN.has(word)) open = true;
+    else if (!FILLER.has(word) && !TOPICS.has(word)) rest.push(word);
+  });
+  if (topic) return rest.length || open ? null : { topic, day };
+  if (mode) {
+    if (day || open) return null;
+    const line = rest.length === 1 && /^\d+\p{L}?$|^\p{L}$/u.test(rest[0]) ? rest[0] : null;
+    return { topic: 'ride', mode: mode === 'Any' ? null : mode, line, to: line ? null : rest.join(' ') || null };
+  }
+  if (day) return null; // hours of another day are in the Places tab
+  const service = serviceOf(rest);
+  return service && { topic: 'place', ...service, open };
+}
+
+/** "helsinkiin", "kaukovainiolle": the name without the Finnish ending for where to. */
+const stem = (word) => (word.length > 6 ? word.replace(/([aeiouy])\1n$|[aeiouy]lle$/, '') : word);
+
+/** The departures that fit, of those still to come, each trip once: from the stop nearest to the centre. */
+export function ridesFor(list, { mode, line, to }, now = Date.now()) {
+  const fit = list.filter((d) => !d.cancelled && d.time > now - 60000 && (!mode || d.mode === mode || (mode === 'Metro' && d.mode === 'Underground'))
+  && (!line || plain(d.line) === line) && (!to || plain(d.to || '').includes(stem(to))));
+  const nearest = new Map();
+  for (const d of fit) {
+    const other = d.id && nearest.get(d.id);
+    if (!other || d.distance < other.distance) nearest.set(d.id || d, d);
+  }
+  return [...nearest.values()].sort((a, b) => a.time - b.time);
+}
+
+const SHOWN = 3;
+const SOURCES = { weather: ['forecast'], rain: ['forecast'], wind: ['forecast'], sun: [], price: ['prices'], aurora: ['kp'], alerts: [], events: ['happenings'], roads: ['roadcond'], place: ['services'] };
+
+/**
+ * facts: what the panel can say, topic -> (day) -> {title, text, run}, or null when it knows nothing here.
+ * Gives answer(text) -> {rows: [{title, text, note, open, run, stay: the list stays open}], needs: sources to load, places: shown} or null.
+ */
+export function createAnswers(app, facts) {
+  const local = () => Date.now() + app.localOffset();
+
+  function rides(question) {
+    const { list, reach } = app.sources[question.from].data;
+    const fit = ridesFor(list, question);
+    if (fit.length) return fit.slice(0, SHOWN).map((d) => facts.ride(d));
+    if (question.from === 'departures') return ask({ ...question, from: 'widerRides' });
+    if (question.to) return null; // "bus station" is no destination
+    const what = `${question.mode || 'Ride'}${question.line ? ` ${question.line.toUpperCase()}` : ''}`;
+    // A busy city fills the list in minutes, so it says how far ahead was looked.
+    const minutes = Math.round((Math.max(0, ...list.map((d) => d.time)) - Date.now()) / 60000);
+    return [{ title: what, text: `None ${minutes > 0 && minutes < 120 ? `in the next ${minutes} min` : 'soon'} within ${formatDistance(reach)} of the centre`, run: () => app.jump('roads', 'departures') }];
+  }
+
+  function placesFor({ category, kind, open }) {
+    const now = local();
+    const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind)), app.center, app.radius)
+      .map((place) => ({ place, state: stateNow(place, now) }));
+    const list = open ? all.filter(({ state }) => state?.open) : all;
+    const name = kind || PLACE_CATEGORIES[category].label;
+    if (!list.length) return [{ title: name, text: all.length ? 'None known to be open now' : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
+    return list.slice(0, SHOWN).map(({ place, state }) => ({
+      title: `${place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind, note: state?.text, open: state?.open, place, run: () => app.showPlace(place),
+    }));
+  }
+
+  function ask(question) {
+    const needs = question.from ? [question.from] : SOURCES[question.topic];
+    if (!needs.every((key) => hasSource(key, app.center, app.radius))) return null;
+    const waiting = needs.filter((key) => !app.sources[key].data);
+    if (waiting.length) {
+      const failed = waiting.some((key) => app.sources[key].state === 'error');
+      return { needs, rows: [{ title: 'Answer', text: failed ? 'This did not load. Try again' : 'Looking…', stay: true, run: () => { if (failed) waiting.forEach((key) => app.load(key)); } }] };
+    }
+    const rows = question.topic === 'ride' ? rides(question) : question.topic === 'place' ? placesFor(question) : [facts[question.topic](question.day)].filter(Boolean);
+    if (rows && !Array.isArray(rows)) return rows; // asked further away
+    return rows?.length ? { needs, rows, places: rows.map((row) => row.place).filter(Boolean) } : null;
+  }
+
+  return (text) => {
+    const question = readQuestion(text, new Date(local()).getUTCDay());
+    return question && ask({ ...question, from: question.topic !== 'ride' ? null : question.mode === 'Train' ? 'trainRides' : 'departures' });
+  };
+}

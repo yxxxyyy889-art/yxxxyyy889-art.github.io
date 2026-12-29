@@ -285,6 +285,8 @@ export const PLACE_WORDS = {
   sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', school: 'koulu koulut päiväkoti päiväkodit tarha esikoulu lukio kindergarten nursery preschool', health: 'apteekki lääkäri terveysasema terveyskeskus sairaala hammaslääkäri doctor pharmacy hospital dentist', play: 'leikkipaikka leikkipuisto playpark', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
 };
 
+/** Questions that an empty search box shows as examples: js/answers.js answers them. */
+export const QUESTIONS = ['Weather tomorrow', 'Next bus', 'Open shop', 'What’s on today'];
 /** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */
 export const SHORTCUTS = {
   general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds', 'roads/maintenance'], swimming: ['weather/sea', 'weather/lakes', 'places/sports'], skiing: ['places/sports', 'layer/slopes', 'layer/trails'],

@@ -79,6 +79,12 @@ p { margin: 0 0 8px; }
 .results > button { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .results .dim { flex: 0 1 auto; text-align: right; }
 .results > button span:first-child { flex: 1 1 50%; overflow-wrap: anywhere; }
+/* A direct answer: what it is about, the answer itself, and one more fact. */
+.results > button.answer { flex-direction: column; align-items: stretch; gap: 2px; background: var(--field-bg); }
+.results > button.answer span:first-child { flex: none; }
+.results > button.answer span { text-align: left; font-size: 12px; }
+.results > button.answer .open { color: var(--good); }
+.results > button.answer .warn { color: var(--marginal); }
 .result-group { padding: 8px 10px; border-bottom: 1px solid var(--border-inner); }
 .result-group h3 { margin: 0 0 6px; }
 .result-group .chips { margin: 0; }

@@ -13,7 +13,10 @@ import { badge } from './alert-list.js';
 import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
-import { firstGood, lightText, rainText } from './brief.js';
+import { firstGood, lightText, rainText, wetWord } from './brief.js';
+import { addDays, isOver, onDay } from './happenings.js';
+import { ahead, cents, cheapest, span } from './power.js';
+import { departureTime, lateness } from './transit.js';
 import { createJourneySections } from './journey-panel.js';
 import { worksOnTheWay } from './way-facts.js';
 import { withAloft } from './aloft.js';
@@ -26,7 +29,7 @@ import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
-import { closuresText, pathsText, sortNotices } from './roads-now.js';
+import { closuresText, drivingText, pathsText, sortNotices } from './roads-now.js';
 import { dayParts, isFresh, partFacts, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
@@ -198,6 +201,81 @@ export function createPanel(app) {
     return `${dayName(hours[best.start].time.slice(0, 10), all)} ${clock(hours[best.start].time)}–${clock(localText(hours[best.end].t + 3600000, offset))}`;
   }
 
+  // --- In a few words, for the Area tab and the search box ---
+
+  function weatherText({ hours: all, offset }) {
+    const hours = hoursLeft(all);
+    if (!hours.length) return 'the saved forecast is too old';
+    const at = (ms) => clock(localText(ms, offset));
+    const now = weatherNow();
+    const rain = soonText(now.steps, now.temp, at) || rainText(hours, at);
+    return `${formatTemp(now.temp)}${Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 ? `, feels like ${wholeDegrees(now.feels)}` : ''}, wind ${wholeDegrees(now.wind)} m/s${rain ? `, ${rain}` : ''}`;
+  }
+  function kpText(steps) {
+    const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
+    const needed = kpNeeded(app.center);
+    return now && `${now.kp.toFixed(1)}, ${app.activity === 'drone' ? now.kp > limits().kp ? 'can disturb GPS' : 'GPS should work normally' : now.kp >= needed ? 'enough for northern lights here' : `northern lights need about ${Math.ceil(needed)} here`}`;
+  }
+
+  /** Answers for the search box, by what is asked: (day) => {title, text, note, run}, or null. day: days from today, null for now. */
+  const inWords = (() => {
+    const today = () => localText(Date.now(), app.localOffset()).slice(0, 10);
+    const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
+    const at = (ms) => clock(localText(ms, app.localOffset()));
+    /** From the hours of one day, or that the forecast does not reach it. */
+    const ofDay = (title, day, section, read) => {
+      const hours = hoursLeft(allHours()).filter((hour) => hour.time.startsWith(addDays(today(), day)));
+      return { title: `${title} ${name(day)}`, text: hours.length ? read(hours) : 'The forecast does not reach that day', run: () => { if (hours.length) pickDay(addDays(today(), day)); app.jump('weather', section); } };
+    };
+    const wet = (hours) => {
+      const some = hours.filter((hour) => hour.rain >= 0.1);
+      if (!hours.every((hour) => Number.isFinite(hour.rain))) return 'rain not known for every hour';
+      return some.length ? `${hours.reduce((sum, hour) => sum + hour.rain, 0).toFixed(1)} mm of ${wetWord(some)} between ${at(some[0].t)} and ${at(some.at(-1).t + 3600000)}` : 'dry';
+    };
+    return {
+      weather: (day) => (day === null ? { title: 'Weather now', text: weatherText(app.sources.forecast.data), run: () => app.jump('weather', 'now') }
+        : ofDay('Weather', day, 'outlook', (hours) => { const { min, max, wind } = summarizeHours(hours, limits()); return `${wholeDegrees(min)} to ${wholeDegrees(max)} °C, wind up to ${wholeDegrees(wind)} m/s, ${wet(hours)}`; })),
+      rain: (day) => {
+        if (day > 0) return ofDay('Rain', day, 'outlook', wet);
+        const hours = hoursLeft(allHours());
+        const { steps, temp } = weatherNow();
+        return { title: 'Rain', text: (hours.length && (soonText(steps, temp, at) || rainText(hours, at))) || 'Not known', run: () => app.jump('weather', 'now') };
+      },
+      wind: (day) => {
+        const text = (hours) => { const top = hours.reduce((a, b) => (b.wind > a.wind ? b : a)); return `up to ${formatWind(top.wind)} around ${at(top.t)}`; };
+        if (day !== null) return ofDay('Wind', day, 'conditions', text);
+        const { wind, gust, from } = weatherNow();
+        return { title: 'Wind now', text: `${formatWind(wind)}${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`, run: () => app.jump('weather', 'conditions') };
+      },
+      sun: (day) => {
+        const run = () => app.jump('weather', 'sun');
+        const { always, rise, set } = sunTimes(Date.now() + (day || 0) * 86400000, app.center);
+        if (always) return { title: `Sun ${day ? name(day) : 'today'}`, text: always === 'up' ? 'It does not set' : 'It does not rise', run };
+        return { title: `Sun ${day ? name(day) : 'today'}`, text: `up ${at(rise)}, down ${at(set)}`, note: day ? null : lightText(Date.now(), app.center, app.localOffset(), at, formatHours), run };
+      },
+      price: (day) => {
+        const all = ahead(app.sources.prices.data);
+        if (!inFinland(app.center) || !all.length) return null;
+        const [now] = all;
+        const run = () => app.jump('safety', 'power');
+        const hours = day ? all.filter((hour) => hour.day === addDays(now.day, day)) : all;
+        if (!hours.length) return { title: `Electricity ${name(day)}`, text: day === 1 ? 'Tomorrow’s prices come out in the afternoon' : 'Not known yet', run };
+        const best = cheapest(hours);
+        return { title: `Electricity ${name(day || null)}`, text: day ? `${cents(Math.min(...hours.map((hour) => hour.price)))} to ${cents(Math.max(...hours.map((hour) => hour.price)))}/kWh` : `${cents(now.price)}/kWh`, note: best && `Cheapest three hours ${span(best.from, best.to, now.day)}, ${cents(best.price)}`, run };
+      },
+      aurora: () => { const text = kpText(app.sources.kp.data); return text ? { title: 'Solar activity (Kp)', text, run: () => app.jump('drone', 'space') } : null; },
+      alerts: () => { const { level, text, more } = app.watching.head; return { title: level == null ? 'Alerts' : `Alerts: ${ALERT_LEVELS[level].name}`, text: `${text}${more > 0 ? ` and ${more} more` : ''}`, run: () => app.jump('safety', 'hazards') }; },
+      events: (day) => {
+        const run = () => app.jump('news', 'events');
+        if (day === null) return { title: 'What’s on', text: app.nextHappening() || 'Nothing known within 50 km in two weeks', run };
+        const list = onDay(app.happeningsNear(), addDays(today(), day)).filter((item) => !item.cancelled && !isOver(item));
+        return { title: `What’s on ${name(day)}`, text: list.length ? `${list[0].name}${list.length > 1 ? `, and ${list.length - 1} more` : ''}` : 'Nothing known near here', run };
+      },
+      roads: () => { const said = drivingText(app.sources.roadcond.data, at, Date.now()); return said && { title: 'Road conditions', text: said.text, run: () => app.jump('roads', 'roadcond') }; },
+      ride: (d) => ({ title: `${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, text: `${d.stop}, ${formatDistance(d.distance)}`, note: lateness(d), run: () => app.showHere('departure', d) }),
+    };
+  })();
+
   // --- Area ---
 
   /** The day in a few lines. What has nothing to say is left out, or is one of the links below. */
@@ -216,14 +294,6 @@ export function createPanel(app) {
     const alertText = () => {
       const { level, text, more } = app.watching.head;
       return level == null ? [text] : [badge(level), ` ${text}`, more > 0 && ` and ${more} more`].filter(Boolean);
-    };
-    const weatherText = ({ hours: all, offset }) => {
-      const hours = hoursLeft(all);
-      if (!hours.length) return 'the saved forecast is too old';
-      const at = (ms) => clock(localText(ms, offset));
-      const now = weatherNow();
-      const rain = soonText(now.steps, now.temp, at) || rainText(hours, at);
-      return `${formatTemp(now.temp)}${Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 ? `, feels like ${wholeDegrees(now.feels)}` : ''}, wind ${wholeDegrees(now.wind)} m/s${rain ? `, ${rain}` : ''}`;
     };
     const goodText = () => {
       const hours = allHours();
@@ -254,11 +324,6 @@ export function createPanel(app) {
       const station = near(app.sources.stations.data || []).find((s) => s.city && Number.isFinite(s.road));
       const shut = notices.state === 'ready' ? pathsText(sortNotices(near(notices.data), Date.now()), formatDistance) : { level: 0 };
       return [latest ? `${share} % maintained in 24 h, latest ${formatTime(latest)}` : 'No maintenance reported in 3 days', station && `surface ${formatTemp(station.road)}`, shut.level > 0 && shut.text].filter(Boolean).join('. ');
-    };
-    const kpText = (steps) => {
-      const now = steps.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
-      const needed = kpNeeded(app.center);
-      return now && `${now.kp.toFixed(1)}, ${isFlying ? now.kp > limits().kp ? 'can disturb GPS' : 'GPS should work normally' : now.kp >= needed ? 'enough for northern lights here' : `northern lights need about ${Math.ceil(needed)} here`}`;
     };
     const roadText = () => {
       const [cams, news] = [near(roads.data || []), near(notices.data || [])];
@@ -500,27 +565,27 @@ export function createPanel(app) {
   const snowStation = () => within((app.sources.observations.data || []).filter((s) => Number.isFinite(s.snow)), app.center, SNOW_REACH)[0] || null;
   const noteOnGround = (hours) => groundNote(ACTIVITIES[app.activity].ground, hours, snowStation());
 
+  function pickDay(date) {
+    selectedDay = date;
+    outlook();
+    conditions();
+    sun();
+    summary();
+  }
   function outlook() {
     const wait = pending('forecast');
     if (wait) return bodies.outlook('', wait);
     const hours = allHours();
     const days = summarizeDays(hours, limits());
     if (selectedDay && !days.some((day) => day.date === selectedDay)) selectedDay = null;
-    const pick = (date) => {
-      selectedDay = date;
-      outlook();
-      conditions();
-      sun();
-      summary();
-    };
     const facts = (day) => [
       el('span', {}, `${wholeDegrees(day.min)}…${wholeDegrees(day.max)} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
       el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : day.lamp ? 'fit-1' : 'fit-2' }, day.good || !day.lamp ? `${day.good} good h` : 'none in light'), day.lamp > 0 && el('span', {}, `${day.good ? '+' : ''}${day.lamp} h with a lamp`)];
     // The day with the most good hours, or simply how warm it gets.
     const top = days.reduce((a, b) => ((b.good || 0) > (a.good || 0) ? b : a), days[0]);
     return bodies.outlook(top?.good ? `best ${inSentence(dayName(top.date, hours))}, ${top.good} good h` : `no good day for ${ACTIVITIES[app.activity].label.toLowerCase()}`, el('div', { class: 'days' },
-      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pick(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
-      days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pick(day.date) },
+      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pickDay(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
+      days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pickDay(day.date) },
         el('b', {}, dayName(day.date, hours)), facts(day)))));
   }
 
@@ -979,7 +1044,7 @@ export function createPanel(app) {
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];
   return {
-    bodies,
+    bodies, inWords,
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt, saving,

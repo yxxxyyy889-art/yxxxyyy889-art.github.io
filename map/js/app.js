@@ -12,7 +12,7 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, SHORTCUTS } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
@@ -34,9 +34,10 @@ import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
+import { createAnswers } from './answers.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
-import { fetchDepartures, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchDepartures, fetchTrainRides, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
 import { tripFromOpenStop } from './open-stop.js';
 import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
@@ -152,6 +153,8 @@ const ON_DEMAND = {
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
   changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
+  widerRides: { every: 60 * SECOND, fetch: (signal) => fetchWiderRides(app.center, signal) },
+  trainRides: { every: 60 * SECOND, fetch: (signal) => fetchTrainRides(app.center, signal) },
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
@@ -858,13 +861,16 @@ const loadLocalSoon = debounce(() => {
   wake();
 }, 500);
 let settled = false;
+/** The sources that the question in the search box needs. */
+let asked = new Set();
+let answerAgain = () => {};
 
 const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.contains('panel-hidden');
 /** Loads what somebody is looking at and is not there yet, or has become old. */
 function wake() {
   if (!settled || document.hidden) return;
   for (const [key, { tab, every, alerts, wanted }] of Object.entries(ON_DEMAND)) {
-    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
+    if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !(asked.has(key) && $('results').childElementCount) && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
@@ -906,6 +912,7 @@ async function load(key, { quiet = false } = {}) {
   panel.renderSource(key);
   updateSwitches();
   report.draw();
+  if (asked.has(key)) answerAgain();
   showShared(key);
   look.refresh();
   model.refresh();
@@ -3081,16 +3088,25 @@ function buildControls() {
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
       const used = store.get('used', []);
       const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
-      return show(chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+      const examples = QUESTIONS.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
+      return show(chips('Used lately', pick(used)), chips('Ask', examples), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
     }
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
+    const answered = answers(query);
+    asked = new Set(answered?.needs);
+    if (asked.size) wake();
+    const shown = new Set(answered?.places?.map((place) => place.id));
+    const direct = (answered?.rows || []).map(({ title, text, note, open, stay, run: go }) => el('button', { type: 'button', class: 'answer', onclick: () => { if (!stay) return run({ run: go }); go(); $('query').focus(); suggest(); } },
+      el('span', { class: 'dim' }, title), el('b', {}, text), note && el('span', { class: open ? 'open' : open === false ? 'warn' : 'dim' }, note)));
     const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
-    const things = findThings(query, thingsHere()).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
+    const things = findThings(query, thingsHere()).filter((thing) => !shown.has(thing.where.id)).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
     const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
     // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
     // with the word in the middle of another.
-    return show(found.filter(([rank]) => rank < 3).map(([, node]) => node), thingsWhere(false), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => $('search').requestSubmit()));
+    return show(direct, found.filter(([rank]) => rank < 3).map(([, node]) => node), thingsWhere(false), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
   };
+  /** New data for the question that is still in the box. Not while somebody is choosing from the list, or it would move under them. */
+  answerAgain = () => { if (results.childElementCount && document.activeElement === $('query')) suggest(); };
   $('query').addEventListener('input', suggest);
   $('query').addEventListener('focus', suggest);
   $('search').addEventListener('keydown', (event) => {
@@ -3106,6 +3122,11 @@ function buildControls() {
     if (!query) return;
     const point = parseCoordinates(query);
     if (point) return choose(point);
+    // The answer is there already: Enter only puts the keyboard of a phone away.
+    if (answers(query)) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
+    await searchEverywhere(query);
+  });
+  async function searchEverywhere(query) {
     show(say('Searching…'));
     try {
       const found = await searchPlace(query);
@@ -3114,7 +3135,7 @@ function buildControls() {
     } catch (error) {
       show(say(`The search did not work: ${error.message}.`));
     }
-  });
+  }
   $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
   // By its path: a button in the results may have been replaced by what it did.
   document.addEventListener('click', (event) => { if (!event.composedPath().includes($('search'))) results.replaceChildren(); });
@@ -3208,6 +3229,7 @@ onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet
 
 app.player = createPlayer($('player'), () => { panel.render('radio'); panel.render('hazards'); });
 const panel = createPanel(app);
+const answers = createAnswers(app, panel.inWords);
 panel.day = shared.day;
 const teamPanel = createTeamPanel(app, panel.bodies);
 buildControls();
