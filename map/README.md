@@ -73,7 +73,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Following a route on the move: `js/follow.js`, with the position from `js/position.js`, which team sharing uses too
 - Height curves: `js/contours.js`, from the same heights as the hill shading in `js/terrain.js`
 - Offline use: `sw.js` and `js/offline.js`. New files must be listed in `sw.js`; a test checks this
-- The panel on a phone is a sheet with three heights (`js/sheet.js`): the map alone with a strip at the bottom, half, and full. It is pulled by its grip or by the row of tabs. On a phone the tabs in `RARE_TABS` (`js/app.js`) are under More, and the last one used stays in the row.
+- The panel on a phone is a sheet with three heights (`js/sheet.js`): the map alone with a strip at the bottom, half, and full. It is pulled by its grip or by the row of tabs.
 - Folded sections: `js/folds.js`. Those in `SELDOM` are needed now and then. Those in `QUIET` say all there is in their heading (`calm()`), and open by themselves when there is more to see or when they could not be read. A heading must never say "none" where nobody has looked, and says when its answer is an old copy.
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`. Long lists go through `shortList()` there: a few rows and "Show all". Where everything is normal (traffic speed, road conditions, radiation) one sentence says so, and the list stays closed
 - Rain radar timeline: `js/radar.js`

@@ -1015,8 +1015,6 @@ function setUnread(count) {
   unread = count;
   $('unread').hidden = !count;
   $('unread').textContent = String(count);
-  $('unread-more').textContent = String(count);
-  $('unread-more').hidden = !count || $('tab-team').classList.contains('kept');
 }
 const teamTabOpen = () => !$('view-team').hidden && !document.body.classList.contains('panel-hidden') && !document.hidden;
 function gotMessage(item) {
@@ -2133,7 +2131,6 @@ function setActivity(key) {
   saveState();
   wake();
   drawPlaces();
-  if (key === 'drone') keepTab('drone');
   panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'lakes', 'sea', 'drone', 'space', 'route', 'loops', 'onway', 'along', 'summary');
 }
 
@@ -2195,25 +2192,8 @@ function thingsHere() {
   ];
 }
 
-/** A phone has no room for all tabs. The rare ones are under More, and the last one used stays in the row. */
-const RARE_TABS = { news: 'News, events, pictures and radio', drone: 'Drone: zones, wind and solar activity', team: 'Team: research together' };
-function keepTab(name) {
-  if (!RARE_TABS[name]) return;
-  for (const key of Object.keys(RARE_TABS)) $(`tab-${key}`).classList.toggle('kept', key === name);
-  store.set('keptTab', name);
-  setUnread(unread);
-}
-function setTabMenu(open) {
-  $('tab-menu').hidden = !open;
-  $('more-tabs').setAttribute('aria-expanded', String(open));
-  if (!open) return;
-  $('tab-menu').replaceChildren(...Object.entries(RARE_TABS).filter(([key]) => !$(`tab-${key}`).classList.contains('kept')).map(([key, label]) => el('button', { type: 'button', onclick: () => { openTab(key); $(`tab-${key}`).focus(); } }, label, key === 'team' && unread > 0 && `, ${unread} unread`)));
-  $('tab-menu').firstElementChild.focus();
-}
-
+const TAB_COLUMNS = 5; // as in style.css
 function openTab(name, showPanel = true) {
-  keepTab(name);
-  setTabMenu(false);
   for (const tab of tabs) {
     const active = tab.dataset.tab === name;
     tab.setAttribute('aria-selected', String(active));
@@ -2267,22 +2247,14 @@ function buildControls() {
     drawStations();
   });
 
-  keepTab(store.get('keptTab', null));
-  $('more-tabs').addEventListener('click', () => setTabMenu($('tab-menu').hidden));
-  document.querySelector('.tab-row').addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || $('tab-menu').hidden) return;
-    event.stopPropagation();
-    setTabMenu(false);
-    $('more-tabs').focus();
-  });
-  document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.tab-row')) setTabMenu(false); });
-  tabs.forEach((tab) => {
+  tabs.forEach((tab, i) => {
     tab.addEventListener('click', () => openTab(tab.dataset.tab));
     tab.addEventListener('keydown', (event) => {
-      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -TAB_COLUMNS, ArrowDown: TAB_COLUMNS }[event.key];
       if (!step) return;
-      const shown = tabs.filter((one) => one.offsetParent);
-      const next = shown[(shown.indexOf(tab) + step + shown.length) % shown.length];
+      event.preventDefault();
+      const next = Math.abs(step) === 1 ? tabs[(i + step + tabs.length) % tabs.length] : tabs[i + step];
+      if (!next) return;
       openTab(next.dataset.tab);
       next.focus();
     });
@@ -2324,7 +2296,7 @@ function buildControls() {
     state: sheetState, set: setSheet, grow: () => map.invalidateSize({ pan: false }),
   });
   $('grip').setAttribute('aria-label', GRIP[sheetState()]);
-  $('sheet-map').addEventListener('click', () => { setSheet('map'); $('grip').focus({ preventScroll: true }); });
+  $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
   $('locate').addEventListener('click', () => {
     if (!navigator.geolocation) return flash('This browser cannot tell where you are.');
