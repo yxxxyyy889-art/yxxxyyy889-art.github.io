@@ -49,7 +49,7 @@ const ROUTE_REACH = 500;
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 /** Offered for every activity. */
 /** What stands first in its tab and says by itself what it is: a phone needs no heading there. */
-const SELF_EVIDENT = ['now', 'roadsnow', 'nearby', 'newsnow', 'flying', 'directions'];
+const SELF_EVIDENT = ['hazards', 'now', 'roadsnow', 'nearby', 'newsnow', 'flying', 'directions'];
 const EVERYDAY = ['grocery', 'food', 'toilet', 'water'];
 const kindOf = placeKind;
 const inSentence = (text) => text.replace(/^(Today|Tomorrow)/, (day) => day.toLowerCase());

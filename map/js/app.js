@@ -19,14 +19,14 @@ import { readBackup, writeBackup } from './backup.js';
 import { openRoute, packRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
-import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createSheet } from './sheet.js';
 import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
-import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
+import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
@@ -1040,11 +1040,14 @@ const updateAlerts = debounce(() => {
   const onWay = new Set(stopping.map((alert) => `traffic|${alert.notice.id}`));
   const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...joinSpot(spot.alerts, away?.alerts), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
   const alerts = joinAlerts(all);
-  const missed = [...(away?.failed || []).map((name) => `warnings in ${name}`), ...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
+  const isUnread = (key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []));
+  const states = Object.fromEntries(ALERT_SOURCES.map((key) => [key, isUnread(key) ? 'failed' : app.sources[key].state === 'ready' ? 'ready' : 'waiting']));
+  const checks = quietChecks({ states, alerts, center: app.center, station: (data('radiation') || []).some((one) => distance(one, app.center) <= NEAR_RADIATION) });
+  const missed = [...(away?.failed || []).map((name) => `warnings in ${name}`), ...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter(isUnread).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
   const times = spot.country ? [app.sources.spot.time] : partsFor(app.center).map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {
-    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
+    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, quiet: checks.quiet.map((key) => ALERT_NAMES[key]), waiting: checks.waiting.map((key) => ALERT_NAMES[key]), checked: times.every(Boolean) ? Math.min(...times) : null,
     head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot }),
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };

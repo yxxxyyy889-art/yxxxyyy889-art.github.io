@@ -3,7 +3,7 @@
 import { plainText } from './media.js';
 import { isCovered, normalizeNorway, normalizeSweden, partsFor } from './nordic.js';
 import { decodeRoute, routeLength, sampleRoute } from './route.js';
-import { findHazards } from './safety.js';
+import { findHazards, seesLightning } from './safety.js';
 import { comingDay, distance, fetchJson, formatClock, formatComing, inFinland, safeUrl, store, validPoint } from './util.js';
 import { distanceToOutline } from './zones.js';
 
@@ -395,6 +395,20 @@ export function regionLevels(alerts, now = Date.now()) {
 export const extreme = (alerts, now = Date.now()) => alerts.filter((a) => a.level >= EXTREME && a.here && !isOver(a, now) && !(a.from > now + HOUR) && !(a.past && now - a.from > 6 * HOUR));
 
 /** The parts that could not be read now: [{label, time, error}] */
+/** Besides the official warnings: what else is looked through, and which alerts come from it. Everything that is not named here is the forecast's. */
+const CHECKS = { lightning: ['lightning'], radiation: ['radiation'], quakes: ['quake'], kp: ['solar'], traffic: ['accident', 'closed'] };
+/**
+ * Which of them were read for this place and hold nothing serious here, and which are still on their way: {quiet: [key], waiting: [key]}.
+ * What is not read here at all, or could not be, is in neither. states: key -> 'ready', 'waiting' or 'failed'. station: is radiation measured near here.
+ */
+export function quietChecks({ states, alerts, center, station }) {
+  const finland = inFinland(center);
+  const read = { forecast: true, lightning: seesLightning(center), radiation: finland && station, quakes: true, kp: true, traffic: finland };
+  const named = Object.values(CHECKS).flat();
+  const up = new Set(alerts.filter((a) => a.here && a.level > 0 && !a.official).map((a) => (named.includes(a.kind) ? Object.keys(CHECKS).find((key) => CHECKS[key].includes(a.kind)) : 'forecast')));
+  const of = (state) => Object.keys(read).filter((key) => (read[key] || (key === 'radiation' && finland && state === 'waiting')) && states[key] === state && !up.has(key));
+  return { quiet: of('ready'), waiting: of('waiting') };
+}
 export const unread = (warnings) => Object.values(warnings?.parts || {}).filter((part) => part.error);
 
 /** What the bar at the top says. */

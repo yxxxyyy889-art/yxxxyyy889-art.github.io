@@ -115,6 +115,8 @@ export async function fetchLightning(center, signal) {
 
 /** Microsieverts an hour: what is usual in Finland, and when STUK's network raises an alarm by itself. */
 /** µSv/h. At `alarm` a station of STUK reports, which is far from dangerous; `avoid` and `shelter` are where people should stay in. */
+/** Metres to the farthest radiation station that still says something about a place. */
+export const NEAR_RADIATION = 100000;
 export const DOSE = { usual: [0.05, 0.3], alarm: 0.4, avoid: 10, shelter: 100 };
 export const normalizeRadiation = (xml) => readStations(xml, { DR_PT10M_avg: 'dose' }, 'Radiation station').filter((s) => Number.isFinite(s.dose));
 export const fetchRadiation = async (signal) => normalizeRadiation(await fetchText(`${FMI_WFS}stuk::observations::external-radiation::latest::multipointcoverage`, { signal }));

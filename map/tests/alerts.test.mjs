@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, levelOf, named, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, routePlace, sortAlerts, weight, when } from '../js/alerts.js';
+import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, levelOf, named, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, routePlace, sortAlerts, weight, when, quietChecks } from '../js/alerts.js';
 import { isCovered, normalizeNorway as readNorway, normalizeSweden as readSweden, outlineOf, partsFor } from '../js/nordic.js';
 import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
 import { newAlerts, quietSound, remember, alarmFrom, upFront } from '../js/watch.js';
@@ -340,4 +340,22 @@ test('the watch keeps in sight what is here, in saved places or severe', () => {
   assert.equal(upFront({ level: 1, places: [] }, 'here'), false);
   assert.equal(upFront({ level: 1 }, 'finland'), true);
   assert.equal(upFront({ level: 3 }, 'here'), true);
+});
+
+test('a quiet page names only what was read for this place', () => {
+  const ready = { forecast: 'ready', lightning: 'ready', radiation: 'ready', quakes: 'ready', kp: 'ready', traffic: 'ready' };
+  const oulu = { center: { lat: 65.01, lon: 25.47 }, station: true, alerts: [], states: ready };
+  assert.deepEqual(quietChecks(oulu), { quiet: ['forecast', 'lightning', 'radiation', 'quakes', 'kp', 'traffic'], waiting: [] });
+  assert.deepEqual(quietChecks({ ...oulu, center: { lat: 48.86, lon: 2.35 } }).quiet, ['forecast', 'quakes', 'kp'], 'not read abroad');
+  assert.ok(!quietChecks({ ...oulu, station: false }).quiet.includes('radiation'), 'no station near');
+  const half = quietChecks({ ...oulu, station: false, states: { ...ready, lightning: 'failed', radiation: 'waiting', forecast: 'waiting' } });
+  assert.deepEqual(half, { quiet: ['quakes', 'kp', 'traffic'], waiting: ['forecast', 'radiation'] });
+});
+test('what has something serious here is not called quiet', () => {
+  const states = { forecast: 'ready', lightning: 'ready', radiation: 'ready', quakes: 'ready', kp: 'ready', traffic: 'ready' };
+  const of = (...alerts) => quietChecks({ states, center: { lat: 65.01, lon: 25.47 }, station: true, alerts }).quiet;
+  assert.ok(!of({ kind: 'lightning', level: 1, here: true }).includes('lightning'));
+  assert.ok(!of({ kind: 'closed', level: 2, here: true }).includes('traffic'));
+  assert.ok(!of({ kind: 'wind', level: 1, here: true }).includes('forecast'));
+  assert.ok(of({ kind: 'lightning', level: 0, here: true }, { kind: 'quake', level: 3, here: false }, { kind: 'wind', level: 2, here: true, official: true }).length === 6);
 });
