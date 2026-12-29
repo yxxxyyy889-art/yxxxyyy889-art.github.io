@@ -11,6 +11,7 @@ import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, rainText } from './brief.js';
 import { createJourneySections } from './journey-panel.js';
 import { createMoreSections } from './more-panel.js';
+import { calm, createFolds } from './folds.js';
 import { createTripPlan } from './trip-plan-panel.js';
 import { createSafetySections } from './safety-panel.js';
 import { lengthsFor } from './loops.js';
@@ -23,7 +24,7 @@ import { alongRoute, climb, formatHours, routeLength, travelHours } from './rout
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, within, store, wholeDegrees } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -62,34 +63,36 @@ const JUMP_TABS = ['weather', 'roads', 'safety', 'news', 'plan'];
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'onway', 'along'];
 
-/** Folded until somebody opens them: needed now and then, not on every visit. */
-const SELDOM = ['elsewhere', 'offline', 'data', 'about'];
-
 export function createPanel(app) {
+  let uses = {}; // which sections show which source
   const bodies = {};
-  const folded = new Set(store.get('folded', SELDOM));
-  function fold(key, on) {
+  // Lists from before there were two of them hold what was folded.
+  const before = store.get('folded', []);
+  const folds = createFolds(Array.isArray(before) ? { closed: before, opened: [] } : before, (saved) => store.set('folded', saved));
+  function showFold(key) {
     const { heading, body } = bodies[key];
     if (!heading) return;
-    heading.setAttribute('aria-expanded', String(!on));
-    body.hidden = on;
-    if (folded.has(key) === on) return;
-    folded[on ? 'add' : 'delete'](key);
-    store.set('folded', [...folded]);
+    heading.setAttribute('aria-expanded', String(!folds.isFolded(key)));
+    body.hidden = folds.isFolded(key);
   }
   for (const [tab, sections] of Object.entries(LAYOUT)) {
     for (const [key, title] of sections) {
       const count = el('span', { class: 'count' });
       const body = el('div');
-      const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => fold(key, !folded.has(key)) }, title);
-      const section = el('section', {}, title && el('h2', {}, heading, count), body);
+      const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); } }, el('span', {}, title), ' ', count);
+      const section = el('section', {}, title && el('h2', {}, heading), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
-        count.textContent = label;
-        body.replaceChildren(...content.flat(2).filter(Boolean));
+        const parts = content.flat(2).filter(Boolean);
+        // A heading that stands alone also says when its answer is an old copy, kept for when there is no connection.
+        const saved = Math.min(...Object.entries(uses).filter(([source, names]) => names.includes(key) && app.sources[source]?.oldFrom).map(([source]) => app.sources[source].oldFrom));
+        const text = folds.say(key, label, parts.some((part) => part.className === 'error'));
+        count.textContent = folds.isFolded(key) && Number.isFinite(saved) ? `${text}, read ${formatTime(saved)}` : text;
+        body.replaceChildren(...parts);
+        showFold(key);
       };
       Object.assign(bodies[key], { section, heading, body });
-      fold(key, folded.has(key));
+      showFold(key);
     }
   }
 
@@ -447,7 +450,7 @@ export function createPanel(app) {
     const sunUp = span(-0.833, 'The sun does not set.', 'The sun does not rise.');
     const light = span(-6, 'It does not get dark.', 'It stays dark all day.');
     const high = span(6, '', 'The sun stays low all day, so the light is soft whenever it is up.');
-    return bodies.sun('',
+    return bodies.sun(calm(sunUp.text ? sunUp.text.toLowerCase().replace(/\.$/, '') : `${sunUp.rise}–${sunUp.set}`),
       el('p', {}, sunUp.text || `Sun up ${sunUp.rise}–${sunUp.set}, ${formatHours(sunUp.hours)}`),
       hint(light.text || `Light enough to see ${light.rise}–${light.set}.`, ' ', sunUp.rise ? high.text ?? `Golden light until ${high.rise} and from ${high.set}.` : ''));
   }
@@ -455,10 +458,11 @@ export function createPanel(app) {
   function measured() {
     const waiting = ['stations', 'observations'].map(pending);
     const list = stations();
-    if (!list.length) return bodies.measured('', waiting.find(Boolean) || hint('No measurements available.'));
+    if (!list.length) return bodies.measured(waiting.some(Boolean) ? '' : calm('none'), waiting.find(Boolean) || hint('No measurements available.'));
     const inside = near(list);
     const shown = inside.length ? inside : near(list, 100000).slice(0, 1);
-    return bodies.measured(String(inside.length), waiting,
+    const [first] = shown;
+    return bodies.measured(calm(first ? `${formatTemp(first.air)}, ${formatDistance(first.distance)} away${Date.now() - new Date(first.time) > 2 * 3600000 ? `, ${formatTime(first.time)}` : ''}` : 'none near'), waiting,
       !shown.length && hint('No weather station within 100 km. These cover Finland only.'),
       shown.length > 0 && !inside.length && hint('None inside the area. The nearest one is:'),
       shortList('measured', shown, (s) => row(linkButton(s.name, () => app.focus(s)),
@@ -483,7 +487,7 @@ export function createPanel(app) {
     const wait = pending('traffic');
     if (wait) return bodies.traffic('', wait);
     const inside = near(app.sources.traffic.data);
-    if (!inside.length) return bodies.traffic('0', hint('No notices in this area. These cover Finland only.'));
+    if (!inside.length) return bodies.traffic(calm(inFinland(app.center) ? 'none here' : 'not shown here'), hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length),
       shortList('traffic', inside, (n) => row(linkButton(n.title || n.type, () => app.focus(n)),
         [n.type, formatDistance(n.distance), new Date(n.start) > new Date() && `from ${formatTime(n.start)}`, n.end && `until ${formatTime(n.end)}`].filter(Boolean).join(', '))));
@@ -768,8 +772,7 @@ export function createPanel(app) {
   bodies.summary = (label, ...content) => companions.replaceChildren(...content);
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers);
-  /** Which sections show which source. */
-  const uses = {
+  uses = {
     forecast: ['glance', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
     places: ['glance', 'places', 'drone', 'along'], services: ['glance', 'places', 'along'], imagery: ['imagery'], traffic: ['glance', 'traffic'], ...more.uses,
   };
@@ -779,7 +782,7 @@ export function createPanel(app) {
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt, saving,
-    unfold: (key) => fold(key, false),
+    unfold: (key) => { folds.open(key); showFold(key); },
     /** For the printed report. */
     tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),

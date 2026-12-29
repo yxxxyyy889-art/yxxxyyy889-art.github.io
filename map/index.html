@@ -54,6 +54,7 @@
   <link rel="modulepreload" href="./js/emergency.js">
   <link rel="modulepreload" href="./js/live.js">
   <link rel="modulepreload" href="./js/saved-map.js">
+  <link rel="modulepreload" href="./js/folds.js">
   <link rel="modulepreload" href="./js/share.js">
   <link rel="modulepreload" href="./js/sheet.js">
   <link rel="modulepreload" href="./js/contours.js">
@@ -182,16 +183,20 @@
         <label><span>Radius</span> <select id="radius"></select></label>
         <button type="button" class="btn" id="sheet-map">Map</button>
       </div>
+      <div class="tab-row">
       <div class="tabs" role="tablist" aria-label="Topics">
         <button type="button" role="tab" id="tab-area" data-tab="area" aria-controls="view-area" aria-selected="true">Area</button>
         <button type="button" role="tab" id="tab-safety" data-tab="safety" aria-controls="view-safety" aria-selected="false" tabindex="-1">Alerts</button>
         <button type="button" role="tab" id="tab-weather" data-tab="weather" aria-controls="view-weather" aria-selected="false" tabindex="-1">Weather</button>
         <button type="button" role="tab" id="tab-roads" data-tab="roads" aria-controls="view-roads" aria-selected="false" tabindex="-1">Traffic</button>
         <button type="button" role="tab" id="tab-places" data-tab="places" aria-controls="view-places" aria-selected="false" tabindex="-1">Places</button>
-        <button type="button" role="tab" id="tab-news" data-tab="news" aria-controls="view-news" aria-selected="false" tabindex="-1">News</button>
-        <button type="button" role="tab" id="tab-drone" data-tab="drone" aria-controls="view-drone" aria-selected="false" tabindex="-1">Drone</button>
+        <button type="button" class="rare" role="tab" id="tab-news" data-tab="news" aria-controls="view-news" aria-selected="false" tabindex="-1">News</button>
+        <button type="button" class="rare" role="tab" id="tab-drone" data-tab="drone" aria-controls="view-drone" aria-selected="false" tabindex="-1">Drone</button>
         <button type="button" role="tab" id="tab-plan" data-tab="plan" aria-controls="view-plan" aria-selected="false" tabindex="-1">Plan</button>
-        <button type="button" role="tab" id="tab-team" data-tab="team" aria-controls="view-team" aria-selected="false" tabindex="-1">Team<span id="unread" class="unread" hidden></span></button>
+        <button type="button" class="rare" role="tab" id="tab-team" data-tab="team" aria-controls="view-team" aria-selected="false" tabindex="-1">Team<span id="unread" class="unread" hidden></span></button>
+      </div>
+        <button type="button" class="more-tabs" id="more-tabs" aria-expanded="false" aria-controls="tab-menu">More<span id="unread-more" class="unread" hidden></span></button>
+        <div id="tab-menu" class="tab-menu" hidden></div>
       </div>
       <div id="view-area" class="view" role="tabpanel" aria-labelledby="tab-area">
         <div id="welcome" class="welcome" hidden></div>

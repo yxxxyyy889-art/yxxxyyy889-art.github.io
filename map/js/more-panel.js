@@ -1,12 +1,20 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
 import { STATION_AIR, airStep } from './air.js';
+import { calm } from './folds.js';
 import { describeIce, flowColor } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { departureTime, lateness } from './transit.js';
-import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime } from './util.js';
+import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland } from './util.js';
+
+const FAIR_AIR = 40; // the European index; up to here the air is good or fair
+/** Activities for which the state of lakes and the sea is a main thing. */
+const ON_WATER = ['swimming', 'skiing'];
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 export function createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList }) {
+  /** Outside Finland nobody has looked. */
+  const nothing = () => (inFinland(app.center) ? 'none here' : 'not shown here');
   const dot = (color) => el('i', { class: 'dot', style: `background:${color}` });
   const list = (section, items, draw, limit, id) => shortList(section, items, draw, { limit, id });
   /** A button that shows or hides a section's things on the map. */
@@ -24,7 +32,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.flow('', wait);
     const inside = near(app.sources.flow.data).sort((a, b) => a.free - b.free);
     const slow = inside.filter(isSlow).length;
-    return bodies.flow(inside.length ? `${slow} of ${inside.length} slow` : '0',
+    return bodies.flow(slow ? `${slow} of ${inside.length} slow` : calm(inside.length ? 'normal' : 'not measured here'),
       inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.focus(s))), `${s.speeds.join(' and ')} km/h, ${s.free} % of free traffic, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
         : hint('No traffic counters in this area. These cover main roads in Finland only.'));
   }
@@ -36,7 +44,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const worst = (road) => Math.max(...road.steps.map((step) => CONDITIONS[step.condition].level));
     const sorted = [...roads].sort((a, b) => worst(b) - worst(a));
     const bad = roads.filter((road) => worst(road) > 0).length;
-    return bodies.roadcond(roads.length ? (bad ? `${bad} of ${roads.length} poor` : 'all normal') : '0',
+    return bodies.roadcond(bad ? `${bad} of ${roads.length} poor` : calm(roads.length ? 'all normal' : 'no forecast here'),
       roads.length ? [!bad && el('p', {}, `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${formatClock(Math.min(...roads.map((road) => new Date(road.steps.at(-1).time).getTime())))}.`), list('roadcond', sorted, (road) => row(linkButton(road.name, () => app.showRoad(road)),
         worst(road) === 0 ? el('span', { class: 'dim' }, dot(CONDITIONS.NORMAL_CONDITION.color), `Normal until ${formatClock(new Date(road.steps.at(-1).time).getTime())}, road ${formatTemp(road.steps[0].road)}, then ${formatTemp(road.steps.at(-1).road)}`)
         : el('span', { class: 'steps' }, road.steps.map((step) => el('span', { class: 'dim' }, dot(CONDITIONS[step.condition].color), `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())} ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? ` (${step.surface})` : ''}, ${formatTemp(step.road)}`)))), Math.min(5, bad))]
@@ -47,7 +55,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const wait = pending('maintenance');
     if (wait) return bodies.maintenance('', wait);
     const inside = near(app.sources.maintenance.data).sort((a, b) => new Date(b.time) - new Date(a.time));
-    return bodies.maintenance(String(inside.length),
+    return bodies.maintenance(calm(inside.length ? `${inside.length} in the last hour` : nothing()),
       inside.length ? list('maintenance', inside, (m) => row(linkButton(m.tasks || 'Maintenance', () => app.focus(m)), `${formatAgo(new Date(m.time).getTime())}, ${formatDistance(m.distance)}`), 6)
         : hint('No ploughs, gritters or other machines reported here in the last hour. This covers state roads and some towns in Finland.'));
   }
@@ -68,7 +76,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const trains = app.sources.trains.data ? near(app.sources.trains.data) : [];
     const ships = app.sources.ships.data || [];
     const moving = ships.filter((ship) => ship.knots > 0.5);
-    return bodies.transit(`${trains.length} trains, ${ships.length} ships`,
+    return bodies.transit(waiting.some(Boolean) ? '' : trains.length + moving.length ? `${trains.length} trains, ${ships.length} ships` : calm(ships.length ? `no trains, ${ships.length} ships at rest` : nothing()),
       el('h3', {}, 'Trains'), waiting[0] || (trains.length
         ? list('transit', trains, (t) => row(linkButton(`Train ${t.number}`, () => app.showMoving('trains', t)), `${t.speed} km/h, ${formatDistance(t.distance)}`), 3, 'trains') : hint('No trains on the move in this area. Covers Finland.')),
       el('h3', {}, 'Ships'), waiting[1] || (ships.length
@@ -81,7 +89,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const { model, station } = app.sources.air.data;
     const amounts = model && [['fine particles', model.pm25], ['coarse particles', model.pm10], ['nitrogen dioxide', model.no2], ['ozone', model.ozone]].filter(([, value]) => value != null).map(([name, value]) => `${name} ${value.toFixed(0)}`);
     const later = model?.worst && airStep(model.worst.index).label !== airStep(model.index).label && model.worst.index > model.index;
-    return bodies.air(model ? airStep(model.index).label : STATION_AIR[station.index - 1],
+    const label = model ? airStep(model.index).label : STATION_AIR[station.index - 1];
+    // Worth a look by itself when it is worse than fair, or when there is pollen.
+    const fine = model ? Math.max(model.index, model.worst?.index || 0) <= FAIR_AIR && !model.pollen.length : station.index < 3;
+    return bodies.air(fine ? calm(label.toLowerCase()) : label,
       model && el('p', {}, dot(airStep(model.index).color), `${airStep(model.index).label} now, index ${model.index.toFixed(0)}. ${later ? `${airStep(model.worst.index).label} around ${model.worst.time.slice(11, 16)}.` : 'No worse in the next 24 hours.'}`),
       model && amounts.length > 0 && hint(`In the air: ${amounts.join(', ')} µg/m³.`),
       model?.pollen.length > 0 && el('p', {}, `Pollen in the air: ${model.pollen.map((p) => `${p.name} ${p.amount < 1 ? 'under 1' : p.amount.toFixed(0)}`).join(', ')} grains/m³`),
@@ -99,7 +110,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     };
     const levels = app.sources.levels.data || [];
     const moved = ({ change, days }) => (change === 0 ? `level unchanged in ${days} days` : `${Math.abs(change)} cm ${change > 0 ? 'up' : 'down'} in ${days} days`);
-    return bodies.lakes('', el('div', { class: 'actions' }, onMap('ice')),
+    const [ice] = spots.filter((s) => s.ice != null);
+    const summary = ice ? `${describeIce(ice.ice)}, ${formatDistance(ice.distance)} away` : levels.length ? plural(levels.length, 'level gauge') : 'none measured near';
+    return bodies.lakes(waitIce || waitLevels ? '' : ON_WATER.includes(app.activity) ? summary : calm(summary), el('div', { class: 'actions' }, onMap('ice')),
       waitIce || [
         show('ice', (s) => describeIce(s.ice)) || hint('No ice measured within 100 km in the last 30 days. Covers Finland only.'),
         spots.some((s) => s.ice) && el('p', { class: 'warning' }, 'One spot per lake, about every ten days. Ice is weaker near currents, shores and bridges, so measure it yourself before you step on it.'),
@@ -113,7 +126,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const wait = pending('sea');
     if (wait) return bodies.sea('', wait);
     const inside = near(app.sources.sea.data, 100000).slice(0, 3);
-    return bodies.sea('', inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.focus(s)),
+    const water = inside.find((s) => Number.isFinite(s.water));
+    const summary = water ? `water ${formatTemp(water.water)}, ${formatDistance(water.distance)} away` : inside.length ? plural(inside.length, 'gauge') : 'none within 100 km';
+    return bodies.sea(inside.length && ON_WATER.includes(app.activity) ? summary : calm(summary), inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.focus(s)),
       el('span', {}, [Number.isFinite(s.water) && `water ${formatTemp(s.water)}`, Number.isFinite(s.level) && `level ${s.level > 0 ? '+' : ''}${s.level} cm from average`, Number.isFinite(s.waves) && `waves ${s.waves.toFixed(1)} m`].filter(Boolean).join(', ')),
       `${formatDistance(s.distance)}, ${formatTime(s.time)}`))) : hint('No tide gauge or wave buoy within 100 km. These cover the Finnish coast.'));
   }

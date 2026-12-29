@@ -640,7 +640,7 @@ async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
   const request = requests[key] = new AbortController();
   const source = app.sources[key];
-  source.savedAt = null;
+  source.savedAt = source.oldFrom = null;
   if (!quiet) {
     Object.assign(source, { state: 'loading', error: null });
     panel.renderSource(key);
@@ -684,6 +684,9 @@ const ALERT_URLS = { forecast: /\/v1\/forecast|forecast::edited|locationforecast
 window.addEventListener('saved-answer', ({ detail }) => {
   const key = Object.keys(ALERT_URLS).find((name) => ALERT_URLS[name].test(detail.url));
   if (key) app.sources[key].savedAt = detail.time;
+  // Whatever asked for it, its section says that the answer is old.
+  const asker = detail.signal && Object.keys(requests).find((name) => requests[name]?.signal === detail.signal);
+  if (asker) app.sources[asker].oldFrom = Math.min(app.sources[asker].oldFrom ?? Infinity, detail.time);
 });
 let known = null; // the outlines of the warning regions
 let naming = null;
@@ -1010,6 +1013,8 @@ function setUnread(count) {
   unread = count;
   $('unread').hidden = !count;
   $('unread').textContent = String(count);
+  $('unread-more').textContent = String(count);
+  $('unread-more').hidden = !count || $('tab-team').classList.contains('kept');
 }
 const teamTabOpen = () => !$('view-team').hidden && !document.body.classList.contains('panel-hidden') && !document.hidden;
 function gotMessage(item) {
@@ -2126,7 +2131,8 @@ function setActivity(key) {
   saveState();
   wake();
   drawPlaces();
-  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'drone', 'space', 'route', 'loops', 'onway', 'along', 'summary');
+  if (key === 'drone') keepTab('drone');
+  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'lakes', 'sea', 'drone', 'space', 'route', 'loops', 'onway', 'along', 'summary');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);
@@ -2187,7 +2193,25 @@ function thingsHere() {
   ];
 }
 
+/** A phone has no room for all tabs. The rare ones are under More, and the last one used stays in the row. */
+const RARE_TABS = { news: 'News, events, pictures and radio', drone: 'Drone: zones, wind and solar activity', team: 'Team: research together' };
+function keepTab(name) {
+  if (!RARE_TABS[name]) return;
+  for (const key of Object.keys(RARE_TABS)) $(`tab-${key}`).classList.toggle('kept', key === name);
+  store.set('keptTab', name);
+  setUnread(unread);
+}
+function setTabMenu(open) {
+  $('tab-menu').hidden = !open;
+  $('more-tabs').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  $('tab-menu').replaceChildren(...Object.entries(RARE_TABS).filter(([key]) => !$(`tab-${key}`).classList.contains('kept')).map(([key, label]) => el('button', { type: 'button', onclick: () => { openTab(key); $(`tab-${key}`).focus(); } }, label, key === 'team' && unread > 0 && `, ${unread} unread`)));
+  $('tab-menu').firstElementChild.focus();
+}
+
 function openTab(name, showPanel = true) {
+  keepTab(name);
+  setTabMenu(false);
   for (const tab of tabs) {
     const active = tab.dataset.tab === name;
     tab.setAttribute('aria-selected', String(active));
@@ -2241,12 +2265,22 @@ function buildControls() {
     drawStations();
   });
 
-  tabs.forEach((tab, i) => {
+  keepTab(store.get('keptTab', null));
+  $('more-tabs').addEventListener('click', () => setTabMenu($('tab-menu').hidden));
+  document.querySelector('.tab-row').addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || $('tab-menu').hidden) return;
+    event.stopPropagation();
+    setTabMenu(false);
+    $('more-tabs').focus();
+  });
+  document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.tab-row')) setTabMenu(false); });
+  tabs.forEach((tab) => {
     tab.addEventListener('click', () => openTab(tab.dataset.tab));
     tab.addEventListener('keydown', (event) => {
       const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!step) return;
-      const next = tabs[(i + step + tabs.length) % tabs.length];
+      const shown = tabs.filter((one) => one.offsetParent);
+      const next = shown[(shown.indexOf(tab) + step + shown.length) % shown.length];
       openTab(next.dataset.tab);
       next.focus();
     });
@@ -2284,7 +2318,7 @@ function buildControls() {
     openTab('plan');
   });
   createSheet({
-    main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tabs')], active: onPhone,
+    main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tab-row')], active: onPhone,
     state: sheetState, set: setSheet, grow: () => map.invalidateSize({ pan: false }),
   });
   $('grip').setAttribute('aria-label', GRIP[sheetState()]);
@@ -2525,4 +2559,6 @@ setInterval(refresh, 30000);
 setInterval(() => panel.tripPlan.tick(), 20000);
 setInterval(wake, 5000);
 setInterval(recheckDrive, 20000);
+if (navigator.onLine === false) panel.unfold('offline');
+window.addEventListener('offline', () => panel.unfold('offline'));
 document.addEventListener('visibilitychange', () => { refresh(); wake(); recheckDrive(); });
