@@ -24,7 +24,7 @@ import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
 import { departureTime, lateness } from './transit.js';
-import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing } from './util.js';
+import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
 const FAIR_AIR = 40; // the European index; up to here the air is good or fair
 /** Activities for which the state of lakes and the sea is a main thing. */
@@ -49,7 +49,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return inside.length ? [el('h3', {}, 'City streets'),
       el('p', {}, heavy.length ? `Heavier than normal on ${heavy.length} of ${inside.length} ways to traffic lights.` : `Normal on all ${inside.length} ways to traffic lights.`),
       heavy.length > 0 && list('lights', heavy, (one) => row(el('span', {}, dot(LIGHT_COLORS[one.level]), linkButton(one.name, () => app.showLight(one))), `Coming from the ${one.from}: ${waitText(one)}`), 5),
-      hint('How long one waits at the lights now, measured by the City of Oulu. What is normal is the city’s own judgement.')]
+      finePrint('How long one waits at the lights now, measured by the City of Oulu. What is normal is the city’s own judgement.')]
       : state === 'ready' ? [el('h3', {}, 'City streets'), hint('No traffic light here has reported in the last half an hour.')] : [];
   }
 
@@ -120,7 +120,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       limits.length > 0 && el('p', {}, `Speed limits shown: ${limits.map(([limit, count], i) => `${limit} km/h on ${i ? count : on(count)}`).join(', ')}.`),
       air && el('p', {}, `${air}.`),
       el('div', { class: 'actions' }, onMap('signs')),
-      hint('Each sign is for one direction of the road. Signs that are dark or faulty are left out. From Fintraffic.'),
+      finePrint('Each sign is for one direction of the road. Signs that are dark or faulty are left out. From Fintraffic.'),
     ] : hint('No electronic signs in this area. They stand beside some of the busiest main roads.'));
   }
 
@@ -152,7 +152,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       el('p', {}, `${share} % of ${km < 10 ? km.toFixed(1) : Math.round(km)} km maintained in the last 24 h${latest ? `, latest ${formatTime(latest)}` : ''}.`),
       el('div', { class: 'legend' }, PATH_AGES.flatMap(([, color, words]) => [el('i', { style: `background:${color}` }), words])),
       el('div', { class: 'actions' }, onMap('paths')),
-      hint('The main paths in the Oulu region. The service does not say whether it was ploughing, gritting or something else. From ', outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), ' (CC BY 4.0).'), rest] };
+      finePrint('The main paths in the Oulu region. The service does not say whether it was ploughing, gritting or something else. From ', outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), ' (CC BY 4.0).'), rest] };
   }
 
   function maintenance() {
@@ -186,7 +186,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       oldFrom && el('p', { class: 'warn' }, `Old: read ${formatTime(oldFrom)}`),
       fresh.length ? list('departures', fresh, busNotice, 3, 'changes') : hint('Nothing new announced.'),
       older.length > 0 && el('details', {}, el('summary', {}, `${plural(older.length, 'longer-lasting change')}`), el('ul', { class: 'rows' }, older.slice(0, 40).map(busNotice))),
-      hint(`Announced by the bus companies of ${[...new Set(feedsNear(app.center, app.radius).map(cityOfFeed))].join(', ')}, in Finnish. From `, outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), '.')];
+      finePrint(`Announced by the bus companies of ${[...new Set(feedsNear(app.center, app.radius).map(cityOfFeed))].join(', ')}, in Finnish. From `, outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), '.')];
   }
 
   function departures() {
@@ -194,7 +194,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.departures('', wait, ...busNotices());
     const { data: changes } = app.sources.changes;
     const { list: coming, reach } = app.sources.departures.data;
-    const source = el('p', { class: 'hint' }, 'Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
+    const source = finePrint('Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     return bodies.departures(coming.length ? `next ${departureTime(coming[0])}, ${formatDistance(coming[0].distance)} away` : 'none soon',
       coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}${d.to ? ` to ${d.to}` : ''}`, () => app.showHere('departure', d)),
         el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`), lineChanged(changes, d.line) && el('span', { class: 'warn' }, 'changes on this line, see below')), 4)
@@ -211,7 +211,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return bodies.garages(calm(inside.length ? `${free} in ${plural(inside.length, 'garage')}` : 'none here'),
       inside.length ? list('garages', inside, (one) => row(linkButton(one.name, () => app.showHere('garage', one)), el('span', { class: one.free ? 'dim' : 'warn' }, `${spacesText(one)}, ${formatDistance(one.distance)} away`)), 6)
         : hint('No garage inside the area tells how full it is.'),
-      hint('Counted by the garages, every 5 to 20 minutes. From ', outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), ' (CC BY 4.0).'));
+      finePrint('Counted by the garages, every 5 to 20 minutes. From ', outside('https://www.oulunliikenne.fi/', 'Oulunliikenne'), ' (CC BY 4.0).'));
   }
 
   function rentals() {
@@ -227,7 +227,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return bodies.rentals(calm(nearest ? `nearest ${formatDistance(nearest.distance)} away` : `none within ${formatDistance(reach)}`),
       rows.length ? [list('rentals', rows, (one) => one, 5), el('div', { class: 'actions' }, onMap('rentals'))]
         : hint(found.stations.length || found.stored ? 'The bikes here seem to be put away for now, as city bikes in Finland are in winter.' : `No shared bikes or scooters found within ${formatDistance(reach)} of the centre.`),
-      hint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
+      finePrint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
   }
 
   /** Outside the Helsinki region: where the places are, and who tells whether they are in use. */
@@ -249,7 +249,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       }),
       items.length > 0 && el('div', { class: 'actions' }, onMap('sports'),
         button(app.layers.has('trails') ? 'Hide trails and tracks' : 'Draw all trails and tracks', () => app.toggleLayer('trails'), { 'aria-pressed': String(app.layers.has('trails')) })),
-      hint(`Within ${formatDistance(items.reach)}. The distance to a track is to its nearest point. From Finland’s register of sports facilities, `, outside('https://www.lipas.fi/', 'LIPAS'), ', University of Jyväskylä (CC BY 4.0).'));
+      finePrint(`Within ${formatDistance(items.reach)}. The distance to a track is to its nearest point. From Finland’s register of sports facilities, `, outside('https://www.lipas.fi/', 'LIPAS'), ', University of Jyväskylä (CC BY 4.0).'));
   }
 
   function sports() {
@@ -272,7 +272,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
           kind !== 'swim' && shut > 0 && hint(`${on.length ? `The other ${shut}` : `All ${shut} ${SPORTS[kind].many}`} are closed${kind === 'ski' ? ', without snow' : ''} or have no recent report.`)];
       }),
       items.some(isOn) && el('div', { class: 'actions' }, onMap('sports')),
-      hint(`Within ${formatDistance(Math.max(app.radius, 15000))}. As the cities tell it, so a thaw can be ahead of them. From `, outside('https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta', 'Helsinki metropolitan area Service Map APIs'), ' (CC BY 4.0).'));
+      finePrint(`Within ${formatDistance(Math.max(app.radius, 15000))}. As the cities tell it, so a thaw can be ahead of them. From `, outside('https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta', 'Helsinki metropolitan area Service Map APIs'), ' (CC BY 4.0).'));
   }
 
   function heritage() {
@@ -293,8 +293,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       sites.length > 0 && !chosen.length && hint('None of this kind here.'),
       ...list('heritage', chosen, (site) => row(linkButton(site.name, () => app.showMoving('heritage', site)), `${heritageText(site)}, ${formatDistance(site.distance)} away`), 5),
       el('div', { class: 'actions' }, sites.length > 0 && onMap('heritage'), button(app.layers.has('reserves') ? 'Hide nature reserves' : 'Show nature reserves', () => app.toggleLayer('reserves'), { 'aria-pressed': String(app.layers.has('reserves')) })),
-      sites.some((site) => site.ancient) && hint('Ancient sites are protected by law: look, but do not dig, move stones or use a metal detector. Many are hard to see on the ground, and some are in private yards.'),
-      hint(`${app.radius > HERITAGE_REACH ? `Within ${formatDistance(reach)} of the centre. ` : ''}From the `, outside('https://www.museovirasto.fi/en/services-and-guidelines/data-systems/kulttuuriympaeristoen-tietojaerjestelmae/kulttuuriympaeristoen-paikkatietoaineistot', 'Finnish Heritage Agency'), ' and the ', outside('https://www.syke.fi/en/environmental-data', 'Finnish Environment Institute'), ' (both CC BY 4.0).'));
+      sites.some((site) => site.ancient) && hint('Protected by law: do not dig, move stones or use a metal detector.'),
+      finePrint(`${app.radius > HERITAGE_REACH ? `Within ${formatDistance(reach)} of the centre. ` : ''}Many old sites are hard to see on the ground, and some are in private yards. From the `, outside('https://www.museovirasto.fi/en/services-and-guidelines/data-systems/kulttuuriympaeristoen-tietojaerjestelmae/kulttuuriympaeristoen-paikkatietoaineistot', 'Finnish Heritage Agency'), ' and the ', outside('https://www.syke.fi/en/environmental-data', 'Finnish Environment Institute'), ' (both CC BY 4.0).'));
   }
 
   function charging() {
@@ -317,7 +317,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       list('charging', inside.length ? inside : found.slice(0, 5), (place) => row(linkButton(place.name, () => (place.distance <= app.radius ? app.showPlace(place) : app.showBeyond(place))), `${place.offer}, ${formatDistance(place.distance)}`,
         el('span', { class: place.live.open ? 'open' : place.live.open === false ? 'warn' : 'dim' }, place.live.text)), 6),
       el('div', { class: 'actions' }, button(on ? 'Hide from the map' : 'Show on the map', () => app.toggleCharging(), { 'aria-pressed': String(on) })),
-      hint(`${read ? `Read ${formatClock(read)}. ` : ''}Prices are what the operators report for a start now, with VAT; an app or a contract can cost less. From `, outside('https://www.digitraffic.fi/en/road-traffic/afir/', 'Fintraffic / digitraffic.fi'), ', CC BY 4.0.'));
+      finePrint(`${read ? `Read ${formatClock(read)}. ` : ''}Prices are what the operators report for a start now, with VAT; an app or a contract can cost less. From `, outside('https://www.digitraffic.fi/en/road-traffic/afir/', 'Fintraffic / digitraffic.fi'), ', CC BY 4.0.'));
   }
 
   function transit() {
@@ -355,7 +355,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       rows.length > 0 && el('h3', {}, `Around the centre: ${postal.code} ${postal.name}`),
       rows.length > 0 && el('dl', { class: 'facts-list' }, rows.flatMap(([name, value]) => [el('dt', {}, name), el('dd', {}, value)])),
       !postal && !failed.includes('the postal code area') && hint('The centre is in no postal code area, so probably on the water.'),
-      hint(`Residents at the end of ${POPULATION_YEAR}, in squares of 1 km. The postal code area is from the ${POSTAL_YEAR} edition, whose figures are a year or more older. Source: `, outside('https://stat.fi/en/services/statistical-data-services/statistical-databases/paavo', 'Statistics Finland'), ' (CC BY 4.0).'));
+      finePrint(`Residents at the end of ${POPULATION_YEAR}, in squares of 1 km. The postal code area is from the ${POSTAL_YEAR} edition, whose figures are a year or more older. Source: `, outside('https://stat.fi/en/services/statistical-data-services/statistical-databases/paavo', 'Statistics Finland'), ' (CC BY 4.0).'));
   }
 
   function daily() {
@@ -376,7 +376,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         [`${formatDistance(place.distance)} ${direction(app.center, place)}`, walkText(place.distance), count > 1 && `${reach[category] < A_WALK ? 'at least ' : ''}${count} within 1 km`].filter(Boolean).join(', '), placeState(place, local)))),
       missing.length > 0 && hint(`${saved ? 'Not in the saved data' : `None mapped within ${formatDistance(app.radius)}`}: ${missing.join(', ')}.`),
       el('div', { class: 'actions' }, button('Departures', () => app.jump('roads', 'departures')), button('People and homes', () => app.jump('area', 'residents')), button('Compare with another area', () => app.jump('area', 'saved')), button('Print or save as PDF', () => app.openReport('living'))),
-      hint('From the centre of the area. Walking times are estimates from the straight line. From OpenStreetMap, where small places can be missing or closed for good.'));
+      finePrint('From the centre of the area. Walking times are estimates from the straight line. From OpenStreetMap, where small places can be missing or closed for good.'));
   }
 
   function accidents() {
@@ -398,7 +398,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       places.length > 0 && el('h3', {}, 'Where they repeat'),
       ...(places.length ? list('accidents', places, (place) => row(linkButton(`${formatDistance(place.distance)} ${direction(app.center, place)}`, () => app.showHere('accidents', place)),
         [`${place.count} within a junction’s size`, place.bad && `${place.bad} with death or serious injury`, place.walk && `${place.walk} with pedestrians`, place.bike && `${place.bike} with cyclists`].filter(Boolean).join(', ')), 4) : []),
-      hint('Busy places have more accidents because more people pass, so many does not alone mean dangerous. Small falls and many bicycle accidents never reach the police. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
+      hint('Busy places have more accidents because more people pass.'),
+      finePrint('Small falls and many bicycle accidents never reach the police. Source: ', outside('https://stat.fi/en/statistics/ton', 'Statistics Finland'), ' (CC BY 4.0).'));
   }
 
   function boating() {
@@ -417,7 +418,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       el('h3', {}, 'Faulty lights, buoys and marks'), broken.length
         ? list('boating', broken, (f) => row(linkButton(f.title, () => app.showMoving('boating', f)), [f.text, f.place, `${formatDistance(f.distance)} away`, f.time && `reported ${formatDay(f.time)}`].filter(Boolean).join(', ')), 3, 'boating-faults')
         : !failed.includes('faulty sea marks') && hint(`None reported within ${formatDistance(reach)}. ${faults.length} elsewhere in Finland.`),
-      hint('Not for navigation: on the water, use an official, updated chart. Warnings and chart: ', outside('https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces', 'Traficom'), '. Sea marks: ', outside('https://www.digitraffic.fi/en/marine-traffic/', 'Fintraffic'), ' (both CC BY 4.0).'));
+      hint('Not for navigation: on the water, use an official, updated chart.'),
+      finePrint('Warnings and chart: ', outside('https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces', 'Traficom'), '. Sea marks: ', outside('https://www.digitraffic.fi/en/marine-traffic/', 'Fintraffic'), ' (both CC BY 4.0).'));
   }
 
   function air() {
@@ -435,7 +437,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       model?.pollen.length > 0 && el('p', {}, `Pollen in the air: ${model.pollen.map((p) => `${p.name} ${p.amount < 1 ? 'under 1' : p.amount.toFixed(0)}`).join(', ')} grains/m³`),
       station && el('p', {}, 'Measured: ', linkButton(station.name, () => app.showHere('air', station)), ` ${STATION_AIR[station.index - 1].toLowerCase()} on the Finnish index, ${formatDistance(station.distance)} away, ${formatAgo(station.time)}`),
       !model && hint('The model for this exact place did not answer.'),
-      hint('Model: ', outside('https://open-meteo.com/', 'Open-Meteo'), ' with CAMS data, on the European index where 0 is best.', station ? ' Station: Finnish Meteorological Institute.' : ''));
+      finePrint('Model: ', outside('https://open-meteo.com/', 'Open-Meteo'), ' with CAMS data, on the European index where 0 is best.', station ? ' Station: Finnish Meteorological Institute.' : ''));
   }
 
   function lakes() {
@@ -455,7 +457,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         show('water', (s) => `surface water ${formatTemp(s.water)}`),
       ],
       el('h3', {}, 'Water level'), waitLevels || (levels.length ? list('lakes', levels, (l) => row(linkButton(l.name, () => app.showHere('lake', l)), el('span', {}, describeLevel(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`), 2, 'levels') : hint('No level gauges in this area. These cover Finland only.')),
-      hint('Source: ', outside('https://www.syke.fi/en-US/Open_information', 'Finnish Environment Institute (Syke)'), ', CC BY 4.0.'));
+      finePrint('Source: ', outside('https://www.syke.fi/en-US/Open_information', 'Finnish Environment Institute (Syke)'), ', CC BY 4.0.'));
   }
 
   function sea() {
@@ -498,7 +500,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       !found.length && !error && !linksError && !waiting && hint(`Nothing about ${place.name} in the last seven days.`),
       wider.length > 0 && [el('h3', {}, 'In Finland, the most shared first'), list('news', wider, story, 5, 'finland')],
       el('p', { class: 'links' }, 'Search in: ', newsLinks(place).map(([name, url]) => outside(url, name))),
-      hint('From a search of news sites (GDELT) and from links to known news sites in public Mastodon posts. The map does not check them.'));
+      finePrint('From a search of news sites (GDELT) and from links to known news sites in public Mastodon posts. The map does not check them.'));
   }
 
   function posts() {
@@ -527,7 +529,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return bodies.radio(local.length ? `${local.length} near here` : '', partly && el('p', { class: 'error' }, 'The station directory did not answer in full, so some are missing. ', button('Try again', () => app.load('radio'))),
       local.length ? list('radio', local, draw, 5) : hint('No radio stations are listed near here.'),
       national.length > 0 && [el('h3', {}, `Heard all over Finland (${national.length})`), list('radio', national, draw, 3, 'radio-national')],
-      hint('From the open Radio Browser directory', inFinland(app.center) && ' and Yle', '. Streaming uses data.'));
+      finePrint('From the open Radio Browser directory', inFinland(app.center) && ' and Yle', '. Streaming uses data.'));
   }
 
   function images() {
@@ -547,12 +549,13 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       app.scene.error && el('p', { class: 'error', role: 'alert' }, `Could not show it: ${app.scene.error}.`),
       scenes.length > 1 && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: () => (app.comparing ? app.stopCompare() : app.startCompare(true)) }, app.comparing ? 'Stop comparing' : 'Compare two dates')),
       el('p', { class: 'links' }, outside(browser, 'Zoom in on the Copernicus Browser')),
-      hint('Choose a picture to see your area in it, 10 m per pixel at best (a few MB). Clouds may still cover it. Copernicus Sentinel-2, brightened.'),
+      hint('Choose one to see it on the map (a few MB).'),
+      finePrint('Satellite pictures show 10 m per pixel at best, and clouds may still cover your area. Copernicus Sentinel-2, brightened.'),
       el('h3', {}, 'Street photos'), street.length > 0 && el('div', { class: 'actions' }, onMap('street')),
       pending('street') || (street.length ? shortList('images', street, (s) => el('button', { type: 'button', class: 'thumb', title: s.credit, onclick: () => app.showMoving('street', s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }), el('span', {}, s.date), el('span', { class: 'dim' }, s.credit)), { limit: 2, kind: 'thumbs', id: 'street' }) : hint('No open street photos here.')),
-      street.length > 0 && hint('From Panoramax, where anybody can add photos.'),
+      street.length > 0 && finePrint('Street photos are from Panoramax, where anybody can add photos.'),
       el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? shortList('images', nature, (n) => picture(n.picture, n.name, `${n.date}${n.vague ? ', rough place' : ''}`, n.url, n.credit), { limit: 2, kind: 'thumbs', id: 'nature' }) : hint('No openly licensed sightings here.')),
-      nature.length > 0 && hint('From iNaturalist. Open a picture to see who took it and its licence.'));
+      nature.length > 0 && finePrint('Nature pictures are from iNaturalist. Open a picture to see who took it and its licence.'));
   }
 
   return {

@@ -4,7 +4,7 @@ import { isSecret } from './secret.js';
 import { routeLength } from './route.js';
 import { personColor } from './layers.js';
 import { drawQr } from './qr.js';
-import { distance, el, formatAgo, formatClock, formatDistance, formatTime } from './util.js';
+import { distance, el, formatAgo, formatClock, formatDistance, formatTime, finePrint } from './util.js';
 
 const hint = (...text) => el('p', { class: 'hint' }, ...text);
 const button = (text, onclick, props = {}) => el('button', { type: 'button', class: 'btn', onclick, ...props }, text);
@@ -74,7 +74,8 @@ export function createTeamPanel(app, bodies) {
         el('div', { class: 'actions' }, button('Rejoin', enter(() => teamwork.join(kept.secret)), { disabled: busy }),
           button('Forget it', () => { if (!count || confirm('Delete this team and what it shared from this browser?')) teamwork.forget(); })),
       ],
-      hint('Everything is encrypted between your browsers with a key that is only in the invite link, so anyone with the link can join and read it all. Your teammates and the connection servers can see your IP address. Your location is shared only when you turn it on.'));
+      hint('Anyone with the invite link can join and read everything. Your location is shared only when you turn it on.'),
+      finePrint('Everything is encrypted between your browsers with a key that is only in the invite link. Your teammates and the connection servers can see your IP address.'));
   }
 
   // --- In a team ---

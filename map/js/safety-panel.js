@@ -9,7 +9,7 @@ import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } fro
 import { POWER_CUTS, ahead, cents, cheapest, renderPrices, span } from './power.js';
 import { listenButton } from './radio.js';
 import { TOPICS, securityLinks } from './security.js';
-import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store } from './util.js';
+import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store, finePrint } from './util.js';
 
 const NEAR_RADIATION = 100000;
 const FRESH_QUAKE = 7 * 86400000;
@@ -43,10 +43,11 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Nothing in what could be read.' : 'Nothing serious in what this page reads.'),
       nothing, ...(parts || (main.length ? shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }) : [])),
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
-      main.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', choose),
+      main.length > 3 && el('label', { class: 'inline-choice' }, 'Order ', choose),
       ready && known && days(),
       minor.length > 0 && [el('h3', {}, `Good to know (${minor.length})`), ...shortList('hazards', sortAlerts(minor, sortKey()), card, { limit: 1, kind: 'alerts', id: 'hazards-minor' })],
-      checked && hint(`Official warnings read ${formatTime(checked)}.${unread.length ? '' : ' Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'}`),
+      checked && hint(`Official warnings read ${formatTime(checked)}.`),
+      checked && !unread.length && finePrint('Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'),
       app.watching.spot?.country && el('p', { class: 'hint' }, app.watching.spot.whole && app.watching.spot.country === 'Germany' ? 'The official warnings are from ' : `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
       !covered && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead(!app.watching.spot?.country && listenButton(app.player, app.center)));
@@ -84,7 +85,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       areas.state === 'error' ? el('p', { class: 'error' }, `Did not load: ${areas.error}. `, button('Try again', () => app.load('military'))) : areas.state !== 'ready' ? hint('Loading…')
         : areas.data.length ? [...shortList('security', areas.data, (a) => row(linkButton(a.name, () => app.showMoving('military', a)), [a.what !== a.name && a.what, `${a.km2} km²`, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')), { limit: 4, id: 'military' }), el('div', { class: 'actions' }, onMap('military'))]
           : hint('None on OpenStreetMap in this area.'),
-      hint('From OpenStreetMap, so some can be missing. Shooting times are in the Defence Forces’ notices below.'),
+      finePrint('Military areas are from OpenStreetMap, so some can be missing. Shooting times are in the Defence Forces’ notices.'),
       el('h3', {}, 'Look closer'),
       el('ul', { class: 'links' }, securityLinks(app.center).map(([href, label]) => el('li', {}, outside(href, label)))));
   }
@@ -102,14 +103,15 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       groups.flatMap(([kind, label, sorted]) => { const { list, first } = nearestHelp(sorted); const [rows, more] = shortList('rescue', list, (r) => row(linkButton(r.name || r.what, () => app.showMoving('rescue', r)),
         [`${formatDistance(r.distance)} ${direction(app.center, r)}`, r.name && r.name !== r.what && r.what.toLowerCase(), r.about, r.hours].filter(Boolean).join(', ')), { limit: first, id: `rescue-${kind}` }); return [el('div', { class: 'heading-row' }, el('h3', {}, label), more), rows]; }),
       !inside.length && hint('OpenStreetMap has no rescue or health points in this area. Try a larger radius.'),
-      hint('Distances are from the centre of the area. The data is from OpenStreetMap: many defibrillators are missing, and some are behind locked doors.'));
+      hint('Many defibrillators are missing here, and some are behind locked doors.'),
+      finePrint('Distances are from the centre of the area. From OpenStreetMap.'));
   }
 
   function power() {
     const links = [[POWER_CUTS, 'Power cuts now, all of Finland (Sähkökatkokartta)'], ['https://www.suomi.fi/guides/preparedness/how-to-prepare-for-incidents-and-crises/power-cut', 'What to do in a power cut (Suomi.fi)'], ['https://www.fingrid.fi/en/grid/information-regarding-electricity-shortages/', 'Is there enough electricity (Fingrid)']];
     const about = [
       el('ul', { class: 'links' }, links.map(([href, label]) => el('li', {}, outside(href, label)))),
-      hint('This page cannot read power cuts itself. Keep well away from a fallen line and treat it as live: call 112 if anybody is in danger, otherwise the local network company.'),
+      hint('Keep well away from a fallen line and treat it as live. Call 112 if anybody is in danger, otherwise the local network company.'),
       el('h3', {}, 'Market price')];
     if (!inFinland(app.center)) return bodies.power(calm('not shown here'), hint('Shown for Finland only.'));
     const wait = pending('prices');
@@ -126,7 +128,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       el('details', { class: 'fold-out' }, el('summary', {}, 'All hours as a table'), el('div', { class: 'hours', tabindex: '0', role: 'region', 'aria-label': 'Prices as a table' }, el('table', {},
         el('thead', {}, el('tr', {}, ['Hour', 'c/kWh'].map((name) => el('th', { scope: 'col' }, name)))),
         el('tbody', {}, hours.map((hour) => el('tr', {}, el('th', { scope: 'row' }, span(hour, hour, now.day)), el('td', {}, hour.price.toFixed(1)))))))),
-      hint('Means of each hour, with VAT, without transfer and your seller’s margin. Tomorrow’s prices come in the afternoon. From ', outside('https://spot-hinta.fi/', 'spot-hinta.fi'), '.'));
+      finePrint('This page cannot read power cuts itself. Prices are means of each hour, with VAT, without transfer and your seller’s margin. Tomorrow’s prices come in the afternoon. From ', outside('https://spot-hinta.fi/', 'spot-hinta.fi'), '.'));
   }
 
   function lightning() {
@@ -143,7 +145,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
         row(linkButton(`Closest one ${formatDistance(closest.distance)} ${direction(app.center, closest)}`, () => app.showHere('stroke', closest)), formatTime(closest.time)),
         row(`${hour.length} in the last hour`, `${strokes.length} in ${LIGHTNING.hours} hours, ${strokes.filter((s) => !s.cloud).length} of them down to the ground`)),
       el('div', { class: 'actions' }, onMap('lightning')),
-      hint('Within 100 km, updated every 5 minutes. If you hear thunder, you are close enough to be struck: go into a building or a car.'));
+      hint('If you hear thunder, you are close enough to be struck: go into a building or a car.'),
+      finePrint('Within 100 km, updated every 5 minutes.'));
   }
 
   function radiation() {
@@ -159,7 +162,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       usual && el('p', {}, `${first.dose.toFixed(2)} µSv/h in ${first.name}, ${formatDistance(first.distance)} away, at ${formatClock(first.time)}. That is usual.`),
       shortList('radiation', all, (s) => row(linkButton(s.name, () => app.showHere('radiation', s)), el('span', {}, `${s.dose.toFixed(2)} µSv/h`), `${formatDistance(s.distance)}, ${formatTime(s.time)}`), { limit: usual ? 0 : 3 }),
       el('div', { class: 'actions' }, onMap('radiation')),
-      hint(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual. Rain and snow can lift it for a while. A station reports itself at ${DOSE.alarm}, which is not dangerous. Staying indoors is advised from ${DOSE.avoid} and needed from ${DOSE.shelter}. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
+      // What the figures mean is only small print while they are usual.
+      (usual ? finePrint : hint)(`In Finland ${DOSE.usual[0]} to ${DOSE.usual[1].toFixed(2)} µSv/h is usual. Rain and snow can lift it for a while. A station reports itself at ${DOSE.alarm}, which is not dangerous. Staying indoors is advised from ${DOSE.avoid} and needed from ${DOSE.shelter}. Measured by the Radiation and Nuclear Safety Authority: `, outside('https://stuk.fi/en/', 'stuk.fi'), '.'));
   }
 
   function quakes() {
@@ -170,7 +174,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     return bodies.quakes(!list.length ? calm('none in a year') : latest < Date.now() - FRESH_QUAKE ? calm(`last one ${formatDay(latest)}`) : `last one ${formatAgo(latest)}`,
       list.length ? shortList('quakes', list, (q) => row(q.url ? outside(q.url, `Magnitude ${q.magnitude.toFixed(1)}, ${q.place}`) : `Magnitude ${q.magnitude.toFixed(1)}, ${q.place}`, `${formatTime(q.time)}, ${formatDistance(q.distance)} away`), { limit: 4 })
         : el('p', {}, `None listed within ${QUAKES.km} km in the past year.`),
-      hint(`Within ${QUAKES.km} km in the past year, from the `, outside('https://earthquake.usgs.gov/earthquakes/map/', 'U.S. Geological Survey'), '. Outside the United States it lists mostly those above magnitude 4.'));
+      finePrint(`Within ${QUAKES.km} km in the past year, from the `, outside('https://earthquake.usgs.gov/earthquakes/map/', 'U.S. Geological Survey'), '. Outside the United States it lists mostly those above magnitude 4.'));
   }
 
   return {

@@ -13,6 +13,8 @@ export function el(tag, props = {}, ...children) {
   node.append(...children.flat().filter((c) => c != null && c !== false));
   return node;
 }
+/** Sources and method: a section shows this only behind its "About this". What somebody must know stays in plain sight, in a hint. */
+export const finePrint = (...text) => el('p', { class: 'hint fine-print' }, ...text);
 
 /** Only let http(s) links from outside sources through. */
 export function safeUrl(value) {

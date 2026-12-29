@@ -791,6 +791,9 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .field input[type="datetime-local"] { color-scheme: dark; }
 .check.elsewhere { opacity: .6; }
 .hint.away { margin: 14px 0 6px; }
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; }
+.link.about-this { margin-left: auto; padding: 6px 0; color: var(--text-muted); font-size: 12px; }
+.small-print > p { margin: 4px 0; }
 .fold-out { border-top: 1px solid var(--border-inner); }
 .fold-out > summary { padding: 9px 0; cursor: pointer; }
 .fold-out > summary:hover { color: var(--link); }

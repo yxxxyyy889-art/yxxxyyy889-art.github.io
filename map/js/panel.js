@@ -37,7 +37,7 @@ import { alongRoute, climb, formatHours, routeLength, travelHours } from './rout
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
-import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment } from './util.js';
+import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -90,6 +90,17 @@ export function createPanel(app) {
       return button(on ? `Hide ${name || ''}`.trim() + ' from the map' : `Show ${name || ''}`.trim() + ' on the map', () => app.toggleLayer(layer), { 'aria-pressed': String(on) });
     }))] : [];
   }
+  const explained = new Set(); // sections whose small print is open, until the page is closed
+  /** What ends a section: the switches for the map, and the small print behind a link on the same row. */
+  function foot(key, title, small, row) {
+    const switches = [row, ...mapSwitch(key)].filter(Boolean);
+    if (!small.length) return switches;
+    const text = el('div', { class: 'small-print' }, ...small);
+    const about = el('button', { type: 'button', class: 'link about-this', 'aria-label': `About this: ${title}`, onclick: () => { if (!explained.delete(key)) explained.add(key); show(); } }, 'About this');
+    const show = () => { text.hidden = !explained.has(key); about.setAttribute('aria-expanded', String(!text.hidden)); };
+    show();
+    return [el('div', { class: 'foot' }, ...switches, about), text];
+  }
   function showFold(key) {
     const { heading, body } = bodies[key];
     if (!heading) return;
@@ -113,7 +124,11 @@ export function createPanel(app) {
         const text = folds.say(key, label, failed);
         count.classList.toggle('loud', folds.isLoud(key, label, failed));
         say(folds.isFolded(key) && Number.isFinite(saved) ? `${text}, read ${formatTime(saved)}` : text);
-        body.replaceChildren(...parts, ...mapSwitch(key));
+        const small = parts.filter((part) => part.classList?.contains('fine-print'));
+        const main = parts.filter((part) => !small.includes(part));
+        // A row of buttons that ends the section takes the link along.
+        const row = small.length && main.at(-1)?.classList?.contains('actions') ? main.pop() : null;
+        body.replaceChildren(...main, ...foot(key, title, small, row));
         showFold(key);
       };
       Object.assign(bodies[key], { section, heading, body, say });
@@ -378,7 +393,8 @@ export function createPanel(app) {
       list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
         linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
         el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
-      hint('Tap or click the map and choose “Save”. Notes stay in this browser unless you share them with a team.'),
+      !list.length && hint('Tap the map and choose “Save”.'),
+      finePrint('Notes stay in this browser unless you share them with a team.'),
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
 
@@ -408,7 +424,8 @@ export function createPanel(app) {
         el('button', { type: 'button', class: 'link', 'aria-expanded': String(track === shown), onclick: () => app.showTrack(track === shown ? null : track) }, track.name),
         el('span', { class: 'dim' }, trackFacts(track)),
         track === shown && details(track)))),
-      hint('Records while this page is on your screen: a web page gets no position in the background. Tracks stay in this browser.'));
+      hint('Records only while this page is on your screen.'),
+      finePrint('A web page gets no position in the background. Tracks stay in this browser.'));
   }
 
   function data() {
@@ -424,13 +441,14 @@ export function createPanel(app) {
     const covered = packAt(app.center);
     const reach = Math.min(app.radius, PACK_REACH) / 1000;
     return bodies.offline(list.length ? `${list.length} saved` : '',
-      hint(`Saves the map, paths, places and heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most at once)' : ''}, so that routes and place search work there without a connection. For a route only, see Route on the Plan tab.`),
+      hint(`Saves the map, paths, places and heights within ${reach} km of the centre${app.radius > PACK_REACH ? ' (the most at once)' : ''}, for use without a connection.`),
+      finePrint('Routes and place search work there too. To save only the surroundings of a route, see Route on the Plan tab. '),
       savingBox, list.length > 0 && el('ul', { class: 'rows' }, list.map((pack) => el('li', { class: 'split' },
         linkButton(pack.name, () => app.openPack(pack)),
         el('span', { class: 'dim' }, `${pack.reach / 1000} km${pack.line ? ' around the route' : ''}, ${(pack.bytes / 1048576).toFixed(0)} MB, saved ${formatDay(pack.time)}${pack.look === LOOK ? '' : '. Save it again to add forests and buildings to its map'}`),
         button('Delete', () => app.removePack(pack), { 'aria-label': `Delete the saved area ${pack.name}` })))),
-      hint(`Maps you have looked at (${plural(tiles, 'picture')}) and the latest data also stay for a while. On your home screen, this page opens like an app and is less likely to lose what it saved. `,
-        tiles > 0 && button('Delete what I have viewed', () => app.clearStored())),
+      finePrint(`Maps you have looked at (${plural(tiles, 'picture')}) and the latest data also stay for a while. On your home screen, this page opens like an app and is less likely to lose what it saved.`),
+      tiles > 0 && el('div', { class: 'actions' }, button('Delete what I have viewed', () => app.clearStored())),
       saving(covered));
   }
   const savingBox = el('div', { class: 'actions', 'aria-live': 'polite' });
@@ -556,7 +574,7 @@ export function createPanel(app) {
       soon && steps.some((step) => step.rate > 0) && renderSoon(steps, at),
       el('dl', { class: 'day-parts' }, dayParts(hours).map((part) => el('div', {}, el('dt', {}, part.name), partFacts(part).map((fact) => el('dd', {}, fact))))),
       el('div', { class: 'actions' }, button(radar ? 'Hide the rain radar' : 'Rain radar on the map', () => app.toggleLayer('radar'), { 'aria-pressed': String(radar), 'data-kind': 'now-radar' })),
-      soon ? el('p', { class: 'hint' }, 'The next hour and a half from weather radars by ', outside('https://www.met.no/en', 'MET Norway'), ' (CC BY 4.0). A small shower can still surprise.')
+      soon ? finePrint('The next hour and a half from weather radars by ', outside('https://www.met.no/en', 'MET Norway'), ' (CC BY 4.0). A small shower can still surprise.')
         : hint(nowcast.state === 'error' ? 'The rain of the next hour could not be read from the radars, so this is from the forecast.' : nowcast.data?.steps.length ? 'What the radars told has run out, so this is from the forecast.' : nowcast.state === 'ready' ? 'No radar reaches here for the next hour, so this is from the forecast.' : ''));
     if (focused) document.querySelector('[data-kind="now-radar"]').focus({ preventScroll: true });
   }
@@ -615,7 +633,7 @@ export function createPanel(app) {
             el('td', {}, Number.isFinite(hour.rain) ? `${hour.rain.toFixed(1)} mm` : '–'),
             el('td', { class: `fit-${level}` }, hourText(hour, limits())));
         }))))),
-      hint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
+      finePrint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
   }
 
   function sun() {
@@ -673,7 +691,7 @@ export function createPanel(app) {
     const failed = app.sources.traffic.data.cityFailed && el('p', { class: 'warn' }, 'The city of Oulu’s own notices did not load. ', el('button', { type: 'button', class: 'link', onclick: () => app.load('traffic') }, 'Try again'));
     if (!inside.length) return bodies.traffic(failed ? 'city not read' : calm(inFinland(app.center) ? 'none here' : 'not shown here'), failed, hint('No notices in this area. These cover Finland only.'));
     return bodies.traffic(String(inside.length), failed,
-      hasOulu(app.center) && !failed && hint('Main roads from Fintraffic, streets and paths from the City of Oulu, in Finnish.'),
+      hasOulu(app.center) && !failed && finePrint('Main roads from Fintraffic, streets and paths from the City of Oulu, in Finnish.'),
       shortList('traffic', inside, (n) => row(linkButton(n.notice?.name || n.title || n.type, () => app.showHere('traffic', n)),
         n.now?.words && el('span', n.now.finnish ? { lang: 'fi' } : {}, n.now.words.replace(/^./, (c) => c.toUpperCase())),
         [n.notice?.type || n.type, n.foot && 'walking and cycling', formatDistance(n.distance), !n.now && 'not now', new Date(n.start) > new Date() && `from ${dayOf(n.start)}`, n.end && `until ${dayOf(n.end)}`].filter(Boolean).join(', '))));
@@ -822,7 +840,7 @@ export function createPanel(app) {
         el('h3', {}, 'Nature reserves'),
         pending('protected') || (reserves.length
           ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? formatDistance(one.distance) : 'around the centre'}`), { limit: 4, id: 'nature' }),
-            hint('Flying is allowed in many reserves if it disturbs neither people nor animals, but some have closed parts or rules of their own, and strict nature reserves are mostly closed. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.')]
+            hint('Many reserves allow flying if it disturbs nobody. Some have rules of their own, and strict nature reserves are mostly closed. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.')]
           : hint(`None within ${formatDistance(guarded.data.reach)}.`)),
       ],
       el('h3', {}, 'Military areas'),
@@ -838,7 +856,8 @@ export function createPanel(app) {
             ? el('ul', { class: 'rows' }, zones.map((z) => row(z.name, `${z.restriction}, ${z.lower || 'ground'} to ${z.upper || 'no stated limit'}, ${z.distance ? formatDistance(z.distance) : 'covers the centre'}`)))
             : hint('No zone in that file touches this area.'),
         ]
-        : hint('No zones loaded, so none are shown. Download the current UAS zone file from Droneinfo (ED-269 or GeoJSON) and import it here. It stays in this browser.'),
+        : hint('No zones loaded, so none are shown. Import the current file from Droneinfo.'),
+      !app.zones.length && finePrint('Download the current UAS zone file from Droneinfo (ED-269 or GeoJSON). It stays in this browser.'),
       app.zoneError && el('p', { class: 'error', role: 'alert' }, app.zoneError),
       el('div', { class: 'actions' }, file, button('Import zone file', () => file.click()), app.zones.length > 0 && button('Remove zones', () => app.clearZones())));
   }
@@ -855,7 +874,8 @@ export function createPanel(app) {
     const limit = ACTIVITIES.drone.limits.kp;
     return bodies.space(`Kp ${now.kp.toFixed(1)}`,
       el('p', {}, `Kp ${now.kp.toFixed(1)} now, up to ${peak.kp.toFixed(1)} in the next 24 hours (${formatTime(peak.t)}). ${peak.kp > limit ? 'GPS and compass can be unreliable at the peak.' : 'GPS should work normally.'}`),
-      hint(`Northern lights need about Kp ${needed.toFixed(0)} here. `, 'Source: ', outside('https://www.swpc.noaa.gov/products/planetary-k-index', 'NOAA'), '.'),
+      hint(`Northern lights need about Kp ${needed.toFixed(0)} here.`),
+      finePrint('Source: ', outside('https://www.swpc.noaa.gov/products/planetary-k-index', 'NOAA'), '.'),
       app.activity !== 'aurora' && button('Check the sky for northern lights', () => { app.setActivity('aurora'); app.openTab('weather'); }));
   }
 
@@ -863,7 +883,7 @@ export function createPanel(app) {
     const wait = pending('imagery');
     if (wait) return bodies.imagery('', wait);
     const images = imagesHere();
-    const source = hint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
+    const source = finePrint('From ', outside('https://openaerialmap.org/', 'OpenAerialMap'), ` (CC BY 4.0), Finland only, list saved ${formatTime(app.sources.imagery.data.updated)}.`);
     if (!images.length) return bodies.imagery('none here', hint('No open imagery in this area.'), source);
     return bodies.imagery(String(images.length),
       shortList('imagery', images, (image) => row(image.title,
@@ -907,7 +927,7 @@ export function createPanel(app) {
       name && el('p', { class: 'verdict' }, name),
       el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
       ...routeWorks(), journey.glance, problem, actions,
-      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint('Heights are read at 100 points along the route, so short hills can be missing.')],
+      elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), finePrint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
       more);
@@ -945,7 +965,7 @@ export function createPanel(app) {
         el('span', {}, el('b', { class: 'loop-badge', style: `background:${loop.color}` }, String(i + 1)), ` ${formatDistance(loop.metres)}, about ${formatHours(travelHours(loop.metres, loop.up || 0, speed))}`),
         el('span', { class: 'dim' }, [loop.up != null && `up ${loop.up.toFixed(0)} m`, `${Math.round(loop.easy * 100)} % on ${bike ? 'cycleways and quiet roads' : 'paths and tracks'}`, loop.repeated > 0.05 && `${Math.round(loop.repeated * 100)} % walked twice`].filter(Boolean).join(', ')),
         button('Use this', () => app.takeLoop(i), { 'aria-label': `Use round trip ${i + 1} as the route`, onfocus: () => app.pointAtLoop(i) })))),
-      hint('They start and end at the centre of the area. Paths are from OpenStreetMap, so check that they suit you and are open.'));
+      finePrint('They start and end at the centre of the area. Paths are from OpenStreetMap, so check that they suit you and are open.'));
   }
 
   /** How far a place is from the route: along the paths where that is known. */

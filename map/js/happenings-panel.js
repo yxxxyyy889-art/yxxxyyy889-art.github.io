@@ -1,7 +1,7 @@
 // "What's on" in the News tab: a month to tap, the list under it, and where more can be added.
 import { KINDS, REACHES, addMonths, cityCalendars, countByDay, isLong, monthWeeks, onDay } from './happenings.js';
 import { hasSource } from './coverage.js';
-import { calendarDayKey, comingDay, el, formatClock, formatComing, formatDistance, inFinland } from './util.js';
+import { calendarDayKey, comingDay, el, formatClock, formatComing, formatDistance, inFinland, finePrint } from './util.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const at = (day) => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d, 12); };
@@ -104,9 +104,10 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
       el('p', {}, 'Open every week: ', linkButton('market places, flea markets and farm shops', () => app.showServices('market')), '.'),
       cities.length > 0 && el('p', {}, 'The city’s own full calendar: ', cities.map(({ name, url }, i) => [i ? ', ' : '', outside(url, name)]).flat(), '.'),
       ...more(),
-      hint(...(inFinland(app.center) ? [`Only part of what goes on.${app.sources.happenings.data ? ` The list of Finland was read on ${at(app.sources.happenings.data.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}: check the date at the source before you go.` : ''} From `,
+      hint(inFinland(app.center) ? 'Only part of what goes on. Check the date at the source before you go.' : 'The built-in list covers Finland. Elsewhere, add Ticketmaster or a calendar file.'),
+      inFinland(app.center) && finePrint(`${app.sources.happenings.data ? `The list of Finland was read on ${at(app.sources.happenings.data.updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. ` : ''}From `,
         outside('https://festivals.fi/en/festivals/', 'Finland Festivals'), ', ', outside('https://www.autourheilu.fi/kalenterit/kilpailukalenteri/', 'AKK (all races)'), ', ', outside('https://www.eurooppamarkkinat.fi/', 'International Grand Markets'), ', ', outside('https://www.ouka.fi/tapahtumat', 'City of Oulu'),
-        ' and, by day in the Helsinki region, ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' (CC BY 4.0).'] : ['The built-in list covers Finland. Elsewhere, add Ticketmaster or a calendar file.'])));
+        ' and, by day in the Helsinki region, ', outside('https://api.hel.fi/linkedevents/v1/', 'Linked Events'), ' (CC BY 4.0).'));
   }
   return { renderers: { events }, uses: { events: ['events'], happenings: ['events', 'glance'], tickets: ['events'] } };
 }

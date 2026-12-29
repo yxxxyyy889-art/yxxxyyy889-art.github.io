@@ -3,7 +3,7 @@ import { ACTIVITIES } from './config.js';
 import { hasAloft, isIcing, nextFlight } from './aloft.js';
 import { LEVELS, assessHour, describeLimits } from './conditions.js';
 import { localText } from './sources.js';
-import { compassPoint, el, formatDistance, formatTemp } from './util.js';
+import { compassPoint, el, formatDistance, formatTemp, finePrint } from './util.js';
 
 const HOUR = 3600000;
 const AHEAD = 72; // hours looked through for a better time
@@ -52,7 +52,8 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
       aloft.state === 'error' && el('p', { class: 'error' }, `The air higher up did not load: ${aloft.error}. `, button('Try again', () => app.load('aloft'))),
       aloft.state === 'ready' && !hasAloft(app.center) && hint('Wind by height is known for the Nordic countries only.'),
       el('div', { class: 'actions' }, button('Hour by hour', () => { app.setActivity('drone'); app.jump('weather', 'conditions'); })),
-      hint(`Rule of thumb: ${describeLimits(limits)}. Your drone’s own limits come first. Forecast: `, outside(source.url, source.name), levels.length > 0 && ', and higher up the Harmonie model of the Finnish Meteorological Institute', '. Buildings, trees and hills make gusts it does not know about.'));
+      hint('Your drone’s own limits come first.'),
+      finePrint(`Rule of thumb: ${describeLimits(limits)}. Forecast: `, outside(source.url, source.name), levels.length > 0 && ', and higher up the Harmonie model of the Finnish Meteorological Institute', '. Buildings, trees and hills make gusts it does not know about.'));
   }
   return { renderers: { flying }, uses: { aloft: ['flying', 'conditions', 'outlook', 'glance'], forecast: ['flying'], kp: ['flying'] } };
 }

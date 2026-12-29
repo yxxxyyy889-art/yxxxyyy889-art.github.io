@@ -15,7 +15,7 @@ import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
 import { allByBike, closedEnds, passedOver } from './open-stop.js';
 import { closedStopText, hasClosedStop } from './transit-notices.js';
-import { el, formatDay, formatDistance, formatTime } from './util.js';
+import { el, formatDay, formatDistance, formatTime, finePrint } from './util.js';
 
 const link = (href, words, props = {}) => el('a', { href, target: '_blank', rel: 'noopener', ...props }, words);
 const FEW = 3; // trips to choose from at first
@@ -281,11 +281,12 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         chosen && onThisDrive(),
       ],
       to && !list.length && ['ready', 'error'].includes(state) && el('div', { class: 'actions' }, google(false)),
-      to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : `${known === 'me' ? 'Your location and the place were' : 'The two places were'} sent to Transitous to find the way. It does not know about closures, ice or snow.`),
+      to && hint(saved ? 'From the paths of OpenStreetMap, because the trip planner did not answer.' : 'It does not know about closures, ice or snow.'),
+      to && !saved && finePrint(`${known === 'me' ? 'Your location and the place were' : 'The two places were'} sent to Transitous to find the way.`),
       mode === 'transit' && app.trip.access === 'bike' && list.length > 0 && hint('Not every train or bus takes bikes at busy times, and some want a ticket or a booking for it. Check with the operator.'),
       chosen?.legs.some((part) => part.hire) && hint(`${later ? 'Scooters and bikes move, so look again closer to the time.' : chosen.legs.some((part) => part.hire?.one) ? 'Free a moment ago, so somebody else may take it first.' : 'Whether it is still there could not be checked.'} The operator’s app tells the price and where you may ride and park.`),
       to && via.length > 0 && ['transit', 'hire'].includes(mode) && hint('No time is kept for the stops themselves.'),
-      to && !saved && el('p', { class: 'hint' }, 'By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap', mode === 'transit' && app.trip.changes === 'ready' && [', and announced changes by ', link('https://www.oulunliikenne.fi/', 'Oulunliikenne')], '.'));
+      to && !saved && finePrint('By ', link('https://transitous.org/sources/', 'Transitous and its sources'), ', with OpenStreetMap', mode === 'transit' && app.trip.changes === 'ready' && [', and announced changes by ', link('https://www.oulunliikenne.fi/', 'Oulunliikenne')], '.'));
     if (focused) document.querySelector(`[data-kind="${focused}"]`)?.focus({ preventScroll: true });
   }
 
