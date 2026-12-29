@@ -20,6 +20,7 @@ import { closuresText, drivingText, pathsText, poorTimes, sortNotices, speedText
 import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
+import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
 import { departureTime, lateness } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing } from './util.js';
 
@@ -38,7 +39,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** One row of switches for everything the Traffic tab can put on the map. */
   function onmap() {
-    const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', boating: 'Boating', accidents: 'Accidents', maintenance: 'Ploughs' };
+    const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', signs: 'Road signs', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', boating: 'Boating', accidents: 'Accidents', maintenance: 'Ploughs' };
     bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).filter(([key]) => app.layers.has(key) || hasLayer(key, app.center, app.radius)).map(([key, label]) => (
       el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
   }
@@ -61,7 +62,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** The Traffic tab in four lines, each the way to its section. */
   function roadsnow() {
-    const { roadcond: roads, traffic: notices, flow: counters, departures: rides } = app.sources;
+    const { roadcond: roads, traffic: notices, signs: screens, flow: counters, departures: rides } = app.sources;
     const line = (label, section, source, read) => {
       const { state, data } = source;
       // Saved for use offline, or the refresh fails: what it says may no longer hold, so it says how old it is and wears no colour.
@@ -77,12 +78,34 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
           const said = closuresText(sortNotices(near(data), Date.now()), formatDistance);
           return data.cityFailed && !said.level ? { text: `${said.text} on the main roads. The city’s streets were not read` } : said;
         }),
+        line('Signs', 'signs', screens, (data) => signsText(near(data), formatDistance)),
         line('Speed', 'flow', counters, (data) => speedText(near(data)))],
       hasOulu(app.center) && line('Paths', 'traffic', notices, (data) => (data.cityFailed ? { text: 'The city’s notices did not load' } : pathsText(sortNotices(near(data), Date.now()), formatDistance))),
       line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = coming.find((d) => !d.cancelled && d.time > Date.now() - 60000);
         return { text: next ? `${departureTime(next)} ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
       })));
+  }
+
+  /** What the screens beside the main roads say. The same words on many signs are one row. */
+  function signs() {
+    const wait = pending('signs');
+    if (wait) return bodies.signs('', wait);
+    const inside = near(app.sources.signs.data);
+    const said = groupSigns(inside);
+    const warn = said.filter((one) => one.level > 0).reduce((sum, one) => sum + one.signs.length, 0);
+    const limits = limitsOn(inside);
+    const air = airOn(inside);
+    const on = (n) => `${n} ${n === 1 ? 'sign' : 'signs'}`;
+    return bodies.signs(warn ? `${on(warn)} ${warn === 1 ? 'warns' : 'warn'}` : calm(inside.length ? 'nothing special' : 'none here'), inside.length ? [
+      said.length > 0 && list('signs', said, ({ words, level, foreign, signs: [first, ...others] }) => row(
+        el('span', {}, level > 0 && dot(Object.values(CONDITIONS)[level].color), el('span', foreign ? { lang: 'fi' } : {}, linkButton(words, () => app.showMoving('signs', first)))),
+        `${others.length ? `${on(others.length + 1)}, the nearest ` : ''}${formatDistance(first.distance)} away${first.road ? ` on road ${first.road}` : ''}${first.since ? `, since ${formatTime(first.since)}` : ''}`), 6),
+      limits.length > 0 && el('p', {}, `Speed limits shown: ${limits.map(([limit, count], i) => `${limit} km/h on ${i ? count : on(count)}`).join(', ')}.`),
+      air && el('p', {}, `${air}.`),
+      el('div', { class: 'actions' }, onMap('signs')),
+      hint('Each sign is for one direction of the road. Signs that are dark or faulty are left out. From Fintraffic.'),
+    ] : hint('No electronic signs in this area. They stand beside some of the busiest main roads.'));
   }
 
   function roadcond() {
@@ -487,7 +510,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, ...happenings.renderers, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, ...happenings.renderers, onmap, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, signs, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, news, posts, radio, images },
+    uses: { departures: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

@@ -4,7 +4,7 @@ import { CONDITIONS } from './live.js';
 import { cameraImage } from './sources.js';
 import { el, formatClock, formatDistance, formatTemp } from './util.js';
 
-const PARTS = { announcements: 'accidents and other notices', roadworks: 'roadworks', roads: 'road conditions', flow: 'traffic speed', cameras: 'road cameras' };
+const PARTS = { announcements: 'accidents and other notices', roadworks: 'roadworks', roads: 'road conditions', flow: 'traffic speed', cameras: 'road cameras', signs: 'electronic road signs' };
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const until = (time) => new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(new Date(time).getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
 const where = ({ at, passing, ahead }) => (ahead !== undefined ? (ahead < 300 ? 'here, now' : `in ${formatDistance(ahead)}, about ${formatClock(passing)}`) : at < 500 ? 'at the start' : `after ${formatDistance(at)}, about ${formatClock(passing)}`);
@@ -56,7 +56,7 @@ export function createDrivePanel({ app, button, hint }) {
     if (!drive) return null;
     const title = el('h3', {}, 'On this drive');
     if (drive.state === 'loading') return el('div', { class: 'drive' }, title, hint('Checking the roads…'));
-    const { view: { notices, roads, slow, cameras }, failed, old, checked } = drive;
+    const { view: { notices, roads, slow, cameras, signs }, failed, old, checked } = drive;
     const again = (words) => button(words, () => app.checkDrive(), { 'data-kind': 'check-drive' });
     const main = notices?.filter((one) => one.weight >= 2 || one.type === 'Accident') || [];
     const small = notices?.filter((one) => !main.includes(one)) || [];
@@ -69,6 +69,9 @@ export function createDrivePanel({ app, button, hint }) {
       small.length > 0 && fold('small', `${plural(small.length, 'smaller notice')}`, el('ul', { class: 'rows' }, small.map(notice))),
       roads && surface(roads),
       slow?.length > 0 && el('ul', { class: 'rows' }, slow.map((one) => el('li', {}, el('span', {}, el('b', {}, 'Slow traffic '), one.name), el('span', { class: 'dim' }, `${where(one)} · ${one.speed} km/h now, ${one.free} % of normal, in one direction at least`)))),
+      signs?.length > 0 && el('ul', { class: 'rows' }, signs.map(({ words, level, foreign, signs: [first, ...others] }) => el('li', {},
+        el('span', {}, dot(Object.values(CONDITIONS)[level].color), 'A sign says: ', el('b', foreign ? { lang: 'fi' } : {}, words)),
+        el('span', { class: 'dim' }, `${where(first)}${others.length ? ` · ${others.length} more` : ''} · it can be for the other direction`)))),
       cameras?.length > 0 && fold('cameras', plural(cameras.length, 'camera'), el('div', { class: 'thumbs' }, cameras.map((camera) => el('button', { type: 'button', class: 'thumb', onclick: () => app.openCamera(camera) },
         el('img', { src: cameraImage(camera.presets[0], true), alt: '', loading: 'lazy' }), el('span', {}, camera.name), el('span', { class: 'dim' }, where(camera)))))),
       el('p', { class: 'hint' }, `Checked ${formatClock(checked)} from Fintraffic. Finland only, and few city streets. Checked every 5 minutes while this page is open. Watch mode keeps the screen on and sounds an alarm for a new closure or accident ahead.`),

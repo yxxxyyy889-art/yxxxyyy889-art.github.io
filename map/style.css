@@ -521,7 +521,9 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .reserves { filter: sepia(1) saturate(1.8) hue-rotate(60deg); }
 .cluster-sport { border-color: #a9d4ff; }
 .pin-rental { background: #5fd9c4; }
+.pin-sign { background: #fde047; border-radius: 3px; }
 .cluster-rental { border-color: #5fd9c4; }
+.cluster-sign { border-color: #fde047; }
 .departures, .run { min-width: 220px; }
 .run { display: grid; gap: 3px; justify-items: start; }
 .run-stops { width: 100%; max-height: 116px; margin: 0; padding: 3px 0; overflow-y: auto; overscroll-behavior: contain; border-block: 1px solid var(--border-inner); list-style: none; }

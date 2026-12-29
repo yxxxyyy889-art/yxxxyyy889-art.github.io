@@ -370,6 +370,9 @@ export function createMovingLayer(kind, letter, titleOf, contentOf, grouped = fa
 
 /** A notice on a planned drive, with the words of the notice itself, which are Finnish. */
 export const noticePopup = (n) => plain(`${n.type}: ${n.name}`, [...n.effects, ...n.other].join(', '), n.title, link('https://liikennetilanne.fintraffic.fi/', 'Fintraffic’s traffic map'));
+export const signTitle = (s) => `Road sign: ${s.words || (s.limit ? `limit ${s.limit} km/h` : 'temperature')}`;
+export const signPopup = (s) => popup(s.kind === 'message' ? s.words : s.limit ? `Limit ${s.limit} km/h` : 'Electronic road sign', s.more, s.air !== undefined && `Air ${s.air} °C`, s.surface !== undefined && `Road ${s.surface} °C`, s.wind !== undefined && `Wind ${s.wind} m/s`,
+  s.road && `Beside road ${s.road}, for one direction`, s.since && `Shown since ${formatTime(s.since)}`, 'Fintraffic / digitraffic.fi (CC BY 4.0)');
 export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', formatAgo(new Date(m.time).getTime()));
 export const shipPopup = (s) => plain(s.name, Number.isFinite(s.knots) && (s.knots > 0.5 ? `${s.knots.toFixed(1)} knots` : 'At rest'), s.destination && `To ${s.destination} (as the crew entered it)`, formatAgo(s.time));
 export function eventPopup(e, when, kind, keep) {
