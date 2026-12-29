@@ -87,6 +87,7 @@ import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
+import { createPages } from './pages.js';
 import { createShareDialog } from './share-dialog.js';
 import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
@@ -496,16 +497,16 @@ const app = {
 };
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
-const cameraViewer = createCameraViewer({
+const pages = createPages({
   home: () => (onPhone.matches && inSheet() ? $('panel') : null),
-  opened() {
-    if (!cameraViewer.inPage) return;
-    map.closePopup();
-    setLayerMenu(false);
-    setMoreMenu(false);
+  changed() {
+    if (pages.inPage) { setLayerMenu(false); setMoreMenu(false); }
     backChanged();
   },
-  closed: () => backChanged(),
+});
+const cameraViewer = createCameraViewer({
+  pages,
+  opened: () => map.closePopup(),
   share: () => openShare(),
   measured: (camera) => measuredAt(camera, app.sources.stations.data || []),
   short: (camera) => shortReading(camera, app.sources.stations.data || []),
@@ -518,6 +519,7 @@ const cameraViewer = createCameraViewer({
   showOnMap: (camera) => app.showHere('cameras', camera),
 });
 const openShare = createShareDialog({
+  pages,
   others: [['Printable report', () => report.open()], ['Trip plan for somebody at home', () => app.jump('plan', 'tripplan')], ['Invite to a team', () => app.openTab('team')]],
   makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
   offer: () => ({ route: app.route.points.length > 1 ? routeLength(app.route.points) : 0, notes: notesInView().length }),
@@ -2473,6 +2475,7 @@ const look = createLook({
 });
 
 const instruments = createInstruments({
+  pages,
   area: () => ({ center: app.center, name: app.placeName }),
   position: () => follower.place,
   targets: () => [
@@ -3046,7 +3049,7 @@ function openTab(name, showPanel = true) {
   }
   store.tab.set('tab', name);
   if (inSheet()) { setLayerMenu(false); setMoreMenu(false); }
-  if (cameraViewer.inPage && showPanel) cameraViewer.close();
+  if (showPanel) pages.closeAll();
   if (card.open && showPanel) map.closePopup(); // it is where the list belongs
   if (showPanel) { setPanel(true); roomFor('panel'); }
   if (name === 'area') panel.render('offline');
@@ -3335,7 +3338,7 @@ function buildControls() {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       report.close();
-      if (cameraViewer.inPage && $('layer-menu').hidden && $('more-menu').hidden) cameraViewer.close();
+      if ($('layer-menu').hidden && $('more-menu').hidden) pages.close();
       results.replaceChildren();
       setLayerMenu(false);
       if (!$('more-menu').hidden) { setMoreMenu(false); $('more').focus(); }
@@ -3370,7 +3373,7 @@ const backChanged = createBackButton(() => {
   if (!$('layer-menu').hidden) return () => setLayerMenu(false);
   if (!$('more-menu').hidden) return () => setMoreMenu(false);
   if (!anyPhone.matches) return null;
-  if (cameraViewer.inPage) return () => cameraViewer.close();
+  if (pages.inPage) return () => pages.close();
   if (document.querySelector('.leaflet-popup:not(.leaving)')) return () => map.closePopup();
   return sheetState() === 'full' ? () => setSheet('half') : null;
 }, matchMedia('(pointer: coarse)').matches ? globalThis.CloseWatcher : null);
@@ -3499,7 +3502,7 @@ function wholeMap() {
   if (onPhone.matches && settings.get('modes') === 'map') setSheet('map');
   else seeMap();
 }
-onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); placeDock(); placeMenus(); cameraViewer.settle(); });
+onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); placeDock(); placeMenus(); pages.settle(); });
 sideways.addEventListener('change', placeMenus);
 applySettings();
 createReveal(document);
@@ -3511,7 +3514,7 @@ const card = createCard(map, {
   active: { get matches() { return anyPhone.matches && settings.get('pins') === 'panel'; }, addEventListener: (...rest) => anyPhone.addEventListener(...rest) }, panel: $('panel'),
   // Once it is in the panel it stays there, however low that is pulled.
   room: () => inSheet() || (sheetState() === 'half' && $('panel').classList.contains('has-card')),
-  shown() { setLayerMenu(false); setMoreMenu(false); if (cameraViewer.inPage) cameraViewer.close(); backChanged(); },
+  shown() { setLayerMenu(false); setMoreMenu(false); pages.closeAll(); backChanged(); },
   gone() { backChanged(); },
 });
 

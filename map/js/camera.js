@@ -55,12 +55,12 @@ export function createCameraViewer(hooks) {
   const drawStar = () => { const on = hooks.isKept(shown); star.textContent = on ? '★' : '☆'; star.setAttribute('aria-pressed', String(on)); star.title = on ? 'Kept: listed first' : 'Keep this camera: it is then listed first'; };
   const play = button('▶ Play the day', () => (playing ? stop(true) : start()));
   const time = el('div', { class: 'camera-time' }, play, slider);
-  const larger = button('', () => mount(null), { class: 'larger', 'aria-label': 'Larger picture', title: 'Larger picture' });
+  const larger = button('', () => hooks.pages.show(dialog, null), { class: 'larger', 'aria-label': 'Larger picture', title: 'Larger picture' });
   larger.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7' })));
   const dialog = el('dialog', { class: 'camera has-picture', tabindex: '-1' },
     el('div', { class: 'camera-head' }, title, el('div', { class: 'actions' }, star, button('Share', () => hooks.share()), button('Close', () => dialog.close()))),
     el('div', { class: 'camera-frame' }, image, larger), el('div', { class: 'camera-side' }, weather, time, caption, views, el('div', { class: 'foot' }, source, el('button', { type: 'button', class: 'link', onclick: () => { dialog.close(); hooks.showOnMap(shown); } }, 'Show on the map'))), others);
-  document.body.append(dialog);
+  hooks.pages.add(dialog, () => { stop(); request?.abort(); });
 
   let request = null;
   let history = {};
@@ -84,22 +84,11 @@ export function createCameraViewer(hooks) {
     if (Math.abs(across) > SWIPE && Math.abs(across) > 2 * Math.abs(down)) turn(across < 0 ? 'after' : 'before');
     from = null;
   });
-  /** Into a place in the page, or with null into a window of its own, also while it is open. */
-  function mount(home) {
-    if (dialog.open && dialog.parentElement === (home || document.body)) return;
-    if (dialog.open) dialog.close();
-    (home || document.body).append(dialog);
-    if (home) { dialog.show(); dialog.focus({ preventScroll: true }); dialog.scrollTop = 0; } else dialog.showModal();
-    hooks.opened();
-  }
-  // The event comes later, when it may be open again in another place.
-  dialog.addEventListener('close', () => { if (dialog.open) return; stop(); request?.abort(); hooks.closed(); });
   dialog.addEventListener('keydown', (event) => {
     if (event.target === slider || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
     turn(event.key === 'ArrowLeft' ? 'before' : 'after');
   });
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
 
   let runs = 0;
   /** Stops the playing. `keep`: on the picture it had come to, now in full. */
@@ -189,7 +178,7 @@ export function createCameraViewer(hooks) {
     image.alt = `Road camera ${camera.name}`;
     views.replaceChildren(...camera.presets.map((id, i) => el('button', { type: 'button', class: 'chip', 'data-preset': id, onclick: () => selectView(id) }, own?.[id].name || `View ${i + 1}`)));
     selectView(presetId);
-    if (!dialog.open) mount(hooks.home());
+    if (!dialog.open) { hooks.pages.show(dialog); dialog.focus({ preventScroll: true }); if (hooks.pages.isInside(dialog)) hooks.opened(); }
     drawStrip(hadFocus);
     if (own) return;
 
@@ -209,12 +198,5 @@ export function createCameraViewer(hooks) {
     }
     selectView(preset, wanted);
   }
-  return {
-    open, current,
-    close: () => dialog.close(),
-    /** Is it in the page, and not a window over it. */
-    get inPage() { return dialog.open && dialog.parentElement !== document.body; },
-    /** The phone has been turned. */
-    settle() { if (dialog.open) mount(hooks.home()); },
-  };
+  return { open, current };
 }
