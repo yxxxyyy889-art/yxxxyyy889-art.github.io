@@ -30,7 +30,8 @@ import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
 import { closuresText, drivingText, pathsText, sortNotices } from './roads-now.js';
-import { dayParts, isFresh, partFacts, renderSoon, soonText, stepsAhead } from './nowcast.js';
+import { isFresh, renderSoon, soonText, stepsAhead } from './nowcast.js';
+import { renderStrip, skyIcon, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
@@ -56,6 +57,7 @@ const button = (text, onclick, props = {}) => el('button', { type: 'button', cla
 const linkButton = (text, onclick) => el('button', { type: 'button', class: 'link', onclick }, text);
 const row = (title, ...details) => el('li', {}, title, details.filter(Boolean).map((detail) => (typeof detail === 'string' ? el('span', { class: 'dim' }, detail) : detail)));
 const clock = (time) => time.slice(11, 16);
+const STRIP_HOURS = 24;
 
 /** tab -> its sections, in order: [key, title, what it holds, where its heading has no fact to tell]. */
 export const LAYOUT = {
@@ -593,17 +595,24 @@ export function createPanel(app) {
     const soon = soonText(steps, temp, at);
     const later = soon ? null : rainText(hours, at);
     const radar = app.layers.has('radar');
-    const focused = document.activeElement?.dataset.kind === 'now-radar';
+    // Drawn again every few minutes, so whoever swiped or tabbed there stays where they were.
+    const strip = document.querySelector('.strip');
+    const swiped = strip?.scrollLeft || 0;
+    const focused = ['[data-kind="now-radar"]', '.strip'].find((one) => document.activeElement?.matches(one));
+    const coming = withRadar(hours.slice(0, STRIP_HOURS), steps);
+    if (coming[0].t <= Date.now()) coming[0] = { ...coming[0], temp };
+    const sky = skyOf(coming[0]);
     bodies.now([formatTemp(temp), soon || later].filter(Boolean).join(', '),
-      el('p', { class: 'now' }, el('b', {}, formatTemp(temp)), Number.isFinite(feels) && el('span', {}, `feels like ${wholeDegrees(feels)} °C`),
+      el('p', { class: 'now' }, sky && skyIcon(sky, 34), el('b', {}, formatTemp(temp)), Number.isFinite(feels) && el('span', {}, `feels like ${wholeDegrees(feels)} °C`),
         el('span', {}, `wind ${wholeDegrees(wind)} m/s${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`)),
       (soon || later) && el('p', { class: 'verdict' }, (soon || later).replace(/^./, (c) => c.toUpperCase())),
       soon && steps.some((step) => step.rate > 0) && renderSoon(steps, at),
-      el('dl', { class: 'day-parts' }, dayParts(hours).map((part) => el('div', {}, el('dt', {}, part.name), partFacts(part).map((fact) => el('dd', {}, fact))))),
+      renderStrip(coming, Date.now(), (hour) => clock(hour.time), (hour) => dayName(hour.time.slice(0, 10), hours)),
       el('div', { class: 'actions' }, button(radar ? 'Hide the rain radar' : 'Rain radar on the map', () => app.toggleLayer('radar'), { 'aria-pressed': String(radar), 'data-kind': 'now-radar' })),
       soon ? finePrint('The next hour and a half from weather radars by ', outside('https://www.met.no/en', 'MET Norway'), ' (CC BY 4.0). A small shower can still surprise.')
         : hint(nowcast.state === 'error' ? 'The rain of the next hour could not be read from the radars, so this is from the forecast.' : nowcast.data?.steps.length ? 'What the radars told has run out, so this is from the forecast.' : nowcast.state === 'ready' ? 'No radar reaches here for the next hour, so this is from the forecast.' : ''));
-    if (focused) document.querySelector('[data-kind="now-radar"]').focus({ preventScroll: true });
+    if (swiped) document.querySelector('.strip').scrollLeft = swiped;
+    if (focused) document.querySelector(focused).focus({ preventScroll: true });
   }
 
   /** The nearest station that measures snow, or null. */
@@ -623,15 +632,16 @@ export function createPanel(app) {
     const hours = allHours();
     const days = summarizeDays(hours, limits());
     if (selectedDay && !days.some((day) => day.date === selectedDay)) selectedDay = null;
+    const skyOf24 = (list) => { const sky = skyOfDay(list); return sky && skyIcon(sky, 22); };
     const facts = (day) => [
-      el('span', {}, `${wholeDegrees(day.min)}…${wholeDegrees(day.max)} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
+      el('span', {}, `${[...new Set([day.min, day.max].map(wholeDegrees))].join('…')} °C`), el('span', {}, `${day.rain?.toFixed(1) ?? '–'} mm`),
       el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : day.lamp ? 'fit-1' : 'fit-2' }, day.good || !day.lamp ? `${day.good} good h` : 'none in light'), day.lamp > 0 && el('span', {}, `${day.good ? '+' : ''}${day.lamp} h with a lamp`)];
     // The day with the most good hours, or simply how warm it gets.
     const top = days.reduce((a, b) => ((b.good || 0) > (a.good || 0) ? b : a), days[0]);
     return bodies.outlook(top?.good ? `best ${inSentence(dayName(top.date, hours))}, ${top.good} good h` : `no good day for ${ACTIVITIES[app.activity].label.toLowerCase()}`, el('div', { class: 'days' },
-      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pickDay(null) }, el('b', {}, 'Next 24 hours'), facts(summarizeHours(hours.slice(0, 24), limits()))),
+      el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pickDay(null) }, el('b', {}, 'Next 24 hours', skyOf24(hours.slice(0, 24))), facts(summarizeHours(hours.slice(0, 24), limits()))),
       days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pickDay(day.date) },
-        el('b', {}, dayName(day.date, hours)), facts(day)))));
+        el('b', {}, dayName(day.date, hours), skyOf24(day.hours)), facts(day)))));
   }
 
   let tableOpen = false;

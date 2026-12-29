@@ -175,14 +175,19 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .now span { color: var(--text-muted); }
 .soon { margin: 6px 0; }
 .soon svg { display: block; width: 100%; max-width: 460px; height: auto; }
-.day-parts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 8px 0; font-size: 12px; }
-.day-parts > div { min-width: 0; padding: 6px 7px; border: 1px solid var(--border-inner); }
-.day-parts dt { color: var(--text); font-weight: 700; }
-.day-parts dd { margin: 2px 0 0; color: var(--text-muted); }
+.sky { flex: none; vertical-align: middle; }
+.strip { margin: 8px 0; overflow-x: auto; overscroll-behavior-x: contain; border: 1px solid var(--border-inner); scrollbar-width: thin; }
+.strip ol { display: flex; margin: 0; padding: 0; list-style: none; }
+.strip li { flex: 0 0 50px; display: grid; justify-items: center; align-content: start; gap: 3px; padding: 7px 0; color: var(--text-muted); font-size: 11px; white-space: nowrap; }
+.strip li.new-day { flex-basis: 74px; border-left: 1px solid var(--border); }
+.strip .new-day .when { color: var(--text); font-weight: 700; }
+.strip .sky { height: 24px; }
+.strip b { color: var(--text); font-size: 14px; }
+.strip .wet { height: 15px; line-height: 15px; color: var(--link); }
 .days { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 6px; }
 .days button { flex: 0 0 auto; display: grid; align-content: start; gap: 2px; padding: 6px 9px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: 11px; text-align: left; white-space: nowrap; }
 .days button:hover { border-color: var(--border); }
-.days b { color: var(--text); }
+.days b { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; color: var(--text); }
 .days [aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); }
 
 .profile { display: block; width: 100%; touch-action: pan-y; }

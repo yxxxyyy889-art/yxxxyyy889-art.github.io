@@ -1,7 +1,7 @@
-// The next hour and a half: when rain or snow starts and stops, from the weather radars, and the coming parts of the day.
+// The next hour and a half: when rain or snow starts and stops, from the weather radars.
 import { wetWord } from './brief.js';
 import { svg } from './profile.js';
-import { el, fetchJson, wholeDegrees } from './util.js';
+import { el, fetchJson } from './util.js';
 
 const MINUTE = 60000;
 const STEP = 5 * MINUTE;
@@ -52,25 +52,6 @@ export function soonText(steps, temp, clock) {
   if (first === 0) return end < 0 ? `${word} until at least ${until}` : `${word} until about ${clock(steps[end].t)}`;
   return `${word} from about ${clock(steps[first].t)}${end < 0 ? '' : ` to ${clock(steps[end].t)}`}`;
 }
-
-const PARTS = ['Night', 'Morning', 'Afternoon', 'Evening'];
-/** The next `count` parts of the day, six hours each: [{name, min, max, wind, rain}]. One that is almost over is left out. */
-export function dayParts(hours, count = 4) {
-  const parts = Object.values(Object.groupBy(hours, (hour) => `${hour.time.slice(0, 10)}/${Math.floor(Number(hour.time.slice(11, 13)) / 6)}`));
-  const values = (list, key) => list.map((hour) => hour[key]).filter(Number.isFinite);
-  return parts.filter((list) => list.length > 1).slice(0, count).map((list) => {
-    const [temps, winds, rains] = ['temp', 'wind', 'rain'].map((key) => values(list, key));
-    return {
-      name: PARTS[Math.floor(Number(list[0].time.slice(11, 13)) / 6)],
-      min: temps.length ? Math.min(...temps) : null, max: temps.length ? Math.max(...temps) : null,
-      wind: winds.length ? Math.max(...winds) : null, rain: rains.length ? rains.reduce((a, b) => a + b, 0) : null, word: wetWord(list),
-    };
-  });
-}
-export const partFacts = ({ min, max, wind, rain, word }) => {
-  const [low, high] = [min, max].map(wholeDegrees);
-  return [min === null ? '–' : `${low === high ? low : `${low}…${high}`} °C`, rain === null ? '–' : rain < 0.05 ? 'dry' : `${rain.toFixed(1)} mm${word === 'rain or snow' ? '' : ` ${word}`}`, wind === null ? '–' : `${wind.toFixed(0)} m/s`];
-};
 
 const WIDTH = 360;
 const [LEFT, TOP, HEIGHT] = [30, 16, 44];
