@@ -62,7 +62,7 @@ const at = (points, metres) => {
 
 /**
  * closed: {lines, from, to}, metres along `points`; part: [from, to], the metres between which a new stop would go.
- * -> {stops: [{lat, lon}], road, seconds}: one or two stops that lead around, or null when none was found.
+ * -> {stops: [{lat, lon}], road, extra}: one or two stops that lead around, and how many seconds longer it takes, or null when none was found.
  */
 export async function findAround(points, closed, part, signal) {
   if (closed.from < part[0] + 150 || closed.to > part[1] - 150) throw new Error('The closed part is where the drive starts, stops or ends');
@@ -82,6 +82,7 @@ export async function findAround(points, closed, part, signal) {
       ...inside.flatMap((one) => [roundTimes(one, spots, false, signal), roundTimes(one, spots, true, signal)]),
     ]);
     const count = spots.length;
+    const straight = there[count] === null || on[count] === null ? null : there[count] + on[count]; // through the closed part
     const free = freeOf({ there: there.slice(0, count), on: on.slice(0, count), inside: inside.map((_, n) => ({ past: there[count + n], from: on[count + n], after: each[2 * n], before: each[2 * n + 1] })) });
     const all = spots.map((_, i) => i);
     const ways = all.filter((i) => free.reached[i] && free.left[i]).map((i) => ({ via: [i], seconds: there[i] + on[i] }));
@@ -107,7 +108,7 @@ export async function findAround(points, closed, part, signal) {
       if (trips.some((list) => !list.length)) continue;
       const met = shared(lineOf(trips.flatMap(([trip]) => trip.legs[0].points)), closed.lines, 25);
       if (met && !(met.along === 0 && met.away > 15)) continue;
-      return { stops: stops.map(({ lat, lon }) => ({ lat, lon })), road: [...new Set(stops.map((spot) => (spot.ref ? `road ${spot.ref}` : spot.name)).filter(Boolean))].join(' and '), seconds };
+      return { stops: stops.map(({ lat, lon }) => ({ lat, lon })), road: [...new Set(stops.map((spot) => (spot.ref ? `road ${spot.ref}` : spot.name)).filter(Boolean))].join(' and '), extra: straight === null ? null : seconds - straight };
     }
   }
   return null;

@@ -14,7 +14,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
   let time = '';
   const onThisDrive = createDrivePanel({ app, button, hint });
 
-  const extra = (seconds) => (Math.abs(seconds) < 60 ? 'As fast as the closed way' : `${formatHours(Math.abs(seconds) / 3600)} ${seconds > 0 ? 'more' : 'less'} than the closed way`);
+  const extra = (seconds) => (seconds < 60 ? 'About as fast as the closed way' : `${formatHours(seconds / 3600)} more than the closed way`);
 
   /** One leg: what it is, when, and the turns or stops on it. */
   function leg(part) {
@@ -58,7 +58,7 @@ export function createDirectionsPanel({ app, bodies, button, hint }) {
       !to && !app.trip.found && hint('Search for a place, or tap any pin on the map and choose Directions.'),
       to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
         el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),
-        chosen && el('span', { class: 'dim' }, extra(chosen.seconds - stop.around.before)),
+        stop.around.extra !== null && el('span', { class: 'dim' }, extra(stop.around.extra)),
         el('span', { class: 'via-buttons' }, button('Remove', () => app.planTrip({ via: via.filter((one) => one.around?.id !== stop.around.id) }), { 'aria-label': `Remove the way around: ${stop.name}` }))) : el('li', { class: 'split' },
         el('span', {}, el('b', {}, `${via.slice(0, i + 1).filter((one) => !one.around).length} `), stop.name),
         el('span', { class: 'via-buttons' },

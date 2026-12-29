@@ -1597,7 +1597,7 @@ Object.assign(app, {
       const found = await findAround(points, { lines: notice.lines, from: notice.at, to: notice.to }, [Math.max(here, cuts[part]), cuts[part + 1]], signal);
       if (signal.aborted) return;
       if (!found) throw new Error('No way around found. You can add a stop on another road yourself');
-      const stops = found.stops.map((stop) => ({ ...stop, name: `Around ${notice.road || 'the closed road'}`, around: { id: notice.id, by: found.road, before: shown.seconds * (1 - here / cuts.at(-1)) } }));
+      const stops = found.stops.map((stop) => ({ ...stop, name: `Around ${notice.road || 'the closed road'}`, around: { id: notice.id, by: found.road, extra: found.extra } }));
       await app.planTrip({ via: trip.via.toSpliced(part, 0, ...stops).slice(passed) });
     } catch (error) {
       if (signal.aborted) return;
