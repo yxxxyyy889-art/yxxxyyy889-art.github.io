@@ -1,6 +1,7 @@
 // Ties state, sources, map layers and the panel together.
 import { createBackButton } from './back.js';
 import { createCard } from './card.js';
+import { createReveal } from './reveal.js';
 import { fetchReserves } from './reserves.js';
 import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
 import { fetchPeople } from './people.js';
@@ -3498,6 +3499,7 @@ function wholeMap() {
 onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); placeDock(); placeMenus(); cameraViewer.settle(); });
 sideways.addEventListener('change', placeMenus);
 applySettings();
+createReveal(document);
 createGestures(map, () => settings.get('gestures') === 'on' && !app.route.drawing && !measure.active(), openSpot);
 /** Where the tabs end: what opens in the panel begins there. */
 const tabRow = document.querySelector('.tab-row');

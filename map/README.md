@@ -143,6 +143,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - A tapped pin: a Leaflet popup, but on phones `js/card.js` puts it in the panel, in the place of the list, so that nothing moves. With the panel away it is a card along the bottom edge. The layers and the tools open in the same place (`placeMenus()`), and the rain timeline, legends, radio and the bars for drawing, measuring and following lie along the bottom of the panel (`#dock`). `keepReading()` in `js/app.js` keeps one open when newer data draws the pins again.
 - A camera opens in the panel too, on an upright phone (`mount()` in `js/camera.js`); its corner button makes it a window of its own. Sideways and on a wide screen it is that from the start.
 - A satellite picture takes seconds, so its state is said in a line of the dock (`setScene()` in `js/app.js`), and a rough one comes first. Whatever takes longer than a second needs such a line where it cannot be missed, with what went wrong and "Try again".
+- What a tap opens comes into sight (`js/reveal.js`), for every `button[aria-expanded]` and `<details>` in any list that scrolls. Nothing moves when it is in sight already.
 - Full screen is in the ⋯ menu (`fullScreen` in `js/app.js`). iPhones have it only for videos, so the menu then says how to put the page on the home screen.
 - The back button of Android closes what is on top (`js/back.js`).
 - A tap on the empty map does nothing; holding it, or a right click, opens the spot. One-handed zooming is in `js/gestures.js`.

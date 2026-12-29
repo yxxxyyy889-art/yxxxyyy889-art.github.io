@@ -50,7 +50,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const heavy = sortLights(inside).filter((one) => one.level > 0);
     return inside.length ? [el('h3', {}, 'City streets'),
       el('p', {}, heavy.length ? `Heavier than normal on ${heavy.length} of ${inside.length} ways to traffic lights.` : `Normal on all ${inside.length} ways to traffic lights.`),
-      heavy.length > 0 && list('lights', heavy, (one) => row(el('span', {}, dot(LIGHT_COLORS[one.level]), linkButton(one.name, () => app.showLight(one))), `${formatDistance(one.distance)} ${direction(app.center, one)}, coming from the ${one.from}: ${waitText(one)}`), 5),
+      heavy.length > 0 && list('flow', heavy, (one) => row(el('span', {}, dot(LIGHT_COLORS[one.level]), linkButton(one.name, () => app.showLight(one))), `${formatDistance(one.distance)} ${direction(app.center, one)}, coming from the ${one.from}: ${waitText(one)}`), 5, 'lights'),
       finePrint('How long one waits at the lights now, measured by the City of Oulu. What is normal is the city’s own judgement.')]
       : state === 'ready' ? [el('h3', {}, 'City streets'), hint('No traffic light here has reported in the last half an hour.')] : [];
   }
