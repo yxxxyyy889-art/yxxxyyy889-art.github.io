@@ -1,12 +1,13 @@
 // The sections of the Traffic, Places and News tabs that load when they are looked at.
 import { STATION_AIR, airStep } from './air.js';
+import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { calm } from './folds.js';
 import { describeIce, flowColor } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
-import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland } from './util.js';
+import { distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland } from './util.js';
 
 const FAIR_AIR = 40; // the European index; up to here the air is good or fair
 /** Activities for which the state of lakes and the sea is a main thing. */
@@ -86,6 +87,29 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       rows.length ? [list('rentals', rows, (one) => one, 5), el('div', { class: 'actions' }, onMap('rentals'))]
         : hint(found.stations.length || found.stored ? 'The bikes here seem to be put away for now, as city bikes in Finland are in winter.' : `No shared bikes or scooters found within ${formatDistance(reach)} of the centre.`),
       hint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
+  }
+
+  function charging() {
+    const source = app.sources.charging;
+    if (!inFinland(app.center)) return bodies.charging('', hint('What is free now is known in Finland only. ', button('Show charging stations on the map', () => app.toggleCharging(), { 'aria-pressed': String(app.categories.has('charging')) })));
+    const wait = pending('charging');
+    // Folded and never read: nothing to say about it yet.
+    if (wait) return bodies.charging('', source.state === 'loading' ? hint('Reading all charging stations of Finland, about 2 MB the first time in a day…') : wait);
+    const { sites, noStatus, read } = source.data;
+    const on = app.categories.has('charging');
+    const found = sites.map((site) => toPlace(site, app.chargingPower)).filter(Boolean).map((place) => ({ ...place, distance: distance(app.center, place) }))
+      .filter((place) => !app.onlyFree || place.live.open).sort((a, b) => a.distance - b.distance);
+    const inside = found.filter((place) => place.distance <= app.radius);
+    const chip = (label, pressed, press) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(pressed), 'data-chip': label, onclick: () => { press(); bodies.charging.body.querySelector(`[data-chip="${label}"]`)?.focus({ preventScroll: true }); } }, label);
+    return bodies.charging(inside.length ? String(inside.length) : 'none here',
+      el('div', { class: 'chips', role: 'group', 'aria-label': 'Which stations' }, Object.entries(POWERS).map(([kw, label]) => chip(label, app.chargingPower === Number(kw), () => app.setChargingPower(Number(kw)))),
+        !noStatus && chip('Free now', Boolean(app.onlyFree), () => { app.onlyFree = !app.onlyFree; charging(); })),
+      noStatus && el('p', { class: 'warn' }, `What is free now did not load (${noStatus}).`),
+      !inside.length && hint(`None within ${formatDistance(app.radius)}${found.length ? '. The nearest further away:' : ` or ${formatDistance(Math.max(CHARGING_REACH, app.radius))}.`}`),
+      list('charging', inside.length ? inside : found.slice(0, 5), (place) => row(linkButton(place.name, () => (place.distance <= app.radius ? app.showPlace(place) : app.showBeyond(place))), `${place.offer}, ${formatDistance(place.distance)}`,
+        el('span', { class: place.live.open ? 'open' : place.live.open === false ? 'warn' : 'dim' }, place.live.text)), 6),
+      el('div', { class: 'actions' }, button(on ? 'Hide from the map' : 'Show on the map', () => app.toggleCharging(), { 'aria-pressed': String(on) })),
+      hint(`${read ? `Read ${formatClock(read)}. ` : ''}Prices are what the operators report for a start now, with VAT; an app or a contract can cost less. From `, outside('https://www.digitraffic.fi/en/road-traffic/afir/', 'Fintraffic / digitraffic.fi'), ', CC BY 4.0.'));
   }
 
   function transit() {
@@ -234,7 +258,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, departures, rentals, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures'], rentals: ['rentals'], flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, departures, rentals, charging, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { departures: ['departures'], rentals: ['rentals'], charging: ['charging', 'places'], flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

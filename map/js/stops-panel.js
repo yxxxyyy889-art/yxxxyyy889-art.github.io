@@ -26,11 +26,12 @@ export function stopFinder({ title, mode, found, find, show, add, redraw, where,
     list.length > 0 && [
       partial && hint('The map servers did not answer, so only places that were already loaded or saved are here.'),
       el('ul', { class: 'rows stops' }, shown.map((place) => {
-        const then = stateThen(place, place.arrival + offset);
+        const then = place.live && place.hours === '24/7' ? null : stateThen(place, place.arrival + offset);
         return el('li', { class: 'split' },
           el('button', { type: 'button', class: 'link', onclick: () => show(place) }, nameOf(place)),
           button('Add', () => add({ ...place, name: nameOf(place) }), { 'aria-label': `Add ${nameOf(place)} as a stop` }),
-          el('span', { class: 'dim' }, where(place), place.kind && place.name ? `, ${place.kind.toLowerCase()}` : ''),
+          el('span', { class: 'dim' }, where(place), place.kind && place.name ? `, ${place.offer || place.kind.toLowerCase()}` : ''),
+          place.live && el('span', { class: place.live.open ? 'open' : place.live.open === false ? 'warn' : 'dim' }, place.live.text),
           place.warn && el('span', { class: 'warn' }, place.warn),
           then && el('span', { class: then.open ? 'open' : then.open === false ? 'warn' : 'dim' }, then.text));
       })),

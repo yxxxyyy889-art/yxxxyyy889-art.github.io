@@ -1,5 +1,6 @@
 // Stops along a trip: what there is of a kind near the way, how much longer each makes the trip, and whether it is
 // open by the time you get there.
+import { chargingIn, forTrip } from './charging.js';
 import { PLACE_CATEGORIES } from './config.js';
 import { TRAVEL } from './directions.js';
 import { stateNow } from './facts.js';
@@ -8,7 +9,7 @@ import { alongRoute, routeLength, sampleRoute, simplifyRoute } from './route.js'
 import { isService, normalizeServices } from './services.js';
 import { PRIVATE_COFFEE, askMap, normalizePlaces } from './sources.js';
 import { askTransit } from './transit.js';
-import { distance, fetchJson } from './util.js';
+import { distance, fetchJson, inFinland } from './util.js';
 
 /** What to look for on each kind of trip, and how far from the way in metres. */
 export const ON_THE_WAY = {
@@ -110,6 +111,16 @@ export const stopsToKeep = (points, signal) => askStops(points, KEPT, ON_THE_WAY
  * `saved` (ms) when they were kept with this route, or `partial` when they are only what happens to be known.
  */
 export async function findStops(points, kind, mode, signal, loaded = []) {
+  if (kind !== 'charging' || !points.some(inFinland)) return findMapped(points, kind, mode, signal, loaded);
+  // The operators tell what works and what is free. OpenStreetMap is for the part of the way that is not in Finland.
+  const { reach } = ON_THE_WAY[mode];
+  const [own, mapped] = await Promise.allSettled([chargingIn(boxesAlong(points, reach), signal), findMapped(points, kind, mode, signal, loaded)]);
+  if (signal?.aborted) throw signal.reason;
+  if (own.status === 'rejected') { if (mapped.status === 'rejected') throw mapped.reason; return mapped.value; }
+  const abroad = (mapped.value?.places || []).filter((place) => !inFinland(place));
+  return { places: near(points, [...forTrip(own.value.sites), ...abroad], reach, mode) };
+}
+async function findMapped(points, kind, mode, signal, loaded) {
   const { reach } = ON_THE_WAY[mode];
   const of = (places) => near(points, places.filter((place) => place.category === kind), reach, mode);
   const kept = mode !== 'car' && KEPT.includes(kind) ? await savedStops(points).catch(() => null) : null;

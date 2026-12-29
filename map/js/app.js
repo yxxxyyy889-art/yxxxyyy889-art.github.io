@@ -15,6 +15,7 @@ import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchR
 import { FILTERS, passes } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { SERVICES, fetchServices, isService } from './services.js';
+import { fetchCharging, toPlace } from './charging.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
@@ -116,7 +117,8 @@ const ON_DEMAND = {
   prices: { tab: 'safety', every: 1800 * SECOND, fetch: async (signal) => (inFinland(app.center) ? fetchPrices(signal) : []) },
   security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: fetchSecurity },
   military: { tab: 'safety', fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
-  services: { wanted: () => [...app.categories].some(isService), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
+  charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
+  services: { wanted: () => [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   events: { tab: 'news', fetch: (signal) => fetchEvents(app.center, app.radius, signal) },
@@ -292,9 +294,29 @@ const app = {
   localOffset: () => app.sources.forecast.data?.offset ?? (inFinland(app.center) ? finnishOffset() : -new Date().getTimezoneOffset() * 60000),
   /** Outdoor places and, once somebody asked for them, everyday services. The same list until either changes. */
   allPlaces() {
-    const [outdoor, services] = [app.sources.places.data?.places, app.sources.services.data?.places];
-    if (placeList.outdoor !== outdoor || placeList.services !== services) placeList = { outdoor, services, all: [...(outdoor || []), ...(services || [])] };
+    const [outdoor, services, sites] = [app.sources.places.data?.places, app.sources.services.data?.places, app.sources.charging.data?.sites];
+    if (placeList.outdoor !== outdoor || placeList.services !== services || placeList.sites !== sites || placeList.least !== app.chargingPower || placeList.official !== app.officialCharging()) {
+      const official = app.officialCharging();
+      const mapped = official ? (services || []).filter((place) => place.category !== 'charging') : services || [];
+      const own = official ? (sites || []).filter((site) => distance(app.center, site) <= app.radius).map((site) => toPlace(site, app.chargingPower)).filter(Boolean) : [];
+      placeList = { outdoor, services, sites, least: app.chargingPower, official, all: [...(outdoor || []), ...mapped, ...own] };
+    }
     return placeList.all;
+  },
+  /** In Finland the operators' own list stands in for OpenStreetMap's charging stations, unless it fails. */
+  officialCharging: () => inFinland(app.center) && app.sources.charging.state !== 'error',
+  toggleCharging() {
+    toggleCategory('charging');
+    if (app.categories.has('charging')) setLayer('places', true);
+    panel.render('charging');
+  },
+  woken: () => wake(),
+  chargingPower: store.get('chargingPower', 0),
+  setChargingPower(kw) {
+    app.chargingPower = kw;
+    store.set('chargingPower', kw);
+    placesChanged();
+    panel.render('charging');
   },
   /** Is a place of the chosen kinds, and not taken away by a filter? */
   isWanted: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
@@ -586,6 +608,7 @@ const draw = {
   observations: () => drawStations(),
   places: () => drawPlaces(),
   services: () => drawPlaces(),
+  charging: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
   flow: (data) => flow.set(flowLabels(data)),
   ice: (data) => ice.set(iceLabels(data)),

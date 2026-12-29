@@ -49,7 +49,7 @@ export const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['onmap'], ['departures', 'Departures'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
-  places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
+  places: [['places', 'Places in the area'], ['charging', 'Car charging'], ['articles', 'Wikipedia articles']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],
   drone: [['drone', 'Before you fly'], ['space', 'Solar activity'], ['imagery', 'Open aerial imagery']],
@@ -79,7 +79,7 @@ export function createPanel(app) {
     for (const [key, title] of sections) {
       const count = el('span', { class: 'count' });
       const body = el('div');
-      const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); } }, el('span', {}, title), ' ', count);
+      const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); app.woken(); } }, el('span', {}, title), ' ', count);
       const section = el('section', {}, title && el('h2', {}, heading), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
@@ -509,7 +509,9 @@ export function createPanel(app) {
     const allKinds = Object.keys(PLACE_CATEGORIES);
     const usual = allKinds.filter((key) => ACTIVITIES[app.activity].places.includes(key) || EVERYDAY.includes(key) || app.categories.has(key));
     // Services are only counted once they have been asked for.
-    const isCounted = (key) => !isService(key) || services.state === 'ready';
+    const official = app.officialCharging();
+    const isCounted = (key) => !isService(key) || (key === 'charging' && official ? app.sources.charging : services).state === 'ready';
+    const isMapped = (key) => !(key === 'charging' && official); // told by the operators instead
     const more = opened.has('kinds');
     const offered = more ? allKinds : usual;
     const none = waiting ? [] : offered.filter((key) => isCounted(key) && !totals[key]?.length && !app.categories.has(key)).map((key) => PLACE_CATEGORIES[key].label.toLowerCase());
@@ -524,8 +526,8 @@ export function createPanel(app) {
       keys.filter((key) => !isCounted(key) || totals[key]?.length || app.categories.has(key)).map((key) => chip(key, [el('b', {}, PLACE_CATEGORIES[key].badge), ` ${PLACE_CATEGORIES[key].label}${isCounted(key) ? ` (${totals[key]?.length || 0})` : ''}`], () => app.toggleCategory(key), { 'aria-pressed': String(app.categories.has(key)) })), rest);
     const turnKinds = () => { opened[more ? 'delete' : 'add']('kinds'); places(); };
     const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', turnKinds, { 'aria-expanded': String(more) });
-    const beyond = (services.data?.beyond || []).filter((p) => app.categories.has(p.category));
-    const nothingFar = services.data?.beyond ? [...app.categories].filter((key) => isService(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
+    const beyond = (services.data?.beyond || []).filter((p) => app.categories.has(p.category) && isMapped(p.category));
+    const nothingFar = services.data?.beyond ? [...app.categories].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
       more ? [kindChips(offered.filter((key) => !isService(key)), 'Outdoors'), kindChips(offered.filter(isService), 'Everyday', turner)] : kindChips(offered, null, turner),
       none.length > 0 && hint(`None mapped here: ${none.join(', ')}.`),
@@ -538,14 +540,14 @@ export function createPanel(app) {
       (waiting || services.state === 'loading') && hint('Some places are still loading…'),
       services.state === 'error' && [...app.categories].some(isService) && el('p', {}, `Shops and other services did not load (${services.error}). `, button('Try again', () => app.load('services'))),
       services.data?.saved && hint(`Shops and other services did not load now, so they are from ${formatTime(services.data.saved)}.`),
-      ...Object.entries(services.data ? reachOf(services.data.places, app.center) : {}).filter(([key]) => app.categories.has(key)).map(([key, metres]) => hint(`${PLACE_CATEGORIES[key].label}: only the nearest ${SERVICE_CAP}, up to ${formatDistance(metres)} away.`)),
+      ...Object.entries(services.data ? reachOf(services.data.places, app.center) : {}).filter(([key]) => app.categories.has(key) && isMapped(key)).map(([key, metres]) => hint(`${PLACE_CATEGORIES[key].label}: only the nearest ${SERVICE_CAP}, up to ${formatDistance(metres)} away.`)),
       osmError && el('p', {}, `OpenStreetMap did not answer (${osmError}), so only Finland’s register of outdoor facilities is shown. `, button('Try again', () => app.load('places'))),
       lipasError && hint(`Finland’s register of outdoor facilities did not answer (${lipasError}), so some places may be missing.`),
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
       truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       chosen.length
         ? shortList('places', chosen, (p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showPlace(p)),
-          `${p.name ? `${kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: 8 })
+          `${p.name ? `${p.offer || kindOf(p)}, ` : ''}${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local)), { limit: 8 })
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.categories].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
       beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => row(linkButton(p.name || PLACE_CATEGORIES[p.category].one, () => app.showBeyond(p)), `${kindOf(p)}, ${formatDistance(p.distance)} ${direction(app.center, p)}`, placeState(p, local))))],
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
@@ -554,6 +556,7 @@ export function createPanel(app) {
   /** Only what a list needs: a warning, or when it closes. */
   function placeState(place, local) {
     const state = stateNow(place, local);
+    if (place.live && place.live.open !== null) return el('span', { class: place.live.open ? 'open' : 'warn' }, place.live.text);
     const text = [place.warn, state && (place.service || state.text !== 'Open all the time') && state.text].filter(Boolean).join('. ');
     return text && el('span', { class: place.warn || state.open === false ? 'warn' : state.open ? 'open' : 'dim' }, text);
   }
@@ -782,7 +785,8 @@ export function createPanel(app) {
     get day() { return selectedDay; },
     set day(date) { selectedDay = date; },
     sectionAt, saving,
-    unfold: (key) => { folds.open(key); showFold(key); },
+    unfold: (key) => { folds.open(key); showFold(key); app.woken(); },
+    isOpen: (key) => !folds.isFolded(key),
     /** For the printed report. */
     tripPlan,
     facts: () => ({ lines: summaryLines(), days: app.sources.forecast.state === 'ready' ? summarizeDays(allHours(), limits()) : [] }),

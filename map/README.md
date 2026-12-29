@@ -31,6 +31,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
 | Food shops, cafés, fuel, EV charging, beds, cash, libraries | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
 | Departures and stops | Transitous. Its rules: open source, not commercial, contact details on the page (Area tab), a link to its sources | World |
+| Car charging with what is free now, and prices | Digitraffic's charging network (AFIR), CC BY 4.0. `js/charging-worker.js` reads all of Finland (42 MB unpacked, about 2 MB over the network) away from the page and keeps a compact copy for a day; after that it asks only for changes. OpenStreetMap when it fails | Finland; elsewhere OpenStreetMap, without what is free |
 | Shared bikes and scooters | Transitous (`js/rentals.js`), from the operators' open feeds; within 3 km of the centre. Scooter "stations" are places to park whose counts do not match what stands there, so they are left out | World, in Finland Dott's scooters for now and city bikes in season |
 | Airfields | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |
 | Routes along paths | OpenStreetMap from the same servers; the way is found in the browser by `js/paths.js` | World |

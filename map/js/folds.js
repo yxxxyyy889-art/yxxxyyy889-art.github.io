@@ -1,7 +1,7 @@
 // Which sections are folded away. Quiet ones say all there is to say in their heading, and open by themselves when there is more.
 
 /** Folded until somebody opens them: needed now and then, not on every visit. */
-const SELDOM = ['elsewhere', 'offline', 'data', 'about'];
+const SELDOM = ['charging', 'elsewhere', 'offline', 'data', 'about'];
 /** Folded as long as their heading says it all. */
 const QUIET = ['rescue', 'power', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'flow', 'roadcond', 'maintenance'];
 
