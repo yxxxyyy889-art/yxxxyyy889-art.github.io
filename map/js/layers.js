@@ -8,6 +8,7 @@ import { DOSE } from './safety.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
+import { stationText } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl } from './util.js';
@@ -157,7 +158,7 @@ const popup = (...parts) => {
   return box;
 };
 
-const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', event: 'events', street: 'street photos', rescue: 'rescue and health points' };
+const MANY = { camera: 'road cameras', traffic: 'traffic notices', article: 'articles', place: 'places', stop: 'stops', rental: 'bikes and scooters', event: 'events', street: 'street photos', rescue: 'rescue and health points' };
 const cluster = (kind) => L.markerClusterGroup({
   maxClusterRadius: 44, showCoverageOnHover: false, chunkedLoading: true,
   iconCreateFunction: (group) => L.divIcon({ className: `pin pin-cluster cluster-${kind}`, html: el('span', {}, group.getChildCount(), el('span', { class: 'unseen' }, ` ${MANY[kind] || 'pins'} close together, zoom in`)), iconSize: [30, 30] }),
@@ -349,6 +350,13 @@ export function stopPopup(stop, fetchStopDepartures) {
   fetchStopDepartures(stop.id).then((list) => details.replaceChildren(...(list.length ? list.map((d) => el('div', {}, el('b', {}, `${departureTime(d)} ${d.line}`), ` ${d.to} `, el('span', { class: 'dim' }, lateness(d)))) : ['No departures coming up'])),
     (error) => details.replaceChildren(`No departures: ${error.message}`));
   return popup(stop.name, [`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' '), details);
+}
+
+/** The operator's app is where one pays. Phones have their own links, which open it straight at this vehicle. */
+export function rentalPopup(one) {
+  const system = /android/i.test(navigator.userAgent) ? 'android' : /iphone|ipad/i.test(navigator.userAgent) ? 'ios' : 'web';
+  const href = one.links?.[system] || one.links?.web;
+  return popup(one.name, one.kind === 'station' ? stationText(one) : 'Free to take', href && link(href, one.brand ? `Open in ${one.brand}` : 'Open in the operator’s app'));
 }
 
 export function createArticleLayer() {

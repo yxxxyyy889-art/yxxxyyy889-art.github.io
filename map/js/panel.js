@@ -48,7 +48,7 @@ const clock = (time) => time.slice(11, 16);
 export const LAYOUT = {
   area: [['glance'], ['saved', 'Saved areas'], ['elsewhere', 'Open this area in'], ['offline', 'Offline use'], ['data', 'Your data'], ['about', 'About this page']],
   weather: [['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
-  roads: [['onmap'], ['departures', 'Departures'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
+  roads: [['onmap'], ['departures', 'Departures'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['cameras', 'Road cameras'], ['traffic', 'Traffic notices'], ['flow', 'Traffic speed'], ['roadcond', 'Road conditions'],  ['maintenance', 'Ploughs and maintenance']],
   places: [['places', 'Places in the area'], ['articles', 'Wikipedia articles']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency'], ['security', 'Security and military'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['news', 'News'], ['events', 'Events'], ['posts', 'Public posts'], ['images', 'Latest pictures'], ['radio', 'Radio']],

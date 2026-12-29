@@ -3,7 +3,7 @@ import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFA
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { createCameraViewer } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, trainPopup, windLabels } from './layers.js';
+import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, eventPopup, flowLabels, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, rentalPopup, trainPopup, windLabels } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -18,6 +18,7 @@ import { SERVICES, fetchServices, isService } from './services.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchRentals, takeable } from './rentals.js';
 import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineOf as wayOf } from './drive.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
@@ -97,6 +98,7 @@ const SECOND = 1000;
  */
 const ON_DEMAND = {
   departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
+  rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
   roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
@@ -174,8 +176,8 @@ const app = {
   },
   showMoving(key, item) {
     setLayer(key, true);
-    focus(item);
-    ({ stops, trains, ships, events, street, rescue, military })[key].show(item.id);
+    focus(item, false); // a pin in a group cannot be opened while the map is still on its way
+    ({ stops, rentals, trains, ships, events, street, rescue, military })[key].show(item.id);
   },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, openSaved, deleteSaved, compareSaved, areaToRoute,
@@ -392,6 +394,8 @@ const roads = createRoadLayer(map);
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
 const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures), true);
 stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Transitous</a>';
+const rentals = createMovingLayer('rental', (r) => (r.kind === 'scooter' ? 'Sc' : r.kind === 'moped' ? 'Mo' : 'Bi'), (r) => r.name, rentalPopup, true);
+rentals.layer.options.attribution = stops.layer.options.attribution;
 const trains = createMovingLayer('train', 'T', (t) => `Train ${t.number}`, (t) => trainPopup(t, fetchTrain));
 const ships = createMovingLayer('ship', 'S', (s) => s.name, shipPopup);
 const articles = createArticleLayer();
@@ -408,7 +412,7 @@ const area = createAreaLayer(map, (center) => setArea(center));
 const overlayLayers = {
   cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
-  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, stops: stops.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
+  ice: ice.layer, flow: flow.layer, roadcond: roads.layer, maintenance: maintenance.layer, stops: stops.layer, rentals: rentals.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
 };
 
@@ -494,7 +498,7 @@ function setLayer(key, on) {
   if (['cameras', 'traffic', 'stops'].includes(key) || ON_DEMAND[key]?.tab === 'roads') panel.render('onmap');
   if (key === 'warnings') panel.render('hazards');
   if (ON_DEMAND[key]) {
-    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', lightning: 'lightning', radiation: 'radiation', military: 'security' }[key];
+    const section = { articles: 'articles', events: 'events', street: 'images', ice: 'lakes', rescue: 'rescue', rentals: 'rentals', lightning: 'lightning', radiation: 'radiation', military: 'security' }[key];
     if (section) panel.render(section);
     wake();
   }
@@ -525,9 +529,9 @@ function showWhole() {
   if (over > 0) map.panBy([0, -over]);
 }
 
-function focus(point) {
+function focus(point, animate = undefined) {
   showMapOnPhone();
-  map.setView(point, Math.max(map.getZoom(), 14));
+  map.setView(point, Math.max(map.getZoom(), 14), { animate });
 }
 
 const spotName = ({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
@@ -588,6 +592,7 @@ const draw = {
   roadcond: (data) => roads.set(data),
   maintenance: (data) => maintenance.set(data),
   stops: (data) => stops.set(data),
+  rentals: (data) => rentals.set(takeable(data)),
   trains: (data) => trains.set(data),
   ships: (data) => ships.set(data),
   articles: (data) => articles.set(data),

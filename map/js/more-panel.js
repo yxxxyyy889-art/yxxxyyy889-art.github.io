@@ -4,6 +4,7 @@ import { calm } from './folds.js';
 import { describeIce, flowColor } from './layers.js';
 import { isSlow, CONDITIONS } from './live.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
+import { byName, stationText, takeable } from './rentals.js';
 import { departureTime, lateness } from './transit.js';
 import { el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland } from './util.js';
 
@@ -22,7 +23,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   /** One row of switches for everything the Traffic tab can put on the map. */
   function onmap() {
-    const kinds = { stops: 'Stops', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', maintenance: 'Ploughs' };
+    const kinds = { stops: 'Stops', rentals: 'Bikes and scooters', cameras: 'Cameras', traffic: 'Notices', flow: 'Speed', roadcond: 'Conditions', trains: 'Trains', ships: 'Ships', maintenance: 'Ploughs' };
     bodies.onmap('', el('div', { class: 'chips', role: 'group', 'aria-label': 'Show on the map' }, el('span', { class: 'dim' }, 'On the map:'), Object.entries(kinds).map(([key, label]) => (
       el('button', { type: 'button', class: 'chip', 'aria-pressed': String(app.layers.has(key)), onclick: () => app.toggleLayer(key) }, label)))));
   }
@@ -69,6 +70,22 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       coming.length ? list('departures', coming, (d) => row(linkButton(`${departureTime(d)} ${d.mode} ${d.line}`, () => app.focus(d)), d.to && `to ${d.to}`,
         el('span', { class: d.cancelled || d.late > 2 ? 'error' : 'dim' }, `${lateness(d)}, from ${d.stop}${d.track ? ` ${d.track}` : ''}, ${formatDistance(d.distance)}`)), 4)
         : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source);
+  }
+
+  function rentals() {
+    const wait = pending('rentals');
+    if (wait) return bodies.rentals('', wait);
+    const { reach, ...found } = app.sources.rentals.data;
+    const stations = takeable({ vehicles: [], stations: found.stations });
+    const [nearest] = takeable(found);
+    // One line for each operator, then the stations.
+    const rows = [
+      ...byName(found.vehicles).map(({ name, count, nearest: one }) => row(linkButton(name, () => app.showMoving('rentals', one)), `${count} free, nearest ${formatDistance(one.distance)} away`)),
+      ...stations.map((one) => row(linkButton(one.name, () => app.showMoving('rentals', one)), `${stationText(one)}, ${formatDistance(one.distance)}`))];
+    return bodies.rentals(calm(nearest ? `nearest ${formatDistance(nearest.distance)} away` : `none within ${formatDistance(reach)}`),
+      rows.length ? [list('rentals', rows, (one) => one, 5), el('div', { class: 'actions' }, onMap('rentals'))]
+        : hint(found.stations.length || found.stored ? 'The bikes here seem to be put away for now, as city bikes in Finland are in winter.' : `No shared bikes or scooters found within ${formatDistance(reach)} of the centre.`),
+      hint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
   }
 
   function transit() {
@@ -217,7 +234,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   }
 
   return {
-    renderers: { air, lakes, sea, events, onmap, departures, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
-    uses: { departures: ['departures'], flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    renderers: { air, lakes, sea, events, onmap, departures, rentals, flow, roadcond, maintenance, transit, articles, news, posts, radio, images },
+    uses: { departures: ['departures'], rentals: ['rentals'], flow: ['flow'], roadcond: ['roadcond'], maintenance: ['maintenance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts'], radio: ['radio'], scenes: ['images'], nature: ['images'], street: ['images'], events: ['events'], air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

@@ -477,6 +477,8 @@ html:has(.reporting) { background: #fff; color-scheme: light; }
 .measure-handle { border-color: #ffb000; box-shadow: 0 0 0 1px #14171d; }
 .pin-stop { background: #ffffff; border-radius: 3px; }
 .cluster-stop { border-color: #ffffff; }
+.pin-rental { background: #5fd9c4; }
+.cluster-rental { border-color: #5fd9c4; }
 .departures { min-width: 220px; }
 .share-bar { display: flex; gap: 2px; height: 14px; margin: 4px 0 6px; }
 .share-bar i { flex: 1 1 0; min-width: 3px; }
