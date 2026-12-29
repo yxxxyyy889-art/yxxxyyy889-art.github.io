@@ -498,7 +498,7 @@ const app = {
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
 const pages = createPages({
-  home: () => (onPhone.matches && inSheet() ? $('panel') : null),
+  home: () => (inSheet() ? $('panel') : null),
   changed() {
     if (pages.inPage) { setLayerMenu(false); setMoreMenu(false); }
     backChanged();

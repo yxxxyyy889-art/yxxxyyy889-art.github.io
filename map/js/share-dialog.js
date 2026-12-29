@@ -34,7 +34,9 @@ export function createShareDialog({ pages, makeLink, offer, copy, inTeam, others
     const image = code.querySelector('svg');
     if (!image) return;
     const inside = pages.isInside(dialog);
-    const room = inside ? Math.min(dialog.clientWidth - 144, Math.max(150, dialog.clientHeight - 90)) : Math.min(380, innerWidth - 60, innerHeight - 90);
+    const beside = getComputedStyle(code.parentElement).display === 'grid';
+    dialog.classList.toggle('beside', beside);
+    const room = beside ? Math.min(dialog.clientWidth - 144, Math.max(150, (inside ? dialog.clientHeight : innerHeight - 16) - 90)) : Math.min(380, innerWidth - 60, innerHeight - 90);
     const squares = image.viewBox.baseVal.width;
     image.style.width = `${squares * Math.max(2, Math.floor(room / squares))}px`;
     code.disabled = !inside;

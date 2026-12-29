@@ -1,4 +1,4 @@
-// Windows that belong in the panel of an upright phone: they take the height the panel has and leave the map in sight. Elsewhere,
+// Windows that belong in the panel of a phone: they take the height the panel has and leave the map in sight. Elsewhere,
 // and when there is no room, the same window opens over the page. What fills the screen for a reason (emergency, watching, the
 // camera view, 3D) does not use this.
 
