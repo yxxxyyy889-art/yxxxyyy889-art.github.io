@@ -181,6 +181,8 @@ select { max-width: 100%; padding: 5px 8px; background: var(--field-bg); border:
 .error { color: var(--poor); }
 .warning { padding: 7px 9px; background: var(--warning-bg); border: 1px solid var(--warning-border); }
 .verdict { font-weight: 700; }
+.route-sum { display: grid; gap: 2px; }
+.route-sum b { font-size: calc(17px * var(--size, 1)); }
 
 section { margin-bottom: 18px; overflow-wrap: anywhere; }
 h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; border-bottom: 1px solid var(--border-inner); font-size: calc(13px * var(--size, 1)); }

@@ -2,7 +2,7 @@
 import { routeRiskText } from './accidents.js';
 import { createWayFacts, oldPlacesText } from './way-facts.js';
 import { hasSource } from './coverage.js';
-import { calm } from './folds.js';
+import { calm, none } from './folds.js';
 import { ACTIVITIES, DEFAULT_SPEED } from './config.js';
 import { LEVELS, addKp, hourText } from './conditions.js';
 import { COMPARED_HOURS, SURFACES, bestPerDay, bestStart, betterStart, compareStarts, groundText, tripFit, weatherOnWay } from './journey.js';
@@ -79,7 +79,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     const wait = waiting(app.route.past, () => app.loadJourney('past'));
     if (wait) return bodies.past('', wait);
     const { data } = app.route.past;
-    return bodies.past(calm(oldPlacesText(data)), ...facts.oldPlacesOn(data, past));
+    return bodies.past(data.sites.length ? calm(oldPlacesText(data)) : none(oldPlacesText(data)), ...facts.oldPlacesOn(data, past));
   }
 
   // --- Weather on the way ---

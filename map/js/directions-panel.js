@@ -279,7 +279,8 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         el('div', { class: 'trip-options' }, start, choice, mode === 'transit' && access, at),
       ],
       state === 'loading' && hint(from === 'me' && !app.trip.start ? 'Finding where you are…' : 'Looking for the way…'),
-      state === 'error' && el('p', { class: 'error', role: 'alert' }, `${error} `, button('Try again', () => app.planTrip({}))),
+      state === 'error' && [el('p', { class: 'error', role: 'alert' }, error),
+        el('div', { class: 'actions' }, from === 'me' && !app.trip.start && button('Start from the centre', () => app.planTrip({ from: 'center' }), { class: 'btn main' }), button('Try again', () => app.planTrip({})))],
       state === 'ready' && !list.length && el('p', {}, mode === 'transit' ? (app.trip.access === 'walk' ? 'No bus or train found for this time.' : 'No bus or train found this way. Try walking to the stop.') : mode === 'hire' ? 'No shared bike or scooter that can be taken now gets you there within an hour. Many city bikes are away for the winter.' : `No way found that takes less than ${TRAVEL[mode].hours} hours, the most the trip planner answers for. ${mode === 'car' ? 'Add a stop on the way' : 'Try another way of travelling'}.`),
       state === 'ready' && list.length > 0 && [
         ...cycleInstead(),
@@ -299,7 +300,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         app.trip.last && lastRide(),
         chosen && onThisDrive(),
       ],
-      to && !adding && el('div', { class: 'actions' },
+      to && !adding && state !== 'error' && el('div', { class: 'actions' },
         button('Add a stop', () => app.addingStop()),
         mode === 'car' && state === 'ready' && list.length > 0 && !app.trip.parking && button(onFoot ? 'Other parking' : 'Find parking there', () => app.findParking()),
         via.length > 1 && !via.some((stop) => stop.around) && button('Shortest order', () => app.sortVia())),

@@ -10,15 +10,16 @@ const WATCHED = ['lightning', 'radiation', 'quakes', 'roadcond', 'signs', 'flow'
 /** The heading of a section where the answer is all there is to it. */
 export const calm = (text) => ({ calm: text });
 
-/** The same where there is nothing in this area. Such a section gives up its row, see js/nones.js. */
-export const none = (text) => ({ calm: text, none: true });
+/** The same where there is nothing: 'here' in this area, or none made 'yet'. Such a section gives up its row, see js/nones.js. */
+export const none = (text, kind = 'here') => ({ calm: text, none: kind });
 
 /** saved: {closed, opened}, what somebody chose on earlier visits. keep(saved) stores it. */
 export function createFolds(saved, keep) {
   const closed = new Set(saved.closed);
   const opened = new Set(saved.opened);
   const asked = new Set(); // opened by a link or the search, for this visit
-  const byItself = (key) => !LEADS.includes(key);
+  const resting = new Set(); // leads that are not what their tab is for now
+  const byItself = (key) => !LEADS.includes(key) || resting.has(key);
   const isFolded = (key) => !asked.has(key) && (closed.has(key) || (!opened.has(key) && byItself(key)));
   return {
     isFolded,
@@ -31,6 +32,7 @@ export function createFolds(saved, keep) {
       keep({ closed: [...closed], opened: [...opened] });
     },
     open: (key) => { asked.add(key); },
+    rest: (key, on) => { resting[on ? 'add' : 'delete'](key); },
     /** Whether a heading should stand out: something is up, or could not be read where that matters. */
     isLoud: (key, label, failed) => WATCHED.includes(key) && (failed || (Boolean(label) && label.calm === undefined)),
     /** The text for a heading. What could not be read must never look quiet. */

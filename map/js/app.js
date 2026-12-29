@@ -2237,7 +2237,7 @@ Object.assign(app, {
     panel.render('directions');
     if (!trip.to) { trip.state = 'idle'; return panel.render('directions'); }
     try {
-      trip.start = trip.from === 'me' ? await whereAmI().catch((error) => { throw new Error(`${error.message} Or start from the centre of the area.`); }) : { ...app.center };
+      trip.start = trip.from === 'me' ? await whereAmI() : { ...app.center };
       if (signal.aborted) return;
       trip.known = trip.from;
       panel.render('directions');

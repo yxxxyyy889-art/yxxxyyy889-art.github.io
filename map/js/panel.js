@@ -73,7 +73,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['loops', 'Round trips', 'suggested walks and rides'], ['myroutes', 'Saved routes', 'none yet'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions', 'to any place'], ['loops', 'Round trips', 'suggested walks and rides'], ['myroutes', 'Saved routes', 'none yet'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -168,6 +168,7 @@ export function createPanel(app) {
         // A row of buttons that ends the section takes the link along.
         const row = small.length && main.at(-1)?.classList?.contains('actions') ? main.pop() : null;
         body.replaceChildren(...main, ...foot(key, title, small, row));
+        bodies[key].none = label?.none;
         const wasAway = nones.isAway(key);
         nones.tell(key, failed ? 'something' : label?.none ? 'none' : label ? 'something' : 'waiting');
         if (wasAway && !nones.isAway(key)) showNones(tab);
@@ -189,7 +190,7 @@ export function createPanel(app) {
     if (!away[tab]) return;
     away[tab].hidden = !missing && !empty.length;
     away[tab].replaceChildren(...[
-      empty.length > 0 && el('p', {}, 'Nothing here now: ', ...empty.flatMap((key, i) => [i > 0 && ', ', button(sections.find(([name]) => name === key)[1], () => { app.jump(tab, key); bodies[key].heading.focus({ preventScroll: true }); }, { class: 'link' })])),
+      ...[['here', 'Nothing here now: '], ['yet', 'None yet: ']].map(([kind, words]) => [words, empty.filter((key) => bodies[key].none === kind)]).map(([words, keys]) => keys.length > 0 && el('p', {}, words, ...keys.flatMap((key, i) => [i > 0 && ', ', button(sections.find(([name]) => name === key)[1], () => { app.jump(tab, key); bodies[key].heading.focus({ preventScroll: true }); }, { class: 'link' })]))),
       missing && el('p', {}, missing)].filter(Boolean));
   }
   /** Key of the section at the top of an open tab, or null at its very top. */
@@ -235,6 +236,8 @@ export function createPanel(app) {
   function showRouteSections() {
     const on = app.route.points.length > 1;
     for (const key of NEED_ROUTE) bodies[key].section.hidden = !on;
+    folds.rest('directions', on && !app.trip.to);
+    showFold('directions');
     // Without a route, most come here to get somewhere.
     const [first, second] = on || app.route.drawing ? [bodies.route.section, bodies.directions.section] : [bodies.directions.section, bodies.route.section];
     if (first.parentNode.firstElementChild === first) return;
@@ -488,7 +491,7 @@ export function createPanel(app) {
 
   function notes() {
     const list = app.allNotes().map((note) => ({ ...note, distance: distance(app.center, note) })).sort((a, b) => b.at - a.at);
-    bodies.notes(list.length ? String(list.length) : '',
+    bodies.notes(list.length ? String(list.length) : app.linkNotes.length ? '' : none('none yet', 'yet'),
       list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
         linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
         el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
@@ -514,7 +517,7 @@ export function createPanel(app) {
           button('Use as route', () => app.trackToRoute(track)),
           button('Delete', () => app.deleteTrack(track))));
     };
-    bodies.tracks(recorder.list.length ? String(recorder.list.length) : '',
+    bodies.tracks(recorder.list.length ? String(recorder.list.length) : left || recorder.active ? '' : none('none yet', 'yet'),
       left && el('p', {}, `A recording from ${trackWhen(left)}, was cut off after ${formatDistance(left.metres)}.`),
       el('div', { class: 'actions' },
         left && [button('Continue it', () => app.record('goOn')), button('Save it as it is', () => recorder.finish())],
@@ -1091,13 +1094,13 @@ export function createPanel(app) {
     const actions = el('div', { class: 'actions' }, file,
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       long && button('Show whole route', () => app.fitRoute()),
-      long && !kept && !naming && button('Save this route', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }),
-      button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
+      long && !kept && !naming && button('Save', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }, { 'aria-label': 'Save this route' }),
+      (drawing || !long) && button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       !long && importing,
       app.routeBefore && !app.isKept(app.routeBefore) && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute(), { 'aria-label': 'Clear the route' }));
-    const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),
-      el('div', { class: 'actions' }, button('Fly along it in 3D', () => app.openModel({ flying: true })),
+    const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `More: draw on, 3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),
+      el('div', { class: 'actions' }, !drawing && button('Continue drawing', () => app.setDrawing(true)), button('Fly along it in 3D', () => app.openModel({ flying: true })),
         canWorkOffline() && button('Save for offline use', () => app.saveRouteOffline()),
         button('Export GPX', () => app.exportGpx()), importing));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
@@ -1113,8 +1116,9 @@ export function createPanel(app) {
     const slopes = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)) : null;
     return bodies.route(formatDistance(metres),
       name && el('p', { class: 'verdict' }, name),
-      el('p', {}, `${formatDistance(metres)}, about ${formatHours(travelHours(metres, slopes?.up || 0, speed))} at ${speed} km/h (${label.toLowerCase()})${slopes ? `, up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m` : ''}`),
-      ...routeWorks(), journey.glance, problem, actions, naming && nameForm(),
+      el('p', { class: 'route-sum' }, el('b', {}, `About ${formatHours(travelHours(metres, slopes?.up || 0, speed))}`),
+        el('span', { class: 'dim' }, `${slopes ? `Up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m, ` : ''}${slopes ? 'at' : 'At'} ${speed} km/h (${label.toLowerCase()})`)),
+      ...routeWorks(), problem, actions, naming && nameForm(), journey.glance,
       elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), finePrint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
@@ -1130,10 +1134,10 @@ export function createPanel(app) {
   function myroutes() {
     const { myRoutes: list } = app;
     const open = list.length > 0 && app.keptRoute();
-    bodies.myroutes(list.length ? String(list.length) : calm('none yet'),
+    bodies.myroutes(list.length ? String(list.length) : none('none yet', 'yet'),
       list.length > 0 ? el('ul', { class: 'rows' }, list.map((one) => el('li', { class: 'split' }, linkButton(one.name, () => app.openMyRoute(one)),
         el('span', { class: 'dim' }, `${formatDistance(one.metres)}${one === open ? ', on the map' : ''}`), button('Delete', () => app.deleteMyRoute(one), { 'aria-label': `Delete ${one.name}` }))))
-        : hint('Draw a route, take a round trip or import a GPX file, and then choose “Save this route”.'),
+        : hint('Draw a route, take a round trip or import a GPX file, and then choose “Save”.'),
       list.length > 0 && hint('They are only in this browser. A backup (Area tab) takes them along.'));
   }
 
