@@ -93,13 +93,23 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
   const carLine = () => app.car && (
      el('div', { class: 'actions' }, button('Back to the car', () => app.backToCar()), el('span', { class: 'dim' }, `${app.car.name === 'The car' ? '' : `${app.car.name}, `}left ${formatTime(app.car.time)}`), button('Forget', () => app.setCar(null), { 'aria-label': 'Forget where the car is' })));
 
-  /** Home and the saved areas, to go to with one press. */
+  const chipsOf = (label, places, go, after) => places.length > 0 && el('div', { class: 'chips', role: 'group', 'aria-label': label }, el('h3', { class: 'chips-label' }, label),
+    places.map((place) => el('button', { type: 'button', class: 'chip', onclick: () => go(place) }, place.name)), after);
+  /** While somebody types: what is known here already. The rest of the world is asked with Find. */
+  function offers(text) {
+    const name = text.trim();
+    if (name.length < 3) return null;
+    return el('ul', { class: 'rows' }, app.targetsLike(name).map(({ place, about }) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name), el('span', { class: 'dim' }, about))), el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.findTarget(name) }, `Search everywhere for “${name}”`)));
+  }
+
+  /** Home, the saved areas and where somebody went lately, to go to with one press. */
   const quickTargets = () => [
     el('div', { class: 'actions' }, app.home
       ? [button('Take me home', () => app.goHome(), { class: 'btn main' }), button('Forget home', () => app.setHome(null))]
       : button('My home is here', () => app.homeIsHere(), { title: 'Saves where you are now as your home, in this browser' }),
       !app.car && button('My car is here', () => app.carIsHere(), { title: 'Remembers where you are now, to find back to the car' })),
-    app.saved.length > 0 && el('div', { class: 'chips', role: 'group', 'aria-label': 'Saved areas' }, app.saved.slice(0, 6).map((area) => el('button', { type: 'button', class: 'chip', onclick: () => app.directionsTo(area) }, area.name))),
+chipsOf('Saved areas', app.saved.slice(0, 6), (area) => app.directionsTo(area)),
+    chipsOf('Lately', app.targets, (place) => app.directionsTo(place), app.targets.length > 0 && button('Forget these', () => app.forgetTargets(), { class: 'link' })),
   ];
   /** The last bus or train of the night. */
   function lastRide() {
@@ -219,7 +229,8 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
   function directions() {
     const focused = document.activeElement?.dataset?.kind;
     const { to, via, adding, onFoot, mode, from, state, list = [], picked, error, saved, known } = app.trip;
-    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Place or coordinates', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '' });
+    const input = el('input', { type: 'search', id: 'trip-to', placeholder: adding ? 'Where to stop on the way' : 'Place or coordinates', 'aria-label': adding ? 'Stop on the way' : 'Where to', autocomplete: 'off', value: adding ? '' : to?.name || '', oninput: () => offered.replaceChildren(...[offers(input.value)].filter(Boolean)) });
+    const offered = el('div', { class: 'offers' });
     const search = el('form', { class: 'trip-to', onsubmit(event) { event.preventDefault(); if (input.value.trim()) app.findTarget(input.value.trim()); } }, input, el('button', { type: 'submit', class: 'btn' }, 'Find'), adding && button('Cancel', () => app.addingStop(false)));
     const start = el('select', { 'aria-label': 'From', id: 'trip-from', onchange: () => app.planTrip({ from: start.value }) },
       [['me', 'From me'], ['center', 'From centre']].map(([value, label]) => el('option', { value, selected: value === from }, label)));
@@ -235,9 +246,9 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     // The chosen one always shows, also when it is further down.
     const few = whole === list || list.length <= FEW + 1 ? list : list.filter((trip, i) => i < FEW || i === picked);
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
-      search,
+      search, offered,
       app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name)))),
-      !to && !app.trip.found && [quickTargets(), carLine(), app.route.points.length < 2 && hint(`Search for a place, or tap any pin on the map and choose Directions.${app.home ? '' : ' If you are not at home now, tap your home on the map and choose More, then Set as home.'}`)].flat(),
+      !to && !app.trip.found && [quickTargets(), carLine(), app.route.points.length < 2 && [hint('You can also tap a pin on the map and choose Directions.'), !app.home && finePrint('Not at home now? Tap your home on the map, choose More and then Set as home. Home, the car and these lists stay in this browser.')]].flat(),
       to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
         el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),
         stop.around.extra !== null && el('span', { class: 'dim' }, extra(stop.around.extra)),

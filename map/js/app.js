@@ -1840,8 +1840,19 @@ Object.assign(app, {
       if (!app.trip.to) $('trip-to')?.focus({ preventScroll: true });
       return;
     }
+    if (place.name && place.name !== 'Home') store.set('targets', app.targets = [{ lat: place.lat, lon: place.lon, name: place.name }, ...app.targets.filter(({ name }) => name !== place.name)].slice(0, 5));
     const away = distance(app.center, place);
     app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
+  },
+  /** Where the directions went last. Only in this browser. */
+  targets: store.get('targets', []).filter((place) => validPoint(place?.lat, place?.lon)),
+  forgetTargets() { store.set('targets', app.targets = []); panel.render('directions'); },
+  /** Places with these letters in their name, of those the page has read: [{place, about}] */
+  targetsLike(text) {
+    const mine = [...app.saved.map((place) => ({ ...place, kind: 'Saved area' })), ...app.targets.map((place) => ({ ...place, kind: 'Lately' }))].map(({ lat, lon, name, kind }) => ({ name, kind, where: { lat, lon }, distance: distance(app.center, { lat, lon }) }));
+    const seen = new Set();
+    return findThings(text, [...mine, ...thingsHere().filter(({ name, where }) => name && where)], 12).filter(({ name }) => !seen.has(name) && seen.add(name)).slice(0, 5)
+      .map(({ name, kind, where, distance: away }) => ({ place: { lat: where.lat, lon: where.lon, name }, about: `${kind}, ${formatDistance(away)}` }));
   },
   /** From the search field: the destination, or a stop when one is being added. */
   chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },

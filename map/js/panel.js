@@ -68,7 +68,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['loops', 'Round trips', 'suggested walks and rides'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions'], ['loops', 'Round trips', 'suggested walks and rides'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -187,6 +187,11 @@ export function createPanel(app) {
   function showRouteSections() {
     const on = app.route.points.length > 1;
     for (const key of NEED_ROUTE) bodies[key].section.hidden = !on;
+    // Without a route, most come here to get somewhere.
+    const [first, second] = on || app.route.drawing ? [bodies.route.section, bodies.directions.section] : [bodies.directions.section, bodies.route.section];
+    if (first.parentNode.firstElementChild === first) return;
+    first.parentNode.prepend(first);
+    if (first === bodies.route.section) bodies[NEED_ROUTE.at(-1)].section.after(second); else first.after(second);
   }
 
   /** Placeholder for a source without data, or null when it is ready to show. */
@@ -986,6 +991,7 @@ export function createPanel(app) {
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       long && button('Show whole route', () => app.fitRoute()),
       button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
+      !long && !drawing && button('Round trip', () => app.jump('plan', 'loops'), { title: 'Suggests walks or rides that end where they start' }),
       !long && importing,
       app.routeBefore && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute(), { 'aria-label': 'Clear the route' }));
@@ -995,7 +1001,7 @@ export function createPanel(app) {
         button('Export GPX', () => app.exportGpx()), importing));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
     if (points.length < 2) {
-      return bodies.route('', hint(drawing ? 'Tap or click the map to add points.' : 'Draw it on the map, along paths and roads, or open a GPX file.'), problem, actions);
+      return bodies.route('', drawing && hint('Tap or click the map to add points.'), problem, actions);
     }
     const metres = routeLength(points);
     const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];
@@ -1023,19 +1029,23 @@ export function createPanel(app) {
     return onRoute.found;
   }
 
+  /** One press on a length looks for round trips of it. */
+  const loopLengths = () => el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Length of the round trip' }, lengthsFor(app.activity).map((km) => el('button', {
+    type: 'button', class: 'chip', 'data-km': km, 'aria-pressed': String(app.loops.km === km), onclick: () => {
+      app.suggestLoops(km);
+    } }, `${km} km`)));
+
   /** Suggestions for a walk or ride that ends where it starts. */
   function loops() {
     const { state, list = [], error, picked } = app.loops;
     const bike = app.activity === 'cycling';
     const { speed = DEFAULT_SPEED } = ACTIVITIES[app.activity];
-    const lengths = lengthsFor(app.activity);
-    const wanted = lengths.includes(app.loopLength) ? app.loopLength : bike ? 20 : 8;
-    const length = el('select', { id: 'loop-length', onchange: () => { app.loopLength = Number(length.value); } }, lengths.map((km) => el('option', { value: km, selected: km === wanted }, `about ${km} km`)));
-    const busy = state === 'loading';
+    const { km } = document.activeElement?.dataset || {};
     bodies.loops(list.length ? String(list.length) : '',
-      el('div', { class: 'actions' }, el('label', { class: 'loop-length' }, 'Length ', length),
-        button(busy ? 'Looking…' : list.length ? 'Suggest others' : 'Suggest round trips', () => app.suggestLoops(Number(length.value)), { disabled: busy, id: 'loop-go' }),
-        list.length > 0 && button('Clear', () => app.clearLoops())),
+      !list.length && state !== 'loading' && el('p', { class: 'hint' }, `A ${bike ? 'ride' : 'walk'} from the centre of the area and back, about:`),
+      loopLengths(),
+      state === 'loading' && el('p', { class: 'hint', role: 'status' }, 'Looking for paths…'),
+      list.length > 0 && el('div', { class: 'actions' }, button('Suggest others', () => app.suggestLoops(app.loops.km), { id: 'loop-go' }), button('Clear', () => app.clearLoops())),
       state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not suggest any: ${error}.`),
       state === 'ready' && !list.length && el('p', {}, 'No good round trip of this length starts here. Try another length, or move the centre of the area.'),
       list.length > 0 && el('ul', { class: 'rows' }, list.map((loop, i) => el('li', { class: `split loop${picked === i ? ' picked' : ''}`, onmouseenter: () => app.pointAtLoop(i), onmouseleave: () => app.pointAtLoop(null) },
@@ -1043,6 +1053,7 @@ export function createPanel(app) {
         el('span', { class: 'dim' }, [loop.up != null && `up ${loop.up.toFixed(0)} m`, `${Math.round(loop.easy * 100)} % on ${bike ? 'cycleways and quiet roads' : 'paths and tracks'}`, loop.repeated > 0.05 && `${Math.round(loop.repeated * 100)} % walked twice`].filter(Boolean).join(', ')),
         button('Use this', () => app.takeLoop(i), { 'aria-label': `Use round trip ${i + 1} as the route`, onfocus: () => app.pointAtLoop(i) })))),
       finePrint('They start and end at the centre of the area. Paths are from OpenStreetMap, so check that they suit you and are open.'));
+    if (km) bodies.loops.body.querySelector(`[data-km="${km}"]`)?.focus({ preventScroll: true });
   }
 
   /** How far a place is from the route: along the paths where that is known. */

@@ -94,6 +94,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Crowded maps: `js/crowd.js` puts pins of all kinds in the same counters (a new kind made with `createCrowd`, or `createMovingLayer(…, true)`, needs a line in its `KINDS`), and moves number labels aside for pins.
 - Phones: upright, the panel is a sheet over the map (`onPhone` in `js/app.js` and the same query in `style.css`). On its side it stands beside the map (last block of `style.css`).
 - Alerts tab: `foldedAlerts()` in `js/safety-panel.js` puts alerts from elsewhere and those of level Info on one line. Alerts here, on the route, in saved areas or of level Severe and up are never folded.
+- Plan tab: without a route, Directions come first (`showRouteSections()` in `js/panel.js`). While somebody types a destination, only places the page has already read are offered (`app.targetsLike()`); the search services are asked when they press Find. The last five destinations stay in this browser.
 - Weather for flying: `flightFactors()` in `js/aloft.js` judges each thing alone, and the worst one is the level of the hour. The hours to choose from are those with light.
 - What’s on: `quickDays()` in `js/happenings-panel.js` offers today, tomorrow and the weekend (Saturday and Sunday, `weekendFrom()`), and `whenParts()` puts the day or the time in front of each row.
 - Places tab: the kinds to look for are a row of switches in "Nearest" (`kindChips()` in `js/panel.js`). The one turned on last comes first. Filters and the whole list are under "All places".
