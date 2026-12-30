@@ -40,7 +40,7 @@ test('services, one kind of them, and open ones', () => {
 });
 
 test('names of places and features are left to the search', () => {
-  for (const text of ['Rovaniemi', 'Aurinkokatu', 'sunset beach', 'Bus station Helsinki tomorrow', 'laavu', 'open', 'now', '', 'Kauppatori 3']) assert.equal(ask(text), null, text);
+  for (const text of ['Rovaniemi', 'Aurinkokatu', 'sunset beach', 'Bus station Helsinki tomorrow', 'swimming', 'winter sports', 'open', 'now', '', 'Kauppatori 3']) assert.equal(ask(text), null, text);
 });
 
 test('food and fuel by what a place has', () => {
@@ -131,7 +131,7 @@ test('indoor sports, apart from what is outside', () => {
 });
 
 test('a place outside at another time', () => {
-  assert.deepEqual(['laavu huomenna', 'uimaranta auki', 'leikkipuisto sunnuntaina', 'laavu'].map((text) => ask(text) && [ask(text).category, ask(text).day ?? null]), [['shelter', 1], ['swim', null], ['play', ask('leikkipuisto sunnuntaina').day], null]);
+  assert.deepEqual(['laavu huomenna', 'uimaranta auki', 'leikkipuisto sunnuntaina', 'laavu', 'beach', 'camp site'].map((text) => ask(text) && [ask(text).category, ask(text).day ?? null]), [['shelter', 1], ['swim', null], ['play', ask('leikkipuisto sunnuntaina').day], ['shelter', null], ['swim', null], ['camp', null]]);
   const center = { lat: 65, lon: 25.5 };
   const spot = (north, more) => ({ id: String(north), lat: 65 + north / 200, lon: 25.5, category: 'shelter', kind: 'Lean-to shelter', name: 'S'.repeat(north), facts: [], hours: '', ...more });
   const places = [spot(1, { hours: 'Mo-Su off' }), spot(2), spot(3, { hours: '24/7' }), spot(4), spot(5)];
@@ -142,8 +142,11 @@ test('a place outside at another time', () => {
   assert.deepEqual(rows.map(({ text }) => text), ['SS', 'SSS', 'SSSS', 'More in the Places tab', 'dry'], 'without the one that is closed, but with those that tell no hours');
   assert.equal(rows.at(-1).note, 'Sun it does not rise');
   assert.deepEqual([needs, asked[0].day], [['places', 'forecast'], 1]);
+  assert.deepEqual(answer('laavu').rows.map(({ text, all }) => [text, all]).slice(3), [['All 5 in the Places tab', 'shelter']]);
+  delete places[1].kind;
+  assert.match(answer('laavu huomenna').rows[0].title, /^Shelter or hut, /, 'what has no kind is called by its group');
   app.sources.forecast = { state: 'error' };
   assert.equal(answer('laavu huomenna').rows.length, 4, 'the places do not wait for a forecast that failed');
   places.length = 0;
-  assert.equal(answer('laavu huomenna').rows[0].note, 'Looking further away…');
+  for (const text of ['laavu huomenna', 'laavu']) assert.equal(answer(text).rows[0].note, 'Looking further away…', text);
 });

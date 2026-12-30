@@ -118,6 +118,10 @@ function outdoorOf(words) {
   return category ? { category, kind: null } : null;
 }
 
+/** Words that say too little without another: they are about an activity, or in the names of many kinds. */
+const VAGUE = new Set('swimming skiing hiking cycling photography outdoor outdoors winter sports sport nature area areas site sites spot spots field fields ground point points information info model aircraft rental repair bike water'.split(' '));
+const saysEnough = (words) => words.some((word) => !VAGUE.has(word));
+
 /** "apteekki rovaniemi", "helsinki airport hotel": the words that are left may be a town. */
 function serviceElsewhere(words) {
   for (let n = words.length - 1; n > 0; n--) {
@@ -204,7 +208,7 @@ export function readQuestion(text, today = new Date().getDay(), date = null) {
   const service = serviceOf(rest);
   const happening = !service && !open && readEvents(all, today, last, true);
   if (happening) return happening;
-  const place = service || (rest.length > 0 && (when || open || (rest.length === 1 && partOf(rest[0]))) && outdoorOf(rest)) || serviceElsewhere(rest);
+  const place = service || (rest.length > 0 && (when || open || saysEnough(rest)) && outdoorOf(rest)) || serviceElsewhere(rest);
   return place && { topic: 'place', ...place, open, ...(when && { day, ...more }) };
 }
 
@@ -328,8 +332,8 @@ export function createAnswers(app, facts) {
       return entries.filter(({ place }) => first.has(place)).filter(({ place }, i, all) => !/\d$/.test(place.name) || !all.slice(0, i).some((other) => site(other.place) === site(place) && distance(other.place, place) < 300));
     };
     const rowOf = ({ place, state }) => ({
-      ...(there ? { title: `${offer ? offer.label : place.kind || PLACE_CATEGORIES[category].one} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
-        : { title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || placeKind(place) }), note: state?.text || (open ? 'Hours not known' : null), open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
+      ...(there ? { title: `${offer ? offer.label : placeKind(place)} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
+        : { title: `${offer ? `${offer.label}, ` : place.name ? `${placeKind(place)}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || placeKind(place) }), note: state?.text || (open ? 'Hours not known' : null), open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
     });
     // There are some, but none is open: the nearest that is comes first, then those here with their hours, for an evening or a night those that close last.
     if (open && !sure.length && (canGoOn || !list.length)) {
@@ -352,7 +356,7 @@ export function createAnswers(app, facts) {
     const untold = open && sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
     // What is further away is not in the Places tab.
     const whole = !there && reach > app.radius ? null : untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
-      : apart.length > SHOWN && !(offer?.only && !there) && !(open && !there && (when.day == null || when.part)) && [{ title: name, text: there ? `More: go to ${there.town.name}` : `${when.day == null ? `All ${apart.length}` : 'More'} in the Places tab`, run: when.day != null && !when.part ? thatDay : () => inTab() }];
+      : apart.length > SHOWN && !(offer?.only && !there) && !(open && !there && (when.day == null || when.part)) && [{ title: name, text: there ? `More: go to ${there.town.name}` : `${when.day == null ? `All ${apart.length}` : 'More'} in the Places tab`, all: category, run: when.day != null && !when.part ? thatDay : () => inTab() }];
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(rowOf).concat(whole || [], tracks || []);
   }
 

@@ -3834,8 +3834,10 @@ function buildControls() {
     const shown = new Set(answered?.places?.map((place) => place.id));
     const direct = (answered?.rows || []).map(({ title, text, note, open, stay, run: go }) => el('button', { type: 'button', class: 'answer', onclick: () => { if (!stay) return run({ run: go }); go(); $('query').focus(); suggest(); } },
       el('span', { class: 'dim' }, title), el('b', {}, text), note && el('span', { class: open ? 'open' : open === false ? 'warn' : 'dim' }, note)));
-    const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
-    const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id))
+    // "All 31 in the Places tab" has the rest of that kind, and the way there.
+    const whole = answered?.rows.find(({ all }) => all)?.all;
+    const found = findFeatures(query, features()).filter((item) => !whole || item.id !== `places/${whole}`).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
+    const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id) && !(whole && thing.where.category === whole))
       // Several toilets of one building are one answer.
       .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
     const named = findTowns(towns, query, answered ? 1 : 3).filter((town) => town.exact || !answered);
