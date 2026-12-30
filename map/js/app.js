@@ -2171,7 +2171,7 @@ Object.assign(app, {
   /** Opens the search for a stop, when there is a trip to add it to. */
   addingStop(on = true) {
     parkRequest?.abort();
-    Object.assign(app.trip, { adding: on, found: null, onWay: null, parking: null });
+    Object.assign(app.trip, { adding: on, asked: null, found: null, onWay: null, parking: null });
     tripLayer.offer([]);
     panel.render('directions');
     if (on) $('trip-to').focus({ preventScroll: true });
@@ -2367,12 +2367,14 @@ Object.assign(app, {
     if (spot) return app.chooseTarget({ ...spot, name: text });
     const [town] = findTowns(towns, text, 1);
     if (town?.exact) return app.chooseTarget({ lat: town.lat, lon: town.lon, name: town.name });
-    Object.assign(app.trip, { found: null, state: 'loading', list: [] });
+    Object.assign(app.trip, { asked: text, found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
       const found = await searchPlace(text, app.center);
-      Object.assign(app.trip, found.length ? { found, state: 'idle' } : { state: 'error', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
+      if (app.trip.asked !== text) return; // something else was asked, chosen or cleared since
+      Object.assign(app.trip, found.length ? { found, state: 'idle' } : { state: 'none', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
     } catch (error) {
+      if (app.trip.asked !== text) return;
       Object.assign(app.trip, { state: 'error', error: `The search did not work: ${error.message}.` });
     }
     panel.render('directions');
@@ -2396,7 +2398,7 @@ Object.assign(app, {
     else if (app.trip.onFoot && changes.mode && changes.mode !== 'car') changes = { ...changes, to: app.trip.onFoot.to, onFoot: null };
     if (changes.to || changes.mode) { parkRequest?.abort(); app.trip.parking = null; }
     if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
-    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
+    const trip = Object.assign(app.trip, changes, { asked: null, found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
     driveRequest?.abort();
     store.set('tripFrom', trip.from);
     store.set('tripAccess', trip.access);
@@ -2645,7 +2647,7 @@ Object.assign(app, {
     document.body.classList.remove('has-trip');
     tripLayer.offer([]);
     parkRequest?.abort();
-    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
+    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, via: [], adding: false, asked: null, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     app.newBeside();
     panel.render('directions');
