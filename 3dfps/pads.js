@@ -1,6 +1,6 @@
 // The menu with a gamepad: the stick or the cross goes to the next button in
 // that direction, A presses it, B goes back, LB and RB change the page.
-import { pads } from './input.js'
+import { pads } from './wire.js'
 
 const SHOWN = 'button:not(:disabled),input,a[href]'
 const mid = e => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height } }

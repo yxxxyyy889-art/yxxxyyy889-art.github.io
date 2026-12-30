@@ -6,6 +6,7 @@ import { clamp, turn, yawTo } from './shared.js'
 import { eye, tall } from './physics.js'
 import { Tilt } from './tilt.js'
 import { padMap, keyMap, stick, Look } from './binds.js'
+import { pads, phone } from './wire.js'
 
 // Where the buttons are at first: from the right (or left) edge and from the
 // bottom to the middle, and how wide. In units of a phone that is 390 high.
@@ -21,15 +22,7 @@ export const unit = () => clamp(Math.min(innerWidth, innerHeight) / 390, .82, 1.
 const HELP = [{ slow: 0, stay: 0, pull: 0 }, { slow: .25, stay: .25, pull: 1.6 }, { slow: .42, stay: .45, pull: 3 }, { slow: .55, stay: .7, pull: 5 }]
 
 // The gamepads that are there. Browsers only tell of them once a button was pressed.
-// Asked for once for each picture, as each question makes new copies of them all.
-let known = [], asked = -1
-export function pads() {
-  const now = performance.now()
-  if (now - asked < 3) return known
-  asked = now
-  try { known = [...navigator.getGamepads?.() || []].filter(g => g?.connected && g.mapping === 'standard') } catch { known = [] }
-  return known
-}
+
 
 export class Input {
   // Without a layer for fingers only a gamepad counts: for all but the first of
@@ -51,7 +44,10 @@ export class Input {
     this.learn()
     this.zoom = 1
     this.slow = 1
-    this.touch = !!layer && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
+    this.touch = !!layer && phone
+    // Set where a controller plays: what a TV calls a touch is none.
+    this.never = false
+    this.pressedAt = -1e9
     if (!layer) return
     this.base = layer.querySelector('#stick')
     this.knob = this.base.querySelector('b')
@@ -109,7 +105,7 @@ export class Input {
     for (const t of ['touchstart', 'touchmove', 'touchend']) l.addEventListener(t, e => { if (this.active && e.cancelable) e.preventDefault() }, { passive: false })
     for (const t of ['gesturestart', 'contextmenu', 'dblclick']) document.addEventListener(t, e => { if (this.active || t === 'gesturestart') e.preventDefault() })
     l.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'mouse' || !this.active) return
+      if (e.pointerType === 'mouse' || !this.active || this.never) return
       if (!this.touch) { this.touch = true; this.on.touch?.() }
       const el = e.target.closest('[data-b]'), b = el?.dataset.b, side = e.clientX < innerWidth * .44 !== (this.set.hand === 'left')
       const f = { b, el, x: e.clientX, y: e.clientY, t: e.timeStamp, stick: !b && side }
@@ -326,6 +322,7 @@ export class Input {
     if (set.padTap) { if (hit('aim')) o.taps = !o.taps } else o.taps = false
     o.fire = on('fire'); o.aim = set.padTap ? o.taps : on('aim')
     o.used ||= b.some(v => v) || !!(v.m || go.m)
+    if (b.some(v => v)) this.pressedAt = performance.now()
     o.was = b
   }
   rumble(much, time) {

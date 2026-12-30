@@ -2,7 +2,8 @@ import { Game, MOST, ranking } from './sim.js'
 import { SITES, prepare, settle, seeds, codeOf, mapOf } from './maps.js'
 import { Brain, NAMES, botKit } from './bot.js'
 import { View } from './view.js'
-import { Input, LAYOUT, unit, pads } from './input.js'
+import { Input, LAYOUT, unit } from './input.js'
+import { pads, phone, far, Setup } from './wire.js'
 import { Menu } from './pads.js'
 import { DOES, WALKS, PADS, KEYS, CURVES, bind, padMap, keyMap, buttonName, keyName } from './binds.js'
 import { Hud, table } from './hud.js'
@@ -22,7 +23,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const FIRST = {
   mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
-  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, full: true,
+  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
   split: 1, wide: false, others: [2, 3, 4].map(n => ({ name: `Player ${n}`, kit: ['mako', 'stub'], look: Math.random() * 8 | 0, side: 'same', sens: 1, invert: false, buttons: 'usual' }))
 }
@@ -39,10 +40,20 @@ const save = () => { try { localStorage.rigops = JSON.stringify(set) } catch { }
 // ---- the parts
 
 const view = new View($('screen')), input = new Input($('touch'), $('screen'), set)
-// The browser of an Xbox: far away, no keys, and the gamepad is a pointer until
-// one holds its menu button for a moment.
-const xbox = /xbox/i.test(navigator.userAgent) || 'gamepadInputEmulation' in navigator
-if (xbox) { document.documentElement.classList.add('tv'); try { navigator.gamepadInputEmulation = 'gamepad' } catch { } }
+// Played with controllers from far away: an Xbox, or whoever says so. A device
+// that is no phone but claims to have only a screen to touch may be a TV too.
+let maybe = !phone && !far && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
+if (!phone && !far) addEventListener('pointerdown', e => { if (e.pointerType === 'touch') maybe = true }, true)
+let xbox = false
+function plays(how) {
+  if (how) { set.plays = how; save() }
+  xbox = far || !phone && set.plays === 'pad'
+  if (maybe && set.plays === 'other') input.touch = true
+  input.never = xbox
+  if (xbox) input.touch = false
+  document.documentElement.classList.toggle('tv', xbox)
+}
+plays()
 // Those who play at this screen. The first can use anything, others a gamepad.
 const seats = [0, 1, 2, 3].map(i => {
   const over = $('seat').content.firstElementChild.cloneNode(true), under = $('below').content.firstElementChild.cloneNode(true), own = i ? Object.create(set, Object.fromEntries(['sens', 'invert', 'buttons'].map(k => [k, { get: () => set.others[i - 1][k] }]))) : set
@@ -112,6 +123,8 @@ function begin(g) {
   guard()
   $('menu').hidden = $('together').hidden = $('table').hidden = true
   $('hud').hidden = $('touch').hidden = false
+  // Or a button that is not seen would still get the keys.
+  document.activeElement?.blur?.()
   input.place()
   lag = 0
   const pad = xbox || input.pad.used || menu.uses
@@ -130,7 +143,7 @@ addEventListener('popstate', () => { if (xbox && game) guard() })
 // What is missing before someone can play.
 function needs(s) {
   const p = s.input.pad
-  if (xbox && !p.used && !here().some(o => o.input.pad.used)) return 'Hold ☰ on the controller for a moment, until it plays the game instead of moving the pointer'
+  if (xbox && !p.used && !here().some(o => o.input.pad.used)) return 'Press a button on the controller. If nothing happens: pause, then Controller setup'
   if (s.input.port !== -1 || !s.i && !xbox) return ''
   return `${s.me.name}: ${pads().length ? 'connect another controller' : 'press a button on a controller'}`
 }
@@ -185,10 +198,17 @@ async function show() {
   if (!game) { const n = next; busy = true; buttons(); try { await build(n) } finally { if (next === n || game) busy = false; buttons() } }
 }
 
+// Before a match on a TV: is the controller one, or still a mouse?
+function asks(then) {
+  if (!(xbox || maybe && !set.plays) || wire.sure || wire.skipped) return false
+  wire.show(false, then)
+  return true
+}
 async function start() {
   unlock()
   if (!ready || busy) return
   if (guest()) return
+  if (asks(start)) return
   seize(!input.touch && !xbox)
   if (!next) choose()
   busy = true
@@ -347,7 +367,11 @@ function equip(s, slot, key) {
 let then = 0, lag = 0, sent = 0, steps = 0, feet = 0
 function frame(now) {
   requestAnimationFrame(frame)
-  if (!$('menu').hidden || !$('together').hidden) menu.frame(now); else menu.live = false
+  wire.frame()
+  if (wire.open) menu.live = false
+  else if (!$('menu').hidden || !$('together').hidden) menu.frame(now); else menu.live = false
+  // Who plays with a controller has no use for buttons on the screen.
+  if (input.touch && input.pad.used && performance.now() - input.pressedAt < 200) { input.touch = false; input.on.touch() }
   if (!ready) return
   const ms = now - then, dt = clamp(ms / 1000, 0, .1)
   // Behind the menu every second picture is enough.
@@ -793,7 +817,7 @@ async function wide(on) {
   } catch { wants = !!on; return }
   if (input.touch) try { await screen.orientation?.lock?.('landscape') } catch { }
   // Escape then only pauses, and Ctrl with W does not close the page.
-  try { await navigator.keyboard?.lock?.(['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyR', 'KeyF', 'KeyG', 'KeyQ']) } catch { }
+  try { await navigator.keyboard?.lock?.(xbox ? undefined : ['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyR', 'KeyF', 'KeyG', 'KeyQ']) } catch { }
 }
 for (const t of ['pointerdown', 'keydown']) addEventListener(t, e => { if (wants && game && e.isTrusted && e.code !== 'Escape') wide(true) }, true)
 function widened() {
@@ -826,7 +850,18 @@ $('joinForm').addEventListener('submit', e => { e.preventDefault(); const c = ti
 for (const id of ['full', 'grow']) $(id).addEventListener('click', () => { const on = !whole(); set.full = on; save(); wide(on); if (page === 'more' && !$('menu').hidden) open('more') })
 $('full').hidden = !canWide || installed
 widened()
-addEventListener('resize', () => { document.documentElement.style.setProperty('--u', unit()); view.resize(); arrange(); input.place() })
+// A new size makes the whole picture anew, which takes a moment. Zooming, or bars
+// that come and go, would do that many times in a row: only the last one counts.
+let sized = 0, size = ''
+addEventListener('resize', () => {
+  clearTimeout(sized)
+  sized = setTimeout(() => {
+    const now = [innerWidth, innerHeight, devicePixelRatio].join()
+    if (now === size) return
+    size = now
+    document.documentElement.style.setProperty('--u', unit()); view.resize(); arrange(); input.place()
+  }, 180)
+})
 document.addEventListener('visibilitychange', () => {
   if (room?.host) room.tell({ t: 'away', yes: document.hidden })
   if (document.hidden && game && !ended && alone()) pause(true)
@@ -841,6 +876,21 @@ addEventListener('gamepaddisconnected', e => {
   if (!game || paused || ended || !here().some(s => s.input.last === e.gamepad.index && s.input.pad.used)) return
   if (alone()) pause(true); else hud.news('A controller is gone', 3000)
 })
+const wire = new Setup($('wire'), {
+  version: window.rigVersion || 'workshop',
+  tv: () => xbox, round: () => !!game, playing: () => !!game && !paused && !ended,
+  lost() { if (alone()) pause(true) },
+  full: () => { wide(true); if (!whole()) wants = true },
+  done(yes) {
+    if (yes) plays(wire.sure || pads().length ? 'pad' : maybe ? 'other' : '')
+    document.body.classList.toggle('touch', input.touch)
+    arrange()
+    if (wire.sure) menu.used(true)
+    $('play').focus({ preventScroll: true })
+  }
+})
+$('wireOpen').hidden = phone
+$('wireOpen').addEventListener('click', () => { wire.skipped = false; wire.show() })
 const menu = new Menu({
   root: () => $('together').hidden ? $('menu') : $('together'),
   back() { if (!$('together').hidden) $('together').hidden = true; else if (game && !ended) pause(false) },
@@ -866,6 +916,7 @@ view.load(prepare(next.site, next.seed)).then(() => {
   open(page)
   if (pending && room) enter()
   requestAnimationFrame(t => { then = t; frame(t) })
+  if (xbox) asks()
 }).catch(e => { console.error(e); note('This browser cannot show 3D pictures. Another one may.'); $('play').textContent = 'Not possible' })
 // For looking at things from the console, and for the tests in a browser.
-window.rig = { view, input, get game() { return game }, get room() { return room }, seats, set }
+window.rig = { view, input, wire, get game() { return game }, get room() { return room }, seats, set }

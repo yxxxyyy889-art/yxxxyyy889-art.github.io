@@ -2,7 +2,7 @@
   --t:env(safe-area-inset-top,0px);--r:env(safe-area-inset-right,0px);--b:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px)}
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none!important}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#0f1518;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+html,body{touch-action:pan-x pan-y;margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#0f1518;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 #screen{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
@@ -201,3 +201,12 @@ body:not(.touch) .signs{--u:1}
 .binds button{min-height:36px;padding:0 8px;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .binds .waits{border-color:var(--gold);color:var(--gold)}
 small.wide{grid-column:1/-1;color:var(--dim)}
+#wire ol{margin:0 0 10px;padding-left:22px;display:grid;gap:10px}
+#wire li p{margin:0 0 6px}
+#wire .did{opacity:.5}
+#wireSays{margin:0 0 8px;color:var(--gold);font-weight:650}
+#wirePads{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}
+#wirePads li{display:flex;align-items:center;gap:8px;font-size:14px}
+#wirePads i{position:relative;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);flex:none}
+#wirePads i::after{content:'';position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--gold);translate:var(--at,0 0)}
+#wireAbout{color:var(--dim);font-size:11px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;min-width:0;flex:1}
