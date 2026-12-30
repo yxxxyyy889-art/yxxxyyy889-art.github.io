@@ -56,6 +56,7 @@ export class Room {
     this.code = code || letters(5)
     this.on = on
     this.links = new Set()
+    this.most = MOST
     this.closed = false
     this.tries = 0
     this.met = false
@@ -105,7 +106,7 @@ export class Room {
     const token = String(c.metadata.token).slice(0, 32)
     // Someone who lost the connection and is back.
     for (const old of this.links) if (old.token === token) this.drop(old)
-    if (this.links.size >= MOST) return no('The room is full.')
+    if (this.links.size >= this.most) return no('The room is full.')
     const link = new Link(c, 20000)
     link.token = token
     this.wire(link)

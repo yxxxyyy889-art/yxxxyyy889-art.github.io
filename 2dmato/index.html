@@ -18,6 +18,7 @@
 <body>
   <canvas id="screen" aria-label="Game"></canvas>
   <div id="vignette" aria-hidden="true"></div>
+  <div id="panes" hidden></div>
 
   <div id="hud" hidden>
     <div class="top">
@@ -52,6 +53,7 @@
     <div class="card">
       <header>
         <h1>2D Mato</h1>
+        <button id="split" class="second">Split screen</button>
         <button id="friends" class="second">Friends</button>
         <button id="start" class="main">Play</button>
       </header>
@@ -81,7 +83,9 @@
         <div class="keys"><dt>Mouse</dt><dd>Aim, left shoots, right throws the rope, wheel changes weapon</dd></div>
         <div class="keys"><dt>Space, Shift</dt><dd>Jump, rope</dd></div>
         <div class="keys"><dt>1–5, Q E</dt><dd>Weapons</dd></div>
-        <div><dt>Gamepad</dt><dd>Sticks walk and aim, right trigger shoots, left throws the rope, A jumps, X and Y change weapon</dd></div>
+        <div><dt>Gamepad</dt><dd>Sticks walk and aim, right trigger shoots, left throws the rope, A jumps, X and Y change weapon, ☰ pauses. It works in the menus too: A picks, B goes back.</dd></div>
+        <div><dt>Split screen</dt><dd>Up to four on one screen, each with a gamepad, or one with keys and mouse. Bots and friends in a room can play along.</dd></div>
+        <div><dt>Xbox</dt><dd>Open the page in Edge, hold ☰ and pick “Use game controls”. Then every controller works.</dd></div>
         <div><dt>Modes</dt><dd>First to the kills, last one with lives, or longest in the zone. Forever never ends: crates and dirt come back, and friends come and go. More options can turn the dirt off.</dd></div>
         <div><dt>Teams</dt><dd>Two teams, or people together against the bots. Shots go past your own team. Scores count together.</dd></div>
         <div><dt>Dirt</dt><dd>Push into it to dig. Rock stays.</dd></div>
@@ -108,6 +112,7 @@
         <button class="tool" data-tool="map" aria-label="Map"><svg viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button>
         <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
       </header>
+      <p id="lost" role="alert" hidden></p>
       <ol id="table"></ol>
       <p id="streak"></p>
       <div id="kitSpot" hidden></div>
@@ -117,6 +122,18 @@
         <button id="arms" aria-expanded="false" aria-controls="kitSpot">Weapons</button>
         <button id="quit">Menu</button>
       </div>
+    </div>
+  </div>
+
+  <div id="couch" class="panel" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="couchTitle">
+      <header>
+        <h2 id="couchTitle">Split screen</h2>
+        <button id="couchClose" class="second">Settings</button>
+        <button id="couchStart" class="main">Play</button>
+      </header>
+      <div id="couchSeats"></div>
+      <p id="couchHint" role="status"></p>
     </div>
   </div>
 

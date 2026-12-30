@@ -1,4 +1,5 @@
 // One stick to aim and walk, buttons for the rest, and keys and mouse on a PC.
+// Gamepads are in pads.js.
 const DEAD = .12
 
 export class Input {
@@ -8,7 +9,6 @@ export class Input {
     this.lean = null
     this.does = { walks: true, aims: true }
     this.padFire = this.mouseFire = false
-    this.was = []
     this.keys = new Set()
     this.mouse = null
     this.on = {}
@@ -84,7 +84,7 @@ export class Input {
   }
 
   listen() {
-    const screen = document.getElementById('screen')
+    const screens = [document.getElementById('screen'), document.getElementById('panes')]
     addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input.text')) return
       if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) this.on.pause?.(); return }
@@ -99,16 +99,18 @@ export class Input {
       if (/^Digit[1-9]$/.test(e.code)) this.on.slot?.(+e.code[5] - 1)
     })
     addEventListener('keyup', e => this.keys.delete(e.code))
-    screen.addEventListener('contextmenu', e => e.preventDefault())
-    screen.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.mouse = { x: e.clientX, y: e.clientY } })
-    screen.addEventListener('mousedown', e => {
-      if (!this.on.active?.()) return
-      e.preventDefault()
-      if (e.button === 0) this.mouseFire = true
-      if (e.button === 2) this.on.rope?.()
-    })
+    for (const screen of screens) {
+      screen.addEventListener('contextmenu', e => e.preventDefault())
+      screen.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') this.mouse = { x: e.clientX, y: e.clientY } })
+      screen.addEventListener('mousedown', e => {
+        if (!this.on.active?.()) return
+        e.preventDefault()
+        if (e.button === 0) this.mouseFire = true
+        if (e.button === 2) this.on.rope?.()
+      })
+      screen.addEventListener('wheel', e => { if (this.on.active?.()) { e.preventDefault(); this.on.next?.(Math.sign(e.deltaY)) } }, { passive: false })
+    }
     addEventListener('mouseup', e => { if (e.button === 0) this.mouseFire = false })
-    screen.addEventListener('wheel', e => { if (this.on.active?.()) { e.preventDefault(); this.on.next?.(Math.sign(e.deltaY)) } }, { passive: false })
     addEventListener('blur', () => this.release())
   }
 
@@ -118,38 +120,21 @@ export class Input {
     for (const free of this.pads) free()
   }
 
-  // What the player's worm is to do now.
-  read(into, from) {
+  // What the player's worm is to do now. from: where it is on the screen. pad:
+  // how a gamepad leans, if one plays along.
+  read(into, from, pad) {
     const k = c => this.keys.has(c) ? 1 : 0
     const x = Math.min(1, k('KeyD') + k('ArrowRight')) - Math.min(1, k('KeyA') + k('ArrowLeft'))
     const y = Math.min(1, k('KeyS') + k('ArrowDown')) - Math.min(1, k('KeyW') + k('ArrowUp'))
-    const pad = this.gamepad(), walks = this.does.walks
+    const walks = this.does.walks
     into.x = x || pad?.x || (walks ? this.move.x : 0)
     into.y = y || pad?.y || (walks ? this.move.y : 0)
     if (this.lean !== null && this.does.aims) this.aim = this.lean
+    if (pad && pad.aim !== null) { this.aim = pad.aim; this.mouse = null }
     // With the stick, up is a way to aim. Jumping has its button.
     into.hop = !!y
     into.fire = this.padFire || this.mouseFire || !!pad?.fire
     if (this.mouse && !document.body.classList.contains('touch')) this.aim = Math.atan2(this.mouse.y - from.y, this.mouse.x - from.x)
     into.aim = this.aim
-  }
-
-  // The right stick aims, or the left one while the right one rests.
-  gamepad() {
-    let p = null
-    try { p = [...navigator.getGamepads()].find(g => g?.connected && g.mapping === 'standard') } catch { }
-    if (!p) return null
-    const [lx, ly, rx, ry] = p.axes, down = p.buttons.map(b => b.pressed || b.value > .4), was = this.was
-    const now = k => down[k] && !was[k]
-    this.was = down
-    if (now(9)) this.on.pause?.()
-    if (!this.on.active?.()) return null
-    if (now(0)) this.on.jump?.()
-    if (now(6) || now(4)) this.on.rope?.()
-    if (now(3) || now(15)) this.on.next?.(1)
-    if (now(2) || now(14)) this.on.next?.(-1)
-    const [ax, ay] = Math.hypot(rx, ry) > .3 ? [rx, ry] : [lx, ly]
-    if (Math.hypot(ax, ay) > .3) { this.aim = Math.atan2(ay, ax); this.mouse = null }
-    return { x: Math.abs(lx) > .25 ? lx : 0, y: Math.abs(ly) > .35 ? ly > 0 && ly < .6 ? .4 : ly : 0, fire: down[7] || down[5] }
   }
 }
