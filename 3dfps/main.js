@@ -12,6 +12,7 @@ import { Mirror, welcome, state, told, heard, carry, partyOf, kitOf, EVERY } fro
 import { WEAPONS, PRIMARY, SIDE, RACE } from './weapons.js'
 import { MODES, TEAMS, LEVELS, STEP, clamp, ahead } from './shared.js'
 import { eye } from './physics.js'
+import { findChip, newer } from './chip.js'
 import { sound, unlock, play, listen, mix } from './sound.js'
 import { qr, qrPath } from './qr.js'
 
@@ -39,7 +40,7 @@ const save = () => { try { localStorage.rigops = JSON.stringify(set) } catch { }
 
 // ---- the parts
 
-const view = new View($('screen'), set.sharp === 'high' || !(far || !phone && set.plays === 'pad')), input = new Input($('touch'), $('screen'), set)
+const chip = findChip(), view = new View($('screen'), set.sharp === 'high' || !chip.weak, chip), input = new Input($('touch'), $('screen'), set)
 // Played with controllers from far away: an Xbox, or whoever says so. A device
 // that is no phone but claims to have only a screen to touch may be a TV too.
 let maybe = !phone && !far && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
@@ -48,7 +49,7 @@ let xbox = false
 // A TV is far away: 1600 by 900 with smooth edges looks much the same from the
 // sofa, and there is far less to paint than in Full HD and more.
 function budget() {
-  const small = xbox && set.sharp !== 'high'
+  const small = xbox && chip.weak && set.sharp !== 'high'
   view.pixels = small ? 1.44e6 : 0
   if (small || set.sharp === 'low' || set.sharp === 'auto' && view.weak) view.slim(true); else if (set.sharp === 'high') view.slim(false)
   view.resize()
@@ -276,12 +277,14 @@ function quit() {
 }
 
 // For finding out what holds a device up.
+let other = ''
 const took = { n: 0, ms: 0, own: 0 }
 function speed(ms, own) {
   took.n++; took.ms += ms; took.own += own
   if (took.ms < 500) return
   const a = view.about
-  $('speed').textContent = `${Math.round(1000 * took.n / took.ms)} fps · page ${(took.own / took.n).toFixed(1)} ms${a.chip ? ` · chip ${a.chip.toFixed(1)} ms` : ''} · ${a.calls} draws · ${a.size} · ${a.name}`
+  if (chip.weak && !other) { other = '…'; newer().then(v => { other = v }) }
+  $('speed').textContent = `${Math.round(1000 * took.n / took.ms)} fps · page ${(took.own / took.n).toFixed(1)} ms${a.chip ? ` · chip ${a.chip.toFixed(1)} ms` : ''} · ${a.calls} draws · ${a.size} · ${a.name}${chip.weak ? ` (no graphics chip) · ${other}` : ''} · ${window.rigVersion || 'workshop'}`
   took.n = took.ms = took.own = 0
 }
 function pause(yes) {
@@ -760,7 +763,8 @@ const MAKE = {
     yes('Sound', 'sound', { then: tune }), range('Loudness', 'loud', 0, 1, .05, v => Math.round(v * 100) + '%', tune), range('Field of view', 'fov', 60, 110, 1, v => v + '°', () => { view.fov = set.fov }),
     ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
     yes('Show the speed', 'speed', { then: () => tune() }),
-    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler light and fewer pixels when the device cannot keep up. Sharp never does. Smooth edges on a console start with Sharp and a reload.' }),
+    ...(chip.weak ? [el('p', { className: 'slow', textContent: 'This browser draws without a graphics chip, so everything is slow. Close it completely and open it again. If that does not help, look in its settings for “Use graphics acceleration when available”, and turn it on.' })] : []),
+    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler light and fewer pixels when the device cannot keep up. Sharp never does. Without a graphics chip, smooth edges need Sharp and a reload.' }),
     help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
     el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
 }

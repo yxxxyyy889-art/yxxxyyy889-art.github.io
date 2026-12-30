@@ -3,6 +3,8 @@
 import { dice } from './shared.js'
 
 const PART = 1.7
+// Coarser pieces, where there is no graphics chip.
+let coarse = false
 const HOLD = { crate: 1, vent: 1, screen: 1, glow: 1, dark: 1 }
 const linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4
 const inks = {}
@@ -20,6 +22,7 @@ class Heap {
 
 // A flat piece at o with sides a and b, divided so that light can change on it.
 function sheet(h, o, a, b, n, c, uv, part = PART) {
+  if (coarse) part *= 2.2
   const la = Math.hypot(...a), lb = Math.hypot(...b)
   if (la < 1e-4 || lb < 1e-4) return
   const p = Math.max(1, Math.round(la / part)), q = Math.max(1, Math.round(lb / part)), at = h.n
@@ -96,7 +99,7 @@ function beam(h, b, c) {
 }
 
 function tube(h, b, c) {
-  const d = sub(b.b, b.a), len = Math.hypot(...d), u = unit(d), [s, t] = frame(u), n = b.sides, rows = Math.max(1, Math.min(8, Math.round(len / 3)))
+  const d = sub(b.b, b.a), len = Math.hypot(...d), u = unit(d), [s, t] = frame(u), n = coarse && b.sides > 5 ? Math.max(5, Math.round(b.sides * .6)) : b.sides, rows = Math.max(1, Math.min(8, Math.round(len / (coarse ? 7 : 3))))
   const at = h.n, slope = (b.r - b.r2) / (len || 1)
   for (let j = 0; j <= rows; j++) for (let i = 0; i <= n; i++) {
     const a = i / n * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), k = j / rows, r = b.r + (b.r2 - b.r) * k
@@ -118,7 +121,7 @@ function tube(h, b, c) {
 // A lump inside its box: a round one with corners cut at random. Flat sides, as
 // rock and packed snow have them.
 function rock(h, b, c) {
-  const r = dice(b.rock), N = 4, pts = new Map(), X = (b.x1 + b.x2) / 2, Z = (b.z1 + b.z2) / 2, w = (b.x2 - b.x1) / 2, t = b.y2 - b.y1, d = (b.z2 - b.z1) / 2
+  const r = dice(b.rock), N = coarse ? 2 : 4, pts = new Map(), X = (b.x1 + b.x2) / 2, Z = (b.z1 + b.z2) / 2, w = (b.x2 - b.x1) / 2, t = b.y2 - b.y1, d = (b.z2 - b.z1) / 2
   const cuts = Array.from({ length: 9 }, () => { const n = unit([r() * 2 - 1, r() * 1.3 - .3, r() * 2 - 1]); return [...n, .62 + r() * .3] })
   const at = (x, y, z) => {
     const k = `${x},${y},${z}`
@@ -146,7 +149,8 @@ function rock(h, b, c) {
 }
 
 // { material: { pos, nor, uv, col, idx, mid } }
-export function shapes(map, world) {
+export function shapes(map, world, plain = false) {
+  coarse = plain
   const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam))
   for (const l of map.looks) {
     const h = out[l.m] ??= new Heap(), c = ink(l.c || '#ffffff')

@@ -212,3 +212,4 @@ small.wide{grid-column:1/-1;color:var(--dim)}
 #wireAbout{color:var(--dim);font-size:11px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;min-width:0;flex:1}
 #speed{position:fixed;left:calc(6px + var(--l));bottom:calc(4px + var(--b));z-index:9;padding:2px 7px;border-radius:5px;background:#000a;color:#fff;font:12px/1.5 ui-monospace,monospace;pointer-events:none}
 #speed[hidden]{display:none}
+#menu .slow{grid-column:1/-1;margin:0;padding:8px 12px;border-left:3px solid #e8b04a;background:#0005}

@@ -2,6 +2,11 @@
 import { BufferGeometry, BufferAttribute, Group, Mesh, Vector3 } from './lib/three.js'
 import { ink } from './mesh.js'
 
+// Where there is no graphics chip, others are made of far fewer triangles: no cut
+// edges, and less round.
+let rough = false
+const roughly = (yes, f) => { const was = rough; rough = yes; try { return f() } finally { rough = was } }
+
 // Collects solids into one geometry with a color on each corner.
 class Clay {
   constructor() { this.p = []; this.n = []; this.c = []; this.i = [] }
@@ -13,21 +18,21 @@ class Clay {
   }
   // A box with cut edges, turned by rx, ry, rz around its middle.
   box(x, y, z, w, h, d, color, { rx = 0, ry = 0, rz = 0, cut = .12, top = 1 } = {}) {
-    const p = [], n = [], idx = [], e = Math.min(w, h, d) * cut, W = w / 2, H = h / 2, D = d / 2
+    const p = [], n = [], idx = [], e = rough ? 0 : Math.min(w, h, d) * cut, W = w / 2, H = h / 2, D = d / 2
     const quad = (a, b, c, q, m) => { const at = p.length / 3; for (const v of [a, b, c, q]) { p.push(v[0] * (v[1] > 0 ? top : 1), v[1], v[2]); n.push(...m) } idx.push(at, at + 1, at + 2, at, at + 2, at + 3) }
     const face = (ax, s) => { // the six flat sides
       const u = (ax + 1) % 3, v = (ax + 2) % 3, S = [W, H, D], mk = (a, b) => { const o = []; o[ax] = s * S[ax]; o[u] = a * (S[u] - e); o[v] = b * (S[v] - e); return o }, m = [0, 0, 0]; m[ax] = s
       s > 0 ? quad(mk(-1, -1), mk(1, -1), mk(1, 1), mk(-1, 1), m) : quad(mk(-1, 1), mk(1, 1), mk(1, -1), mk(-1, -1), m)
     }
     for (let a = 0; a < 3; a++) { face(a, 1); face(a, -1) }
-    for (let ax = 0; ax < 3; ax++) { // the twelve cut edges
+    if (!rough) for (let ax = 0; ax < 3; ax++) { // the twelve cut edges
       const u = (ax + 1) % 3, v = (ax + 2) % 3, S = [W, H, D]
       for (const s of [-1, 1]) for (const t of [-1, 1]) {
         const mk = (k, onU) => { const o = []; o[ax] = k * (S[ax] - e); o[u] = s * (S[u] - (onU ? 0 : e)); o[v] = t * (S[v] - (onU ? e : 0)); return o }, m = [0, 0, 0]; m[u] = s; m[v] = t
         s * t > 0 ? quad(mk(-1, true), mk(1, true), mk(1, false), mk(-1, false), m) : quad(mk(-1, false), mk(1, false), mk(1, true), mk(-1, true), m)
       }
     }
-    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) { // and the eight corners
+    if (!rough) for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) { // and the eight corners
       const at = p.length / 3, k = b > 0 ? top : 1
       p.push(a * W * k, b * (H - e), c * (D - e), a * (W - e) * k, b * H, c * (D - e), a * (W - e) * k, b * (H - e), c * D)
       for (let i = 0; i < 3; i++) n.push(a, b, c)
@@ -44,6 +49,7 @@ class Clay {
   }
   // Round, along z.
   rod(x, y, z, r, len, color, { r2 = r, sides = 10, rx = 0, ry = 0, rz = 0 } = {}) {
+    if (rough) sides = 5
     const p = [], n = [], idx = [], L = len / 2
     for (const [zz, rr] of [[-L, r2], [L, r]]) for (let i = 0; i <= sides; i++) { const a = i / sides * 6.28319; p.push(Math.cos(a) * rr, Math.sin(a) * rr, zz); n.push(Math.cos(a), Math.sin(a), (r - r2) / len * -1) }
     for (let i = 0; i < sides; i++) idx.push(i, i + 1, i + sides + 2, i, i + sides + 2, i + sides + 1)
@@ -53,9 +59,10 @@ class Clay {
   }
   // From one point to another, with round ends: arms and legs.
   limb(a, b, r, r2, color, sides = 8) {
+    if (rough) sides = 5
     const p = [], n = [], idx = [], d = b.map((v, i) => v - a[i]), len = Math.hypot(...d), u = d.map(v => v / len)
     const h = Math.abs(u[1]) > .9 ? [1, 0, 0] : [0, 1, 0], s = nor([u[1] * h[2] - u[2] * h[1], u[2] * h[0] - u[0] * h[2], u[0] * h[1] - u[1] * h[0]]), t = [u[1] * s[2] - u[2] * s[1], u[2] * s[0] - u[0] * s[2], u[0] * s[1] - u[1] * s[0]]
-    const rings = [[-r * .95, .3 * r, -.9], [-r * .6, r * .8, -.5], [0, r, 0], [len, r2, 0], [len + r2 * .6, r2 * .8, .5], [len + r2 * .95, r2 * .3, .9]]
+    const rings = rough ? [[-r * .8, r * .3, -.7], [0, r, 0], [len, r2, 0], [len + r2 * .8, r2 * .3, .7]] : [[-r * .95, .3 * r, -.9], [-r * .6, r * .8, -.5], [0, r, 0], [len, r2, 0], [len + r2 * .6, r2 * .8, .5], [len + r2 * .95, r2 * .3, .9]]
     for (const [k, rr, lean] of rings) for (let i = 0; i <= sides; i++) { const q = i / sides * 6.28319, c = Math.cos(q), e = Math.sin(q); for (let j = 0; j < 3; j++) p.push(a[j] + u[j] * k + (s[j] * c + t[j] * e) * rr); for (let j = 0; j < 3; j++) n.push(s[j] * c + t[j] * e + u[j] * lean) }
     for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < sides; i++) { const k = j * (sides + 1) + i; idx.push(k, k + 1, k + sides + 2, k, k + sides + 2, k + sides + 1) }
     fix(p, n, idx)
@@ -63,7 +70,7 @@ class Clay {
   }
   // Something between a ball and a box.
   lump(x, y, z, w, h, d, color, { soft = .55, rx = 0, ry = 0, rz = 0, from = 0 } = {}) {
-    const p = [], n = [], idx = [], A = 14, B = 9, f = (v, e) => Math.sign(v) * Math.abs(v) ** e
+    const p = [], n = [], idx = [], A = rough ? 7 : 14, B = rough ? 4 : 9, f = (v, e) => Math.sign(v) * Math.abs(v) ** e
     for (let j = 0; j <= B; j++) for (let i = 0; i <= A; i++) {
       const v = (from + (1 - from) * j / B - .5) * Math.PI, u = i / A * Math.PI * 2, cv = Math.cos(v), sv = Math.sin(v), cu = Math.cos(u), su = Math.sin(u)
       p.push(f(cv, soft) * f(cu, soft) * w / 2, f(sv, soft) * h / 2, f(cv, soft) * f(su, soft) * d / 2)
@@ -166,10 +173,11 @@ const GUNS = {
 
 const kept = {}
 // { body, mag } geometries, and where things are on it.
-export function gunShape(key) {
-  if (kept[key]) return kept[key]
-  const body = new Clay(), mag = new Clay(), at = GUNS[key](body, mag)
-  return kept[key] = { body: body.done(), mag: mag.p.length ? mag.done() : null, ...at }
+export function gunShape(key, plain = false) {
+  const id = key + (plain ? '~' : '')
+  if (kept[id]) return kept[id]
+  const body = new Clay(), mag = new Clay(), at = roughly(plain, () => GUNS[key](body, mag))
+  return kept[id] = { body: body.done(), mag: mag.p.length ? mag.done() : null, ...at }
 }
 export function gunMesh(key, material) {
   const s = gunShape(key), g = new Group()
@@ -185,7 +193,7 @@ const BLUE = ['#56718c', '#2f5f94', '#3a72ad', '#4a5866'], RED = ['#8f5f57', '#a
 
 const shapes = {}
 function soldierShape(team, look) {
-  const key = team + '/' + look
+  const key = team + '/' + look + (rough ? '~' : '')
   if (shapes[key]) return shapes[key]
   const [cloth, vest, helmet, legs] = team === 1 ? BLUE : team === 2 ? RED : LOOKS[look % LOOKS.length], skin = SKIN[look % SKIN.length], band = team ? null : '#e8b04a'
   const hips = new Clay().lump(0, .02, 0, .34, .24, .23, legs).box(0, .1, 0, .35, .05, .24, BLACK).box(.17, .02, .02, .05, .13, .1, BLACK).box(-.17, .03, .02, .05, .1, .09, vest)
@@ -207,10 +215,10 @@ function soldierShape(team, look) {
 // for the graphics chip. Each corner knows the bone that moves it.
 export const BONES = 9
 const whole = {}
-function wholeShape(team, look, key) {
-  const id = `${team}/${look}/${key}`
+function wholeShape(team, look, key, plain) {
+  const id = `${team}/${look}/${key}${plain ? '~' : ''}`
   if (whole[id]) return whole[id]
-  const s = soldierShape(team, look), gun = gunShape(key), parts = [s.hips, s.chest, s.head, s.thigh, s.shin, s.thigh, s.shin, gun.body, gun.mag]
+  const s = roughly(plain, () => soldierShape(team, look)), gun = gunShape(key, plain), parts = [s.hips, s.chest, s.head, s.thigh, s.shin, s.thigh, s.shin, gun.body, gun.mag]
   const n = parts.reduce((k, g) => k + (g ? g.attributes.position.count : 0), 0), g = new BufferGeometry(), bone = new Float32Array(n), idx = []
   for (const [k, size] of [['position', 3], ['normal', 3], ['color', 3]]) {
     const a = new Float32Array(n * size)
@@ -229,7 +237,8 @@ function wholeShape(team, look, key) {
 }
 
 export class Soldier {
-  constructor(p, material) {
+  constructor(p, material, plain = false) {
+    this.plain = plain
     this.skin = this.material = material
     this.p = p
     const m = () => new Group()
@@ -263,7 +272,7 @@ export class Soldier {
   hold(key) {
     if (this.key === key) return
     this.key = key
-    this.shape = wholeShape(this.p.team, this.p.look, key)
+    this.shape = wholeShape(this.p.team, this.p.look, key, this.plain)
     if (this.body) this.body.geometry = this.shape
     this.gun.at = gunShape(key)
     this.gun.position.set(0, this.gun.at.small ? .03 : 0, this.gun.at.small ? -.08 : 0)

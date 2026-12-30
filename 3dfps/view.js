@@ -31,14 +31,14 @@ const WET = { deck: 1, plate: .8, concrete: .8, dirt: .9, gravel: .5, planks: .5
 export class View {
   // smooth: with smooth edges, which cost a third of the time where there is no
   // real graphics chip.
-  constructor(canvas, smooth = true) {
+  constructor(canvas, smooth = true, chip = { wish: 'high-performance', weak: false }) {
     this.canvas = canvas
     // Nothing shines through the picture, so the browser need not mix it with the
     // page behind it.
-    const context = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: smooth, powerPreference: 'high-performance' })
+    const context = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: smooth, powerPreference: chip.wish })
     const r = this.renderer = new WebGLRenderer(context ? { canvas, context } : { canvas, antialias: smooth })
     // Drawn by the processor alone.
-    this.weak = /swiftshader|basic render|llvmpipe|software|warp/i.test(this.about.name)
+    this.weak = chip.weak
     r.toneMapping = ACESFilmicToneMapping
     r.toneMappingExposure = 1.35
     r.shadowMap.enabled = true
@@ -152,7 +152,7 @@ export class View {
     return this.loading = this.raise(map)
   }
   async raise(map) {
-    const world = this.world = map.world ??= new World(map), all = shapes(map, world), scene = this.scene, air = this.air
+    const world = this.world = map.world ??= new World(map), all = shapes(map, world, this.weak), scene = this.scene, air = this.air
     const first = !this.stage
     if (this.stage) { scene.remove(this.stage); this.stage.traverse(m => { m.geometry?.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose() } }) }
     this.baked?.target.dispose(); this.baked?.high.dispose(); this.baked?.roof.dispose()
@@ -160,6 +160,7 @@ export class View {
     air.lit.value = air.over.value = null
     air.has.value = 0
     this.fx.clear()
+    this.weather(map)
     const keys = Object.keys(all).sort(), group = this.solid = new Group(), stage = this.stage = new Group()
     let at = 0
     for (const k of keys) {
@@ -178,9 +179,10 @@ export class View {
       m.castShadow = m.receiveShadow = k !== 'glow'
       group.add(m)
     }
-    stage.add(group, this.depths(group))
+    // With cheap surfaces and no graphics chip this costs more than it saves.
+    stage.add(group)
+    if (!this.weak) stage.add(this.depths(group))
     scene.add(stage)
-    this.weather(map)
     this.details(map)
     this.sheet.position.y = map.sea
     if (first) await this.warm()
@@ -477,7 +479,7 @@ export class View {
     let s = this.people.get(p.id)
     if (s && s.team === p.team && s.look === p.look) return s
     if (s) this.drop(s)
-    s = new Soldier(p, this.cloth())
+    s = new Soldier(p, this.cloth(), this.weak)
     Object.assign(s, { team: p.team, look: p.look, gone: 0 })
     this.scene.add(s.body)
     if (f.rules.teams) {

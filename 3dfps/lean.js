@@ -2,7 +2,7 @@
 // browser, old phones, and whatever has no graphics chip. All light is worked out
 // at the corners. Each pixel is left with its picture, the sun's shadow, and the
 // puddles where it is wet.
-import { ShaderMaterial, DataTexture, LinearFilter, RepeatWrapping, Matrix4, Vector3, Color } from './lib/three.js'
+import { ShaderMaterial, DataTexture, NoColorSpace, LinearFilter, RepeatWrapping, Matrix4, Vector3, Color } from './lib/three.js'
 import { ROW } from './light.js'
 import { dice } from './shared.js'
 
@@ -49,6 +49,7 @@ export class Lean {
     this.air = air
     this.shade = { shadeMap: v(null), shadeAt: v(new Matrix4()) }
     this.kept = {}
+    this.pics = {}
     this.pools = spots()
   }
 
@@ -64,16 +65,33 @@ export class Lean {
     this.shade.shadeAt.value = sun.shadow.matrix
   }
 
+  // The same picture, read in the cheapest way: that is most of the work where
+  // there is no graphics chip. The shader makes the colors linear itself.
+  plain(map) {
+    const t = map.clone()
+    t.colorSpace = NoColorSpace
+    t.anisotropy = 1
+    t.minFilter = 1007 // four neighbours of the nearest size, not eight of two
+    t.updateMatrix()
+    t.needsUpdate = true
+    return t
+  }
+
   surface(kind, map, shine, wet, skyCode) {
-    if (this.kept[kind]) return this.kept[kind]
-    if (map) { map.updateMatrix(); if (map.anisotropy > 2) { map.anisotropy = 2; map.needsUpdate = true } }
     const { air } = this
-    return this.kept[kind] = new ShaderMaterial({
-      vertexColors: true, defines: { ...(map ? { PIC: 1 } : {}), ...(wet ? { WET: wet.toFixed(2) } : {}), ...(wet || shine > .2 ? { GLOSS: 1 } : {}) },
+    if (!air.wet.value) wet = 0
+    const key = kind + !!wet
+    if (this.kept[key]) return this.kept[key]
+    if (map) map = this.pics[kind] ??= this.plain(map)
+    return this.kept[key] = new ShaderMaterial({
+      vertexColors: true, defines: { ...(map ? { PIC: 1 } : {}), ...(wet ? { WET: wet.toFixed(2) } : {}), ...(wet || shine > .32 ? { GLOSS: 1 } : {}) },
       uniforms: { ...this.fog, ...this.lights, ...this.shade, ...Object.fromEntries(['sun', 'skyLow', 'skyTop', 'glow', 'wet', 'lamps', 'lit', 'has'].map(k => [k, air[k]])), pic: { value: map || null }, picAt: { value: map?.matrix }, pools: { value: this.pools } },
       vertexShader: `
         attribute float id; uniform highp sampler2D lit; uniform float has, lamps, wet; uniform mat4 shadeAt; uniform mat3 picAt;
-        varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far; varying vec3 ground;
+        varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far;
+        #ifdef WET
+          varying vec3 ground;
+        #endif
         #ifdef GLOSS
           varying vec3 back;
         #endif
@@ -99,7 +117,10 @@ export class Lean {
         }`,
       fragmentShader: `
         uniform highp sampler2DShadow shadeMap; uniform sampler2D pic, pools; uniform float wet; uniform vec3 fogInk;
-        varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far; varying vec3 ground; ${TONE}
+        varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far; ${TONE}
+        #ifdef WET
+          varying vec3 ground;
+        #endif
         #ifdef GLOSS
           varying vec3 back;
         #endif
@@ -107,7 +128,7 @@ export class Lean {
           vec3 light = base; float shine = ${shine.toFixed(3)};
           if (sunned.r > .004) light += sunned * texture(shadeMap, shadeSpot);
           #ifdef PIC
-            light *= texture2D(pic, at).rgb;
+            vec3 p = texture2D(pic, at).rgb; light *= p * (p * (p * .3053 + .6822) + .0125);
           #endif
           #ifdef WET
             if (ground.z > 0.) { float pool = smoothstep(.62 - wet * .16, .74 - wet * .1, texture2D(pools, ground.xy).r) * ground.z, damp = ground.z * wet * .5; light *= 1. - .5 * max(pool, damp * .8); shine = mix(shine + damp * .3, 1., pool); }
