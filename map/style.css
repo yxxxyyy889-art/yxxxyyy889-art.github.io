@@ -706,8 +706,14 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .leaflet-card-pane .leaflet-popup-content:has(> .popup > .card-foot, > div > .card-foot) { padding-bottom: 0; }
 .leaflet-card-pane .popup .actions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); width: 100%; }
 /* The seldom used ones: short words, so that they fit in one line. */
-.leaflet-card-pane .popup .card-more:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
-.card-more .btn { flex: 1 1 auto; padding-inline: 2px; white-space: nowrap; }
+.leaflet-card-pane .popup .card-foot > .actions:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px; }
+.card-foot > .actions > .btn { flex: 1 1 auto; padding-inline: 2px; white-space: nowrap; }
+.card-foot > .actions:first-child > .btn { flex-basis: 16%; min-width: min-content; }
+/* A low panel keeps room for what the card says: one line that is swiped sideways. */
+@container (max-height: 240px) {
+  .leaflet-card-pane .popup .card-foot > .card-more:not([hidden]) { flex-wrap: nowrap; width: auto; margin-inline: -16px; padding-inline: 16px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .card-foot > .card-more > .btn { flex-shrink: 0; padding-inline: 7px; }
+}
 .leaflet-card-pane .run-stops { max-height: 136px; }
 .leaflet-card-pane .leaflet-popup-close-button { top: 3px; right: 3px; }
 .popup { display: grid; gap: 3px; justify-items: start; }

@@ -286,7 +286,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
       to && onFoot && el('p', { class: 'on-foot' }, `Then ${formatHours(onFoot.walk / 3600)} on foot to `, el('b', {}, onFoot.to.name), '. ',
         button('Parked, walk on', () => app.walkOn()), ' ', button('Drive to the door', () => app.planTrip({ to: onFoot.to }))),
       adding === 'start' && hint('Search, or tap a pin on the map and choose More, then From here.'),
-      adding === true && hint('Search, or tap a pin on the map and choose Add as a stop.'),
+      adding === true && hint('Search, or tap a pin on the map and choose “Add stop”.'),
       adding === true && state === 'ready' && ON_THE_WAY[mode] && list.length > 0 && onTheWay(),
       mode === 'car' && to && parkingList(),
       to && [

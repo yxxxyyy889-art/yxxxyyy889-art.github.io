@@ -184,7 +184,7 @@ export function placeActions(...more) {
     toggle.setAttribute('aria-expanded', String(!rest.hidden));
     toggle.dispatchEvent(new CustomEvent('popupgrown', { bubbles: true }));
   } }, 'More');
-  return [el('div', { class: 'card-foot', 'data-own': '' }, el('div', { class: 'actions' }, [['directions', 'Directions', 'main'], ['stop', 'Add as a stop', 'go-stop'], ['save', 'Save'], ['share', 'Share']].map(goButton), toggle), rest)];
+  return [el('div', { class: 'card-foot', 'data-own': '' }, el('div', { class: 'actions' }, [['directions', 'Directions', 'main'], ['stop', 'Add stop', 'go-stop', 'Add stop: to the trip or the route'], ['save', 'Save'], ['share', 'Share']].map(goButton), toggle), rest)];
 }
 const popup = (...parts) => {
   const box = plain(...parts);
