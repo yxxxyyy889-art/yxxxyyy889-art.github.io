@@ -38,7 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { TOWN_REACH, fetchKindIn, fetchServices, isService } from './services.js';
+import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
 import { canKeep, cleanIds, cleanRides, rideKey, ridesHere, toggleRide } from './kept.js';
@@ -279,7 +279,7 @@ const app = {
   },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
-  weatherIn, placesIn, eventsIn, goToWeather, goToSection, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  weatherIn, placesIn, kindHere, eventsIn, goToWeather, goToSection, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
@@ -556,7 +556,7 @@ const app = {
     $('view-places').scrollTop = 0;
   },
   showPlace(place) {
-    if (!app.layers.has('places')) return app.showBeyond(place); // only this one, not all of them
+    if (!app.layers.has('places') || !app.allPlaces().some(({ id }) => id === place.id)) return app.showBeyond(place); // only this one, not all of them
     // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
     if (app.kind && app.kind !== place.category) app.lookFor(null);
     if (!app.kinds().has(place.category)) toggleCategory(place.category);
@@ -1130,6 +1130,18 @@ function eventsIn(text, first, until, again) {
     ]);
     return { items: comingNear([...(list?.items || []), ...(sold?.items || []), ...(city?.items || []).map(fromCity)], town, 50000), partial: city === null || sold === null };
   }, again);
+}
+/** One kind of service, while the whole list is still on its way or from further away than it reaches: null until it is there. */
+const firstKinds = new Map();
+function kindHere(kind, radius = app.radius) {
+  const key = [kind, app.center.lat, app.center.lon, radius].join();
+  if (!firstKinds.has(key)) {
+    if (firstKinds.size > 9) firstKinds.clear();
+    firstKinds.set(key, null);
+    const keep = (places) => { firstKinds.set(key, places); if (radius > app.radius || !app.sources.services.data) answerAgain(); };
+    fetchKindHere(kind, app.center, radius).then(keep, () => { keep([]); setTimeout(() => firstKinds.delete(key), 60000); });
+  }
+  return firstKinds.get(key);
 }
 function goToServices(town, kind, weekday = null) {
   setArea(town, app.radius, town.name);

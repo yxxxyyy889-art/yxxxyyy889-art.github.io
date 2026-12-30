@@ -79,3 +79,9 @@ test('one outdoor kind can be asked for alone', () => {
   const query = placesQuery(town, 20000, 'swim');
   assert.ok(query.includes('"swimming_area"') && !query.includes('aeroway') && !query.includes('"peak"'));
 });
+
+test('from further away only the few nearest of each kind are asked for', () => {
+  const center = { lat: 60.29, lon: 24.55 };
+  assert.match(servicesSql(center, 30000, SERVICES, SERVICE_CAP, 5000), /WHERE place <= 400 AND \(away <= 5050 OR place <= 5\)$/);
+  assert.match(servicesSql(center, 5000), /WHERE place <= 400$/);
+});

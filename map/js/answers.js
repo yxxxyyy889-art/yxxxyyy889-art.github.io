@@ -4,7 +4,7 @@ import { hasSource } from './coverage.js';
 import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn } from './facts.js';
 import { direction, distance, formatDistance, within } from './util.js';
 
-import { SERVICES, isService } from './services.js';
+import { FAR, SERVICES, isService } from './services.js';
 
 const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 const split = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -264,15 +264,15 @@ export function createAnswers(app, facts) {
     return (place) => stateOn(place, (today + ahead) % 7, now, during(ahead));
   }
 
-  /** there: {town, places, offset, reach, partial} when it is about another town. */
-  function placesFor({ category, kind, open: asked, offer, ...when }, there = null) {
+  /** there: {town, places, offset, reach, partial} when it is about another town. here: the places, when the whole list is not there yet. */
+  function placesFor({ category, kind, open: asked, offer, ...when }, there = null, here = app.allPlaces(), reach = app.radius) {
     const now = there ? Date.now() + there.offset : local();
-    const [center, radius] = there ? [there.town, there.reach] : [app.center, app.radius];
+    const [center, radius] = there ? [there.town, there.reach] : [app.center, reach];
     const stateAt = stateFor(when, now);
     // Whoever names another time wants to know what is open then, also without the word.
     const later = when.day != null || when.part || when.weekend;
     const open = asked || later;
-    const all = within((there?.places || app.allPlaces()).filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || (offer.only ? offer.only.test(`${place.kind || ''} ${place.name}`) : hasOffer(place, offer)))), center, radius)
+    const all = within((there?.places || here).filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || (offer.only ? offer.only.test(`${place.kind || ''} ${place.name}`) : hasOffer(place, offer)))), center, radius)
       .map((place) => ({ place, state: stateAt(place) }));
     const sure = all.filter(({ state }) => state?.open);
     // None is: then the nearest say when they open. On a public holiday most hours are not known, and the nearest are what to ask.
@@ -281,6 +281,12 @@ export function createAnswers(app, facts) {
     const inTab = (weekday) => (there ? app.goToServices(there.town, category, weekday) : weekday == null ? app.showServices(category) : app.showOpenOn(category, weekday));
     const tracks = offer?.section && { title: `Ski tracks${there ? ` in ${there.town.name}` : ''}`, text: there ? `Go to ${there.town.name} to see them` : 'On the map and in the Places tab', run: () => app.goToSection(there?.town, 'places', offer.section) };
     if (!list.length && tracks) return [tracks];
+    // None in the area: then the nearest there are, for exactly what was asked.
+    if (!all.length && !there && radius < FAR && isService(category) && !(category === 'charging' && app.officialCharging())) {
+      const far = app.kindHere(category, FAR);
+      if (!far) return [{ title: name, text: `None known within ${radius / 1000} km. Looking further away…`, stay: true, run: () => {} }];
+      return placesFor({ category, kind, open: asked, offer, ...when }, null, far, FAR);
+    }
     if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${radius / 1000} km${there ? ' of the centre' : ''}`, note: there?.partial ? 'Part of the list did not load' : null, run: () => inTab() }];
     // Several toilets of one building are one answer.
     const first = new Set(apartPlaces(list.map(({ place }) => place)).map(({ place }) => place));
@@ -292,7 +298,8 @@ export function createAnswers(app, facts) {
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
     const thatDay = () => inTab(((new Date(now).getUTCDay() + 6) % 7 + when.day) % 7);
     const untold = sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
-    const whole = untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
+    // What is further away is not in the Places tab.
+    const whole = !there && reach > app.radius ? null : untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
       : (there || (when.day != null && !when.part)) && apart.length > SHOWN && [{ title: name, text: there ? `More: go to ${there.town.name}` : 'More in the Places tab', run: when.day != null && !when.part ? thatDay : () => inTab() }];
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(({ place, state }) => ({
       ...(there ? { title: `${offer ? offer.label : place.kind || PLACE_CATEGORIES[category].one} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
@@ -322,12 +329,16 @@ export function createAnswers(app, facts) {
     const waiting = needs.filter((key) => !app.sources[key].data);
     if (waiting.length || (question.topic === 'events' && !facts.eventDays(question))) {
       const failed = waiting.some((key) => app.sources[key].state === 'error');
+      const first = !failed && waiting.includes('services') && !(question.category === 'charging' && app.officialCharging()) && app.kindHere(question.category);
+      if (first?.length) return answer(needs, placesFor(question, null, first));
       return { needs, rows: [{ title: 'Answer', text: failed ? 'This did not load. Try again' : 'Looking…', stay: true, run: () => { if (failed) waiting.forEach((key) => app.load(key)); } }] };
     }
     const rows = question.topic === 'ride' ? rides(question) : question.topic === 'place' ? placesFor(question) : question.topic === 'events' ? facts.events(question) : HOURLY.includes(question.topic) ? facts.weatherOf(question) : [facts[question.topic](question.day)].filter(Boolean);
     if (rows && !Array.isArray(rows)) return rows; // asked further away
-    return rows?.length ? { needs, rows, places: rows.map((row) => row.place).filter(Boolean) } : null;
+    return answer(needs, rows);
   }
+
+  function answer(needs, rows) { return rows?.length ? { needs, rows, places: rows.map((row) => row.place).filter(Boolean) } : null; }
 
   return (text) => {
     const question = readQuestion(text, new Date(local()).getUTCDay());

@@ -12,6 +12,8 @@ export const isService = (key) => Boolean(PLACE_CATEGORIES[key]?.service);
 export const SERVICE_CAP = 400;
 /** How far to look for the nearest of a kind that the area has none of, in metres. */
 export const FAR = 30000;
+/** So many of each kind are read from further away, because the nearest may have closed for good. */
+const SPARE = 5;
 const REUSE_MS = 12 * 3600000;
 const KEPT_LENGTH = 450000; // characters: the browser keeps about 5 million for the whole page
 /** What a kept answer can hold. An older one knows nothing of kinds that came later. */
@@ -27,15 +29,16 @@ const TAGS = Array.from({ length: Math.ceil(KEYS.length / 45) }, (_, i) => `json
 const quoted = (words) => words.map((word) => `'${word}'`).join(',');
 const each = (then, kinds = SERVICES) => kinds.flatMap((kind) => Object.entries(PLACE_CATEGORIES[kind].service).map(([key, values]) => then(kind, key, Object.keys(values))));
 
-export function servicesSql(center, radius, kinds = SERVICES, cap = SERVICE_CAP) {
+/** The nearest of each kind within the radius. area: only those within it, and of the rest the few nearest of a kind. */
+export function servicesSql(center, radius, kinds = SERVICES, cap = SERVICE_CAP, area = radius) {
   const { west, south, east, north } = boxAround(center, radius);
-  return `SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
+  return `SELECT type, id, jsonb_strip_nulls(${TAGS}) AS tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
     SELECT osm_type AS type, osm_id AS id, CASE ${each((kind, key, values) => `WHEN tags->>'${key}' IN (${quoted(values)}) THEN '${kind}'`, kinds).join(' ')} END AS kind,
-      jsonb_strip_nulls(${TAGS}) AS tags,
+      tags,
       round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat,
       ST_Distance(ST_PointOnSurface(geom)::geography, ST_SetSRID(ST_MakePoint(${center.lon},${center.lat}),4326)::geography) AS away
     FROM postpass_pointpolygon WHERE geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)
-      AND (${each((kind, key, values) => `tags->>'${key}' IN (${quoted(values)})`, kinds).join(' OR ')})) AS found) AS ranked WHERE place <= ${cap}`;
+      AND (${each((kind, key, values) => `tags->>'${key}' IN (${quoted(values)})`, kinds).join(' OR ')})) AS found) AS ranked WHERE place <= ${cap}${area < radius ? ` AND (away <= ${Math.ceil(area * 1.01)} OR place <= ${SPARE})` : ''}`;
 }
 export function servicesQuery({ lat, lon }, radius, kinds = SERVICES, cap = SERVICE_CAP) {
   const ask = (r) => {
@@ -89,7 +92,7 @@ export const whole = (place) => ({ name: '', hours: '', website: null, ...place,
 
 /** From one server or else from the other. far: how far the first one, which is quicker, looks. */
 const askBoth = (center, radius, far, kinds, cap, signal) => inTurn([
-  (stop) => askMap(servicesSql(center, far, kinds, cap), stop),
+  (stop) => askMap(servicesSql(center, far, kinds, cap, radius), stop),
   async (stop) => (await fetchJson(PRIVATE_COFFEE, { method: 'POST', body: new URLSearchParams({ data: servicesQuery(center, radius, kinds, cap) }), signal: stop, timeout: 40000 })).elements,
 ], signal);
 /** How far from the middle of a town its places are looked for, in metres. */
@@ -98,6 +101,12 @@ export const TOWN_REACH = 10000;
 export async function fetchKindIn(kind, town) {
   const rows = await askBoth(town, TOWN_REACH, TOWN_REACH, [kind], 200);
   return within(normalizeServices(rows).filter((place) => place.category === kind), town, TOWN_REACH);
+}
+
+/** Only one kind in the area, which comes sooner than all of them: for a question that waits for it. */
+export async function fetchKindHere(kind, center, radius) {
+  const rows = await askMap(servicesSql(center, radius, [kind]), AbortSignal.timeout(15000));
+  return within(normalizeServices(rows).filter((place) => place.category === kind), center, radius);
 }
 
 /** {places, beyond, saved?: ms} From two servers in turn, then from what this browser has kept. */
