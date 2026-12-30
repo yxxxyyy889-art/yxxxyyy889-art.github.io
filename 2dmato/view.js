@@ -22,7 +22,9 @@ export class View {
     map.width = 160; map.height = 100
     this.mapCtx = map.getContext('2d', { alpha: false })
     this.cam = { x: 320, y: 200 }
-    this.zoom = this.big = 1
+    this.zoom = this.big = this.text = 1
+    // CSS pixels at the bottom that something else covers.
+    this.under = 0
     this.flash = 0
     this.lights = new Map()
     this.shake = 0
@@ -32,21 +34,23 @@ export class View {
     this.resize()
   }
 
-  load(game) {
+  // from: another view of the same game. They share the picture of the ground.
+  load(game, from) {
     this.game = game
     const { w, h } = game
+    this.flash = 0
+    this.sums = []
+    if (from) return void Object.assign(this, { image: from.image, ground: from.ground, gctx: from.gctx })
     this.image = new ImageData(new Uint8ClampedArray(game.px.buffer), w, h)
     if (this.ground?.width !== w) {
       this.ground = Object.assign(document.createElement('canvas'), { width: w, height: h })
       this.gctx = this.ground.getContext('2d')
     }
-    this.flash = 0
-    this.sums = []
     game.dirty = [0, 0, w, h]
   }
 
   resize() {
-    const wide = innerWidth, high = innerHeight, dpr = Math.min(3, devicePixelRatio || 1), touch = document.body.classList.contains('touch')
+    const wide = this.canvas.clientWidth || innerWidth, high = this.canvas.clientHeight || innerHeight, dpr = Math.min(3, devicePixelRatio || 1), touch = document.body.classList.contains('touch')
     this.canvas.width = Math.round(wide * dpr)
     this.canvas.height = Math.round(high * dpr)
     // About the same area for every shape of screen.
@@ -57,7 +61,7 @@ export class View {
     this.small.width = Math.ceil(this.vw) + 2
     this.small.height = Math.ceil(this.vh) + 2
     // Room below the ground, so that thumbs never cover the worm.
-    this.below = touch ? Math.min(this.vh * .3, 190 * this.big * dpr / this.scale) : 0
+    this.below = touch ? Math.min(this.vh * .3, 190 * this.big * dpr / this.scale) : this.under * this.text * dpr / this.scale
   }
 
   // From the game to CSS pixels.
@@ -302,8 +306,8 @@ export class View {
 
   // Letters stay sharp, on top of the big pixels.
   names(me) {
-    const big = this.ctx, d = this.dpr
-    big.font = `600 ${11 * d}px system-ui,sans-serif`
+    const big = this.ctx, d = this.dpr, t = d * this.text
+    big.font = `600 ${11 * t}px system-ui,sans-serif`
     big.textAlign = 'center'
     if (me && !me.dead && this.label && this.game.tick < this.label.until) {
       const p = this.where(me.x, me.y - 11)
@@ -316,7 +320,7 @@ export class View {
     }
     for (const w of this.game.worms) {
       if (w === me || w.dead || w.ghost && !w.hurt && !this.game.pals(w, me)) continue
-      const p = this.where(w.x, w.y - 9), x = p.x * d, y = p.y * d, wide = 26 * d
+      const p = this.where(w.x, w.y - 9), x = p.x * d, y = p.y * d, wide = 26 * t
       if (x < -50 || y < -20 || x > this.canvas.width + 50 || y > this.canvas.height + 20) continue
       big.fillStyle = '#000a'
       big.fillRect(x - wide / 2 - d, y - 4 * d, wide + 2 * d, 5 * d)
@@ -325,9 +329,9 @@ export class View {
       big.lineWidth = 3 * d
       big.lineJoin = 'round'
       big.strokeStyle = '#000b'
-      big.strokeText(w.name, x, y - 8 * d)
+      big.strokeText(w.name, x, y - 8 * t)
       big.fillStyle = '#fff'
-      big.fillText(w.name, x, y - 8 * d)
+      big.fillText(w.name, x, y - 8 * t)
     }
   }
 
@@ -335,7 +339,7 @@ export class View {
     for (const s of this.sums) s.t += steps
     this.sums = this.sums.filter(s => s.t < 55)
     const big = this.ctx, d = this.dpr
-    big.font = `800 ${13 * d}px system-ui,sans-serif`
+    big.font = `800 ${13 * d * this.text}px system-ui,sans-serif`
     big.textAlign = 'center'
     big.lineWidth = 3 * d
     big.lineJoin = 'round'
@@ -350,8 +354,8 @@ export class View {
     big.globalAlpha = 1
   }
 
-  chart(me) {
-    const c = this.mapCtx, k0 = 160 / this.game.w
+  chart(me, c = this.mapCtx) {
+    const k0 = 160 / this.game.w
     c.imageSmoothingEnabled = true
     c.drawImage(this.ground, 0, 0, 160, 100)
     const z = this.game.zone

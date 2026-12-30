@@ -1,8 +1,11 @@
 import { Game, THEMES, CRATES, loot, arms } from './sim.js'
 import { AIR, ROCK, LOOKS, TEAMS } from './shared.js'
 import { WEAPONS, SLOTS, STARTERS } from './weapons.js'
-import { View, CRATE } from './view.js'
+import { CRATE } from './view.js'
+import { Pane } from './pane.js'
+import { Couch, KEYS, MOST as COUCH } from './couch.js'
 import { Input } from './input.js'
+import { Pads, tv, mouse, wander, press, A, B, X, Y, LB, LT, MENU, LEFT, RIGHT } from './pads.js'
 import { play, sound, unlock } from './sound.js'
 import { icon } from './icons.js'
 import { Editor } from './editor.js'
@@ -56,7 +59,9 @@ const MIXES = {
   healthy: blend(1, { health: 3 }), harsh: blend(1, { health: 0 })
 }
 const PERSONAL = ['zoom', 'keys', 'hand']
-const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: blend(1), bonus: [], banned: [], look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
+const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: blend(1), bonus: [], banned: [], look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice(), couch: [1, 2, 3].map(look => ({ look, side: 0, weapons: STARTERS.slice() })) }
+// The weapons in a list from outside, five at most.
+const named = list => Array.isArray(list) ? [...new Set(list)].filter(k => typeof k === 'string' && Object.hasOwn(WEAPONS, k)).slice(0, SLOTS) : []
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
   for (const [key, [, list]] of Object.entries(CHOICES)) if (list.some(([v]) => v === old[key])) settings[key] = old[key]
@@ -69,8 +74,14 @@ try {
   settings.name = String(old.name ?? '').slice(0, 12)
   settings.own = String(old.own ?? '')
   if (Number.isInteger(old.best) && old.best > 0) settings.best = old.best
-  const kept = Array.isArray(old.weapons) ? [...new Set(old.weapons)].filter(k => Object.hasOwn(WEAPONS, k)).slice(0, SLOTS) : []
+  const kept = named(old.weapons)
   if (kept.length) settings.weapons = kept
+  settings.couch.forEach((mine, k) => {
+    const o = old.couch?.[k], weapons = named(o?.weapons)
+    if (LOOKS[o?.look]) mine.look = o.look
+    if (TEAMS[o?.side]) mine.side = o.side
+    if (weapons.length) mine.weapons = weapons
+  })
 } catch { }
 settings.name ||= NAMES[Math.random() * NAMES.length | 0]
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(settings)) } catch { } }
@@ -79,21 +90,38 @@ const touch = yes => {
   if (document.body.classList.contains('touch') === yes && document.body.classList.contains('mouse') !== yes) return
   document.body.classList.toggle('touch', yes)
   document.body.classList.toggle('mouse', !yes)
-  view?.resize()
+  solo?.view.resize()
 }
-let view = null
-touch(matchMedia('(pointer: coarse)').matches)
-view = new View($('screen'), $('map'))
-const input = new Input($('hud'))
+// What is on screen: one pane, or with a split screen one for each player.
+let solo = null, panes = []
+touch(!tv && matchMedia('(pointer: coarse)').matches)
+solo = new Pane({ screen: $('screen'), map: $('map'), health: $('health'), slots: $('slots'), news: $('news'), vignette: $('vignette') })
+panes = [solo]
+const split = () => panes.length > 1
+function fit() {
+  // A TV is far away.
+  const ui = tv ? Math.max(1, Math.min(3, innerHeight / 620)) : 1
+  document.body.style.setProperty('--ui', ui)
+  for (const p of new Set([solo, ...panes])) { p.view.text = ui; p.view.resize() }
+}
+document.body.classList.toggle('tv', tv)
+mouse(false)
+fit()
+const input = new Input($('hud')), pads = new Pads()
+addEventListener('keydown', e => {
+  // An Xbox may send keys for the gamepad as well.
+  if (tv && pads.busy) { e.preventDefault(); e.stopImmediatePropagation() } else unlock()
+}, true)
 addEventListener('pointerdown', e => { unlock(); if (e.pointerType === 'touch') touch(true) }, true)
 addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) touch(false) }, true)
-addEventListener('resize', () => view.resize())
+addEventListener('resize', fit)
 // iOS zooms on a pinch whatever the viewport says.
 addEventListener('gesturestart', e => e.preventDefault())
 
 // ---- rounds
 
-let game, me = null, killer = null, state = 'menu', newsAt = 0, ended = 0
+// me: the worm of whoever plays here, on a split screen that of the first one.
+let game, me = null, state = 'menu', ended = 0
 
 const person = (name, look, weapons, team = 0) => ({ name, look, ...LOOKS[look], weapons, team })
 
@@ -107,7 +135,17 @@ function demo() {
   const names = shuffle(NAMES)
   game = new Game({ goal: 1e9, players: [0, 1, 2, 3].map(k => bot(names[k], k)) })
   me = null
-  view.load(game)
+  arrange([solo])
+  solo.begin(game, null)
+}
+
+// The panes that are in use.
+function arrange(list) {
+  panes = list
+  if (!split()) $('panes').replaceChildren()
+  $('panes').hidden = !split()
+  $('panes').dataset.of = panes.length
+  document.body.classList.toggle('split', split())
 }
 
 const inside = () => settings.mix === 'own' ? settings.kinds : MIXES[settings.mix]
@@ -117,7 +155,7 @@ const goalText = g => g.mode === 'kills' ? `First ${g.teams ? 'team ' : ''}to ${
 
 // Everybody gets the color they asked for, or the next free one.
 function seating() {
-  const used = new Set([settings.look])
+  const used = new Set(here().map(p => p.look))
   return want => {
     const k = LOOKS[want] && !used.has(want) ? want : Math.max(0, LOOKS.findIndex((_, k) => !used.has(k)))
     used.add(k)
@@ -125,51 +163,70 @@ function seating() {
   }
 }
 
+// Who plays on this screen. One alone needs no split.
+const shared = () => couch.list.length > 1
+const here = () => shared() ? couch.list.map(s => ({ ...taste(s.slot), name: `Player ${s.slot + 1}` })) : [{ name: room ? settings.name : 'You', look: settings.look, weapons: settings.weapons, side: settings.side }]
+
 async function start() {
   if (room && !room.host) return
+  if (shared()) couch.settle()
   const { mode } = settings, own = settings.ground === 'mine' ? await chosen() : null
   if (settings.ground === 'mine' && !own) return edit(null)
-  const players = [person(room ? settings.name : 'You', settings.look, settings.weapons, settings.side)], free = shuffle(NAMES), seat = seating()
+  const crew = shared() ? couch.list : [], mates = here().map(p => person(p.name, p.look, p.weapons, p.side)), players = mates.slice(), free = shuffle(NAMES), seat = seating()
   const links = guests()
   for (const l of links) players.push(person(l.info.name, seat(l.info.look), l.info.weapons, l.info.side))
   for (let k = 0; k < settings.bots && players.length < LOOKS.length; k++) players.push(bot(free[k], seat(-1)))
   game = new Game({ mode, teams: settings.teams, goal: GOALS[mode][settings.goal], ground: settings.ground, size: settings.size, crates: settings.crates, rules: rules(), level: own, players })
   seats.clear()
-  links.forEach((l, k) => settle(l, game.worms[k + 1]))
+  links.forEach((l, k) => settle(l, game.worms[mates.length + k]))
   if (room) game.log = []
   for (const l of links) l.send(welcome(game, game.worms.indexOf(l.worm)))
-  enter(game.worms[0])
+  enter(game.worms.slice(0, mates.length), crew)
+  // A TV shows the bars of the browser otherwise. It may well say no.
+  if (tv && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => { })
 }
 
-// On screen, for whoever plays here.
-function enter(worm) {
-  me = worm
-  killer = spied = null
-  idle = 0
+// On screen, for whoever plays here. crew: their seats, if there are several.
+function enter(worms, crew = []) {
+  me = worms[0]
   ended = 0
   input.release()
   input.both()
   input.aim = 0
-  view.label = null
-  view.load(game)
-  view.follow(me, 1)
+  if (crew.length > 1) {
+    $('panes').replaceChildren()
+    arrange([])
+    $('panes').hidden = false
+    $('panes').dataset.of = crew.length
+    arrange(crew.map((s, k) => Pane.build($('panes'), s, worms[k].color)))
+    // Three leave a corner for a larger map.
+    if (crew.length === 3) $('panes').append(make('canvas', { className: 'chart', width: 160, height: 100 }))
+    fit()
+  } else arrange([solo])
+  panes.forEach((p, k) => { p.view.zoom = settings.zoom; p.view.resize(); p.begin(game, worms[k], k ? panes[0] : null) })
+  guard()
   roster()
   runs.clear()
   top = 0
   $('feed').replaceChildren()
   $('together').hidden = $('editor').hidden = true
+  couch.hide()
+  mouse(false)
   show('play')
-  news(goalText(game) + (me.team ? `. You are ${TEAMS[me.team].name.toLowerCase()}` : ''))
+  for (const p of panes) p.news(goalText(game) + (p.worm.team ? `. You are ${TEAMS[p.worm.team].name.toLowerCase()}` : ''))
+  if (lost().length) show('pause')
 }
 
 function roster() {
-  $('scores').replaceChildren(...(game.teams ? [1, 2].map(crew) : game.worms).map(w => row(w, make('b'))))
+  $('scores').replaceChildren(...(game.teams ? [1, 2].map(squadron) : game.worms).map(w => row(w, make('b'))))
 }
 
-const crew = t => ({ ...TEAMS[t], crew: t })
+// Whether somebody here plays it.
+const playing = w => panes.some(p => p.worm === w)
+const squadron = t => ({ ...TEAMS[t], crew: t })
 
 function row(w, ...cells) {
-  const li = make('li', { className: w === me || w.crew === me.team && w.crew ? 'you' : '' }, make('span', { textContent: w.name }), ...cells)
+  const li = make('li', { className: playing(w) || w.crew && panes.some(p => p.worm.team === w.crew) ? 'you' : '' }, make('span', { textContent: w.name }), ...cells)
   li.style.setProperty('--c', w.color)
   return li
 }
@@ -180,26 +237,28 @@ function show(next) {
   $('paused').hidden = next !== 'pause' && next !== 'over'
   $('hud').hidden = next === 'menu'
   document.body.classList.toggle('playing', next === 'play')
-  $('vignette').style.opacity = 0
+  for (const p of panes) p.el.vignette.style.opacity = 0
   input.release()
   rack(false)
   if (next !== 'pause' && next !== 'over') return
   const over = next === 'over', guest = !!room && !room.host
-  $('pausedTitle').textContent = !over ? 'Paused' : game.teams ? game.over.team === me.team ? 'Your team won' : `${TEAMS[game.over.team].name} won` : game.over === me ? 'You won' : me.out ? 'You are out' : `${game.over.name} won`
+  $('pausedTitle').textContent = !over ? 'Paused' : game.teams ? panes.every(p => p.worm.team === game.over.team) ? 'Your team won' : `${TEAMS[game.over.team].name} won` : split() ? `${game.over.name} won` : game.over === me ? 'You won' : me.out ? 'You are out' : `${game.over.name} won`
+  missing()
+  shownAt = performance.now()
   if (over && guest) $('pausedTitle').textContent += '. The host starts the next round'
   $('resume').hidden = over
   $('again').hidden = guest
   $('again').textContent = endless() ? 'End round' : 'New round'
   $('arms').hidden = over || game.rules.lottery
   $('streak').textContent = `Best without dying ${top}, record ${settings.best}`
-  $('streak').hidden = !settings.best
+  $('streak').hidden = !settings.best || split()
   $('quit').textContent = guest ? 'Leave' : 'Menu'
   $('invite').hidden = guest
   $('again').classList.toggle('main', over)
   const cell = (tag, text) => make(tag, { textContent: text })
   const line = w => row(w, cell('b', game.score(w)), cell('small', Math.round(w.dealt)), cell('small', w.deaths))
   const squad = t => {
-    const list = game.ranking().filter(w => w.team === t), sum = k => Math.round(list.reduce((n, w) => n + w[k], 0)), head = row(crew(t), cell('b', game.total(t)), cell('small', sum('dealt')), cell('small', sum('deaths')))
+    const list = game.ranking().filter(w => w.team === t), sum = k => Math.round(list.reduce((n, w) => n + w[k], 0)), head = row(squadron(t), cell('b', game.total(t)), cell('small', sum('dealt')), cell('small', sum('deaths')))
     head.classList.add('team')
     return [head, ...list.map(line)]
   }
@@ -220,21 +279,26 @@ function rack(open) {
   if (open) $('about').textContent = 'You get them in your next life'
 }
 
-const pause = () => { if (state === 'play') show('pause'); else if (state === 'pause') show('play') }
-function news(text) {
-  $('news').textContent = text
-  $('news').classList.add('on')
-  newsAt = performance.now() + 2000
+const pause = () => { if (couch.open) closeCouch(); else if (state === 'play') show('pause'); else if (state === 'pause' && !lost().length) show('play') }
+let shownAt = 0
+const news = text => { for (const p of panes) p.news(text) }
+
+const acts = {
+  // Held for a moment, for a tap just before landing.
+  jump(p) { if (state === 'play' && p && !p.worm.dead) { p.worm.in.jump = 9; game.press |= PRESS.jump } },
+  rope(p) { if (state === 'play' && p && !p.worm.dead) { p.worm.in.rope = 1; game.press |= PRESS.rope } },
+  next(p, step) { if (state === 'play' && p) game.pick(p.worm, step) }
 }
+// Whose keys, mouse and touch buttons these are.
+const keyed = () => split() ? panes.find(p => p.seat.pad === KEYS) : solo
 
 Object.assign(input.on, {
   active: () => state === 'play',
   pause,
-  // Held for a moment, for a tap just before landing.
-  jump() { if (state === 'play' && !me.dead) { me.in.jump = 9; game.press |= PRESS.jump } },
-  rope() { if (state === 'play' && !me.dead) { me.in.rope = 1; game.press |= PRESS.rope } },
-  next(step) { if (state === 'play') game.pick(me, step) },
-  slot(k) { if (state === 'play' && me.slots[k]) game.pick(me, k - me.cur) }
+  jump: () => acts.jump(keyed()),
+  rope: () => acts.rope(keyed()),
+  next: step => acts.next(keyed(), step),
+  slot(k) { const w = keyed()?.worm; if (state === 'play' && w?.slots[k]) game.pick(w, k - w.cur) }
 })
 
 // ---- what happened
@@ -246,7 +310,7 @@ const runs = new Map()
 let top = 0
 
 function fell(who, by, kind) {
-  for (const s of view.sums) if (s.who === who) s.last = true
+  for (const p of panes) for (const s of p.view.sums) if (s.who === who) s.last = true
   runs.set(who, 0)
   const name = w => { const b = make('b', { textContent: w.name }); b.style.color = w.color; return b }
   const li = make('li', {}, ...by ? [name(by)] : [], ...Object.hasOwn(WEAPONS, kind) ? [make('img', { src: icon(kind), alt: '' })] : ['✕'], name(who))
@@ -256,13 +320,22 @@ function fell(who, by, kind) {
   setTimeout(() => li.remove(), 4000)
   const pal = game.pals(by, who), n = by && !pal ? (runs.get(by) ?? 0) + 1 : 0
   if (by && !pal) runs.set(by, n)
-  if (by === me && !pal) {
+  if (by === me && !pal && !split()) {
     top = Math.max(top, n)
     if (n > settings.best) { settings.best = n; save() }
   }
-  if (who === me) { killer = by; news(by ? `${by.name} got you` : 'You blew yourself up'); navigator.vibrate?.(80) }
-  else if (by === me) { news(`You got ${who.name}${pal ? ', of your own team' : ''}${n > 2 ? `, ${n} in a row` : ''}`); if (n > 2) play('streak') }
-  else if (n === 5) news(`${by.name} has 5 in a row`)
+  for (const p of panes) {
+    if (who === p.worm) { p.killer = by; p.news(by ? `${by.name} got you` : 'You blew yourself up'); shiver(p, 1, 250) }
+    else if (by === p.worm) { p.news(`You got ${who.name}${pal ? ', of your own team' : ''}${n > 2 ? `, ${n} in a row` : ''}`); if (n > 2) play('streak') }
+    else if (n === 5) p.news(`${by.name} has 5 in a row`)
+  }
+}
+
+// Felt in the hands: the phone, or the gamepad if that is what one plays with.
+function shiver(p, strong, ms) {
+  const pad = split() ? p.seat.pad : document.body.classList.contains('touch') ? null : pads.last
+  if (Number.isInteger(pad)) pads.rumble(pad, strong, ms)
+  else if (!split()) navigator.vibrate?.(ms / 3)
 }
 
 function react() {
@@ -270,35 +343,35 @@ function react() {
   const list = game.events.splice(0)
   if (!me) return
   for (const e of list) {
-    const far = Math.hypot(e.x - me.x, e.y - me.y), mine = e.who === me, v = mine || e.type === 'zone' || e.type === 'over' ? 1 : Math.max(0, 1 - far / 300) * .7
-    if (mine || !['loaded', 'pick', 'point'].includes(e.type)) play(e.type === 'fire' ? e.sound : e.type, e.type === 'boom' ? v * Math.min(1.6, .5 + e.r / 28) : v)
-    if (e.type === 'boom') {
-      view.shake = Math.max(view.shake, e.r * .45 * Math.max(0, 1 - far / 180))
-      if (e.r > 28) view.flash = Math.max(view.flash, .75 * Math.max(0, 1 - far / 400))
-    }
+    const ears = panes.map(p => ({ p, w: p.worm, far: Math.hypot(e.x - p.worm.x, e.y - p.worm.y), mine: e.who === p.worm })), ours = ears.some(o => o.mine)
+    // As loud as for whoever is closest.
+    const v = ours || e.type === 'zone' || e.type === 'over' ? 1 : Math.max(0, 1 - Math.min(...ears.map(o => o.far)) / 300) * .7
+    if (ours || !['loaded', 'pick', 'point'].includes(e.type)) play(e.type === 'fire' ? e.sound : e.type, e.type === 'boom' ? v * Math.min(1.6, .5 + e.r / 28) : v)
     if (e.type === 'fire' && SHELLS.includes(e.sound)) game.bit(e.x, e.y - 2, -Math.sign(Math.cos(e.who.aim ?? 0)) * (.4 + Math.random() * .5), -.8 - Math.random() * .5, 45, 0, 'shell')
     if (e.type === 'blink') for (let k = 0; k < 14; k++) game.bit(e.x, e.y, Math.cos(k) * .9, Math.sin(k) * .9, 26, 0, 'mote')
     if (e.type === 'zone' && game.tick > 30) news('The zone moved')
-    if (e.type === 'pick' && mine) view.label = { text: me.slots[me.cur].def.name, until: game.tick + 55 }
-    if (e.type === 'hurt' && e.by === me && !mine) { play('hit'); view.sum(e.who, e.amount) }
-    if (e.type === 'hurt' && mine && e.amount > 8) {
-      view.shake = Math.max(view.shake, 4)
-      navigator.vibrate?.(25)
-      $('vignette').animate?.([{ opacity: Math.min(.8, e.amount / 45) }, { opacity: 0 }], 420)
+    for (const { p, w, far, mine } of ears) {
+      const { view } = p
+      if (e.type === 'boom') {
+        view.shake = Math.max(view.shake, e.r * .45 * Math.max(0, 1 - far / 180))
+        if (e.r > 28) view.flash = Math.max(view.flash, .75 * Math.max(0, 1 - far / 400))
+      }
+      if (e.type === 'pick' && mine) view.label = { text: w.slots[w.cur].def.name, until: game.tick + 55 }
+      if (e.type === 'hurt' && e.by === w && !mine) { play('hit'); view.sum(e.who, e.amount) }
+      if (e.type === 'hurt' && mine && e.amount > 8) {
+        view.shake = Math.max(view.shake, 4)
+        shiver(p, Math.min(1, e.amount / 45), 75)
+        p.el.vignette.animate?.([{ opacity: Math.min(.8, e.amount / 45) }, { opacity: 0 }], 420)
+      }
+      if (e.type === 'take' && mine) view.label = { text: TOOK[e.kind] ?? w.slots.at(-1).def.name, until: game.tick + 70 }
     }
-    if (e.type === 'take' && mine) view.label = { text: TOOK[e.kind] ?? me.slots.at(-1).def.name, until: game.tick + 70 }
     if (e.type === 'die') fell(e.who, e.by, e.kind)
   }
 }
 
-let shown = null, racked = '', counting = false
+let shown = null
 function hud() {
-  const s = me.slots[me.cur], hp = Math.ceil(me.hp / game.full * 100), low = hp < 35 && !me.dead
-  const full = s => s.load ? 1 - s.load / (game.loading(s.def) || 1) : s.ammo / s.def.clip
-  $('health').firstChild.style.transform = `scaleX(${hp / 100})`
-  $('health').setAttribute('aria-valuenow', hp)
-  $('health').classList.toggle('low', low)
-  if (state === 'play') $('vignette').style.opacity = low ? .28 : 0
+  const left = panes.map(p => p.hud(state === 'play'))[0]
   if ($('scores').children.length !== (game.teams ? 2 : game.worms.length)) roster()
   if (game.teams) [1, 2].forEach((t, k) => { $('scores').children[k].lastChild.textContent = game.total(t) })
   else game.worms.forEach((w, k) => {
@@ -307,38 +380,141 @@ function hud() {
     li.classList.toggle('out', w.out)
     li.hidden = w.gone
   })
-  $('shoot').firstChild.style.transform = `scaleY(${full(s)})`
+  if (split()) return
+  // The buttons for thumbs.
+  const s = me.slots[me.cur]
+  $('shoot').firstChild.style.transform = `scaleY(${left})`
   $('shoot').classList.toggle('loading', !!s.load)
   $('weapon').classList.toggle('loan', !!s.loan)
   if (shown !== s) { shown = s; $('weapon').firstChild.src = icon(s.key); $('weapon').setAttribute('aria-label', `${s.def.name}. Next weapon`) }
   $('rope').classList.toggle('roped', !!me.rope)
-  const kit = me.slots.map(s => s.key).join()
-  if (kit !== racked) {
-    racked = kit
-    $('slots').replaceChildren(...me.slots.map(s => make('div', { title: s.def.name }, make('i'), make('img', { src: icon(s.key), alt: s.def.name }))))
-  }
-  me.slots.forEach((o, k) => {
-    const el = $('slots').children[k]
-    el.firstChild.style.transform = `scaleX(${full(o)})`
-    el.className = (k === me.cur ? 'on ' : '') + (o.load ? 'loading ' : '') + (o.loan ? 'loan' : '')
-  })
-  if (newsAt && performance.now() > newsAt) { $('news').classList.remove('on'); newsAt = 0 }
-  const wait = me.dead && !me.out && !game.over && !newsAt
-  if (wait) $('news').textContent = `Back in ${Math.ceil(me.dead / 60)}`
-  if (wait !== counting && !newsAt) $('news').classList.toggle('on', wait)
-  counting = wait
 }
+
+// ---- gamepads
+
+const couch = new Couch($('couch'), {
+  taste: k => taste(k), allowed: k => allowed(k), teams: () => settings.teams, lottery: () => settings.lottery,
+  room: () => Math.min(COUCH, LOOKS.length - guests().length),
+  changed(s) {
+    if (!s.slot) { choose('look', settings.look); choose('side', settings.side) }
+    save()
+    // In the middle of a round they come with the next life.
+    const p = me && panes.find(p => p.seat === s)
+    if (p) p.worm.next = taste(s.slot).weapons.slice()
+    seated()
+    said()
+  },
+  start: () => start(),
+  close: () => closeCouch()
+})
+// The first one has the same worm and weapons as when playing alone.
+const taste = slot => slot ? settings.couch[slot - 1] : settings
+function seated() {
+  $('split').textContent = `Split screen${shared() ? `: ${couch.list.length}` : ''}`
+  if (room?.host) room.most = LOOKS.length - here().length
+}
+function openCouch(pad) {
+  if (room && !room.host) return
+  note('')
+  guard()
+  couch.show(!!me)
+  if (pad !== undefined && !me) couch.join(pad)
+}
+function closeCouch() {
+  couch.hide()
+  if (state === 'menu') $('start').focus({ preventScroll: true })
+  else $('arms').focus({ preventScroll: true })
+}
+// The panes that lost their gamepad.
+const lost = () => split() ? panes.filter(p => p.seat.pad === null) : []
+function missing() {
+  const list = lost()
+  $('lost').hidden = !list.length
+  $('lost').textContent = `${list.map(p => `Player ${p.seat.slot + 1}`).join(' and ')} lost the gamepad. Press any button on the one to go on with.`
+  if (state === 'pause') $('resume').disabled = !!list.length
+}
+const panel = () => ['couch', 'together', 'editor', 'paused', 'menu'].map($).find(el => !el.hidden)
+
+const padded = {
+  press(index, b) {
+    unlock()
+    touch(false)
+    document.body.classList.add('padded')
+    if ($('note').textContent === HOLD) note('')
+    // Any free one takes the place of one that is gone.
+    const alone = lost()[0]
+    if (alone && !couch.of(index)) { alone.seat.pad = index; missing(); return alone.news('Here again') }
+    if (state === 'play') {
+      const p = split() ? panes.find(p => p.seat.pad === index) : solo
+      if (!p) return
+      if (b === MENU) pause()
+      else if (b === A) acts.jump(p)
+      else if (b === LT || b === LB) acts.rope(p)
+      else if (b === Y || b === RIGHT) acts.next(p, 1)
+      else if (b === X || b === LEFT) acts.next(p, -1)
+      return
+    }
+    // Whoever still jumps when the round ends does not mean the menu.
+    if (state === 'over' && performance.now() - shownAt < 900) return
+    if (couch.open) return couch.press(index, b)
+    const at = panel()
+    if (b === A) { asking = index; press(at); asking = undefined }
+    else if (b === MENU) { if (state === 'pause') pause(); else if (at === $('menu')) start() }
+    else if (b === B) {
+      if (at === $('together')) $('closeTogether').click()
+      else if (at === $('paused') && !$('kitSpot').hidden) { rack(false); $('arms').focus({ preventScroll: true }) }
+      else if (state === 'pause') pause()
+    }
+  },
+  way(index, x, y) {
+    if (state === 'play') return
+    if (couch.open) couch.way(index, x, y)
+    else wander(panel(), x, y)
+  },
+  gone(index, last) {
+    const seat = couch.of(index), p = split() && panes.find(p => p.seat === seat)
+    if (!seat) { if (state === 'play' && !split() && last && !document.body.classList.contains('touch')) show('pause'); return }
+    if (!me || !p) { couch.leave(seat); return }
+    seat.pad = null
+    if (state === 'play') show('pause')
+    else missing()
+    if (couch.open) couch.draw()
+  }
+}
+const HOLD = 'Playing with a controller? Hold ☰ and pick “Use game controls”.'
+// The gamepad that is pressing a button of a menu right now.
+let asking
+
+// B on an Xbox can also mean back. That must not end a round.
+let guarded = false
+function guard() {
+  if (!tv || guarded) return
+  guarded = true
+  history.pushState(null, '')
+}
+addEventListener('popstate', () => {
+  if (!guarded) return
+  guarded = false
+  if (me || couch.open) guard()
+})
+addEventListener('keydown', e => { if (couch.open && !e.ctrlKey && !e.metaKey && !e.altKey) couch.key(e) })
 
 // ---- the loop
 
-// Whoever is out watches the others, their own team first.
-let spied = null, idle = 0
-function spy() {
-  if (spied && !spied.dead) return spied
-  const list = game.worms.filter(w => !w.dead)
-  spied = list.find(w => game.pals(w, me)) ?? (list.includes(killer) ? killer : list[0]) ?? null
-  if (spied) news(`Watching ${spied.name}`)
-  return spied
+// What each worm here is to do in this step.
+function steer() {
+  for (const p of panes) {
+    const { worm, seat } = p
+    if (state !== 'play') rest(worm)
+    else if (split() && seat.pad !== KEYS) {
+      const pad = pads.lean(seat.pad)
+      if (pad?.aim != null) p.aim = pad.aim
+      Object.assign(worm.in, { x: pad?.x ?? 0, y: pad?.y ?? 0, fire: !!pad?.fire, hop: false, aim: p.aim })
+    } else {
+      const at = p.view.where(worm.x, worm.y), box = p.el.screen.getBoundingClientRect()
+      input.read(worm.in, { x: at.x + box.left, y: at.y + box.top }, split() ? null : pads.lean(pads.last))
+    }
+  }
 }
 
 const STEP = 1000 / 60
@@ -347,6 +523,7 @@ function frame(now) {
   requestAnimationFrame(frame)
   let passed = Math.min(100, now - last)
   last = now
+  pads.poll(padded, now)
   // With others in the room it goes on behind the menu.
   if (state !== 'pause' || others()) {
     // A 60 Hz screen is never quite on time. One step a frame looks calmer.
@@ -354,23 +531,20 @@ function frame(now) {
     owed += passed
     while (owed >= STEP - .01) {
       owed -= STEP
-      if (me && state === 'play') input.read(me.in, view.where(me.x, me.y))
-      else if (me) { rest(me); input.gamepad() }
+      if (me) steer()
       if (state === 'pause' && !others()) break
       if (me && room) before()
       game.step()
       if (me && room) after()
-      // While dead, one watches whoever did it.
-      const dead = me?.dead && me.dead < 95 && killer && !killer.dead
-      idle = me?.out ? idle + 1 : 0
-      const other = idle > 70 && !game.over ? spy() : dead ? killer : null
-      view.follow(!me ? game.worms[0] : other ?? me, !me ? .03 : other ? .06 : .14)
+      if (me) for (const p of panes) p.follow()
+      else solo.view.follow(game.worms[0], .03)
       if (game.over && ++ended === 100) show('over')
     }
     react()
-  } else input.gamepad()
+  }
   if (me) hud()
-  view.draw(me)
+  for (const p of panes) p.view.draw(p.worm)
+  if (panes.length === 3 && game.tick % 6 === 0) panes[0].view.chart(null, $('panes').lastChild.getContext('2d'))
 }
 
 // ---- menu
@@ -477,6 +651,7 @@ function goals() {
   fields.friendly.hidden = !settings.teams
   document.body.classList.toggle('righty', settings.hand === 'right')
   document.body.style.setProperty('--big', settings.keys)
+  const { view } = solo
   if (view.zoom !== settings.zoom || view.big !== settings.keys) { view.zoom = settings.zoom; view.big = settings.keys; view.resize() }
   // Forever refills by itself, and an own level has its size.
   fields.refill.hidden = !settings.crates || settings.mode === 'forever'
@@ -550,7 +725,10 @@ $('again').addEventListener('click', () => {
   game.finish()
   show('play')
 })
-$('arms').addEventListener('click', () => rack($('kitSpot').hidden))
+$('split').addEventListener('click', () => openCouch(asking))
+$('couchClose').addEventListener('click', closeCouch)
+$('couchStart').addEventListener('click', start)
+$('arms').addEventListener('click', () => split() ? openCouch() : rack($('kitSpot').hidden))
 $('resume').addEventListener('click', pause)
 $('pause').addEventListener('click', pause)
 $('quit').addEventListener('click', () => {
@@ -612,7 +790,8 @@ const editor = new Editor($('editor'), async (level, play) => {
   const list = kept(), id = editing ?? Math.random().toString(36).slice(2, 10), entry = { id, data: await encode(level) }, at = list.findIndex(l => l.id === id)
   if (at >= 0) list[at] = entry; else list.push(entry)
   $('editor').hidden = true
-  if (!keep(list)) { note('No room for another level. Delete one first.'); $('editor').hidden = false; return }
+  mouse(false)
+  if (!keep(list)) { note('No room for another level. Delete one first.'); $('editor').hidden = false; mouse(true); return }
   settings.own = id
   choose('ground', 'mine')
   if (play) start()
@@ -622,6 +801,8 @@ function edit(level) {
   if (!level && kept().length > 11) return note('Twelve levels are the most. Delete one first.')
   editing = level?.id ?? null
   $('editor').hidden = false
+  // Drawing takes a pointer.
+  mouse(true)
   editor.open(level)
 }
 function choose(key, value) {
@@ -680,6 +861,7 @@ function host() {
     },
     ended: text => { room = null; game.log = null; together(text); lobby() }
   })
+  seated()
   together()
 }
 
@@ -724,7 +906,8 @@ function terms() {
 
 // Who is here, for everybody's menu.
 function lobby() {
-  const seat = seating(), team = side => settings.teams === 2 ? 1 : settings.teams ? side || -1 : 0, list = [[settings.name, settings.look, team(settings.side)], ...guests().map(l => [l.info.name, seat(l.info.look), team(l.info.side)])]
+  if (room?.host) seated()
+  const seat = seating(), team = side => settings.teams === 2 ? 1 : settings.teams ? side || -1 : 0, list = [...here().map(p => [p.name, p.look, team(p.side)]), ...guests().map(l => [l.info.name, seat(l.info.look), team(l.info.side)])]
   if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, arms: arms(settings), playing: !!me, text: terms() })
   party(room?.host && list.length > 1 ? list : null, 'You start the round.')
 }
@@ -750,6 +933,10 @@ const introduce = () => room.tell({ t: 'me', name: settings.name, look: settings
 
 function join(code) {
   room?.close()
+  // A guest has the screen alone.
+  couch.clear()
+  couch.hide()
+  seated()
   if (me) { demo(); show('menu') }
   $('together').hidden = true
   note('')
@@ -769,7 +956,7 @@ function join(code) {
           if (asked !== m.teams || String([theirs.bonus, '/', theirs.banned]) !== String([hostArms.bonus, '/', hostArms.banned])) { asked = m.teams; hostArms = theirs; goals() }
           party(m.list, m.playing ? 'Joining…' : `The host starts the round. ${String(m.text).slice(0, 200)}`)
           if (!m.playing && me) { demo(); show('menu') }
-        } else if (m.t === 'start') { game = new Mirror(m); enter(game.me) } else if (m.t === 's' && me) game.apply(m)
+        } else if (m.t === 'start') { game = new Mirror(m); enter([game.me]) } else if (m.t === 's' && me) game.apply(m)
       } catch { room.end('Something went wrong with the round. Join again.') }
     },
     ended: text => leave(text)
@@ -861,5 +1048,8 @@ goals()
 arsenal()
 apply()
 demo()
+seated()
+// Without a cursor there is nothing else to say where one is.
+if (tv) { note(HOLD); $('start').focus({ preventScroll: true }) }
 arrive()
 requestAnimationFrame(frame)
