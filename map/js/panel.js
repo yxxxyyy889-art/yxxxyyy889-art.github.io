@@ -363,7 +363,7 @@ export function createPanel(app) {
         const list = onDay(app.happeningsNear(), addDays(today(), day)).filter((item) => !item.cancelled && !isOver(item));
         return { title: `What’s on ${name(day)}`, text: list.length ? `${list[0].name}${list.length > 1 ? `, and ${list.length - 1} more` : ''}` : 'Nothing known near here', run };
       },
-      roads: () => { const said = drivingText(app.sources.roadcond.data, at, Date.now()); return said && { title: 'Road conditions', text: said.text, run: () => app.jump('roads', 'roadcond') }; },
+      roads: () => { const said = drivingText(app.sources.roadcond.data, at, Date.now(), app.keptRoads); return said && { title: 'Road conditions', text: said.text, run: () => app.jump('roads', 'roadcond') }; },
       // Where somebody wants to get off matters more than where the train ends.
       ride: (d, call) => ({ title: `${departureTime(d)} ${rideName(d)}`, text: `${call ? `${call.name} ${departureTime(call)}, from ` : ''}${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, note: lateness(d), run: () => app.showHere('departure', d) }),
     };

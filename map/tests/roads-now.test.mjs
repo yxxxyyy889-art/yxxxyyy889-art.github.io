@@ -25,6 +25,10 @@ test('the main roads in one line, the worst named', () => {
   assert.deepEqual(drivingText([road('A', N, P, N), road('B', N, X, N), road('C', N, N, N)], clock), { level: 2, text: 'Very poor on 2 of 3 main roads. B: from 06:00 to 08:00 (snow)' });
   assert.equal(drivingText([road('A', N, N, P), road('B', N, P, N)], clock).text, 'Poor on 2 of 2 main roads. B: from 06:00 to 08:00 (snow)', 'the earlier one');
   assert.equal(drivingText([], clock), null);
+  const kept = (ids) => drivingText([{ ...road('A', N, N, N), id: 'a' }, { ...road('B', N, X, N), id: 'b' }], clock, 0, ids);
+  assert.deepEqual(kept(['a']), { level: 0, text: '★ A: normal until 08:00. Poor on 1 other main road' }, 'a kept road is named also when it is fine');
+  assert.deepEqual(kept(['b', 'gone']), { level: 2, text: '★ B: very poor from 06:00 to 08:00 (snow)' });
+  assert.match(kept(['gone']).text, /^Very poor on 1 of 2/);
   assert.deepEqual(drivingText([road('A', N, N)], clock, T + 9 * 3600000), { text: 'The saved road forecast has run out' });
 });
 

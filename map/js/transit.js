@@ -44,6 +44,19 @@ export async function fetchDepartures(center, radius, signal) {
     if (soon.length >= ENOUGH || reach === reaches.at(-1)) return { list, reach };
   }
 }
+/** Departures of some lines from their own stops, for those that the list around the centre lacks: {list, failed: stop ids}. */
+export async function fetchFromStops(stopIds, center, signal) {
+  const [list, failed] = [[], []];
+  for (const stopId of stopIds.slice(0, 4)) {
+    try {
+      list.push(...normalizeDepartures(await askTransit('v5/stoptimes', { stopId, n: ROWS }, signal), center));
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      failed.push(stopId);
+    }
+  }
+  return { list, failed };
+}
 /** For a line or a train that does not stop close by: {list, reach}, soonest first. Between them they cover a long walk, and a ride to a station. */
 const ride = (reach, query, keep) => async (center, signal) => ({
   list: normalizeDepartures(await askTransit('v5/stoptimes', { center: `${center.lat.toFixed(4)},${center.lon.toFixed(4)}`, radius: reach, ...query }, signal), center).filter(keep), reach,

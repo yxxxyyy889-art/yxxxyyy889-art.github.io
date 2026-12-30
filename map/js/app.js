@@ -38,6 +38,7 @@ import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKe
 import { fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
+import { canKeep, cleanIds, cleanRides, rideKey, ridesHere, toggleRide } from './kept.js';
 import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
@@ -45,7 +46,7 @@ import { fetchCharging, toPlace } from './charging.js';
 import { createAnswers } from './answers.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
-import { fetchDepartures, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
 import { tripFromOpenStop } from './open-stop.js';
 import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
@@ -160,7 +161,7 @@ const ON_DEMAND = {
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
   imagery: { tab: 'drone', wide: true, fetch: fetchImagery },
   changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
-  departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
+  departures: { tab: 'roads', every: 60 * SECOND, fetch: readDepartures },
   widerRides: { every: 60 * SECOND, fetch: (signal) => fetchWiderRides(app.center, signal) },
   trainRides: { every: 60 * SECOND, wanted: () => tabOpen('roads') && panel.isOpen('departures') && inFinland(app.center), fetch: (signal) => fetchTrainRides(app.center, signal) },
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
@@ -224,6 +225,15 @@ function storedRoute() {
   return { points, name, guide, stops: toStops(points, stops) };
 }
 let placeList = { all: [] };
+/** The departures around the centre, and those of kept lines that are not among them, from their own stops. */
+async function readDepartures(signal) {
+  const { center } = app;
+  const found = await fetchDepartures(center, app.radius, signal);
+  const known = new Set(found.list.map(rideKey));
+  const missing = ridesHere(app.keptRides, center).filter((one) => !known.has(rideKey(one)));
+  return missing.length ? { ...found, mine: await fetchFromStops([...new Set(missing.map(({ stopId }) => stopId))], center, signal) } : found;
+}
+
 let placesWereOn = false; // were the places on the map before somebody looked for one kind
 const app = {
   ...readState(),
@@ -234,6 +244,23 @@ const app = {
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
   keptCameras: store.get('keptCameras', []), // their numbers, the newest first
+  keptRides: cleanRides(store.get('keptRides', [])), // lines from their stops
+  keptRoads: cleanIds(store.get('keptRoads', [])), // ids of forecast sections
+  keepRide(ride) {
+    app.keptRides = toggleRide(app.keptRides, ride);
+    if (!store.set('keptRides', app.keptRides)) flash('This browser does not allow saving.');
+    // One from a stop further away is not in the list yet.
+    const { list = [], mine } = app.sources.departures.data || {};
+    if (app.keptRides.length && ![...list, ...(mine?.list || [])].some((d) => rideKey(d) === rideKey(ride))) app.load('departures');
+    panel.render('roadsnow', 'departures');
+    // Where the kept ones stand.
+    document.querySelector('.next-rides')?.scrollTo({ left: 0 });
+  },
+  keepRoad({ id }) {
+    app.keptRoads = app.keptRoads.includes(id) ? app.keptRoads.filter((other) => other !== id) : [id, ...app.keptRoads];
+    if (!store.set('keptRoads', app.keptRoads)) flash('This browser does not allow saving.');
+    panel.render('glance', 'roadsnow', 'roadcond');
+  },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
   happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
@@ -425,6 +452,7 @@ const app = {
     const run = {
       drawn(found) { if (!box.isOpen()) return; way = found; runLayer.set(way); box.update(); },
       // All of the line leaves no room for the list, so a short word at its end takes over.
+      keep: canKeep(item) ? { isOn: () => app.keptRides.some((one) => rideKey(one) === rideKey(item)), toggle: () => app.keepRide(item) } : null,
       whole() {
         map.closePopup(box);
         runLayer.set(way);
@@ -634,7 +662,7 @@ const sceneLayer = createSceneLayer(map);
 const flow = createLabelLayer(map, 'speed');
 const lights = createLightLayer(map);
 const ice = createLabelLayer(map, 'ice', 56);
-const roads = createRoadLayer(map);
+const roads = createRoadLayer(map, { isOn: ({ id }) => app.keptRoads.includes(id), toggle: (road) => app.keepRoad(road) });
 const paths = createPathLayer();
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
 const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures, (d) => app.showHere('departure', d), noticesAtStop(app.sources.changes.data, s)), true);
@@ -1507,6 +1535,10 @@ async function importData(file) {
     if (data.home && !app.home) { app.home = data.home; store.set('home', app.home); }
     app.keptCameras = [...new Set([...app.keptCameras, ...data.keptCameras])];
     store.set('keptCameras', app.keptCameras);
+    for (const ride of data.keptRides) if (!app.keptRides.some((one) => rideKey(one) === rideKey(ride))) app.keptRides = [...app.keptRides, ride];
+    app.keptRoads = [...new Set([...app.keptRoads, ...data.keptRoads])];
+    store.set('keptRides', app.keptRides);
+    store.set('keptRoads', app.keptRoads);
     app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
     keepNotes();
     const lines = data.myRoutes.filter((route) => !app.myRoutes.some((other) => other.path === route.path));

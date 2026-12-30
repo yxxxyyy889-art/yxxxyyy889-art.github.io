@@ -222,6 +222,8 @@ h3 { margin: 10px 0 4px; font-size: calc(12px * var(--size, 1)); }
 .next-rides button { flex: 0 0 auto; display: grid; gap: 3px; max-width: 150px; padding: 6px 8px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text); font: inherit; font-size: calc(12px * var(--size, 1)); text-align: left; }
 .next-rides button:hover { border-color: var(--link); }
 .next-rides button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.star, .next-rides .warn { color: var(--marginal); }
+.next-rides .gone { text-decoration: line-through; }
 .next-rides .line { display: inline-block; min-width: 30px; margin-right: 3px; padding: 2px 5px; }
 .next-rides b { font-size: calc(14px * var(--size, 1)); }
 .next-events button { width: 142px; align-content: start; }

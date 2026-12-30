@@ -190,6 +190,15 @@ const popup = (...parts) => {
   return box;
 };
 
+/** The star of what somebody uses every day. */
+const keepButton = (what, isOn, toggle) => {
+  const star = el('span', { 'aria-hidden': 'true' });
+  const button = el('button', { type: 'button', class: 'link', title: 'What you keep comes first in the Traffic tab', onclick: () => { toggle(); draw(); } }, star, ` Keep ${what} first`);
+  const draw = () => { star.textContent = isOn() ? '★' : '☆'; button.setAttribute('aria-pressed', String(isOn())); };
+  draw();
+  return button;
+};
+
 export function createCameraLayer(onOpen) {
   const group = createCrowd('camera');
   return {
@@ -317,7 +326,8 @@ export const seaPopup = (s) => popup(s.name, lead(upper(seaWords(s)[0] || '')), 
 export const airPopup = (s) => popup(s.name, lead(`Air quality: ${STATION_AIR[s.index - 1].toLowerCase()}`), small('On the Finnish index', `measured ${formatTime(s.time)}`, 'Finnish Meteorological Institute'));
 
 /** Roads coloured by their condition now. */
-export function createRoadLayer(map) {
+/** keep: {isOn(road), toggle(road)} */
+export function createRoadLayer(map, keep) {
   const group = L.layerGroup();
   const lines = new Map();
   return {
@@ -327,7 +337,7 @@ export function createRoadLayer(map) {
       lines.clear();
       for (const road of roads) {
         const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => plain(road.name, ...road.steps.map((step) => (
-          `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())}: ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? `, ${step.surface}` : ''}, road ${formatTemp(step.road)}`))));
+          `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())}: ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? `, ${step.surface}` : ''}, road ${formatTemp(step.road)}`)), keepButton('this road', () => keep.isOn(road), () => keep.toggle(road))));
         lines.set(road.id, line);
         group.addLayer(line);
       }
@@ -494,8 +504,8 @@ export function stopPopup(stop, fetchStopDepartures, open, notices = []) {
   return popup(stop.name, kindLine([`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' ')), notices.length > 0 && el('div', { class: 'warn', lang: 'fi' }, notices.slice(0, 2).map(({ title, url }) => el('div', {}, url ? link(url, title) : title))), details);
 }
 
-/** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. */
-export function runPopup(d, fetchRun, { drawn, whole }) {
+/** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. keep: {isOn(), toggle()} or null */
+export function runPopup(d, fetchRun, { drawn, whole, keep }) {
   const details = el('div', { class: 'run' }, d.id ? 'Loading the stops…' : 'The timetable does not tell its stops.');
   const time = (stop) => (Number.isFinite(stop.time) ? departureTime(stop) : '');
   if (d.id) fetchRun(d).then((run) => {
@@ -512,7 +522,7 @@ export function runPopup(d, fetchRun, { drawn, whole }) {
     ].filter(Boolean));
     drawn(run);
   }, (error) => { details.replaceChildren(`No stops: ${error.message}`); });
-  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`), details);
+  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`), keep && keepButton('this line', keep.isOn, keep.toggle), details);
   box.dataset.name = d.stop; // the buttons are about the stop
   return box;
 }

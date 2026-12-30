@@ -19,10 +19,17 @@ export function poorTimes(steps, clock) {
   return { level: Math.max(...steps.map(level)), start: Date.parse(steps[first].time), label: CONDITIONS[worst.condition].label, words: `${start}${until}${worst.surface ? ` (${worst.surface})` : ''}${again < 0 ? '' : `, and again from ${at(again)}`}` };
 }
 
-/** The main roads together: {level, text}. The worst road is named, and of equally bad ones the one that is bad first. */
-export function drivingText(all, clock, now = 0) {
+/** The main roads together: {level, text}. The worst road is named, and of equally bad ones the one that is bad first. kept: ids of roads that are always named. */
+export function drivingText(all, clock, now = 0, kept = []) {
   const roads = all.filter((road) => Date.parse(road.steps.at(-1).time) > now);
   if (!roads.length) return all.length ? { text: 'The saved road forecast has run out' } : null;
+  const mine = kept.flatMap((id) => roads.filter((road) => road.id === id)).map((road) => ({ road, times: poorTimes(road.steps, clock) }));
+  if (mine.length) {
+    const others = roads.filter((road) => !kept.includes(road.id) && poorTimes(road.steps, clock)).length;
+    return { level: Math.max(...mine.map(({ times }) => times?.level || 0)), text: [
+      ...mine.map(({ road, times }) => `★ ${road.name}: ${times ? `${times.label.toLowerCase()} ${times.words}` : `normal until ${clock(Date.parse(road.steps.at(-1).time))}`}`),
+      others && `Poor on ${plural(others, 'other main road')}`].filter(Boolean).join('. ') };
+  }
   const poor = roads.flatMap((road) => { const times = poorTimes(road.steps, clock); return times ? [{ name: road.name, ...times }] : []; }).sort((a, b) => b.level - a.level || a.start - b.start);
   if (!poor.length) return { level: 0, quiet: true, text: `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${clock(Math.min(...roads.map((road) => Date.parse(road.steps.at(-1).time))))}` };
   const [{ name, label, words }] = poor;

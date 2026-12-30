@@ -26,6 +26,7 @@ import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
+import { myRides, rideKey, ridesHere } from './kept.js';
 import { departureTime, groupRides, lateness, leavesIn, nextRide, nextRides, trackOf } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
@@ -115,9 +116,21 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return pictureRow('cameras', 'Nearest road cameras', [...kept, ...all.filter((camera) => !kept.includes(camera))].slice(0, 10).map((camera) => ({
       src: cameraImage(camera.presets[0], true), title: `${kept.includes(camera) ? '★ ' : ''}${camera.name}`, detail: shortReading(camera, app.sources.stations.data || []) || formatDistance(camera.distance), run: () => app.openCamera(camera, undefined, 0, near(app.sources.cameras.data)) })));
   }
-  const rideRow = (rides) => el('div', { class: 'next-rides', role: 'group', 'aria-label': 'Next departures' }, rides.map((d) => el('button', { type: 'button', 'data-ride': `${d.line}|${d.to}`, onclick: () => app.showHere('departure', d) },
-    el('span', {}, el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode), ' ', el('b', {}, leavesIn(d))),
-    el('span', { class: 'to' }, d.to || d.mode), el('span', { class: 'dim' }, `${d.stop}, ${formatDistance(d.distance)}`))));
+  const isMine = (d) => app.keptRides.some((one) => rideKey(one) === rideKey(d));
+  const starred = () => el('span', { class: 'star' }, el('span', { 'aria-hidden': 'true' }, '★ '), el('span', { class: 'unseen' }, 'Kept: '));
+  const unread = ({ stopId }) => Boolean(app.sources.departures.data.mine?.failed.includes(stopId));
+  /** Kept lines are there even when nothing leaves soon, and say that they run on time too. */
+  const rideRow = (rides) => el('div', { class: 'next-rides', role: 'group', 'aria-label': 'Next departures' }, rides.map((d) => {
+    const kept = isMine(d);
+    const lost = d.dropped?.at(-1);
+    const wrong = lost ? `${departureTime(lost)} cancelled` : d.cancelled || Math.abs(d.late) > 0 ? lateness(d) : null;
+    return el('button', { type: 'button', 'data-ride': `${d.line}|${d.to}`, onclick: () => (d.time ? app.showHere('departure', d) : app.jump('roads', 'departures')) },
+      el('span', {}, kept && starred(), el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode), ' ', el('b', { class: d.cancelled ? 'gone' : null }, d.time ? leavesIn(d) : unread(d) ? 'not read' : 'none soon')),
+      el('span', { class: 'to' }, d.to || d.mode),
+      el('span', { class: 'dim' }, wrong ? [el('span', { class: lost || d.cancelled || d.late > 2 || d.late < -1 ? 'warn' : null }, wrong), ', '] : kept && d.late === 0 && 'on time, ', d.time ? `${d.stop}, ${formatDistance(d.distance)}` : d.stop));
+  }));
+  /** The next of each kept line that belongs to this area. */
+  const keptRides = () => { const { list: coming, mine } = app.sources.departures.data; return myRides(ridesHere(app.keptRides, app.center), [...coming, ...(mine?.list || [])]); };
 
   /** The place of a row to swipe through while it is on its way. */
   const emptyRow = (name, one) => el('div', { class: `${name} empty-row`, 'aria-hidden': 'true' }, [one(), one(), one()]);
@@ -135,9 +148,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const local = hasSection('roadcond', app.center, app.radius);
     const ridesWait = !['ready', 'error'].includes(rides.state) && !rides.data;
     const fresh = rides.state === 'ready' && !rides.oldFrom && !rides.failing;
-    const soon = fresh ? nextRides(groupRides(rides.data.list)) : [];
+    const soon = fresh ? [...keptRides(), ...nextRides(groupRides(rides.data.list)).filter((d) => !isMine(d))] : [];
     const lines = [
-      ...(local ? [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now()) || { text: 'No road forecast here' }),
+      ...(local ? [line('Driving', 'roadcond', roads, (data) => drivingText(data, at, Date.now(), app.keptRoads) || { text: 'No road forecast here' }),
         line('Closures', 'traffic', notices, (data) => {
           const said = closuresText(sortNotices(near(data), Date.now()), formatDistance);
           return data.cityFailed && !said.level ? { text: `${said.text} on the main roads. The city’s streets were not read` } : said;
@@ -193,12 +206,13 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     if (wait) return bodies.roadcond('', wait);
     const roads = app.sources.roadcond.data;
     const worst = (road) => Math.max(...road.steps.map((step) => CONDITIONS[step.condition].level));
-    const sorted = [...roads].sort((a, b) => worst(b) - worst(a));
+    const isKept = ({ id }) => app.keptRoads.includes(id);
+    const sorted = [...roads].sort((a, b) => isKept(b) - isKept(a) || worst(b) - worst(a));
     const bad = roads.filter((road) => worst(road) > 0).length;
     return bodies.roadcond(bad ? `${bad} of ${roads.length} poor` : calm(roads.length ? 'all normal' : 'no forecast here'),
-      roads.length ? [!bad && el('p', {}, `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${formatClock(Math.min(...roads.map((road) => new Date(road.steps.at(-1).time).getTime())))}.`), list('roadcond', sorted, (road) => row(linkButton(road.name, () => app.showRoad(road)),
+      roads.length ? [!bad && el('p', {}, `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${formatClock(Math.min(...roads.map((road) => new Date(road.steps.at(-1).time).getTime())))}.`), list('roadcond', sorted, (road) => row(el('span', {}, isKept(road) && starred(), linkButton(road.name, () => app.showRoad(road))),
         worst(road) === 0 ? el('span', { class: 'dim' }, dot(CONDITIONS.NORMAL_CONDITION.color), `Normal until ${formatClock(new Date(road.steps.at(-1).time).getTime())}, road ${formatTemp(road.steps[0].road)}, then ${formatTemp(road.steps.at(-1).road)}`)
-        : poorLine(road)), Math.min(5, bad))]
+        : poorLine(road)), Math.min(5, bad)), hint('Tap a road and keep it with ☆ to see it first.')]
         : hint('No road forecasts in this area. These cover main roads in Finland only.'));
   }
 
@@ -262,7 +276,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const clocks = [...(/^now$| min$/.test(soon) ? [d] : []), ...later].slice(0, 3).map((one) => departureTime(one));
     return el('li', {}, el('button', { type: 'button', class: 'ride', onclick: () => app.showHere('departure', d) },
       el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode),
-      el('span', { class: 'ride-to' }, el('b', {}, d.to || d.mode), el('span', { class: 'dim' }, [d.name || d.mode, !trouble && lateness(d), where].filter(Boolean).join(', ')),
+      el('span', { class: 'ride-to' }, el('b', {}, isMine(d) && starred(), d.to || d.mode), el('span', { class: 'dim' }, [d.name || d.mode, !trouble && lateness(d), where].filter(Boolean).join(', ')),
         trouble && el('span', { class: 'error' }, lateness(d)),
         dropped.length > 0 && el('span', { class: 'error' }, `${dropped.map((one) => departureTime(one)).join(', ')} cancelled`), note && el('span', { class: 'warn' }, note)),
       el('span', { class: 'ride-in' }, el('b', { class: d.cancelled ? 'gone' : null }, soon), clocks.length > 0 && el('span', { class: 'dim' }, clocks.join('  ')))));
@@ -290,11 +304,15 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const source = finePrint('Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     // The trains of Finland have a list of their own, which knows more about them.
     const theirs = trains();
-    const rides = groupRides(theirs.length ? coming.filter((d) => d.mode !== 'Train') : coming);
+    const mine = keptRides();
+    const rides = [...mine.filter((d) => d.time), ...groupRides(theirs.length ? coming.filter((d) => d.mode !== 'Train') : coming).filter((d) => !isMine(d))];
+    const silent = mine.filter((d) => !d.time);
     const first = nextRide(rides);
     return bodies.departures(first ? `${inTime(first)}, ${formatDistance(first.distance)} away` : 'none soon',
-      rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, lineChanged(changes, d.line) && 'changes on this line, see below'), 5)
-        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`), source, ...theirs, ...busNotices());
+      rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, lineChanged(changes, d.line) && 'changes on this line, see below'), Math.max(5, mine.length))
+        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`),
+      silent.map((d) => el('p', {}, starred(), `${d.mode} ${d.line} to ${d.to} from ${d.stop}: ${unread(d) ? 'did not load' : 'nothing leaves soon'}. `, linkButton('Stop keeping it', () => app.keepRide(d)))),
+      rides.length > 0 && !app.keptRides.length && hint('Tap the line you use and keep it with ☆ to see it first.'), source, ...theirs, ...busNotices());
   }
 
   /** Only the garages of Oulu tell how full they are. */
