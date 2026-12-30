@@ -97,6 +97,7 @@
       </dl>
       <footer>
         <a href="../">Front page</a>
+        <small id="version"></small>
         <button class="tool" data-tool="help" aria-label="How to play" aria-expanded="false" aria-controls="help"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.1"/></svg></button>
         <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
         <button class="tool" data-tool="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
@@ -213,6 +214,47 @@
     </div>
   </div>
 
+  <script>
+    // Browsers keep the files of a page for a while, each for itself, so after
+    // an update one could get the old game, or half of each. This asks the
+    // server when the page last changed. If that is news, it fetches all files
+    // again and reloads, but never while somebody plays.
+    // It stands here, apart from the rest, to work even if the rest is broken.
+    (() => {
+      const KEY = 'mato2d_version', $ = id => document.getElementById(id)
+      const mine = Date.parse(document.lastModified)
+      const get = () => { try { return +localStorage.getItem(KEY) } catch { return mine } }
+      const set = v => { try { localStorage.setItem(KEY, v) } catch { } }
+      const free = () => !$('menu').hidden && ['party', 'couch', 'together', 'editor'].every(id => $(id).hidden)
+      const files = () => performance.getEntriesByType('resource').filter(e => new URL(e.name).origin === location.origin)
+      let busy = false, asked = -1e9
+      async function check() {
+        if (busy || !free() || performance.now() - asked < 20000) return
+        busy = true
+        asked = performance.now()
+        try {
+          const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }), now = Date.parse(r.headers.get('last-modified'))
+          if (!r.ok || !now) return
+          // The page is new, and so is all it came with.
+          if (now === mine && (get() === now || files().every(e => e.transferSize > 0))) return set(now)
+          // Once for each version, should a browser keep the old one anyway.
+          if (sessionStorage[KEY] === String(now)) return
+          const all = await Promise.all([...new Set([location.pathname, location.href.split('#')[0], ...files().map(e => e.name)])].map(u => fetch(u, { cache: 'reload' })))
+          if (!free() || !all.every(r => r.ok || r.status === 404)) return
+          sessionStorage[KEY] = now
+          set(now)
+          location.reload()
+        } catch { } finally { busy = false }
+      }
+      const date = new Date(mine)
+      $('version').textContent = `Version ${date.getDate()}.${date.getMonth() + 1}. ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`
+      addEventListener('load', check)
+      // An Xbox can keep a page open for days.
+      addEventListener('pageshow', e => { if (e.persisted) check() })
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) check() })
+      setInterval(check, 60000)
+    })()
+  </script>
   <script type="module" src="main.js"></script>
 </body>
 
