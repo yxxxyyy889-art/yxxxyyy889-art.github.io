@@ -198,6 +198,8 @@ h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; border-bot
 section:has(> h2 > .fold[aria-expanded="false"]) { margin-bottom: 0; }
 h2:has(> .fold[aria-expanded="false"]) { margin-bottom: 0; }
 #sections-area + .hint { margin-top: 12px; }
+.group-label { margin: 18px 0 2px; color: var(--text-muted); font-size: calc(12px * var(--size, 1)); }
+.group-label:not(:has(~ section:not([hidden], .is-none))) { display: none; }
 /* A heading folds its section away. */
 .fold { flex: 1; display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 7px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; }
 .fold::before { content: ''; flex: none; align-self: center; width: 5px; height: 5px; margin: 0 1px 2px; border: solid var(--text-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }

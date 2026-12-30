@@ -46,7 +46,7 @@ export function createJourneySections(app, bodies, { hint, button, outside, limi
     const { total, surfaces, kinds, lit, demanding } = app.route.ground.data;
     const feel = groundText(surfaces, total);
     const hard = demanding / total > MIN_SHARE;
-    drawGlance('ground', [el('li', {}, goTo('underfoot', `Underfoot: ${feel}`), hard && el('span', { class: 'warn' }, `Demanding mountain path: ${formatDistance(demanding)}`))]);
+    drawGlance('ground', [hard && el('li', {}, goTo('underfoot', `Demanding mountain path: ${formatDistance(demanding)}`))]);
     const shares = parts(surfaces, total, Object.keys(SURFACES));
     const { shown } = app.route.ground;
     return bodies.underfoot(feel,

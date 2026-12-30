@@ -75,7 +75,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['directions', 'Directions', 'to any place'], ['loops', 'Round trips', 'suggested walks and rides'], ['myroutes', 'Saved routes', 'none yet'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['loops', 'Round trips', 'suggested walks and rides'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['directions', 'Directions', 'to any place'], ['myroutes', 'Saved routes', 'none yet'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -84,6 +84,8 @@ const KEPT_REACH = 100000; // metres: a camera somebody has kept is listed from 
 const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic: { traffic: '' }, cameras: { cameras: '' }, maintenance: { maintenance: '' }, measured: { stations: '' }, imagery: { imagery: 'the outlines' }, transit: { trains: 'trains', ships: 'ships' } };
 export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
 
+/** What stands above the first section of a group: what somebody made, after what the page tells. */
+const GROUPS = { myroutes: 'Yours' };
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along', 'past'];
 
@@ -155,6 +157,7 @@ export function createPanel(app) {
       const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); app.woken(); } }, el('span', {}, title), ' ', count);
       const say = (text) => { count.textContent = text || about || ''; count.classList.toggle('about', !text); };
       say('');
+      if (GROUPS[key]) document.getElementById(`sections-${tab}`).append(el('p', { class: 'group-label' }, GROUPS[key]));
       const section = el('section', { class: SELF_EVIDENT.includes(key) ? 'self-evident' : null }, title && el('h2', {}, heading), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
@@ -245,7 +248,7 @@ export function createPanel(app) {
     const [first, second] = on || app.route.drawing ? [bodies.route.section, bodies.directions.section] : [bodies.directions.section, bodies.route.section];
     if (first.parentNode.firstElementChild === first) return;
     first.parentNode.prepend(first);
-    if (first === bodies.route.section) bodies[NEED_ROUTE.at(-1)].section.after(second); else first.after(second);
+    if (first === bodies.route.section) bodies.tripplan.section.after(second); else first.after(second);
   }
 
   /** Placeholder for a source without data, or null when it is ready to show. */
@@ -1226,11 +1229,12 @@ export function createPanel(app) {
     const importing = button(long ? 'Import another GPX' : 'Import GPX', () => file.click());
     const actions = el('div', { class: 'actions' }, file,
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
-      long && button('Show whole route', () => app.fitRoute()),
+      long && button('Show', () => app.fitRoute(), { 'aria-label': 'Show whole route' }),
       source && !naming && button('Save changes', () => app.saveChanges(), { 'aria-label': `Save changes to ${source.name}` }),
       long && !kept && !naming && button(source ? 'Save as new' : 'Save', () => askName('save'), source ? {} : { 'aria-label': 'Save this route' }),
-      button(drawing ? 'Stop drawing' : long ? 'Change route' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
+      button(drawing ? 'Stop drawing' : long ? 'Change' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing), long && !drawing ? { 'aria-label': 'Change route' } : {}),
       !long && importing,
+      !long && !drawing && app.recorder && !app.recorder.active && !app.recorder.unfinished && button('Record my track', () => app.record('start')),
       app.routeBefore && !app.isKept(app.routeBefore) && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute(), { 'aria-label': 'Clear the route' }));
     const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `More: 3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),

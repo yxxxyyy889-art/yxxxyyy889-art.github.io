@@ -2871,7 +2871,7 @@ const recorder = createRecorder({
       tellLocate();
       if (!recorder.active) { meLayer.clear(); lastPlace = null; }
       if (track) app.showTrack(track);
-      else panel.render('tracks');
+      else panel.render('tracks', 'route');
     },
     say: flash,
   },
