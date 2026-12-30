@@ -46,7 +46,7 @@ import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
-import { createAnswers, examplesFor, questionsNow } from './answers.js';
+import { createAnswers, examplesFor, questionsNow, wordsFor } from './answers.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
@@ -3531,7 +3531,7 @@ function thingsHere() {
   const { rescue: help, cameras: roads, articles } = app.sources;
   const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
   return [
-    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
+    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: wordsFor(p), run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
     ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', words: c.name.replace(/^Road (\d+).*/, 'vt$1 kt$1 st$1 tie $1 road camera kelikamera'), run: () => app.openCamera(c) })),
     ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),

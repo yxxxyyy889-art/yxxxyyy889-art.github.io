@@ -85,3 +85,14 @@ test('from further away only the few nearest of each kind are asked for', () => 
   assert.match(servicesSql(center, 30000, SERVICES, SERVICE_CAP, 5000), /WHERE place <= 400 AND \(away <= 5050 OR place <= 5\)$/);
   assert.match(servicesSql(center, 5000), /WHERE place <= 400$/);
 });
+
+test('swimming halls and other indoor sports', () => {
+  const row = (tags, id) => ({ type: 'W', id, lat: 65, lon: 25.5, tags });
+  const kinds = normalizeServices([
+    { leisure: 'sports_centre', sport: 'swimming', name: 'Raatti' }, { leisure: 'sauna', name: 'Hakunilan uimahalli' }, { leisure: 'sauna' }, { leisure: 'sauna', name: 'Olosauna' },
+    { leisure: 'fitness_centre', name: 'Uimahallin kuntosali' }, { leisure: 'ice_rink', name: 'Raksilan harjoitusjäähalli' }, { leisure: 'ice_rink' }, { leisure: 'sports_centre', sport: 'climbing', name: 'Cave' }, { leisure: 'sports_hall' },
+  ].map(row)).map(({ kind }) => kind);
+  assert.deepEqual(kinds, ['Swimming hall', 'Swimming hall', 'Sauna', 'Gym', 'Ice hall', 'Ice rink', 'Climbing hall', 'Sports hall'], 'a sauna without a name is of a house');
+  assert.match(servicesSql({ lat: 65, lon: 25.5 }, 5000, ['indoor']), /tags->>'leisure' IN \('sauna'\) AND tags->>'name' IS NOT NULL/);
+  assert.match(servicesQuery({ lat: 65, lon: 25.5 }, 5000, ['indoor']), /\["leisure"~"\^\(sauna\)\$"\]\["name"\]/);
+});

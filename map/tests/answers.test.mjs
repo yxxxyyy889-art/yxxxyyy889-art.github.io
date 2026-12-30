@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { examplesFor, questionsNow, readQuestion, ridesFor } from '../js/answers.js';
+import { wordsFor, examplesFor, questionsNow, readQuestion, ridesFor } from '../js/answers.js';
 
 const TUESDAY = 2;
 const ask = (text) => readQuestion(text, TUESDAY);
@@ -119,4 +119,13 @@ test('every example is a question that is understood', () => {
   assert.ok(examplesFor(oulu, 5000)['Right now'].includes('Train to Helsinki'));
   assert.equal(examplesFor(paris, 5000)['What’s on'], undefined);
   assert.ok(!questionsNow(paris, 5000, Date.UTC(2026, 11, 28, 9)).some((text) => /on today/.test(text)));
+});
+
+test('indoor sports, apart from what is outside', () => {
+  const place = (text) => { const { category, kind, offer } = ask(text) || {}; return `${category} ${offer?.label || kind}`; };
+  assert.deepEqual(['uimahalli auki huomenna', 'swimming pool', 'kuntosali', 'ulkokuntosali', 'jäähalli', 'luistelu', 'sauna', 'keilahalli Kuopio'].map(place),
+    ['indoor Swimming hall', 'indoor Swimming hall', 'indoor Gym', 'sport Outdoor gym', 'indoor Ice hall', 'ski Ice skating', 'indoor Sauna', 'indoor Bowling alley']);
+  for (const text of ['swimming', 'water', 'park']) assert.notEqual(ask(text)?.category, 'indoor', text);
+  assert.ok(!wordsFor({ category: 'indoor', kind: 'Gym' }).includes('uimahalli') && wordsFor({ category: 'indoor', kind: 'Gym' }).includes('kuntosali'));
+  assert.ok(!wordsFor({ category: 'health', kind: 'Dentist' }).split(' ').includes('apteekki'));
 });

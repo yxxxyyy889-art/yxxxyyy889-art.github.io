@@ -190,7 +190,7 @@ export const placeName = (place) => place.name || placeKind(place);
 /** For the row of kinds to swipe through on a phone. The others are short already. */
 export const SHORT_KINDS = {
   shelter: 'Shelters', fire: 'Fire spots', view: 'Views', nature: 'Nature', camp: 'Camping', swim: 'Swimming', ski: 'Winter sports', bike: 'Bike repair', model: 'Model aircraft', water: 'Water',
-  info: 'Information', food: 'Cafés', gear: 'Sports shops', health: 'Health care', market: 'Markets', school: 'Schools',
+  info: 'Information', food: 'Cafés', gear: 'Sports shops', health: 'Health care', market: 'Markets', school: 'Schools', indoor: 'Swimming halls, gyms',
 };
 export const PLACE_CATEGORIES = {
   shelter: { label: 'Shelters and huts', one: 'Shelter or hut', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }], lipas: [301, 302, 304] },
@@ -226,6 +226,9 @@ export const PLACE_CATEGORIES = {
   library: { label: 'Libraries', one: 'Library', badge: 'Li', match: [], service: { amenity: { library: 'Library' } } },
   school: { label: 'Schools and daycare', one: 'School or daycare', badge: 'Sc', match: [], service: { amenity: { school: 'School', kindergarten: 'Daycare' } } },
   health: { label: 'Health care and pharmacies', one: 'Health care or pharmacy', badge: 'He', match: [], service: { amenity: { pharmacy: 'Pharmacy', clinic: 'Clinic', doctors: 'Doctor', hospital: 'Hospital', dentist: 'Dentist' } } },
+  // named: only those with a name, as most saunas on the map are of a house. kinds: what js/services.js makes of a sports centre.
+  indoor: { label: 'Swimming halls and indoor sports', one: 'Indoor sports', badge: 'Gy', match: [], named: ['sauna'], kinds: ['Swimming hall', 'Ice hall', 'Climbing hall', 'Spa'],
+    service: { leisure: { fitness_centre: 'Gym', sports_centre: 'Sports centre', sports_hall: 'Sports hall', ice_rink: 'Ice rink', bowling_alley: 'Bowling alley', water_park: 'Water park', sauna: 'Sauna' } } },
   play: { label: 'Playgrounds', one: 'Playground', badge: 'Pl', match: [], service: { leisure: { playground: 'Playground' } } },
 };
 
@@ -314,21 +317,22 @@ export const LAYER_WORDS = { saved: 'offline download lataa', daily: 'nasa viirs
 export const PLACE_WORDS = {
   shelter: 'laavu laavut kota kodat autiotupa autiotuvat tupa lean-to cabin', fire: 'nuotiopaikka nuotiopaikat tulentekopaikka tulipaikka grilli grillikatos campfire bbq', view: 'näköala näkötorni näkötornit näköalapaikka lintutorni lintutornit tower', peak: 'huippu mäki vuori hill summit',
   nature: 'luonnonsuojelualue puisto kansallispuisto reserve', camp: 'leirintä leirintäalue telttailu tent', swim: 'uimaranta uimarannat uimapaikka uimapaikat uinti', boat: 'veneluiska vene boat ramp', ski: 'hiihto latu laskettelu', bike: 'pyörä bicycle',
-  model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa vessat wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'kuntosali frisbee urheilu playground', fishing: 'kalastus kalapaikka kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
+  model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa vessat wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'ulkokuntosali frisbee urheilu playground', fishing: 'kalastus kalapaikka kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
   market: 'tori kauppatori kauppahalli markkinat market hall flea market farmers market second hand kirppis kirpputori kirpputorit kierratyskeskus thrift vintage used antiikki antique tilamyymala farm lahiruoka',
   grocery: 'ruokakauppa kauppa supermarket market kioski leipomo grocery groceries shop store', food: 'kahvila ravintola ruoka lounas pikaruoka baari pub cafe coffee eat lunch', fuel: 'bensa bensiini diesel huoltoasema tankkaus petrol gas station', charging: 'sähköauto lataus latauspiste latausasema charger electric car',
   sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', school: 'koulu koulut päiväkoti päiväkodit tarha esikoulu lukio kindergarten nursery preschool', health: 'apteekki lääkäri terveysasema terveyskeskus sairaala hammaslääkäri doctor pharmacy hospital dentist', play: 'leikkipaikka leikkipuisto playpark', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
+  indoor: 'uimahalli uimahallit kuntosali kuntosalit gym sauna saunat kylpylä spa keilahalli keilaus bowling jäähalli kiipeily kiipeilyhalli boulder boulderointi climbing liikuntahalli liikuntakeskus urheiluhalli vesipuisto waterpark',
   alcohol: 'alko viinakauppa viini wine liquor off-licence', culture: 'museo museot museum galleria teatteri elokuvat elokuvateatteri leffa leffateatteri kino cinema movies zoo eläintarha huvipuisto', recycling: 'kierrätys kierrätyspiste ekopiste jäteasema sortti roskat recycling waste',
 };
 
 /** Questions that the search box shows as examples, by what they are about: js/answers.js answers them. {town} becomes one further away. A second word is the source they need. */
 export const EXAMPLES = {
   Weather: ['Weather tonight', 'Rain tomorrow morning', 'Weather this weekend', 'Wind on Saturday', ['Snow', 'happenings'], 'Northern lights'],
-  'Opening hours': ['Pharmacy open now', 'Food shop open on Sunday', 'Fuel open at night', 'Museum open on Saturday', 'Pizza open tonight'],
+  'Opening hours': ['Pharmacy open now', 'Food shop open on Sunday', 'Fuel open at night', 'Museum open on Saturday', 'Pizza open tonight', 'Swimming hall open tomorrow'],
   'Right now': ['Next bus', ['Train to {town}', 'trains'], ['Road conditions', 'roadcond'], ['Electricity price', 'prices']],
   'What’s on': [['What’s on tonight', 'happenings'], ['Events this weekend', 'happenings'], ['Concert', 'happenings'], ['Rally', 'happenings']],
   'In another town': ['Weather in {town} tomorrow', 'Pharmacy in {town}', ['Events in {town}', 'happenings'], 'Hotel in {town}', 'Beach in {town}'],
-  'In Finnish': ['sää viikonloppuna', 'apteekki auki sunnuntaina', ['seuraava bussi', 'happenings'], ['konsertti huomenna', 'happenings'], 'frisbeegolf', ['sähkön hinta', 'prices']],
+  'In Finnish': ['sää viikonloppuna', 'apteekki auki sunnuntaina', 'uimahalli auki huomenna', ['seuraava bussi', 'happenings'], ['konsertti huomenna', 'happenings'], 'frisbeegolf', ['sähkön hinta', 'prices']],
 };
 /** Kinds of place that an empty search box offers. */
 export const NEARBY = ['Food shop', 'Pharmacy', 'Fuel', 'Café', 'Toilet', 'Cash machine'];

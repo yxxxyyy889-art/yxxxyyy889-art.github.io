@@ -45,7 +45,7 @@ const OPEN = new Set(['open', 'auki', 'avoinna']);
 const DAYS = wordsOf({ 0: 'today tanaan', 1: 'tomorrow huomenna', 2: 'ylihuomenna' });
 const WEEKDAYS = ['sunday sunnuntai', 'monday maanantai', 'tuesday tiistai', 'wednesday keskiviikko', 'thursday torstai', 'friday perjantai', 'saturday lauantai'].map((names) => names.split(' '));
 /** One kind out of a group of services, by its Finnish or everyday name. The English names are in PLACE_CATEGORIES. */
-const KIND_NAMES = { apteekki: 'Pharmacy', hammaslaakari: 'Dentist', sairaala: 'Hospital', laakari: 'Doctor', terveysasema: 'Clinic', kahvila: 'Café', coffee: 'Café', ravintola: 'Restaurant', pikaruoka: 'Fast food', leipomo: 'Bakery', kioski: 'Kiosk', supermarket: 'Supermarket', hotelli: 'Hotel', koulu: 'School', museo: 'Museum', museot: 'Museum', galleria: 'Art gallery', teatteri: 'Theatre', theater: 'Theatre', elokuvat: 'Cinema', elokuvateatteri: 'Cinema', leffa: 'Cinema', leffateatteri: 'Cinema', movies: 'Cinema', elaintarha: 'Zoo', huvipuisto: 'Amusement park', baari: 'Bar', paivakoti: 'Daycare' };
+const KIND_NAMES = { uimahalli: 'Swimming hall', uimahallit: 'Swimming hall', kuntosali: 'Gym', kuntosalit: 'Gym', keilahalli: 'Bowling alley', keilaus: 'Bowling alley', bowling: 'Bowling alley', jaahalli: 'Ice hall', saunat: 'Sauna', kylpyla: 'Spa', kiipeily: 'Climbing hall', kiipeilyhalli: 'Climbing hall', boulder: 'Climbing hall', boulderointi: 'Climbing hall', climbing: 'Climbing hall', vesipuisto: 'Water park', waterpark: 'Water park', apteekki: 'Pharmacy', hammaslaakari: 'Dentist', sairaala: 'Hospital', laakari: 'Doctor', terveysasema: 'Clinic', kahvila: 'Café', coffee: 'Café', ravintola: 'Restaurant', pikaruoka: 'Fast food', leipomo: 'Bakery', kioski: 'Kiosk', supermarket: 'Supermarket', hotelli: 'Hotel', koulu: 'School', museo: 'Museum', museot: 'Museum', galleria: 'Art gallery', teatteri: 'Theatre', theater: 'Theatre', elokuvat: 'Cinema', elokuvateatteri: 'Cinema', leffa: 'Cinema', leffateatteri: 'Cinema', movies: 'Cinema', elaintarha: 'Zoo', huvipuisto: 'Amusement park', baari: 'Bar', paivakoti: 'Daycare' };
 
 /** Days from today, or null when the word is no day. `today` is a weekday, 0 = Sunday. The last word may still be half typed. */
 function dayOf(word, today, unfinished) {
@@ -60,20 +60,37 @@ function dayOf(word, today, unfinished) {
 }
 
 const OFFER_NAMES = new Map(OFFERS.flatMap((offer) => offer.names.map((name) => [name, offer])));
+/** Two words for one kind, which on their own mean something else. */
+const PHRASES = { 'swimming hall': 'Swimming hall', 'swimming halls': 'Swimming hall', 'swimming pool': 'Swimming hall', 'indoor pool': 'Swimming hall', 'ice hall': 'Ice hall', 'climbing hall': 'Climbing hall', 'climbing gym': 'Climbing hall', 'water park': 'Water park', 'ice rink': 'Ice rink', 'bowling alley': 'Bowling alley', 'sports hall': 'Sports hall', 'sports centre': 'Sports centre', 'fitness centre': 'Gym' };
+const kindsOf = (category) => [...Object.values(PLACE_CATEGORIES[category].service).flatMap(Object.values), ...(PLACE_CATEGORIES[category].kinds || [])];
+const ownWords = new Map();
+/** The words that find a place by its kind: those of its group without the ones for another kind, or "uimahalli" would find a gym. */
+export function wordsFor({ category, kind }) {
+  if (!PLACE_CATEGORIES[category].service || !kind) return PLACE_WORDS[category];
+  const key = `${category}/${kind}`;
+  if (!ownWords.has(key)) {
+    const others = kindsOf(category).filter((one) => one !== kind).map(plain);
+    ownWords.set(key, (PLACE_WORDS[category] || '').split(' ').filter((word) => !(KIND_NAMES[plain(word)] && KIND_NAMES[plain(word)] !== kind) && !others.includes(plain(word))).join(' '));
+  }
+  return ownWords.get(key);
+}
 /** The group of services and the kind in it that all the words fit, or null. offer: one of OFFERS, when that was asked for. */
 function serviceOf(words) {
   if (!words.length) return null;
+  const phrase = PHRASES[words.join(' ')];
+  if (phrase) return { category: 'indoor', kind: phrase };
   const offer = OFFER_NAMES.get(words.find((word) => OFFER_NAMES.has(word)));
   if (offer) {
     const others = words.filter((word) => !OFFER_NAMES.has(word) && !['food', 'ruoka', 'ruokaa', 'free'].includes(word));
     const more = others.length ? serviceOf(others) : { kind: null, category: offer.category };
     return words.filter((word) => OFFER_NAMES.has(word)).length === 1 && more?.category === offer.category ? { ...more, offer } : null;
   }
-  const names = (key) => new Set(split([PLACE_WORDS[key], PLACE_CATEGORIES[key].label, ...Object.values(PLACE_CATEGORIES[key].service).flatMap(Object.values)].join(' ')));
+  // "Swimming" and "park" are not about halls, so those have only their own words.
+  const names = (key) => new Set(split([PLACE_WORDS[key], ...(PLACE_CATEGORIES[key].kinds ? [] : [PLACE_CATEGORIES[key].label, ...Object.values(PLACE_CATEGORIES[key].service).flatMap(Object.values)])].join(' ')));
   // The everyday words first: "shop" is a food shop, although second-hand shops have the word in their name.
   const category = SERVICES.find((key) => words.every((word) => split(PLACE_WORDS[key] || '').includes(word))) || SERVICES.find((key) => { const all = names(key); return words.every((word) => all.has(word)); });
   if (!category) return null;
-  const kinds = Object.values(PLACE_CATEGORIES[category].service).flatMap(Object.values);
+  const kinds = kindsOf(category);
   const kind = words.map((word) => (kinds.includes(KIND_NAMES[word]) ? KIND_NAMES[word] : kinds.find((name) => plain(name) === word))).find(Boolean) || null;
   return { category, kind };
 }
@@ -82,7 +99,7 @@ const OUTDOORS = Object.keys(PLACE_CATEGORIES).filter((key) => !PLACE_CATEGORIES
 /** Words for a part of an outdoor kind: [words, what it is called, the kinds that are meant, the group, the section of the Places tab that knows more]. */
 const PARTS_OF = [
   ['frisbee frisbeegolf frisbeegolfrata discgolf', 'Disc golf', /disc golf/i, 'sport'], ['tennis tenniskentta', 'Tennis', /tennis/i, 'sport'], ['padel', 'Padel', /padel/i, 'sport'], ['koripallo koripallokentta basketball', 'Basketball', /basketball/i, 'sport'],
-  ['beachvolley rantalentis rantalentopallo volleyball', 'Beach volleyball', /volleyball/i, 'sport'], ['skeitti skeittipuisto skatepark skateboarding', 'Skateboarding', /skateboard/i, 'sport'], ['ulkokuntosali kuntosali workout', 'Outdoor gym', /workout/i, 'sport'], ['jalkapallo jalkapallokentta football', 'Football', /ball field|football/i, 'sport'],
+  ['beachvolley rantalentis rantalentopallo volleyball', 'Beach volleyball', /volleyball/i, 'sport'], ['skeitti skeittipuisto skatepark skateboarding', 'Skateboarding', /skateboard/i, 'sport'], ['ulkokuntosali ulkokunto workout', 'Outdoor gym', /workout/i, 'sport'], ['jalkapallo jalkapallokentta football', 'Football', /ball field|football/i, 'sport'],
   ['laskettelu laskettelukeskus rinne downhill slopes', 'Downhill skiing', /downhill/i, 'ski'], ['hiihto latu ladut hiihtokeskus', 'Cross-country skiing', /cross-country/i, 'ski', 'sports'], ['pulkkamaki pulkkailu sledding', 'Sledding hill', /sledding/i, 'ski'],
   ['luistelu luistelurata luistelukentta luistin kaukalo jaakentta skating rink', 'Ice skating', /ice-skating|speed-skating|^rink/i, 'ski'],
   ['nakotorni nakotornit lintutorni lintutornit torni tower towers', 'Tower', /tower|torni/i, 'view'], ['avanto avantouinti talviuinti', 'Winter swimming', /winter swimming/i, 'swim'], ['autiotupa autiotuvat hut huts', 'Hut', /hut|lodge/i, 'shelter'],
