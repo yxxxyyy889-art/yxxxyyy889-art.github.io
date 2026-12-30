@@ -40,7 +40,7 @@ import { cutTrack, trackDay, trackFacts, trackTotals, trackWhen } from './tracks
 import { nearFirst, shapeOf } from './saved-routes.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { SETTINGS } from './settings.js';
-import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
+import { AIRFIELD_RADIUS, PLACE_CAP, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
 import { compassPoint, direction, distance, el, formatDay, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
@@ -997,7 +997,7 @@ export function createPanel(app) {
 
   const mapButton = (n) => button(app.layers.has('places') ? 'Hide from the map' : `Show ${n > 1 ? `all ${n}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) });
   /** Of shops and other services only the nearest are read. */
-  const howMany = (key, n) => `${n}${isService(key) && n >= SERVICE_CAP ? '+' : ''}`;
+  const howMany = (key, n) => `${n}${isService(key) ? (n >= SERVICE_CAP ? '+' : '') : app.sources.places.data?.capped?.includes(key) ? '+' : ''}`;
   const readAgain = (what, error, source) => el('p', { class: 'error' }, `${what} did not load (${error}). `, button('Try again', () => app.load(source)));
   /** One line for each chosen kind: the nearest one, and the way to all of that kind. Or the places of the one kind somebody looks for. */
   function nearby() {
@@ -1057,7 +1057,7 @@ export function createPanel(app) {
     nearby();
     const wait = pending('places');
     if (wait) return bodies.places('', wait);
-    const { truncated, waiting, osmError, lipasError, saved: savedAt } = app.sources.places.data;
+    const { truncated, capped = [], waiting, osmError, lipasError, saved: savedAt } = app.sources.places.data;
     const { services } = app.sources;
     const inside = near(app.allPlaces());
     const ofKinds = inside.filter((p) => app.kinds().has(p.category));
@@ -1068,7 +1068,7 @@ export function createPanel(app) {
     if (!counts[listed] && !(isService(listed) && services.state === 'loading')) listed = null;
     const inList = (listed ? counts[listed] : chosen) || [];
     const picker = el('select', { 'aria-label': 'Which kinds to list', 'data-chip': 'listed', onchange: () => { listed = picker.value || null; places(); bodies.places.body.querySelector('[data-chip="listed"]')?.focus({ preventScroll: true }); } },
-      el('option', { value: '' }, `All chosen kinds (${chosen.length})`), Object.entries(counts).sort(([a], [b]) => PLACE_CATEGORIES[a].label.localeCompare(PLACE_CATEGORIES[b].label)).map(([key, some]) => el('option', { value: key, selected: key === listed }, `${PLACE_CATEGORIES[key].label} (${some.length})`)));
+      el('option', { value: '' }, `All kinds (${chosen.length})`), Object.entries(counts).sort(([a], [b]) => PLACE_CATEGORIES[a].label.localeCompare(PLACE_CATEGORIES[b].label)).map(([key, some]) => el('option', { value: key, selected: key === listed }, `${PLACE_CATEGORIES[key].label} (${some.length})`)));
     const local = Date.now() + app.localOffset();
     const day = chosenDay(app.filters);
     const dayPicker = el('select', { 'aria-label': 'Open on a day', 'data-chip': 'day', onchange: () => {
@@ -1094,11 +1094,10 @@ export function createPanel(app) {
       app.kind ? el('p', { class: 'dim' }, `Only ${PLACE_CATEGORIES[app.kind].label.toLowerCase()} now. `, linkButton('Show all chosen kinds', () => app.lookFor(null)))
         : el('details', { class: 'fold-out', open: choosing, ontoggle: (event) => { choosing = event.target.open; } }, el('summary', {}, `Kinds in this list: ${app.categories.size}`),
           el('div', { class: 'chips', role: 'group', 'aria-label': 'Kinds in this list' }, Object.entries(PLACE_CATEGORIES).map(([key, { label }]) => chip(`choose-${key}`, label, () => app.toggleCategory(key), { 'aria-pressed': String(app.categories.has(key)) })))),
-      chosen.length > 0 && el('div', { class: 'actions' }, mapButton(chosen.length)),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
         Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
-        dayPicker,
         app.filters.size > 0 && linkButton('Clear', () => app.toggleFilter(null))),
+      ofKinds.length > 0 && el('div', { class: 'list-kind' }, Object.keys(counts).length > 1 && picker, dayPicker),
       app.filters.size > 0 && hint([
         app.filters.has('usable') && 'Hidden: known to be closed now, out of season, broken or private. Most places do not tell their hours, and stay.',
         day !== null && `Hidden: known to be closed ${comingWeekday(day, local).ahead > 1 ? 'on ' : ''}${comingWeekday(day, local).name}, or out of season. Those that do not tell their hours stay.`,
@@ -1110,9 +1109,10 @@ export function createPanel(app) {
       osmError && el('p', {}, `OpenStreetMap did not answer (${osmError}), so only Finland’s register of outdoor facilities is shown. `, button('Try again', () => app.load('places'))),
       lipasError && hint(`Finland’s register of outdoor facilities did not answer (${lipasError}), so some places may be missing.`),
       savedAt && hint(`OpenStreetMap did not answer, so its places are from ${formatTime(savedAt)}.`),
-      truncated && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
+      capped.some((key) => counts[key]) && hint(`${capped.filter((key) => counts[key]).map((key) => PLACE_CATEGORIES[key].label).join(', ')}: only the nearest ${PLACE_CAP}${capped.filter((key) => counts[key]).length > 1 ? ' of each' : ''}.`),
+      truncated && !capped.length && hint('There is more here than the search returns. Choose a smaller radius to see everything.'),
       inList.length
-        ? [Object.keys(counts).length > 1 && el('div', { class: 'list-kind' }, picker), shortList('places', inList, (p) => el('li', {}, placeRow(p, app.showPlace, local)), { limit: listed ? 8 : 5 })]
+        ? [shortList('places', apartPlaces(inList), ({ place, beside }) => el('li', {}, placeRow(place, app.showPlace, local, beside > 0 && `${beside} more beside it`)), { limit: listed ? 8 : 5 }), el('div', { class: 'actions' }, mapButton(chosen.length))]
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.kinds()].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
       beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => el('li', {}, placeRow(p, app.showBeyond, local))))],
       nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));

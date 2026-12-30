@@ -90,6 +90,10 @@ export function validPoint(lat, lon) {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
 }
 
+/** SQL that puts the nearest first, cheaply: by the middle of the box around each shape. */
+export const nearestFirst = ({ lat, lon }) => `power((ST_X(ST_Centroid(ST_Envelope(geom))) - ${lon.toFixed(5)}) * ${Math.cos(lat * Math.PI / 180).toFixed(4)}, 2) + power(ST_Y(ST_Centroid(ST_Envelope(geom))) - ${lat.toFixed(5)}, 2)`;
+/** Overpass cuts long answers short anywhere, so it is asked first for what is this near, in metres. */
+export const NEAR_FIRST = 2000;
 export const formatDistance = (m) => (m < 995 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 9950 ? 1 : 0)} km`);
 export const formatTemp = (t) => (Number.isFinite(t) ? `${(Math.round(t * 10) / 10 + 0).toFixed(1)} °C` : '–');
 /** Whole degrees without a unit, and never "-0". */

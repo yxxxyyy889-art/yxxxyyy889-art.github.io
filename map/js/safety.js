@@ -2,7 +2,7 @@
 import { savedPlaces } from './packs.js';
 import { FMI_WFS, PRIVATE_COFFEE, askMap, parseCoverage, readStations } from './sources.js';
 import { isCovered } from './nordic.js';
-import { boxAround, distance, fetchJson, fetchText, formatClock, formatDistance, inFinland, safeUrl, store, validPoint } from './util.js';
+import { boxAround, distance, fetchJson, fetchText, formatClock, formatDistance, inFinland, NEAR_FIRST, nearestFirst, safeUrl, store, validPoint } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
 
@@ -21,21 +21,26 @@ export const RESCUE_KINDS = {
 const EMERGENCY = ['defibrillator', 'emergency_ward_entrance', 'life_ring', 'rescue_ladder', 'first_aid_kit', 'water_rescue', 'mountain_rescue', 'lifeguard', 'phone', 'assembly_point', 'access_point'];
 const AMENITY = ['hospital', 'clinic', 'pharmacy', 'police', 'fire_station'];
 const KEYS = ['emergency', 'amenity', 'highway', 'name', 'name:fi', 'name:en', 'ref', 'opening_hours', 'phone', 'contact:phone', 'website', 'description', 'access', 'indoor', 'defibrillator:location', 'operator'];
-const CAP = 3000;
+const CAP = 400; // of each kind, the nearest
 const REUSE_MS = 12 * 3600000;
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
 
 const quoted = (list) => list.map((word) => `'${word}'`).join(',');
 export function rescueSql(center, radius) {
   const { west, south, east, north } = boxAround(center, radius);
-  return `SELECT osm_type AS type, osm_id AS id, jsonb_strip_nulls(jsonb_build_object(${KEYS.map((key) => `'${key}', tags->>'${key}'`).join(', ')})) AS tags,
-    round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat FROM postpass_pointpolygon
+  return `SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
+    SELECT osm_type AS type, osm_id AS id, jsonb_strip_nulls(jsonb_build_object(${KEYS.map((key) => `'${key}', tags->>'${key}'`).join(', ')})) AS tags,
+    round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat,
+    CASE WHEN tags->>'emergency' IN (${quoted(EMERGENCY)}) THEN tags->>'emergency' ELSE COALESCE(tags->>'amenity', 'point') END AS kind, ${nearestFirst(center)} AS away FROM postpass_pointpolygon
     WHERE (tags->>'emergency' IN (${quoted(EMERGENCY)}) OR tags->>'amenity' IN (${quoted(AMENITY)}) OR tags->>'highway' = 'emergency_access_point')
-    AND geom && ST_MakeEnvelope(${west},${south},${east},${north},4326) LIMIT ${CAP}`;
+    AND geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)) AS found) AS ranked WHERE place <= ${CAP}`;
 }
 export function rescueQuery({ lat, lon }, radius) {
-  const around = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
-  return `[out:json][timeout:30];(nwr["emergency"~"^(${EMERGENCY.join('|')})$"]${around};nwr["amenity"~"^(${AMENITY.join('|')})$"]${around};nwr["highway"="emergency_access_point"]${around};);out center tags ${CAP};`;
+  const ask = (r) => {
+    const around = `(around:${r},${lat.toFixed(5)},${lon.toFixed(5)})`;
+    return `(nwr["emergency"~"^(${EMERGENCY.join('|')})$"]${around};nwr["amenity"~"^(${AMENITY.join('|')})$"]${around};nwr["highway"="emergency_access_point"]${around};);out center tags 3000;`;
+  };
+  return `[out:json][timeout:30];${radius > NEAR_FIRST ? ask(NEAR_FIRST) : ''}${ask(radius)}`;
 }
 
 const sentence = (word) => text(word).replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());

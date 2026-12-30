@@ -33,6 +33,9 @@ test('rescue points from either server', () => {
   assert.ok(!points[1].website);
   assert.match(rescueSql(center, 1000), /ST_MakeEnvelope\(24\./);
   assert.match(rescueQuery(center, 1000), /around:1000,60\.29000,24\.56000/);
+  assert.match(rescueSql(center, 1000), /PARTITION BY kind ORDER BY away/, 'the nearest of each kind, not any');
+  const far = rescueQuery(center, 9000);
+  assert.ok(far.indexOf('around:2000') > 0 && far.indexOf('around:2000') < far.indexOf('around:9000'), 'Overpass is asked for what is near first');
 });
 
 const coverage = (fields, positions, values) => `${fields.map((f) => `<swe:field name="${f}"/>`).join('')}<gml:Point gml:id="point-7" x="1"><gml:name>Espoo</gml:name><gml:pos>60.29 24.56 </gml:pos></gml:Point><gmlcov:positions>${positions}</gmlcov:positions><gml:doubleOrNilReasonTupleList>${values}</gml:doubleOrNilReasonTupleList>`;

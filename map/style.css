@@ -285,8 +285,8 @@ button.brief-row:hover { background: var(--hover); }
 .near-place .warn { color: var(--marginal); }
 .near-all { flex: none; min-width: 62px; padding: 0 4px 0 12px; text-align: right; background: none; border: 0; color: var(--link); font: inherit; font-size: calc(12px * var(--size, 1)); }
 .near-place:hover, .near-all:hover { background: var(--hover); }
-.list-kind { margin: 12px 0 2px; }
-.list-kind select { scroll-margin-top: 12px; width: 100%; min-height: 36px; color: var(--text); font-size: calc(13px * var(--size, 1)); }
+.list-kind { display: flex; gap: 6px; margin: 12px 0 2px; }
+.list-kind select { scroll-margin-top: 12px; flex: 1 1 0; min-width: 0; min-height: 36px; color: var(--text); font-size: calc(13px * var(--size, 1)); }
 .brief-links { display: flex; flex-wrap: wrap; gap: 3px 14px; }
 
 .ride { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 2px 10px; align-items: start; width: 100%; padding: 2px 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }

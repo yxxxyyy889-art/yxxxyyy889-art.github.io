@@ -24,9 +24,11 @@ test('Postpass answers read like Overpass ones, inside the circle only', () => {
 test('the SQL asks for the same kinds of places, with airfields farther out', () => {
   const sql = placesSql(center, 5000);
   assert.match(sql, /tags->>'amenity'='shelter' AND tags->>'shelter_type'='lean_to'/);
-  assert.equal(sql.split(' UNION ALL ').length, 3);
+  assert.equal(sql.split(' UNION ALL ').length, 2);
+  assert.match(sql, /NOT \(COALESCE\(tags->>'amenity',''\)='parking'/, 'without COALESCE, a private fire pit would go too');
+  assert.match(sql, /PARTITION BY kind ORDER BY away/, 'the nearest of each kind, not any');
   const boxes = [...sql.matchAll(/ST_MakeEnvelope\(([\d.]+)/g)].map((m) => Number(m[1]));
-  assert.ok(boxes[0] < boxes[1] && boxes[1] === boxes[2]);
+  assert.ok(boxes.length === 2 && boxes[0] < boxes[1]);
 });
 
 test('air quality: now, the worst hour ahead, pollen in the air', () => {
@@ -61,4 +63,11 @@ test('street photos are spread out, newest first; Wikidata rows become articles'
   const value = (v) => ({ value: v });
   const row = { item: value('http://www.wikidata.org/entity/Q1'), itemLabel: value('Järvi'), loc: value('Point(24.5599 60.2886)'), fi: value('https://fi.wikipedia.org/wiki/J') };
   assert.deepEqual(normalizeWikidata({ results: { bindings: [row, row] } }).map((a) => [a.name, a.lat, a.lon, a.language]), [['Järvi', 60.2886, 24.5599, 'fi']]);
+});
+
+test('a kind there is more of than was asked for is named', () => {
+  const node = (id, tags) => ({ type: 'node', id, lat: 60, lon: 24, tags });
+  const data = normalizePlaces({ elements: [...Array.from({ length: 150 }, (_, i) => node(i, { amenity: 'toilets' })), node(999, { amenity: 'bbq' })] });
+  assert.deepEqual([data.capped, data.truncated], [['toilet'], true]);
+  assert.deepEqual(normalizePlaces({ elements: [node(1, { amenity: 'bbq' })] }).capped, []);
 });

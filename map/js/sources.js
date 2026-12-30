@@ -10,7 +10,7 @@ import { readNotices } from './notices.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { fetchPathStations, fetchStreetWorks } from './street-works.js';
 import { hasOulu } from './oulu.js';
-import { boxAround, distance, fetchJson, fetchText, inFinland, isTrial, roadName, safeUrl, store, validPoint } from './util.js';
+import { boxAround, distance, fetchJson, fetchText, inFinland, isTrial, NEAR_FIRST, nearestFirst, roadName, safeUrl, store, validPoint } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
 export const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
@@ -366,8 +366,7 @@ export const fetchKp = async () => normalizeKp(await fetchJson('https://services
 
 /** Without the everyday services, which services.js fetches. */
 const OUTDOORS = Object.fromEntries(Object.entries(PLACE_CATEGORIES).filter(([, category]) => !category.service));
-const PLACE_CAP = 800;
-const PARKING_CAP = 200;
+export const PLACE_CAP = 150; // of each kind, the nearest
 /** Airfields matter for drones well outside a small area. */
 export const AIRFIELD_RADIUS = 15000;
 
@@ -377,12 +376,10 @@ const matches = (tags, wanted) => Object.entries(wanted).every(([k, v]) => tags[
 
 export function placesQuery({ lat, lon }, radius) {
   const around = (r) => `(around:${Math.round(r)},${lat.toFixed(5)},${lon.toFixed(5)})`;
-  const { parking, ...others } = OUTDOORS;
-  const lines = Object.values(others).flatMap((c) => c.match).map((tags) => `nwr${selector(tags)}${around(radius)};`);
+  const kinds = Object.entries(OUTDOORS).filter(([, { match }]) => match.length).map(([key, { match }]) => (r) => `(${match.map((tags) => `nwr${selector(tags)}${key === 'parking' ? '["access"!~"^(private|no|customers|permit)$"]' : ''}${around(r)};`).join('')});out center ${PLACE_CAP};`);
   return `[out:json][timeout:25];
 nwr["aeroway"~"^(aerodrome|heliport|helipad)$"]${around(Math.max(radius, AIRFIELD_RADIUS))};out center 200;
-(${lines.join('\n')});out center ${PLACE_CAP};
-nwr${selector(parking.match[0])}["access"!~"^(private|no|customers|permit)$"]${around(radius)};out center ${PARKING_CAP};`;
+${[...(radius > NEAR_FIRST ? [NEAR_FIRST] : []), radius].flatMap((r) => kinds.map((ask) => ask(r))).join('\n')}`;
 }
 
 export function normalizePlaces(data) {
@@ -406,8 +403,9 @@ export function normalizePlaces(data) {
     const category = Object.keys(OUTDOORS).find((key) => PLACE_CATEGORIES[key].match.some((wanted) => matches(tags, wanted)));
     if (category) places.push({ ...base, category, kind: kindFromTags(tags, category), hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), ...readFacts(tags, category) });
   }
-  const parking = places.filter((p) => p.category === 'parking').length;
-  return { places, airfields, truncated: places.length - parking >= PLACE_CAP || parking >= PARKING_CAP };
+  // The kinds there is more of than was asked for.
+  const capped = Object.entries(Object.groupBy(places, (p) => p.category)).filter(([, some]) => some.length >= PLACE_CAP).map(([key]) => key);
+  return { places, airfields, capped, truncated: capped.length > 0 };
 }
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
@@ -418,13 +416,12 @@ export function placesSql(center, radius) {
     return `geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)`;
   };
   const has = (tags) => `(${Object.entries(tags).map(([k, v]) => `tags->>${quote(k)}=${quote(v)}`).join(' AND ')})`;
-  const { parking, ...others } = OUTDOORS;
-  const part = (r, where, limit) => `(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE ${inBox(r)} AND ${where} LIMIT ${limit})`;
-  return [
-    part(Math.max(radius, AIRFIELD_RADIUS), "tags->>'aeroway' IN ('aerodrome','heliport','helipad')", 200),
-    part(radius, `(${Object.values(others).flatMap((c) => c.match).map(has).join(' OR ')})`, PLACE_CAP),
-    part(radius, `${has(parking.match[0])} AND COALESCE(tags->>'access','') NOT IN ('private','no','customers','permit')`, PARKING_CAP),
-  ].join(' UNION ALL ');
+  const kinds = Object.entries(OUTDOORS).filter(([, { match }]) => match.length).map(([key, { match }]) => [key, `(${match.map(has).join(' OR ')})`]);
+  const open = `NOT (COALESCE(tags->>'amenity','')='parking' AND COALESCE(tags->>'access','') IN ('private','no','customers','permit'))`;
+  return `(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE ${inBox(Math.max(radius, AIRFIELD_RADIUS))} AND tags->>'aeroway' IN ('aerodrome','heliport','helipad') ORDER BY ${nearestFirst(center)} LIMIT 200)
+    UNION ALL (SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
+      SELECT osm_type, osm_id, tags, geom, CASE ${kinds.map(([key, is]) => `WHEN ${is} THEN ${quote(key)}`).join(' ')} END AS kind, ${nearestFirst(center)} AS away
+      FROM postpass_pointpolygon WHERE ${inBox(radius)} AND (${kinds.map(([, is]) => is).join(' OR ')}) AND ${open}) AS found) AS ranked WHERE place <= ${PLACE_CAP})`;
 }
 
 const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' };
@@ -515,7 +512,8 @@ export async function fetchPlaces(center, radius, signal) {
   const saved = store.get('places', []);
   // The same area as earlier today: nothing has changed that is worth another 200 kB.
   const earlier = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
-  if (Date.now() - earlier?.time < REUSE_MS) return earlier.data;
+  // An answer without `capped` is from a version that did not ask for the nearest.
+  if (Date.now() - earlier?.time < REUSE_MS && earlier.data.capped) return earlier.data;
   for (const { url, ask } of PLACE_SERVERS) {
     if (pauses[url] > Date.now()) continue;
     try {
@@ -584,7 +582,7 @@ export function mergePlaces(osm, lipas) {
 export async function fetchAllPlaces(center, radius, signal, show) {
   let osm = null;
   let lipas = null;
-  const combine = (more) => ({ places: mergePlaces(osm?.places || [], lipas || []), airfields: osm?.airfields ?? null, truncated: osm?.truncated || lipas?.length >= LIPAS_CAP, saved: osm?.saved, ...more });
+  const combine = (more) => ({ places: mergePlaces(osm?.places || [], lipas || []), airfields: osm?.airfields ?? null, capped: osm?.capped || [], truncated: osm?.truncated || lipas?.length >= LIPAS_CAP, saved: osm?.saved, ...more });
   const problems = {};
   await Promise.all([
     fetchPlaces(center, radius, signal).then((data) => { osm = data; if (!lipas && !problems.lipas) show(combine({ waiting: true })); }, (error) => { problems.osm = error; }),

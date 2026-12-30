@@ -4,7 +4,7 @@ import { PLACE_CATEGORIES } from './config.js';
 import { readFacts } from './facts.js';
 import { savedPlaces } from './packs.js';
 import { PRIVATE_COFFEE, askMap } from './sources.js';
-import { boxAround, distance, fetchJson, safeUrl, store, validPoint, within } from './util.js';
+import { boxAround, distance, fetchJson, NEAR_FIRST, safeUrl, store, validPoint, within } from './util.js';
 
 export const SERVICES = Object.keys(PLACE_CATEGORIES).filter((key) => PLACE_CATEGORIES[key].service);
 export const isService = (key) => Boolean(PLACE_CATEGORIES[key]?.service);
@@ -34,8 +34,11 @@ export function servicesSql(center, radius) {
       AND (${each((kind, key, values) => `tags->>'${key}' IN (${quoted(values)})`).join(' OR ')})) AS found) AS ranked WHERE place <= ${SERVICE_CAP}`;
 }
 export function servicesQuery({ lat, lon }, radius) {
-  const around = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
-  return `[out:json][timeout:30];${each((kind, key, values) => `nwr["${key}"~"^(${values.join('|')})$"]${around};out center tags ${SERVICE_CAP};`).join('')}`;
+  const ask = (r) => {
+    const around = `(around:${r},${lat.toFixed(5)},${lon.toFixed(5)})`;
+    return each((kind, key, values) => `nwr["${key}"~"^(${values.join('|')})$"]${around};out center tags ${SERVICE_CAP};`).join('');
+  };
+  return `[out:json][timeout:30];${radius > NEAR_FIRST ? ask(NEAR_FIRST) : ''}${ask(radius)}`;
 }
 
 const text = (value) => String(value ?? '').trim().slice(0, 120);
