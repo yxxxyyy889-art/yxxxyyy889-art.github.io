@@ -80,6 +80,8 @@ const kindOf = (context) => ['sea-wind', 'thunder', 'traffic', 'pavement', 'fire
 
 // --- Finland: the Finnish Meteorological Institute and the Flood Centre ---------------------------------
 
+/** The two addresses of the institute's site give the same answers. The second is asked when the first is silent. */
+const MIRROR = (url) => url.replace('//www.', '//en.');
 const ALERTS = 'https://www.ilmatieteenlaitos.fi/geoserver/alert/ows?service=WFS&version=1.0.0&request=GetFeature&outputFormat=application/json&maxFeatures=3000&typeName=';
 export const FMI_WARNINGS = 'https://en.ilmatieteenlaitos.fi/warnings';
 const regionsIn = (p) => [...`${text(p.reference)} ${text(p.coverage_references)}`.matchAll(/#([\w.-]+)/g)].map(([, id]) => id);
@@ -149,8 +151,8 @@ export const normalizeDisasters = (data) => data.features.flatMap(({ geometry, p
 /** Gives the neighbours' warnings our names and levels. */
 export const named = (rows) => rows.map(({ name, ...row }) => ({ ...row, grade: row.level, level: levelOf(row.kind, row.level), title: row.kind === 'other' && name ? name : KINDS[row.kind].name }));
 const PARTS = {
-  weather: { label: 'weather warnings', url: `${ALERTS}weather_finland_active_all`, read: normalizeWeather },
-  floods: { label: 'flood warnings', url: `${ALERTS}flood_finland_active_all`, read: normalizeFloods },
+  weather: { label: 'weather warnings', url: `${ALERTS}weather_finland_active_all`, read: normalizeWeather, mirrored: true },
+  floods: { label: 'flood warnings', url: `${ALERTS}flood_finland_active_all`, read: normalizeFloods, mirrored: true },
   disasters: { label: 'disasters abroad', url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', read: normalizeDisasters },
   // Their servers say for how long an answer holds, and the browser follows that.
   norway: { label: 'warnings in Norway', url: 'https://api.met.no/weatherapi/metalerts/2.0/current.json?lang=en', read: (data) => named(normalizeNorway(data)) },
@@ -169,7 +171,8 @@ export async function fetchWarnings(signal, show = () => {}) {
   const all = () => ({ alerts: Object.keys(PARTS).flatMap((key) => kept[key]?.alerts || []), parts: { ...parts } });
   await Promise.all(Object.entries(PARTS).map(async ([key, part]) => {
     try {
-      const alerts = part.read(await fetchJson(part.url, { signal, fresh: true, timeout: 20000 }));
+      const ask = async (url, timeout) => part.read(await fetchJson(url, { signal, fresh: true, timeout }));
+      const alerts = await (part.mirrored ? ask(part.url, 12000).catch((error) => { if (signal?.aborted) throw error; return ask(MIRROR(part.url), 12000); }) : ask(part.url, 20000));
       parts[key] = { label: part.label, time: Date.now() };
       kept[key] = { alerts, time: Date.now() };
     } catch (error) {

@@ -35,7 +35,7 @@ import { HALF, TABS, createSheet } from './sheet.js';
 import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
-import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, RESCUE_KINDS } from './safety.js';
+import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { fetchServices, isService } from './services.js';
@@ -310,7 +310,7 @@ const app = {
     if (app.sources.rescue.state === 'idle') load('rescue');
   },
   startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
-  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], weather: '' },
+  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], official: [], weather: '' },
   accidentKind: '',
   chooseAccidents(kind) {
     app.accidentKind = kind;
@@ -1230,7 +1230,7 @@ const updateAlerts = debounce(() => {
   const times = spot.country ? [app.sources.spot.time] : partsFor(app.center).map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {
-    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, quiet: checks.quiet.map((key) => ALERT_NAMES[key]), waiting: checks.waiting.map((key) => ALERT_NAMES[key]), checked: times.every(Boolean) ? Math.min(...times) : null,
+    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, official: officialPages([...(away?.failed?.length ? ['away'] : []), ...(unreadParts(official).length ? ['warnings'] : []), ...ALERT_SOURCES.filter(isUnread)], app.center), quiet: checks.quiet.map((key) => ALERT_NAMES[key]), waiting: checks.waiting.map((key) => ALERT_NAMES[key]), checked: times.every(Boolean) ? Math.min(...times) : null,
     head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot, placing: Boolean(naming) }),
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };

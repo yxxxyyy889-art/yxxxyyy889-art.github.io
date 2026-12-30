@@ -222,3 +222,17 @@ export async function addressAt({ lat, lon }, signal) {
   const { address: a = {} } = await fetchJson(`https://nominatim.openstreetmap.org/reverse?${new URLSearchParams({ format: 'jsonv2', zoom: 18, lat: lat.toFixed(5), lon: lon.toFixed(5) })}`, { signal, timeout: 12000 });
   return [[a.road, a.house_number].filter(Boolean).join(' '), a.city || a.town || a.municipality || a.village].filter(Boolean).map(text).join(', ');
 }
+
+/** Where people can look for themselves when this page cannot read a source. */
+const OFFICIAL = {
+  warnings: ['the official warnings', 'https://en.ilmatieteenlaitos.fi/warnings'],
+  lightning: ['lightning on the rain map', 'https://en.ilmatieteenlaitos.fi/rainmap'],
+  radiation: ['radiation today', 'https://stuk.fi/en/radiation-today'],
+  europe: ['warnings in Europe', 'https://meteoalarm.org/'],
+};
+/** keys: the sources that could not be read -> [[what, url]], without doubles. In Finland the warnings are the institute's, elsewhere those of the whole of Europe. */
+export function officialPages(keys, center) {
+  const finland = inFinland(center);
+  const names = keys.map((key) => (['warnings', 'spot', 'away'].includes(key) ? (finland && key !== 'away' ? 'warnings' : 'europe') : key));
+  return [...new Set(names)].filter((name) => Object.hasOwn(OFFICIAL, name) && (name !== 'radiation' || finland)).map((name) => OFFICIAL[name]);
+}

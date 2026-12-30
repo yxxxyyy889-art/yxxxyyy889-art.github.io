@@ -1,12 +1,12 @@
 // The sections of the Safety tab.
 import { numberList } from './emergency.js';
 import { LEVELS, SORTS, dayLevels, groupAlerts, sortAlerts } from './alerts.js';
-import { alertCard, badge, cannotRead } from './alert-list.js';
+import { alertCard, badge, cannotRead, lookThere } from './alert-list.js';
 import { stateNow } from './facts.js';
 import { calm } from './folds.js';
 import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
-import { DOSE, LIGHTNING, NEAR_RADIATION, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } from './safety.js';
+import { DOSE, LIGHTNING, NEAR_RADIATION, QUAKES, RESCUE_KINDS, nearestHelp, officialPages, seesLightning } from './safety.js';
 import { POWER_CUTS, ahead, cents, cheapest, renderPrices, span } from './power.js';
 import { listenButton } from './radio.js';
 import { TOPICS, securityLinks } from './security.js';
@@ -62,6 +62,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const focused = document.activeElement?.closest('.alert, .alert-fold')?.dataset.id;
     bodies.hazards(main.length ? `${count} here${onWay ? `, ${onWay} on your way` : ''}, ${main.length - count - onWay} elsewhere` : '',
       unread.length > 0 && el('p', { class: 'error' }, `Not read now: ${unread.join(', ')}. `, button('Try again', () => app.checkAlerts())),
+      unread.length > 0 && lookThere(app.watching.official),
       !ready && source.state !== 'error' && hint('Loading…'),
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : covered ? 'Nothing serious in what this page reads.' : 'Nothing found, but this page reads no official warnings for this country.'),
       nothing, !covered && europe,
@@ -160,7 +161,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   function lightning() {
     if (!seesLightning(app.center)) return bodies.lightning(calm('not shown here'), hint('Lightning is shown for northern Europe only.'));
     const wait = pending('lightning');
-    if (wait) return bodies.lightning('', wait);
+    if (wait) return bodies.lightning('', wait, app.sources.lightning.state === 'error' && lookThere(officialPages(['lightning'], app.center)));
     const strokes = app.sources.lightning.data.map((s) => ({ ...s, distance: distance(app.center, s) })).filter((s) => s.distance <= LIGHTNING.reach);
     if (!strokes.length) return bodies.lightning(calm(`none within ${LIGHTNING.reach / 1000} km`), el('p', {}, `None within ${LIGHTNING.reach / 1000} km in the last ${LIGHTNING.hours} hours.`));
     const closest = strokes.reduce((a, b) => (b.distance < a.distance ? b : a));
@@ -178,7 +179,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   function radiation() {
     if (!inFinland(app.center)) return bodies.radiation(calm('not shown here'), hint('Radiation is shown for Finland only.'));
     const wait = pending('radiation');
-    if (wait) return bodies.radiation('', wait);
+    if (wait) return bodies.radiation('', wait, app.sources.radiation.state === 'error' && lookThere(officialPages(['radiation'], app.center)));
     const [first, ...rest] = near(app.sources.radiation.data, NEAR_RADIATION).slice(0, 3);
     if (!first) return bodies.radiation(calm('no station near'), hint('No radiation station within 100 km.'));
     const all = [first, ...rest];

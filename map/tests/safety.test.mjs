@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { summarizeDays, summarizeHours } from '../js/conditions.js';
 import { EMERGENCY_NUMBERS } from '../js/config.js';
-import { degreesMinutes, findHazards, helpMessage, normalizeLightning, normalizeQuakes, normalizeRadiation, nearestHelp, normalizeRescue, rescueQuery, rescueSql } from '../js/safety.js';
+import { degreesMinutes, findHazards, helpMessage, normalizeLightning, normalizeQuakes, normalizeRadiation, nearestHelp, normalizeRescue, officialPages, rescueQuery, rescueSql } from '../js/safety.js';
 
 const center = { lat: 60.29, lon: 24.56 };
 
@@ -93,4 +93,13 @@ test('offices of the police where nobody helps a passer-by are left out', () => 
   assert.deepEqual(kinds({ amenity: 'fire_station', name: 'Stora Enso Oulun tehdaspalokunta' }), []);
   assert.deepEqual(kinds({ amenity: 'police', name: 'Oulun pääpoliisiasema' }), ['station']);
   assert.deepEqual(kinds({ amenity: 'fire_station' }), ['station']);
+});
+
+test('what could not be read has a page to look at, each only once and only where it knows something', () => {
+  const [oulu, paris] = [{ lat: 65.01, lon: 25.47 }, { lat: 48.85, lon: 2.35 }];
+  const pages = (keys, center) => officialPages(keys, center).map(([what]) => what);
+  assert.deepEqual(pages(['warnings', 'spot', 'lightning', 'radiation', 'kp'], oulu), ['the official warnings', 'lightning on the rain map', 'radiation today']);
+  assert.deepEqual(pages(['away', 'warnings', 'radiation'], paris), ['warnings in Europe']);
+  assert.deepEqual(pages([], oulu), []);
+  assert.ok(officialPages(['warnings', 'lightning', 'radiation', 'away'], oulu).every(([, url]) => url.startsWith('https://')));
 });

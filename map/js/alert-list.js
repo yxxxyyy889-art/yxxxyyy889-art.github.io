@@ -47,6 +47,9 @@ export function alertCard(alert, { known, open, show, jump, told }) {
   return details;
 }
 
+/** What could not be read here can be read where it comes from. pages: see officialPages() in safety.js. */
+export const lookThere = (pages) => pages?.length > 0 && el('p', {}, 'See for yourself: ', pages.flatMap(([what, url], i) => [i > 0 && ', ', outside(url, what)]), '.');
+
 /** What no web page can read, and where to get it. */
 export const cannotRead = (listen) => el('p', { class: 'hint' }, 'Not here: emergency warnings (vaaratiedote), air raid alarms and rescue missions. Use the ',
   outside('https://112.fi/en/112-suomi-application', '112 Suomi app'), ', ', outside('https://112.fi/en/emergency-warnings', '112.fi'), ' and Yle.', listen && [' ', listen]);
