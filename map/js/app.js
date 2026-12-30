@@ -1214,15 +1214,21 @@ const tellLost = debounce(() => {
   setNotice('lost', most && navigator.onLine !== false ? ['Most of the data did not load: a poor connection, or services that are down. It is tried again by itself. ', el('button', { type: 'button', class: 'link', onclick: () => { flash('Trying again…'); askAllAgain(); } }, 'Try now')] : null);
   if (mapLost) tellMap();
 }, 400);
+const SLOW_MS = 10000; // from then on “Loading…” says that it takes long
 async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
   const request = requests[key] = new AbortController();
   const source = app.sources[key];
   source.savedAt = source.oldFrom = null;
   if (!quiet) {
-    Object.assign(source, { state: 'loading', error: null });
+    Object.assign(source, { state: 'loading', error: null, slow: false });
     panel.renderSource(key);
     updateSwitches();
+    setTimeout(() => {
+      if (requests[key] !== request || source.state !== 'loading') return;
+      source.slow = true;
+      panel.renderSource(key);
+    }, SLOW_MS);
   }
   try {
     const show = (data) => {

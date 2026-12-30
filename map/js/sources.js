@@ -292,29 +292,31 @@ export function normalizeMetForecast(data, point) {
 const fetchMetForecast = async (point, signal, fresh) => normalizeMetForecast(await fetchJson(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${point.lat.toFixed(3)}&lon=${point.lon.toFixed(3)}`, { signal, fresh }), point);
 
 /**
- * Tries each source in turn for a fresh answer, and only then settles for one that was saved earlier.
- * Gives the first one's error when none of them works.
+ * Asks the sources in turn for a fresh answer, the next one also when the one before takes long, and only then
+ * settles for one that was saved earlier. attempts: [(fresh, signal) -> promise]. Gives the first error when none works.
  */
-async function firstOf(attempts, signal) {
-  let problem;
-  const saved = [];
-  for (const attempt of attempts) {
-    try {
-      return await attempt(true);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      if (error.saved) saved.push(attempt);
-      problem ??= error;
+export async function firstOf(attempts, signal, patience = 6000) {
+  const saved = new Set();
+  try {
+    return await inTurn(attempts.map((attempt) => async (stop) => {
+      try {
+        return await attempt(true, stop);
+      } catch (error) {
+        if (error.saved) saved.add(attempt);
+        throw error;
+      }
+    }), signal, patience);
+  } catch (problem) {
+    if (signal?.aborted) throw problem;
+    for (const attempt of attempts.filter((one) => saved.has(one))) {
+      try {
+        return await attempt(false, signal);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
     }
+    throw problem;
   }
-  for (const attempt of saved) {
-    try {
-      return await attempt(false);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-    }
-  }
-  throw problem;
 }
 
 /** A forecast that was saved some hours ago starts in the past: drop that part. */
@@ -327,12 +329,12 @@ export function fromNow(forecast, now = Date.now()) {
 }
 
 /** Open-Meteo covers the world and has the most detail. FMI is next for the Nordic area, then MET Norway for the world. */
-export const fetchForecast = (point, signal) => firstOf([fetchOpenMeteo, fetchFmiForecast, fetchMetForecast].map((source) => async (fresh) => fromNow(await source(point, signal, fresh))), signal);
+export const fetchForecast = (point, signal) => firstOf([fetchOpenMeteo, fetchFmiForecast, fetchMetForecast].map((source) => async (fresh, stop) => fromNow(await source(point, stop, fresh))), signal);
 
 /** Ground height in metres for up to 100 points. */
 /** For tens of thousands of points: only from pictures of the ground, which answer them all at once. */
-export const fetchGridHeights = (points, signal) => firstOf([readHeights, readBackupHeights].map((source) => () => source(points, signal)), signal);
-export const fetchElevations = (points, signal) => firstOf([readHeights, fetchMeteoHeights, readBackupHeights].map((source) => () => source(points, signal)), signal);
+export const fetchGridHeights = (points, signal) => firstOf([readHeights, readBackupHeights].map((source) => (fresh, stop) => source(points, stop)), signal);
+export const fetchElevations = (points, signal) => firstOf([readHeights, fetchMeteoHeights, readBackupHeights].map((source) => (fresh, stop) => source(points, stop)), signal);
 
 async function fetchMeteoHeights(points, signal) {
   const query = new URLSearchParams({ latitude: points.map((p) => p.lat.toFixed(5)).join(','), longitude: points.map((p) => p.lon.toFixed(5)).join(',') });
@@ -471,9 +473,9 @@ async function savedOr(box, signal, live) {
 }
 /** Paths and roads in a box, for routes that follow them. */
 export const fetchWays = (box, signal, fewer) => savedOr(box, signal, () => firstOf([
-  async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box, fewer) }, signal)),
-  async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, signal)),
-], signal));
+  async (fresh, stop) => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(box, fewer) }, stop)),
+  async (fresh, stop) => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(box) }, stop)),
+], signal, 8000));
 /** Paths and roads in several boxes beside a route: {ways, reach}, whole within `reach` metres of the route. */
 export async function fetchWaysBeside(points, boxes, signal) {
   const saved = await savedWaysAlong(points).catch(() => null);
@@ -482,9 +484,9 @@ export async function fetchWaysBeside(points, boxes, signal) {
   if (saved?.fresh) return { ways: within(saved.ways(all)), reach: saved.reach };
   try {
     return { ways: await firstOf([
-      async () => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(boxes) }, signal)),
-      async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(boxes) }, signal)),
-    ], signal) };
+      async (fresh, stop) => fromPostpassLines(await ask(POSTPASS, { 'options[geojson]': 'false', data: pathsSql(boxes) }, stop)),
+      async (fresh, stop) => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: pathsQuery(boxes) }, stop)),
+    ], signal, 8000) };
   } catch (error) {
     if (signal?.aborted) throw error;
     const ways = saved?.ways(all) || await savedWaysNear(all).catch(() => null);
@@ -494,9 +496,9 @@ export async function fetchWaysBeside(points, boxes, signal) {
 }
 /** The paths and roads that a route follows or touches, with what they are made of. */
 export const fetchGround = (points, signal) => savedOr(boxOf(points), signal, () => firstOf([
-  async () => groundFromPostpass(await ask(POSTPASS, { 'options[geojson]': 'false', data: groundSql(points) }, signal)),
-  async () => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: groundQuery(points) }, signal)),
-], signal));
+  async (fresh, stop) => groundFromPostpass(await ask(POSTPASS, { 'options[geojson]': 'false', data: groundSql(points) }, stop)),
+  async (fresh, stop) => fromOverpassWays(await ask(PRIVATE_COFFEE, { data: groundQuery(points) }, stop)),
+], signal, 8000));
 
 /**
  * The place servers are free and shared, and lock out anyone who keeps asking. So: remember recent
@@ -522,19 +524,26 @@ export async function fetchPlaces(center, radius, signal) {
   const earlier = saved.find((s) => s.radius === radius && distance(s.center, center) < 1);
   // An answer without `capped` is from a version that did not ask for the nearest.
   if (Date.now() - earlier?.time < REUSE_MS && earlier.data.capped) return earlier.data;
-  for (const { url, ask } of PLACE_SERVERS) {
-    if (pauses[url] > Date.now()) continue;
-    try {
-      const data = normalizePlaces(await ask(center, radius, signal));
+  const free = PLACE_SERVERS.filter(({ url }) => !(pauses[url] > Date.now()));
+  try {
+    // The second server is asked as well when the first one takes long.
+    const data = free.length > 0 && await inTurn(free.map(({ url, ask }) => async (stop) => {
+      try {
+        return normalizePlaces(await ask(center, radius, stop));
+      } catch (error) {
+        if (WAIT_MS[error.status]) store.set('pauses', { ...store.get('pauses', {}), [url]: Date.now() + WAIT_MS[error.status] });
+        throw error;
+      }
+    }), signal);
+    if (data) {
       recentPlaces.unshift({ center, radius, data });
       recentPlaces.length = Math.min(recentPlaces.length, 10);
       store.set('places', [{ center, radius, data, time: Date.now() }, ...saved.filter((s) => distance(s.center, center) > 1 || s.radius !== radius)].slice(0, 4));
       return data;
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      lastError = error;
-      if (WAIT_MS[error.status]) store.set('pauses', { ...store.get('pauses', {}), [url]: Date.now() + WAIT_MS[error.status] });
     }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    lastError = error;
   }
   // Places do not change much, so an older answer for the same area beats none.
   if (earlier) return { ...earlier.data, saved: earlier.time };

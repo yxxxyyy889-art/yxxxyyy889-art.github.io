@@ -274,7 +274,7 @@ export function createPanel(app) {
   function pending(key, sun = false) {
     const source = app.sources[key];
     if (source.state === 'error') return el('p', { class: 'error' }, `Could not load this: ${source.error}. `, button('Try again', () => app.load(key)));
-    if (source.state !== 'ready') return hint('Loading…');
+    if (source.state !== 'ready') return hint(source.slow ? 'The server is slow to answer. Still trying…' : 'Loading…');
     return key === 'forecast' && !sun && !hoursLeft(source.data.hours).length ? el('p', {}, 'The forecast that was saved here is too old to tell about now.') : null;
   }
 
