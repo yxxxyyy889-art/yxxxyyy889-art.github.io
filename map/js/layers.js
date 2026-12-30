@@ -11,7 +11,7 @@ import { CONDITIONS, roadsAt, speedsText } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, placeKind, placeName } from './config.js';
 import { decodeRoute, divideAt, flatten, lineBetween, middleOf, pullStop } from './route.js';
 import { LEVELS, when } from './alerts.js';
-import { readSeasons, stateNow, stateThen } from './facts.js';
+import { hoursWords, payNow, payThen, readSeasons, stateNow, stateThen } from './facts.js';
 import { DOSE } from './safety.js';
 import { STATION_AIR } from './air.js';
 import { noticeNow } from './notices.js';
@@ -461,7 +461,7 @@ export function eventPopup(e, when, kind, keep) {
   return box;
 }
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
-export const rescuePopup = (r) => popup(r.name || r.what, kindLine(r.name && r.name !== r.what && r.what), r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
+export const rescuePopup = (r) => popup(r.name || r.what, kindLine(r.name && r.name !== r.what && r.what), r.about, r.hours && `Open ${hoursWords(r.hours)}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
 
 const STROKE_AGES = [[1, '#fff06a'], [3, '#ff9d2e'], [Infinity, '#e0457b']]; // hours
 /** Strokes as dots, the newest brightest and on top. A storm has thousands, so they go on one canvas. */
@@ -603,6 +603,7 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 export function placePopup(place, { center, offset, arrival = null }) {
   const local = (arrival ?? Date.now()) + offset;
   const state = arrival ? stateThen(place, local) : stateNow(place, local);
+  const pay = arrival ? payThen(place, local) : payNow(place, local);
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
   const kind = place.name && placeKind(place);
   const known = [...(place.facts || []).filter((fact) => fact !== placeName(place) && fact !== kind), seasons && !seasons.off && seasons.text].filter(Boolean);
@@ -611,7 +612,8 @@ export function placePopup(place, { center, offset, arrival = null }) {
     place.live && lead(place.live.text, place.live.open ? 'open' : place.live.open === false ? 'warn' : ''),
     ...(place.points || []),
     state && !(place.live && place.hours === '24/7') && lead(state.text, state.open ? 'open' : state.open === false ? 'warn' : ''),
-    place.hours && place.hours !== '24/7' && `Hours: ${place.hours}`,
+    pay && lead(pay.text, pay.open ? 'open' : ''),
+    place.hours && place.hours !== '24/7' && `Hours: ${hoursWords(place.hours)}`,
     known.length > 0 && known.join(' · '), place.about,
     el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, place.phone), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),
     place.checked && small(`Somebody checked this in ${new Date(`${place.checked}-15`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`));

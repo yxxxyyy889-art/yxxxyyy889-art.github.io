@@ -10,7 +10,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, whyNot, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
-import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds, apartPlaces } from './facts.js';
+import { FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, wetWord } from './brief.js';
@@ -1131,7 +1131,7 @@ export function createPanel(app) {
   /** Only what a list needs: a warning, or when it closes. With a day chosen, the hours of that day. */
   function placeState(place, local) {
     const day = chosenDay(app.filters);
-    const state = day === null ? stateNow(place, local) : stateOn(place, day, local) || (place.service ? { open: null, text: 'Hours not known' } : null);
+    const state = day === null ? stateNow(place, local) || payNow(place, local) : stateOn(place, day, local) || (place.service ? { open: null, text: 'Hours not known' } : null);
     if (day === null && place.live && place.live.open !== null) return el('span', { class: place.live.open ? 'open' : 'warn' }, place.live.text);
     const text = [place.warn, state && (place.service || state.text !== 'Open all the time') && state.text].filter(Boolean).join('. ');
     return text && el('span', { class: place.warn || state.open === false || state.soon ? 'warn' : state.open ? 'open' : 'dim' }, text);

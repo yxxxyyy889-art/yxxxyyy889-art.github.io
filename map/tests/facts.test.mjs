@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chosenDay, comingWeekday, isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons, stateOn, stateThen, switchFilter, kindFromTags, apartPlaces } from '../js/facts.js';
+import { chosenDay, comingWeekday, hoursWords, isHoliday, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, kindFromTags, apartPlaces } from '../js/facts.js';
 import { placeName } from '../js/config.js';
 import { isTrial, roadName } from '../js/util.js';
 
@@ -140,4 +140,30 @@ test('toilets of one building count as one, named places never do', () => {
   const at = (lat, more = {}) => ({ lat, lon: 25.47, category: 'toilet', kind: 'Toilet', ...more });
   const places = [at(65.012), at(65.0121), at(65.0122), at(65.02), at(65.012, { name: 'WC Tori' }), at(65.012, { category: 'water', kind: 'Drinking water' })];
   assert.deepEqual(apartPlaces(places).map(({ place, beside }) => [places.indexOf(place), beside]), [[0, 2], [3, 0], [4, 0], [5, 0]]);
+});
+
+test('parking that costs money at some hours only, and how long one may stay', () => {
+  const street = readFacts({ amenity: 'parking', parking: 'lane', fee: 'Mo-Fr 08:00-18:00; Sa 08:00-16:00', 'maxstay:conditional': '2 hours @ (Mo-Fr 08:00-18:00;Sa 08:00-14:00)' }, 'parking');
+  assert.deepEqual(street.facts, ['Costs money Mon–Fri 08:00–18:00, Sat 08:00–16:00', 'Along the street', 'At most 2 hours, Mon–Fri 08:00–18:00, Sat 08:00–14:00']);
+  const oulu = { ...street, lat: 65.01, lon: 25.47 };
+  const at = (...time) => Date.UTC(2026, ...time);
+  assert.deepEqual(payNow(oulu, at(11, 30, 7, 0)), { open: true, text: 'Free now, costs money from 08:00' });
+  assert.deepEqual(payNow(oulu, at(11, 30, 12, 0)), { open: null, text: 'Costs money now, free from 18:00' });
+  assert.equal(payNow(oulu, at(11, 19, 17, 0)).text, 'Free now, costs money from Mon 08:00');
+  assert.match(payNow(oulu, at(11, 25, 12, 0)).text, /^Public holiday today/);
+  assert.equal(payThen(oulu, at(11, 30, 19, 0)).text, 'Free when you get there, costs money from tomorrow 08:00');
+  assert.deepEqual([passes(oulu, new Set(['free']), at(11, 30, 19, 0)), passes(oulu, new Set(['free']), at(11, 30, 12, 0))], [true, false]);
+  assert.equal(readFacts({ fee: 'no', 'fee:conditional': 'yes @ (Mo-Fr 08:00-18:00; Sa 08:00-16:00)' }, 'parking').paid, 'Mo-Fr 08:00-18:00; Sa 08:00-16:00');
+  assert.deepEqual(readFacts({ fee: 'yes', 'fee:conditional': 'no @ (Su)' }, 'parking'), { facts: ['Costs money'] });
+  assert.deepEqual(readFacts({ fee: 'by the machine' }, 'parking'), { facts: ['Costs money'] });
+  assert.equal(payNow({ facts: ['Costs money'] }, at(11, 30)), null);
+  assert.deepEqual(readFacts({ 'parking:condition': 'disc', 'parking:condition:maxstay': '30 min', 'parking:condition:time_interval': 'Mo-Fr 08:00-18:00' }, 'parking').facts, ['At most 30 min with a parking disc, Mon–Fri 08:00–18:00']);
+  assert.deepEqual(readFacts({ maxstay: '2 hours', 'maxstay:conditional': 'none @ (Su); 1 h @ (Mo)' }, 'parking').facts, ['At most 2 hours']);
+});
+
+test('hours in words', () => {
+  assert.equal(hoursWords('Mo-Fr 08:00-17:00; Sa,Su 10:00-15:00; PH off'), 'Mon–Fri 08:00–17:00, Sat,Sun 10:00–15:00, public holidays closed');
+  assert.equal(hoursWords('Mo-Su,PH 08:00-21:00'), 'every day 08:00–21:00');
+  assert.equal(hoursWords('Jun 1-Aug 15: Mo-Su 10:00-18:00'), 'Jun 1–Aug 15: every day 10:00–18:00');
+  assert.equal(hoursWords('24/7'), '24/7');
 });

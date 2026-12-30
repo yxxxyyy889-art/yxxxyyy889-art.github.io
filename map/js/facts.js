@@ -7,6 +7,22 @@ const ACCESS = { private: 'Private', no: 'Not open to the public', customers: 'F
 const SHUT = ['private', 'no', 'members', 'residents'];
 const DRY = ['pitlatrine', 'bucket', 'dry_toilet', 'compost', 'composting', 'long_drop'];
 
+/** "X @ (Mo-Fr 08:00-18:00)" -> [X, the hours], or null when there is more than one rule. */
+const conditional = (value) => /^([^@;]+?) ?@ ?\(([^()@]+)\)$/.exec(String(value || '').trim())?.slice(1);
+/** The hours in which parking costs money, or ''. */
+function paidHours(tags) {
+  const [means, hours] = conditional(tags['fee:conditional']) || [];
+  const value = /^(yes|no)?$/.test(tags.fee || '') ? means === 'yes' && tags.fee !== 'yes' && hours : tags.fee;
+  return value && readHours(value, () => false) ? text(value) : '';
+}
+/** How long one may stay, in words, or ''. */
+function stayWords(tags) {
+  const disc = tags['parking:condition'] === 'disc' ? ' with a parking disc' : '';
+  const [most, hours] = conditional(tags['maxstay:conditional']) || [tags['parking:condition:maxstay'], tags['parking:condition:time_interval']];
+  if (most && readHours(hours, () => false)) return `At most ${text(most, 30)}${disc}, ${hoursWords(hours)}`;
+  return tags.maxstay && !['no', 'none', 'unlimited'].includes(tags.maxstay) ? `At most ${text(tags.maxstay, 30)}${disc}` : disc && 'With a parking disc';
+}
+
 const KINDS = {
   shelter: [['shelter_type', 'lean_to', 'Lean-to shelter'], ['shelter_type', 'basic_hut', 'Simple hut'], ['tourism', 'wilderness_hut', 'Simple hut']],
   fire: [['leisure', 'firepit', 'Fire spot'], ['amenity', 'bbq', 'Barbecue spot']],
@@ -19,7 +35,7 @@ const KINDS = {
 /** Which of the kinds in a category of places it is, or undefined. */
 export const kindFromTags = (tags, category) => KINDS[category]?.find(([key, value]) => tags[key] === value)?.[2];
 
-/** tags -> {facts, warn, shut, seasons, phone, about, checked}, without what the tags do not say. shut: no use to a visitor. */
+/** tags -> {facts, warn, shut, seasons, phone, about, checked, paid}, without what the tags do not say. shut: no use to a visitor. paid: the hours in which it costs money. */
 export function readFacts(tags, category) {
   const facts = [];
   const add = (condition, words) => condition && facts.push(words);
@@ -35,16 +51,25 @@ export function readFacts(tags, category) {
     add(is('drinking_water', 'yes'), 'Drinking water');
     add(is('drinking_water', 'no') && ['shelter', 'camp', 'fire'].includes(category), 'No drinking water');
   }
-  add(is('fee', 'no'), 'Free');
-  add(tags.fee && !is('fee', 'no'), tags.charge ? `Costs ${text(tags.charge, 30)}` : 'Costs money');
+  add(is('fee', 'no') && !paidHours(tags), 'Free');
+  const paid = category === 'parking' ? paidHours(tags) : '';
+  add(paid || (tags.fee && !is('fee', 'no')), `${tags.charge ? `Costs ${text(tags.charge, 30)}` : 'Costs money'}${paid && ` ${hoursWords(paid)}`}`);
   add(is('toilets:disposal', ...DRY), 'Dry toilet');
   add(is('toilets:disposal', 'flush'), 'Flush toilet');
   add(is('toilets', 'yes', 'outhouse'), 'Toilet');
   add(is('changing_table', 'yes'), 'Changing table');
   add(is('fireplace', 'yes', 'fireplace', 'stove'), 'Fireplace');
-  add(is('wood_provided', 'yes'), 'Firewood provided');
+  add(is('wood_provided', 'yes') || is('firewood', 'yes'), 'Firewood provided');
   add(is('wood_provided', 'no'), 'Bring your own firewood');
+  add(is('openfire', 'no'), 'No open fire');
+  add(category === 'fire' && is('covered', 'yes'), 'Roofed');
   add(is('shower', 'yes', 'hot'), 'Shower');
+  if (category === 'camp') {
+    add(is('tents', 'yes') && is('caravans', 'no'), 'Tents only');
+    add(is('power_supply', 'yes'), 'Electricity');
+  }
+  add(is('reservation', 'required'), 'Has to be booked');
+  add(is('dog', 'no'), 'No dogs');
   add(is('supervised', 'yes'), 'Supervised');
   add(category === 'swim' && is('surface', 'sand'), 'Sand');
   add(category === 'swim' && is('surface', 'rocky', 'rock', 'stone', 'pebblestone'), 'Rocky');
@@ -55,7 +80,8 @@ export function readFacts(tags, category) {
   if (category === 'parking') {
     add(is('parking', 'underground', 'multi-storey'), is('parking', 'underground') ? 'Underground' : 'Parking house');
     add(is('parking', 'lane', 'street_side', 'on_kerb', 'half_on_kerb'), 'Along the street');
-    add(tags.maxstay && !is('maxstay', 'no', 'none', 'unlimited'), `At most ${text(tags.maxstay, 30)}`);
+    add(stayWords(tags), stayWords(tags));
+    add(Number(tags['capacity:disabled']) > 0, `Reserved for disabled visitors: ${Number(tags['capacity:disabled'])}`);
     add(Number.parseFloat(tags.maxheight) > 0, `Height limit ${Number.parseFloat(tags.maxheight)} m`);
     add(is('park_ride', 'yes', 'train', 'bus', 'metro'), 'Park and ride');
   }
@@ -78,7 +104,7 @@ export function readFacts(tags, category) {
 
   const all = {
     facts, warn: warn.filter(Boolean).join('. '), seasons: is('seasonal', 'no') ? '' : text(tags.seasonal, 40), phone: text(tags.phone || tags['contact:phone'], 40).split(';')[0],
-    about: text(tags['description:en'] || tags.description, 300), checked: /^\d{4}-\d\d/.exec(tags.check_date || '')?.[0],
+    about: text(tags['description:en'] || tags.description, 300), checked: /^\d{4}-\d\d/.exec(tags.check_date || '')?.[0], paid,
   };
   return { ...Object.fromEntries(Object.entries(all).filter(([, value]) => value?.length)), ...((broken || is('access', ...SHUT)) && { shut: true }) };
 }
@@ -99,6 +125,21 @@ export function stateNow(place, local) {
   if (seasons?.off) return { open: false, text: seasons.text };
   return openState(place.hours, local, inFinland(place) ? isHoliday : undefined);
 }
+
+/** Whether parking costs money at a time: {open: true when it is free, text}, or null when the map does not tell the hours. `local` as in openState(). */
+export function payNow(place, local) {
+  const state = place.paid && spansAt(place.paid, local, inFinland(place) ? isHoliday : undefined);
+  if (!state || state.always) return null;
+  if (state.unsure) return { open: null, text: 'Public holiday today: check the signs for the price' };
+  if (state.now) return { open: null, text: `Costs money now, free from ${state.at(state.now[1])}` };
+  return { open: true, text: state.next ? `Free now, costs money from ${state.at(state.next[0])}` : 'Free now' };
+}
+
+/** The same said about the time when somebody gets there. */
+export const payThen = (place, local) => {
+  const state = payNow(place, local);
+  return state && { ...state, text: state.text.replace(/^(Free|Costs money) now/, '$1 when you get there').replace('holiday today', 'holiday then') };
+};
 
 /** The same said about a later time, when somebody gets there. */
 export const stateThen = (place, local) => {
@@ -130,7 +171,7 @@ export function stateOn(place, weekday, local) {
 /** Ways to narrow the places down. Few places tell their hours, so the first one takes away what is known to be closed. */
 export const FILTERS = {
   usable: { label: 'Hide closed', test: (place, local) => !place.shut && stateNow(place, local)?.open !== false },
-  free: { label: 'Free', test: (place) => Boolean(place.facts?.includes('Free')), missing: 'the price' },
+  free: { label: 'Free', test: (place, local) => Boolean(place.facts?.includes('Free') || payNow(place, local)?.open), missing: 'the price' },
   wheelchair: { label: 'Wheelchair access', test: (place) => Boolean(place.facts?.includes('Wheelchair access')), missing: 'wheelchair access' },
   // One at a time, and not with the first one, which is about now.
   ...Object.fromEntries(LONG_DAYS.map((name, weekday) => [name.slice(0, 3).toLowerCase(), { label: `Open on ${name}`, weekday, test: (place, local) => !place.shut && stateOn(place, weekday, local)?.open !== false }])),
@@ -191,6 +232,11 @@ function readTimes(value) {
   return spans.map(([h1, m1, h2, m2]) => { const [from, to] = [h1 * 60 + m1, h2 * 60 + m2]; return [from, to <= from ? to + 1440 : to]; });
 }
 
+const HOUR_WORDS = { ...Object.fromEntries(DAYS.map((day, i) => [day, DAY_NAMES[i]])), PH: 'public holidays', SH: 'school holidays', off: 'closed' };
+/** The notation, easier to read: "Mo-Fr 08:00-18:00; PH off" -> "Mon–Fri 08:00–18:00, public holidays closed". */
+export const hoursWords = (hours) => String(hours).trim().replace(/;$/, '').replace(/\s*;\s*/g, ', ').replace(/\bMo-Su(, ?PH)?\b/g, 'every day').replace(/(\w) ?- ?(?=\w)/g, '$1–')
+  .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH|off)\b/g, (word) => HOUR_WORDS[word]);
+
 /** Finland's public holidays. date: a Date whose UTC parts are the local ones. */
 export function isHoliday(date) {
   const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
@@ -229,11 +275,8 @@ function readHours(hours, holidays) {
   return { on, unsure: (date) => holidays(date) && !special.length };
 }
 
-/**
- * `local`: milliseconds as if the clock at the place were UTC. -> {open, text} or null.
- * holidays: is a day a public holiday there? Without it, rules for those ("PH off") are left out.
- */
-export function openState(hours, local, holidays = () => false) {
+/** The hours around a time: {now, next: [from, to] in ms or undefined, always, unsure, at(ms) -> "18:00", "tomorrow 08:00"}, or null when nobody can read them. */
+function spansAt(hours, local, holidays = () => false) {
   const known = readHours(hours, holidays);
   if (!known) return null;
   const midnight = Math.floor(local / DAY_MS) * DAY_MS;
@@ -256,13 +299,23 @@ export function openState(hours, local, holidays = () => false) {
     return days === 0 ? clock : days === 1 ? `tomorrow ${clock}` : `${DAY_NAMES[(new Date(ms).getUTCDay() + 6) % 7]} ${clock}`;
   };
   const now = joined.find(([from, to]) => local >= from && local < to);
-  if (now && now[1] - local > 6 * DAY_MS) return { open: true, text: 'Open all the time' };
-  if (known.unsure(new Date(local))) return { open: null, text: 'Public holiday today: check the hours' };
+  return { now, next: joined.find(([from]) => from > local), always: Boolean(now) && now[1] - local > 6 * DAY_MS, unsure: known.unsure(new Date(local)), at };
+}
+
+/**
+ * `local`: milliseconds as if the clock at the place were UTC. -> {open, text} or null.
+ * holidays: is a day a public holiday there? Without it, rules for those ("PH off") are left out.
+ */
+export function openState(hours, local, holidays) {
+  const state = spansAt(hours, local, holidays);
+  if (!state) return null;
+  const { now, next, at } = state;
+  if (state.always) return { open: true, text: 'Open all the time' };
+  if (state.unsure) return { open: null, text: 'Public holiday today: check the hours' };
   if (now) {
     const left = Math.ceil((now[1] - local) / 60000);
     return left <= SOON ? { open: true, soon: true, text: `Closes in ${left} min, ${at(now[1])}` } : { open: true, text: `Open now, closes ${at(now[1])}` };
   }
-  const next = joined.find(([from]) => from > local);
   return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };
 }
 
@@ -282,7 +335,7 @@ const TOGETHER = 60; // metres
 export function apartPlaces(places) {
   const found = [];
   for (const place of places) {
-    const same = !place.name && found.find((one) => !one.place.name && one.place.kind === place.kind && one.place.category === place.category && distance(one.place, place) < TOGETHER);
+    const same = !place.name && found.find((one) => !one.place.name && one.place.kind === place.kind && one.place.category === place.category && one.place.paid === place.paid && distance(one.place, place) < TOGETHER);
     if (same) same.beside += 1;
     else found.push({ place, beside: 0 });
   }

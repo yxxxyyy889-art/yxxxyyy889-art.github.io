@@ -31,7 +31,7 @@ export function readParking(rows, target) {
     if (place.shut || SHUT.includes(tags.access)) return [];
     const street = STREET.includes(tags.parking);
     // Along a street the hours are mostly those of the fee or the time limit, not of a gate.
-    return [{ ...place, ...(street && { hours: '' }), street, cost: tags.fee === 'no' ? 'free' : tags.fee ? 'paid' : '', limit: tags.maxstay || '', distance: distance(target, place) }];
+    return [{ ...place, ...(street && { hours: '' }), street, cost: tags.fee === 'no' ? 'free' : tags.fee ? 'paid' : '', limit: tags['maxstay:conditional'] || tags.maxstay || '', distance: distance(target, place) }];
   }).sort((a, b) => a.distance - b.distance);
   return all.reduce((kept, place) => {
     const again = place.street && !place.name && kept.some((one) => one.street && one.cost === place.cost && one.limit === place.limit && distance(one, place) < SAME_STREET);

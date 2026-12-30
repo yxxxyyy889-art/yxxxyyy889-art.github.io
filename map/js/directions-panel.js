@@ -1,5 +1,6 @@
 // The Directions section of the Plan tab.
 import { spacesText } from './oulu.js';
+import { payThen } from './facts.js';
 import { ACCESS, TRAVEL, googleLink, legName, legTimes, turnArrow, turnText } from './directions.js';
 import { routeRiskText } from './accidents.js';
 import { hasSource } from './coverage.js';
@@ -76,11 +77,13 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         partial && hint('The map servers did not answer, so there may be more parking than this.'),
         el('ul', { class: 'rows stops' }, shown.map((place) => {
           const name = place.name || (place.street ? 'Parking along the street' : 'Parking');
+          const pay = place.arrival && payThen(place, place.arrival + app.localOffset());
           const about = (place.facts || []).filter((fact) => !/^(Free$|Costs |Run by|Along the street)/.test(fact));
           return el('li', { class: 'split' },
             el('button', { type: 'button', class: 'link', onclick: () => app.showStop(place) }, name),
             button('Park here', () => app.parkAt(place), { 'aria-label': `Park here: ${name}` }),
-            el('span', { class: 'dim' }, el('b', {}, `${rough ? 'about ' : ''}${formatHours(place.walk / 3600)}`), ` on foot, ${costOf(place).toLowerCase().replace('eur', '€')}`),
+            el('span', { class: 'dim' }, el('b', {}, `${rough ? 'about ' : ''}${formatHours(place.walk / 3600)}`), ` on foot, ${costOf(place).replace(/^./, (c) => c.toLowerCase()).replace(/EUR/g, '€')}`),
+            pay && el('span', { class: pay.open ? 'open' : '' }, pay.text),
             Number.isFinite(place.free) && el('span', { class: place.free ? '' : 'warn' }, `${place.free ? 'Now ' : ''}${place.free ? spacesText(place) : 'Full now'}`),
             about.length > 0 && el('span', { class: 'dim' }, about.join(', ')),
             place.warn && el('span', { class: 'warn' }, place.warn));

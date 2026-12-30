@@ -36,7 +36,7 @@ import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, RESCUE_KINDS } from './safety.js';
-import { FILTERS, passes, switchFilter } from './facts.js';
+import { FILTERS, passes, payThen, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
@@ -2282,8 +2282,10 @@ Object.assign(app, {
     tripLayer.offer([]);
     panel.render('directions');
     try {
-      Object.assign(parking, { state: 'ready', ...await findParking(trip.onFoot?.to || trip.to, app.allPlaces(), signal) });
+      const found = await findParking(trip.onFoot?.to || trip.to, app.allPlaces(), signal);
       if (signal.aborted) return;
+      const arrival = trip.list?.[trip.picked]?.end;
+      Object.assign(parking, { state: 'ready', ...found, list: found.list.map((place) => ({ ...place, arrival, cost: arrival && payThen(place, arrival + app.localOffset())?.open ? 'free' : place.cost })) });
       tripLayer.offer(parking.list);
       if (parking.list.length) tripLayer.around(trip.onFoot?.to || trip.to, bestParking(parking.list));
     } catch (error) {
