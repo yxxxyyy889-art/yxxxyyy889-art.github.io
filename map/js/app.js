@@ -38,7 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, sortKey, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { addressFirst, fetchNamed, nameWords } from './names.js';
+import { addressFirst, fetchNamed, nameAsker, nameWords } from './names.js';
 import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
@@ -2242,8 +2242,8 @@ function clearAhead() {
   document.body.classList.remove('has-finds');
 }
 Object.assign(app, {
-  /** {to, mode, from: 'me' | 'center', when, start, state, list, picked, error, saved, found} */
-  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle', list: [], picked: 0, beside: nothingBeside() },
+  /** {to, mode, from: 'me' | 'center' | 'place', origin: that place, when, start, state, list, picked, error, saved, found} */
+  trip: { to: null, origin: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle', list: [], picked: 0, beside: nothingBeside() },
   routeBefore: store.get('routeBefore', null),
   directionsTo(place) {
     app.jump('plan', 'directions');
@@ -2271,7 +2271,7 @@ Object.assign(app, {
     return [...far.filter(({ exact }) => exact), ...near.slice(0, 5), ...far.filter(({ exact }) => !exact)];
   },
   /** From the search field: the destination, or a stop when one is being added. */
-  chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
+  chooseTarget(place) { if (app.trip.adding === 'start') app.directionsFrom(place); else if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
   addVia(place) {
     if (app.trip.via.length >= MAX_VIA) return flash(`At most ${MAX_VIA} stops.`);
     // One that was found on the way goes where the way passes it, any other after the stops there already are.
@@ -2279,7 +2279,24 @@ Object.assign(app, {
     app.jump('plan', 'directions');
     app.planTrip({ via: app.trip.via.toSpliced(offered ? offered.part : app.trip.via.length, 0, { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }), adding: false });
   },
-  /** Opens the search for a stop, when there is a trip to add it to. */
+  /** Another start than where somebody is. For this trip only: the next one starts from them again. */
+  directionsFrom({ lat, lon, name }) {
+    app.jump('plan', 'directions');
+    const changes = { from: 'place', origin: { lat, lon, name: name || 'Chosen spot' }, adding: false };
+    if (app.trip.to) return app.planTrip(changes);
+    Object.assign(app.trip, changes, { asked: null, found: null });
+    tripLayer.set(null, null, [], app.trip.origin);
+    panel.render('directions');
+    $('trip-to').focus({ preventScroll: true });
+  },
+  /** The way back: the start and the end change places, and the stops come in the other order. */
+  swapTrip() {
+    const { to, onFoot, via, from, origin, start } = app.trip;
+    const goal = onFoot?.to || to;
+    const back = from === 'place' ? origin : from === 'center' ? { ...app.center, name: app.placeName || 'The centre' } : { lat: start.lat, lon: start.lon, name: 'My location', me: true };
+    app.planTrip({ to: back, via: via.filter((stop) => !stop.around).toReversed(), adding: false, ...(goal.me ? { from: 'me', origin: null } : { from: 'place', origin: { lat: goal.lat, lon: goal.lon, name: goal.name } }) });
+  },
+  /** Opens the search for a stop, when there is a trip to add it to. on: 'start' for another start. */
   addingStop(on = true) {
     parkRequest?.abort();
     Object.assign(app.trip, { adding: on, asked: null, found: null, onWay: null, parking: null });
@@ -2515,15 +2532,15 @@ Object.assign(app, {
     if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
     const trip = Object.assign(app.trip, changes, { asked: null, found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
     driveRequest?.abort();
-    store.set('tripFrom', trip.from);
+    if (trip.from !== 'place') store.set('tripFrom', trip.from);
     store.set('tripAccess', trip.access);
     app.newBeside();
-    tripLayer.set(null, trip.to, trip.via);
+    tripLayer.set(null, trip.to, trip.via, trip.from === 'place' ? trip.origin : null);
     document.body.classList.toggle('has-trip', Boolean(trip.to));
     panel.render('directions');
     if (!trip.to) { trip.state = 'idle'; return panel.render('directions'); }
     try {
-      trip.start = trip.from === 'me' ? await whereAmI() : { ...app.center };
+      trip.start = trip.from === 'me' ? await whereAmI() : { ...(trip.from === 'place' ? trip.origin : app.center) };
       if (signal.aborted) return;
       trip.known = trip.from;
       panel.render('directions');
@@ -2686,7 +2703,7 @@ Object.assign(app, {
     app.trip.picked = index;
     app.newBeside();
     app.checkWorks(app.trip.list[index]);
-    tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
+    tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via, app.trip.from === 'place' ? app.trip.origin : null);
     creditPaths(true);
     app.checkDrive();
     updateAlerts();
@@ -2762,7 +2779,7 @@ Object.assign(app, {
     document.body.classList.remove('has-trip');
     tripLayer.offer([]);
     parkRequest?.abort();
-    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, via: [], adding: false, asked: null, found: null, state: 'idle', list: [], error: null });
+    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, from: store.get('tripFrom', 'me'), origin: null, via: [], adding: false, asked: null, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     app.newBeside();
     panel.render('directions');
@@ -3748,6 +3765,7 @@ function buildControls() {
     else if (go === 'team') app.teamwork.point(point);
     else if (go === 'start') { setDrawing(true); setRoute([point]); }
     else if (go === 'directions') app.directionsTo(thing);
+    else if (go === 'from') app.directionsFrom(thing);
     else if (app.ahead?.list.some((one) => distance(one, point) < 1)) app.addAhead({ ...app.ahead.list.find((one) => distance(one, point) < 1), name: thing.name });
     else if (app.trip.to) app.addVia(thing);
     else follower.newWay('stop', { stop: { lat, lon: lng, name: thing.name } });
@@ -3771,28 +3789,7 @@ function buildControls() {
     $('query').value = '';
     app.showPlace({ id: '', category: '', facts: [], hours: '', ...place, name: place.title || place.name, kind: place.kind || (place.about || 'place').split(',')[0].replace(/^./, (c) => c.toUpperCase()) });
   };
-  let named = { query: '', list: null }; // what has the name that is in the box
-  let namedLater = 0;
-  let namedStop = null;
-  /** Asked once the typing stops. Gives the list, or null while it is not there. */
-  function namesFor(query) {
-    if (named.query === query && named.center === app.center) return named.list;
-    clearTimeout(namedLater);
-    namedStop?.abort();
-    if (!nameWords(query)) return null;
-    const mine = named = { query, center: app.center, list: null, done: null };
-    mine.done = new Promise((resolve) => {
-      namedStop = new AbortController();
-      const { signal } = namedStop;
-      signal.addEventListener('abort', () => resolve([]));
-      namedLater = setTimeout(async () => {
-        mine.list = await fetchNamed(query, app.center, AbortSignal.any([signal, AbortSignal.timeout(12000)])).catch(() => []); // the search everywhere is still there
-        resolve(mine.list);
-        if (named === mine && mine.list.length) answerAgain();
-      }, 500);
-    });
-    return null;
-  }
+  const namesFor = nameAsker(() => answerAgain());
   const run = (item) => {
     results.replaceChildren();
     $('query').value = '';
@@ -3876,7 +3873,7 @@ function buildControls() {
     const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id) && !(whole && thing.where.category === whole))
       // Several toilets of one building are one answer.
       .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)), thing.where]);
-    const byName = answered ? [] : (namesFor(query) || []).filter((place) => !things.some(([, , at]) => distance(at, place) < 60))
+    const byName = answered ? [] : (namesFor(query, app.center).list || []).filter((place) => !things.some(([, , at]) => distance(at, place) < 60))
       .map((place) => line(place.name, `${place.kind}, ${formatDistance(place.distance)}`, () => see(place, false)));
     const townsNamed = findTowns(towns, query, answered ? 1 : 3).filter((town) => town.exact || !answered);
     // A small one far away is less likely than what is around here.
@@ -3912,8 +3909,7 @@ function buildControls() {
     if (town?.exact) return choose(town);
     // Something around here has that name: the list of them is the answer.
     if (nameWords(query)) {
-      namesFor(query);
-      const list = await named.done;
+      const list = await namesFor(query, app.center).done;
       // One answer needs no choice.
       if (list?.length === 1 && $('query').value.trim() === query) { see(list[0], false); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
       if (list?.length && $('query').value.trim() === query) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }

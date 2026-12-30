@@ -756,6 +756,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .trip-options { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
 .trip-options > * { flex: 1 1 105px; min-width: 0; text-overflow: ellipsis; }
 .trip-options input { flex-basis: 100%; }
+.trip-options #trip-from { flex-grow: 3; }
+.trip-options .swap { flex: 0 0 auto; }
 .drive { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-inner); }
 .drive h3 { margin: 0 0 6px; font-size: calc(13px * var(--size, 1)); }
 .drive-warning { margin: 8px 0; padding: 8px 10px; background: var(--field-bg); border-left: 4px solid #fb923c; }
@@ -764,6 +766,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .turns li { padding: 3px 0; }
 .turns .dim { margin-left: 6px; }
 .pin-trip { background: #1f6feb; color: #fff; }
+.pin-from { font-size: 8.5px; letter-spacing: -.2px; }
 .pin-offer { border: 2px solid #1f6feb; background: #fff; color: #0b3d91; }
 .on-way { margin: 8px 0 12px; }
 .rows.stops .split .btn { grid-row-end: span 3; }

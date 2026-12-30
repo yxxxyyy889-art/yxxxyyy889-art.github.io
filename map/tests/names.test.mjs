@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressFirst, addressSql, nameWords, namesSql, normalizeAddresses, normalizeNamed, normalizeStreets, readAddress } from '../js/names.js';
+import { addressFirst, addressSql, nameAsker, nameWords, namesSql, normalizeAddresses, normalizeNamed, normalizeStreets, readAddress } from '../js/names.js';
 
 const center = { lat: 65, lon: 25.5 };
 
@@ -46,4 +46,19 @@ test('one answer for a house with many shops, or else the nearest number', () =>
   assert.deepEqual(names(rows, 20, 'b'), ['Isokatu 20 B, Address']);
   assert.deepEqual(names([row('24', 10), row('30', 5)], 25), ['Isokatu 24, Nearest number on the map']);
   assert.deepEqual(normalizeStreets([{ name: 'B', lat: 65.1, lon: 25.5 }, { name: 'A', lat: 65, lon: 25.5 }], center).map(({ name }) => name), ['A', 'B']);
+});
+
+test('a field asks once, for what is typed last', async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url, { body }) => { asked.push(String(new URLSearchParams(body).get('data')).includes('Prisma')); return Response.json({ result: [{ type: 'N', id: 1, lat: 65, lon: 25.5, tags: { name: 'Prisma', shop: 'supermarket' } }, { type: 'N', id: 2, lat: 65.02, lon: 25.5, tags: { name: 'Prisma', shop: 'supermarket' } }] }); });
+  let told = 0;
+  const ask = nameAsker(() => { told += 1; });
+  assert.deepEqual(ask('Pri', center).list, [], 'too short to ask');
+  const first = ask('Pris', center);
+  const last = ask('Prisma', center);
+  assert.equal(last.list, null);
+  assert.equal(ask('Prisma', center), last, 'the same question is not asked again');
+  assert.deepEqual(await first.done, []);
+  assert.equal((await last.done).length, 2);
+  assert.deepEqual([asked, told], [[true], 1]);
 });

@@ -128,3 +128,27 @@ export async function fetchNamed(query, center, signal = AbortSignal.timeout(120
     throw error;
   }
 }
+
+/** For a field: ask(query, center) gives {list, done}, where list is null until the typing has stopped and the answer is there. then: called at that moment. */
+export function nameAsker(then) {
+  let now = { query: null };
+  let later = 0;
+  let stop = null;
+  return (query, center) => {
+    if (now.query === query && now.center === center) return now;
+    clearTimeout(later);
+    stop?.abort();
+    if (!nameWords(query)) return now = { query, center, list: [], done: Promise.resolve([]) };
+    const mine = now = { query, center, list: null };
+    const { signal } = stop = new AbortController();
+    mine.done = new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve([]));
+      later = setTimeout(async () => {
+        mine.list = await fetchNamed(query, center, AbortSignal.any([signal, AbortSignal.timeout(12000)])).catch(() => []); // the search everywhere is still there
+        resolve(mine.list);
+        if (now === mine && mine.list.length) then();
+      }, 500);
+    });
+    return mine;
+  };
+}

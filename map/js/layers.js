@@ -177,7 +177,7 @@ const number = (value, words) => Number.isFinite(value) && words(value);
 const goButton = ([what, label, more = '']) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what }, label);
 /** The same buttons for every pin and for an empty spot. app.js handles them for whichever popup is open. */
 export function placeActions(...more) {
-  const rest = el('div', { class: 'actions', hidden: true }, [['look', 'Point the way'], ['research', 'Research here'], ['measure', 'Measure from here'], ['home', 'Set as home'], ...more].map(goButton));
+  const rest = el('div', { class: 'actions', hidden: true }, [['from', 'Directions from here'], ['look', 'Point the way'], ['research', 'Research here'], ['measure', 'Measure from here'], ['home', 'Set as home'], ...more].map(goButton));
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => {
     rest.hidden = !rest.hidden;
     toggle.setAttribute('aria-expanded', String(!rest.hidden));
@@ -1097,8 +1097,10 @@ export function createTripLayer(map, popupOf) {
       offers.clearLayers();
       for (const place of places) offers.addLayer(L.marker(place, { icon: badge(PLACE_CATEGORIES[place.category].badge, 'offer'), title: placeName(place), alt: `Possible stop: ${placeName(place)}`, zIndexOffset: 2400 }).bindPopup(() => popupOf(place), { maxWidth: 290, autoPanPaddingTopLeft: [10, 60] }));
     },
-    set(trip, to, via = []) {
+    /** from: a chosen start. Where somebody is or the centre has its own mark. */
+    set(trip, to, via = [], from = null) {
       group.clearLayers();
+      if (from) group.addLayer(L.marker(from, { icon: badge('From', 'trip pin-from'), title: from.name, alt: `Start: ${from.name}`, zIndexOffset: 2450 }));
       via.filter((stop) => !stop.around).forEach((stop, i) => group.addLayer(L.marker(stop, { icon: badge(String(i + 1), 'trip'), title: stop.name, alt: `Stop ${i + 1}: ${stop.name}`, zIndexOffset: 2500 })));
       if (to) group.addLayer(L.marker(to, { icon: badge('To', 'trip'), title: to.name, alt: `Destination: ${to.name}`, zIndexOffset: 2600 }));
       for (const { hire } of trip?.legs || []) {
