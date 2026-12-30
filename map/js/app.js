@@ -38,7 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, sortKey, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { fetchNamed, nameWords } from './names.js';
+import { addressFirst, fetchNamed, nameWords } from './names.js';
 import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
@@ -2473,7 +2473,8 @@ Object.assign(app, {
     app.planTrip({ mode: 'foot', from: 'me' });
   },
   sortVia: () => app.planTrip({ via: bestOrder(app.trip.start || app.center, app.trip.via, app.trip.to) }),
-  async findTarget(text) {
+  /** What is called so around here comes first, the world only when there is nothing or it is asked for. */
+  async findTarget(text, everywhere = false) {
     const spot = parseCoordinates(text);
     if (spot) return app.chooseTarget({ ...spot, name: text });
     const [town] = findTowns(towns, text, 1);
@@ -2481,9 +2482,12 @@ Object.assign(app, {
     Object.assign(app.trip, { asked: text, found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
-      const found = await searchPlace(text, app.center);
+      const near = everywhere ? [] : (await fetchNamed(text, app.center).catch(() => [])).map(({ lat, lon, name, kind }) => ({ lat, lon, name, about: kind }));
+      const found = near.length ? near : addressFirst(text, await searchPlace(text, app.center));
       if (app.trip.asked !== text) return; // something else was asked, chosen or cleared since
-      Object.assign(app.trip, found.length ? { found, state: 'idle' } : { state: 'none', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
+      // An address that is there once needs no choice.
+      if (near.length === 1 && near[0].about === 'Address') return app.chooseTarget(near[0]);
+      Object.assign(app.trip, found.length ? { found, wider: near.length ? text : '', state: 'idle' } : { state: 'none', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
     } catch (error) {
       if (app.trip.asked !== text) return;
       Object.assign(app.trip, { state: 'error', error: `The search did not work: ${error.message}.` });
@@ -3909,7 +3913,10 @@ function buildControls() {
     // Something around here has that name: the list of them is the answer.
     if (nameWords(query)) {
       namesFor(query);
-      if ((await named.done)?.length && $('query').value.trim() === query) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
+      const list = await named.done;
+      // One answer needs no choice.
+      if (list?.length === 1 && $('query').value.trim() === query) { see(list[0], false); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
+      if (list?.length && $('query').value.trim() === query) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
       if ($('query').value.trim() !== query) return;
     }
     await searchEverywhere(query);
@@ -3917,7 +3924,7 @@ function buildControls() {
   async function searchEverywhere(query) {
     show(say('Searching…'));
     try {
-      const found = await searchPlace(query, app.center);
+      const found = addressFirst(query, await searchPlace(query, app.center));
       // One answer needs no choice.
       if (found.length === 1) return see(found[0]);
       if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => see(place))));

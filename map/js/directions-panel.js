@@ -263,7 +263,8 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     const few = whole === list || list.length <= FEW + 1 ? list : list.filter((trip, i) => i < FEW || i === picked);
     bodies.directions(chosen ? formatHours(chosen.seconds / 3600) : '',
       search, offered,
-      app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.title || place.name), el('span', { class: 'dim' }, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '))))),
+      app.trip.found && el('ul', { class: 'rows' }, app.trip.found.map((place) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.title || place.name), el('span', { class: 'dim' }, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', ')))),
+        app.trip.wider && el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.findTarget(app.trip.wider, true) }, `Search places for “${app.trip.wider}”`), el('span', { class: 'dim' }, 'Everywhere'))),
       !to && !app.trip.found && [quickTargets(), app.route.points.length < 2 && [finePrint('You can also tap a pin on the map and choose Directions. ', !app.home && 'Not at home now? Tap your home on the map, choose More and then Set as home. Home, the car and these lists stay in this browser.')]].flat(),
       to && via.length > 0 && el('ol', { class: 'rows via', 'aria-label': 'Stops on the way' }, via.map((stop, i) => (stop.around ? stop.around.id !== via[i - 1]?.around?.id && el('li', { class: 'split' },
         el('span', {}, el('b', {}, stop.name), stop.around.by && `, by ${stop.around.by}`),

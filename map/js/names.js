@@ -37,6 +37,7 @@ export function namesSql(center, words, radius = NAMED_WITHIN) {
 /** Rows -> places like those of services.js, also of kinds that have no list of their own. */
 export function normalizeNamed(rows, query, center) {
   const known = new Map(normalizeServices(rows).map((place) => [place.id, place]));
+  const wanted = (nameWords(query) || []).map((word) => word.toLowerCase());
   const places = rows.flatMap((row) => {
     const { tags = {} } = row;
     const [lat, lon] = [Number(row.lat), Number(row.lon)];
@@ -44,11 +45,13 @@ export function normalizeNamed(rows, query, center) {
     if (!validPoint(lat, lon) || !tags.name) return [];
     const sort = SORTS.find((key) => tags[key] && tags[key] !== 'no');
     const kind = tags.public_transport === 'platform' && tags.bus === 'yes' ? 'bus stop' : sort ? kindOf(sort, tags[sort], tags[sort]) : 'place';
+    // The name that was typed is the one to see: "Raatin stadion" rather than "Raatti Stadium".
+    const own = [tags['name:en'], tags.name, tags['name:fi'], tags.alt_name].find((name) => name && wanted.every((word) => name.toLowerCase().includes(word))) || tags['name:en'] || tags.name;
     const place = known.get(`service/${osm}`) || {
-      id: `named/${osm}`, lat, lon, category: '', kind: kind.replace(/^./, (c) => c.toUpperCase()), name: String(tags['name:en'] || tags.name).slice(0, 120), hours: String(tags.opening_hours || '').slice(0, 120),
+      id: `named/${osm}`, lat, lon, category: '', kind: kind.replace(/^./, (c) => c.toUpperCase()), name: '', hours: String(tags.opening_hours || '').slice(0, 120),
       website: safeUrl(tags.website || tags['contact:website']), url: `https://www.openstreetmap.org/${osm}`, ...readFacts(tags, ''),
     };
-    return [{ ...place, distance: distance(center, place), words: [...NAMES, ...WHERE].map((key) => tags[key]).filter(Boolean).join(' ') }];
+    return [{ ...place, name: String(own).slice(0, 120), distance: distance(center, place), words: [...NAMES, ...WHERE].map((key) => tags[key]).filter(Boolean).join(' ') }];
   });
   // Both sides of a bus stop, and a shop drawn as a point and as a building, are one answer.
   const plainly = ({ name }) => name.replace(/ [A-Z]$/, '');
@@ -57,8 +60,71 @@ export function normalizeNamed(rows, query, center) {
   return found.filter((one, i) => !found.slice(0, i).some((other) => near(one, other))).slice(0, MOST);
 }
 
-/** The things with that name around the centre, the best first. */
+/** "Kirkkokatu 20", "Mannerheimintie 20 B 5" or "20 rue de Rivoli": {street, number, letter}, or null when it is no address. */
+export function readAddress(query) {
+  const text = String(query).replace(/[^\p{L}\p{N}\s'’.-]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const after = /^(\D*\p{L}{3}\D*?) (\d{1,5})(?:-\d+)? ?(\p{L})?(?: \d+)?$/u.exec(text);
+  const before = !after && /^(\d{1,5}) ?(?:(\p{L}) )?(\D*\p{L}{3}\D*)$/u.exec(text);
+  if (after) return { street: after[1], number: Number(after[2]), letter: (after[3] || '').toLowerCase() };
+  return before ? { street: before[3], number: Number(before[1]), letter: (before[2] || '').toLowerCase() } : null;
+}
+const starts = (keys, words) => `(${keys.map((key) => `tags->>'${key}' ILIKE '${words.replaceAll("'", "''")}%'`).join(' OR ')})`;
+const around = (center) => { const { west, south, east, north } = boxAround(center, NAMED_WITHIN); return `geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)`; };
+const spotOf = ({ lat, lon }) => `ST_SetSRID(ST_MakePoint(${lon},${lat}),4326)`;
+const LATLON = 'round(ST_X(spot)::numeric, 6) AS lon, round(ST_Y(spot)::numeric, 6) AS lat';
+
+/** The houses of that street, those with the nearest numbers first. */
+export function addressSql(center, { street, number }) {
+  return `SELECT street, num, ${LATLON} FROM (
+    SELECT tags->>'addr:street' AS street, tags->>'addr:housenumber' AS num, ST_PointOnSurface(geom) AS spot, abs(substring(tags->>'addr:housenumber' from '[0-9]{1,5}')::int - ${number}) AS off
+    FROM postpass_pointpolygon WHERE ${around(center)} AND ${starts(['addr:street', 'addr:street:sv'], street)} AND tags->>'addr:housenumber' ~ '[0-9]' LIMIT 3000) AS found
+    ORDER BY off, spot <-> ${spotOf(center)} LIMIT ${ROWS}`;
+}
+/** The nearest point of each street with that name. */
+export function streetSql(center, street) {
+  return `SELECT DISTINCT ON (name) name, ${LATLON} FROM (
+    SELECT tags->>'name' AS name, ST_ClosestPoint(geom, ${spotOf(center)}) AS spot, geom <-> ${spotOf(center)} AS away
+    FROM postpass_line WHERE ${around(center)} AND tags ? 'highway' AND ${starts(['name', 'name:sv'], street)} LIMIT 2000) AS found ORDER BY name, away LIMIT ${ROWS}`;
+}
+const bare = (row, name, kind, center) => { const [lat, lon] = [Number(row.lat), Number(row.lon)]; return { id: '', lat, lon, name, kind, category: '', facts: [], hours: '', distance: distance(center, { lat, lon }) }; };
+
+/** One answer for each house, however many shops it has. When the number is not on the map, the nearest one that is. */
+export function normalizeAddresses(rows, { number, letter }, center) {
+  const houses = rows.filter((row) => validPoint(Number(row.lat), Number(row.lon))).map((row) => {
+    const [, first, last, own] = /(\d{1,5})(?:\s*[-–]\s*(\d{1,5}))?\s*(\p{L})?/u.exec(row.num) || [];
+    return { ...bare(row, `${row.street} ${row.num}`.slice(0, 120), 'Address', center), first: Number(first), last: Number(last || first), own: (own || '').toLowerCase() };
+  });
+  const there = houses.filter((house) => number >= house.first && number <= house.last);
+  const wanted = there.filter(({ own }) => own === letter);
+  const best = (wanted.length ? wanted : there).toSorted((a, b) => a.distance - b.distance);
+  const found = best.length ? best : houses.slice(0, 1).map((house) => ({ ...house, kind: 'Nearest number on the map' }));
+  return found.filter((one, i) => !found.slice(0, i).some((other) => other.name === one.name && distance(one, other) < 500)).slice(0, 3).map(({ first, last, own, ...house }) => house);
+}
+/** The world search lists the shops of a house before the house. */
+export function addressFirst(query, places) {
+  const address = readAddress(query);
+  const isIt = ({ title, name }) => (title || name).toLowerCase().startsWith(`${address.street.toLowerCase()} ${address.number}`);
+  return address ? [...places.filter(isIt), ...places.filter((place) => !isIt(place))] : places;
+}
+export const normalizeStreets = (rows, center) => rows.filter((row) => row.name && validPoint(Number(row.lat), Number(row.lon))).map((row) => bare(row, String(row.name).slice(0, 120), 'Street', center)).sort((a, b) => a.distance - b.distance).slice(0, MOST);
+
+/** The things with that name around the centre, the best first: an address, or what is called so, or a street. */
 export async function fetchNamed(query, center, signal = AbortSignal.timeout(12000)) {
   const words = nameWords(query);
-  return words ? normalizeNamed(await askMap(namesSql(center, words), signal), query, center) : [];
+  if (!words) return [];
+  const streets = async (street) => normalizeStreets(await askMap(streetSql(center, street), signal), center);
+  const address = readAddress(query);
+  if (address) {
+    const found = normalizeAddresses(await askMap(addressSql(center, address), signal), address, center);
+    if (found.length) return found;
+  }
+  const things = normalizeNamed(await askMap(namesSql(center, words), signal), query, center);
+  if (things.length > 1) return things;
+  try {
+    const more = await streets(address ? address.street : words.join(' '));
+    return [...things, ...more.map((street) => (address ? { ...street, kind: `Street, number ${address.number} is not on the map` } : street))].slice(0, MOST);
+  } catch (error) {
+    if (things.length) return things; // it stays when the streets do not load
+    throw error;
+  }
 }
