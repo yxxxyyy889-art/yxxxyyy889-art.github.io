@@ -283,7 +283,7 @@ export function createTeamPanel(app, bodies) {
       el('p', { id: 'help-text', class: 'extreme-do' }, `${call.text}.`.replace(/\.\.$/, '.')),
       el('p', {}, `Sent at ${formatClock(call.at)}${spot && teamwork.team.me.place ? `, ${formatDistance(distance(teamwork.team.me.place, spot))} from you` : ''}.`),
       el('div', { class: 'extreme-buttons' },
-        button('I am coming', done(() => { teamwork.say(`${call.name}, I am coming`); if (spot) app.directionsTo({ ...spot, passing: true }); }), { class: 'btn main' }),
+        button('I am coming', done(() => { teamwork.say(`${call.name}, I am coming`); if (spot) app.directionsTo({ ...spot, passing: true, urgent: true }); }), { class: 'btn main' }),
         spot && button('Show on the map', done(() => app.showCall(call))),
         button('Emergency: 112', done(() => app.openEmergency()), { class: 'btn call' }),
         button('I have seen this', done(() => teamwork.say(`${call.name}, I have seen your message`)))),

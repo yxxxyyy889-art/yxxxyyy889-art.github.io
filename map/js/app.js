@@ -2334,7 +2334,7 @@ let opened = null; // the popup on the map
 const whereAmI = (options) => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
   navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
-    (error) => reject(new Error(locationProblem(error))), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
+    (error) => reject(Object.assign(new Error(locationProblem(error)), { blocked: error.code === 1 })), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
 });
 function clearAhead() {
   if (!app.ahead) return;
@@ -2357,7 +2357,7 @@ Object.assign(app, {
     // Where a teammate was stays out of what this browser remembers.
     if (place.name && place.name !== 'Home' && !place.passing) store.set('targets', app.targets = [{ lat: place.lat, lon: place.lon, name: place.name }, ...app.targets.filter(({ name }) => name !== place.name)].slice(0, 5));
     const away = distance(app.center, place);
-    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
+    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot', ...(place.urgent ? { urgent: true } : {}) }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
   },
   /** Where the directions went last. Only in this browser. */
   targets: store.get('targets', []).filter((place) => validPoint(place?.lat, place?.lon)),
@@ -2633,9 +2633,12 @@ Object.assign(app, {
     else if (app.trip.onFoot && changes.mode && changes.mode !== 'car') changes = { ...changes, to: app.trip.onFoot.to, onFoot: null };
     if (changes.to || changes.mode) { parkRequest?.abort(); app.trip.parking = null; }
     if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
+    // Asked again for each new place: it may have been allowed meanwhile.
+    if (changes.to && !changes.from && app.trip.blocked) changes = { ...changes, from: 'me' };
+    if (changes.from) app.trip.blocked = false;
     const trip = Object.assign(app.trip, changes, { asked: null, found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
     driveRequest?.abort();
-    if (trip.from !== 'place') store.set('tripFrom', trip.from);
+    if (trip.from !== 'place' && !trip.blocked) store.set('tripFrom', trip.from);
     store.set('tripAccess', trip.access);
     app.newBeside();
     tripLayer.set(null, trip.to, trip.via, trip.from === 'place' ? trip.origin : null);
@@ -2643,7 +2646,12 @@ Object.assign(app, {
     panel.render('directions');
     if (!trip.to) { trip.state = 'idle'; return panel.render('directions'); }
     try {
-      trip.start = trip.from === 'me' ? await whereAmI() : { ...(trip.from === 'place' ? trip.origin : app.center) };
+      trip.start = trip.from === 'me' ? await whereAmI().catch((error) => {
+        // Seeing a way from the centre is better than an error, unless the trip only makes sense from here.
+        if (signal.aborted || !error.blocked || again || trip.to.home || trip.to.urgent || trip.to === app.car || distance(app.center, trip.to) < 100) throw error;
+        Object.assign(trip, { from: 'center', blocked: true });
+        return { ...app.center };
+      }) : { ...(trip.from === 'place' ? trip.origin : app.center) };
       if (signal.aborted) return;
       trip.known = trip.from;
       panel.render('directions');

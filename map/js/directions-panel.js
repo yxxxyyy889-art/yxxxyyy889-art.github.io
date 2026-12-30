@@ -294,6 +294,7 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
         el('div', { class: 'modes', role: 'group', 'aria-label': 'How to get there' }, Object.entries(TRAVEL).map(([key, { label }]) => el('button', { type: 'button', class: 'chip', 'aria-pressed': String(key === mode), onclick: () => app.planTrip({ mode: key }) }, label))),
         el('div', { class: 'trip-options' }, start, (from !== 'me' || app.trip.start) && button('Swap', () => app.swapTrip(), { class: 'btn swap', title: 'The way back', 'aria-label': 'Swap start and end' }), choice, mode === 'transit' && access, at),
       ],
+      to && app.trip.blocked && from === 'center' && el('p', { class: 'blocked', role: 'status' }, 'Your location is blocked, so this starts from the centre.'),
       state === 'loading' && hint(asked ? 'Searching…' : from === 'me' && !app.trip.start ? 'Finding where you are…' : 'Looking for the way…'),
       state === 'none' && el('p', { role: 'alert' }, error),
       // A search is tried again with its own button.
