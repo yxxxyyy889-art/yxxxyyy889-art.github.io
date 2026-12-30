@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { findTowns, readTowns, townAt } from '../js/towns.js';
+import { findTowns, readTowns, townAt, townNamed } from '../js/towns.js';
 
 const towns = readTowns(JSON.parse(readFileSync(new URL('../data/towns.json', import.meta.url), 'utf8')));
 const first = (query) => findTowns(towns, query)[0];
@@ -30,4 +30,9 @@ test('a spot gets the name of the town it is in, or of the closest one', () => {
   assert.match(townAt(towns, { lat: 60.294, lon: 24.557 }), /^(Near )?\p{Lu}/u);
   assert.equal(townAt(towns, { lat: 0, lon: -30 }), null);
   assert.equal(townAt([], { lat: 65, lon: 25 }), null);
+});
+
+test('a town is known by its whole name, also with the ending for where', () => {
+  for (const [text, name] of [['Rovaniemi', 'Rovaniemi'], ['rovaniemellä', 'Rovaniemi'], ['Helsingissä', 'Helsinki'], ['tampereella', 'Tampere'], ['Oulussa', 'Oulu'], ['turussa', 'Turku'], ['Lahdessa', 'Lahti'], ['lappeenrannassa', 'Lappeenranta'], ['seinäjoella', 'Seinäjoki'], ['Kempeleessä', 'Kempele'], ['vantaalla', 'Vantaa'], ['Limingassa', 'Liminka']]) assert.equal(townNamed(towns, text)?.name, name, text);
+  for (const text of ['radar', 'rovan', 'x']) assert.equal(townNamed(towns, text), null, text);
 });

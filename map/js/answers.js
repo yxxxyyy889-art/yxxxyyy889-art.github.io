@@ -2,7 +2,7 @@
 import { PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
 import { hasSource } from './coverage.js';
 import { OFFERS, apartPlaces, hasOffer, stateNow } from './facts.js';
-import { direction, formatDistance, within } from './util.js';
+import { direction, distance, formatDistance, within } from './util.js';
 
 import { SERVICES } from './services.js';
 
@@ -11,12 +11,13 @@ const split = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const wordsOf = (groups) => new Map(Object.entries(groups).flatMap(([key, words]) => words.split(' ').map((word) => [word, key])));
 
 const TOPICS = wordsOf({
-  weather: 'weather saa forecast ennuste saaennuste temperature lampotila cold warm kylma lammin',
+  weather: 'weather saa forecast ennuste saaennuste temperature lampotila cold warm kylma lammin pakkanen pakkasta',
   rain: 'rain raining sade sataa sataako umbrella sateenvarjo snowing',
   wind: 'wind windy tuuli tuulee tuuleeko',
   sun: 'sunset sunrise sun auringonlasku auringonnousu aurinko daylight pimea dark',
   price: 'electricity sahko sahkon porssisahko porssisahkon',
   aurora: 'aurora auroras revontulet revontulia northern',
+  snow: 'snow lumi lunta lumitilanne',
   alerts: 'warnings warning alerts varoitukset varoitus varoituksia',
   events: 'events happenings tapahtumat tapahtuma tapahtumia menovinkit',
   roads: 'roads ajokeli keli slippery liukasta',
@@ -32,9 +33,13 @@ const EVENT_KINDS = wordsOf({
 const BROAD = new Set('sports urheilu urheilua lapset lasten children kids fair'.split(' '));
 const EVENT_ASKS = new Set('event things do tehda tekemista menoa menot happening going'.split(' '));
 const EVENING = new Set('tonight evening illalla iltana ilta'.split(' '));
+/** Times of day for the weather, see PARTS in js/panel.js. */
+const PARTS = wordsOf({ morning: 'morning aamu aamulla aamuna', afternoon: 'afternoon iltapaiva iltapaivalla', evening: [...EVENING].join(' '), night: 'night yo yolla yona overnight' });
+const WEEK = new Set('week viikko viikon viikolla viikoksi'.split(' '));
+const HOURLY = ['weather', 'rain', 'wind']; // what the forecast tells for any hour and any town
 const WEEKENDS = ['weekend', 'viikonloppuna', 'viikonloppu'];
 // Words that only hold a question together.
-const FILLER = new Set('the is it will a at for in on of to what when how much now nyt here taalla nearest closest lahin next seuraava milloin mika mita onko tuleeko paljonko price prices hinta hinnat lights there be going linja line'.split(' '));
+const FILLER = new Set('the is it will a at for in on of to what when how much now nyt here taalla nearest closest lahin next seuraava milloin mika mita onko tuleeko paljonko price prices hinta hinnat lights there be going linja line this tana ensi'.split(' '));
 const OPEN = new Set(['open', 'auki', 'avoinna']);
 const DAYS = wordsOf({ 0: 'today tanaan', 1: 'tomorrow huomenna', 2: 'ylihuomenna' });
 const WEEKDAYS = ['sunday sunnuntai', 'monday maanantai', 'tuesday tiistai', 'wednesday keskiviikko', 'thursday torstai', 'friday perjantai', 'saturday lauantai'].map((names) => names.split(' '));
@@ -70,6 +75,8 @@ function serviceOf(words) {
   return { category, kind };
 }
 
+/** The last word may still be half typed. */
+const isWeekend = (word, i, last) => WEEKENDS.some((name) => name === word || (i === last && i > 0 && word.length > 3 && name.startsWith(word)));
 /** "konsertti tänään", "events tonight", "what to do this weekend", or null when a word has nothing to do with events. */
 function readEvents(all, today, last) {
   let [day, kind, asked] = [null, null, false];
@@ -77,11 +84,11 @@ function readEvents(all, today, last) {
   for (const [i, word] of all.entries()) {
     const said = dayOf(word, today, i === last && i > 0);
     if (said !== null) day = said;
-    else if (WEEKENDS.some((name) => name === word || (i === last && i > 0 && word.length > 3 && name.startsWith(word)))) more.weekend = true;
+    else if (isWeekend(word, i, last)) more.weekend = true;
     else if (EVENING.has(word)) more.evening = true;
     else if (!kind && EVENT_KINDS.has(word)) kind = word;
     else if (TOPICS.get(word) === 'events' || (EVENT_ASKS.has(word) && all.length > 1)) asked = true;
-    else if (!FILLER.has(word) && !['this', 'tana', 'near', 'me'].includes(word)) return null;
+    else if (!FILLER.has(word) && !['near', 'me'].includes(word)) return null;
   }
   const when = day !== null || more.weekend || more.evening;
   if (!(asked || kind || more.weekend || more.evening)) return null;
@@ -93,7 +100,7 @@ function readEvents(all, today, last) {
 
 /**
  * What somebody wants to know, or null when it is no such question.
- * {topic, day} day: days from today, or null · events also with weekend, evening, kind · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
+ * {topic, day} day: days from today, or null · for the weather also with part (of the day), weekend, week, where: a town · events also with weekend, evening, kind · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
  */
 export function readQuestion(text, today = new Date().getDay()) {
   if (/^what.?s on\b/i.test(text.trim())) text = text.replace(/^\s*what.?s on/i, 'events');
@@ -104,21 +111,31 @@ export function readQuestion(text, today = new Date().getDay()) {
   if (events) return events;
   let [day, topic, mode, open] = [null, null, null, false];
   const rest = [];
+  const more = {};
   all.forEach((word, i) => {
     const said = dayOf(word, today, i === last && i > 0);
+    const together = word.match(/^huomen(aamulla|illalla)$/);
     if (said !== null) day = said;
+    else if (together) { day = 1; more.part = PARTS.get(together[1]); }
+    else if (PARTS.has(word)) more.part = PARTS.get(word);
+    else if (WEEK.has(word)) more.week = true;
+    else if (isWeekend(word, i, last)) more.weekend = true;
     else if (!topic && !mode && TOPICS.has(word)) topic = TOPICS.get(word);
     else if (!topic && !mode && MODES.has(word)) mode = MODES.get(word);
     else if (OPEN.has(word)) open = true;
     else if (!FILLER.has(word) && !TOPICS.has(word)) rest.push(word);
   });
-  if (topic) return rest.length || open ? null : { topic, day };
+  const when = day !== null || Object.keys(more).length > 0;
+  if (topic === 'snow' && when) topic = 'rain'; // how much there will be is not known, but when it falls is
+  if (HOURLY.includes(topic) && !open) return rest.length > 3 ? null : { topic, day, ...more, ...(rest.length && { where: rest.join(' ') }) };
+  // Prices, the sun and the roads are told by day.
+  if (topic) return rest.length || open ? null : { topic, day: day ?? (more.weekend ? (today === 0 ? 0 : 6 - today) : null) };
   if (mode) {
-    if (day || open) return null;
+    if (day || open || when) return null;
     const line = rest.length === 1 && /^\d+\p{L}?$|^\p{L}$/u.test(rest[0]) ? rest[0] : null;
     return { topic: 'ride', mode: mode === 'Any' ? null : mode, line, to: line ? null : rest.join(' ') || null };
   }
-  if (day) return null; // hours of another day are in the Places tab
+  if (day || (when && day === null)) return null; // hours of another day are in the Places tab
   const service = serviceOf(rest);
   return service && { topic: 'place', ...service, open };
 }
@@ -150,7 +167,7 @@ export function ridesFor(list, { mode, line, to }, now = Date.now()) {
 }
 
 const SHOWN = 3;
-const SOURCES = { weather: ['forecast'], rain: ['forecast'], wind: ['forecast'], sun: [], price: ['prices'], aurora: ['kp'], alerts: [], events: ['happenings'], roads: ['roadcond'], place: ['services'] };
+const SOURCES = { weather: ['forecast'], rain: ['forecast'], wind: ['forecast'], sun: [], price: ['prices'], aurora: ['kp'], alerts: [], events: ['happenings'], roads: ['roadcond'], snow: ['observations'], place: ['services'] };
 
 /**
  * facts: what the panel can say, topic -> (day) -> {title, text, run}, or null when it knows nothing here. events takes the question and gives rows, eventDays whether what they need is here.
@@ -192,7 +209,16 @@ export function createAnswers(app, facts) {
     }));
   }
 
+  /** The weather of another town, without going there. */
+  function elsewhere(question) {
+    const { town, data, state } = app.weatherIn(question.where) || {};
+    if (!town) return null;
+    if (distance(app.center, town) < 3000) return ask({ ...question, where: null });
+    return { needs: [], rows: data ? facts.weatherOf(question, town, data) : [{ title: `Weather in ${town.name}`, text: state === 'error' ? 'This did not load. Try again' : 'Looking…', stay: true, run: () => { if (state === 'error') app.weatherIn(question.where, true); } }] };
+  }
+
   function ask(question) {
+    if (question.where) return elsewhere(question);
     let needs = question.from ? [question.from] : SOURCES[question.topic];
     if (!needs.every((key) => hasSource(key, app.center, app.radius))) return null;
     // The cities' own events and the user's Ticketmaster come along where there are any. The answer does without them when they fail.
@@ -202,7 +228,7 @@ export function createAnswers(app, facts) {
       const failed = waiting.some((key) => app.sources[key].state === 'error');
       return { needs, rows: [{ title: 'Answer', text: failed ? 'This did not load. Try again' : 'Looking…', stay: true, run: () => { if (failed) waiting.forEach((key) => app.load(key)); } }] };
     }
-    const rows = question.topic === 'ride' ? rides(question) : question.topic === 'place' ? placesFor(question) : question.topic === 'events' ? facts.events(question) : [facts[question.topic](question.day)].filter(Boolean);
+    const rows = question.topic === 'ride' ? rides(question) : question.topic === 'place' ? placesFor(question) : question.topic === 'events' ? facts.events(question) : HOURLY.includes(question.topic) ? facts.weatherOf(question) : [facts[question.topic](question.day)].filter(Boolean);
     if (rows && !Array.isArray(rows)) return rows; // asked further away
     return rows?.length ? { needs, rows, places: rows.map((row) => row.place).filter(Boolean) } : null;
   }

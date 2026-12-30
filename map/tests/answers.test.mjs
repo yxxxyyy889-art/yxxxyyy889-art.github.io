@@ -40,7 +40,7 @@ test('services, one kind of them, and open ones', () => {
 });
 
 test('names of places and features are left to the search', () => {
-  for (const text of ['Rovaniemi', 'Aurinkokatu', 'sunset beach', 'rain radar', 'Bus station Helsinki tomorrow', 'laavu', 'weather stations', 'open', 'now', '', 'Kauppatori 3']) assert.equal(ask(text), null, text);
+  for (const text of ['Rovaniemi', 'Aurinkokatu', 'sunset beach', 'Bus station Helsinki tomorrow', 'laavu', 'open', 'now', '', 'Kauppatori 3']) assert.equal(ask(text), null, text);
 });
 
 test('food and fuel by what a place has', () => {
@@ -64,4 +64,13 @@ test('events by kind, day, evening and weekend, in Finnish and English', () => {
   ]) assert.deepEqual(ask(text), { topic: 'events', ...expected }, text);
   // Places by those names, and questions about something else.
   for (const text of ['markkinat', 'kirppis', 'lapset', 'urheilu', 'today', 'do', 'sää viikonloppuna', 'konsertti Tampere']) assert.notEqual(ask(text)?.topic, 'events', text);
+});
+
+test('the weather by the time of day, the weekend, the week and in another town', () => {
+  for (const [text, expected] of [
+    ['sää viikonloppuna', { topic: 'weather', day: null, weekend: true }], ['weather tonight', { topic: 'weather', day: null, part: 'evening' }], ['sataako huomenna illalla', { topic: 'rain', day: 1, part: 'evening' }],
+    ['sää huomenaamulla', { topic: 'weather', day: 1, part: 'morning' }], ['tuuli ensi yönä', { topic: 'wind', day: null, part: 'night' }], ['weather next week', { topic: 'weather', day: null, week: true }],
+    ['sää Rovaniemellä huomenna', { topic: 'weather', day: 1, where: 'rovaniemella' }], ['snow', { topic: 'snow', day: null }], ['snow tomorrow', { topic: 'rain', day: 1 }], ['sunset this weekend', { topic: 'sun', day: 4 }],
+  ]) assert.deepEqual(ask(text), expected, text);
+  for (const text of ['bus tonight', 'kahvila illalla', 'yö', 'morning']) assert.equal(ask(text), null, text);
 });

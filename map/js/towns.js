@@ -28,6 +28,20 @@ export function findTowns(towns, query, limit = 3) {
   }).filter(Boolean).sort((a, b) => b.rank - a.rank || a.name.length - b.name.length).slice(0, limit);
 }
 
+// "rovaniemellä", "helsingissä", "lappeenrannassa": what the end of a name becomes without the ending for where.
+const BARE = [[/^/, ''], [/ee$/, 'e'], [/ng(\p{L})$/u, 'nk$1'], [/nna$/, 'nta'], [/joe$/, 'joki'], [/hde$/, 'hti'], [/turu$/, 'turku'], [/e$/, 'i']];
+/** The town that is meant when somebody asks about something in it, or null. Only by its whole name. */
+export function townNamed(towns, text) {
+  const said = plain(text);
+  const stem = said.replace(/[ls]{2}a$/, '');
+  const names = [said, ...(stem === said ? [] : BARE.map(([end, bare]) => stem.replace(end, bare)))];
+  for (const name of names) {
+    const [town] = findTowns(towns, name, 1);
+    if (town?.exact) return town;
+  }
+  return null;
+}
+
 /** What people would call this spot: the largest town or village within 3 km, or "Near" the closest within 25 km. */
 export function townAt(towns, point) {
   // Cheap first: a degree of latitude is 111 km.

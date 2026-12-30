@@ -16,7 +16,7 @@ import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
 import { locationProblem } from './position.js';
 import { createRetries, isPartial, lost } from './retry.js';
-import { findTowns, loadTowns, townAt } from './towns.js';
+import { findTowns, loadTowns, townAt, townNamed } from './towns.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LAYER_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
 import { fetchAir, fetchSea, fetchSeaForecast } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
@@ -279,7 +279,7 @@ const app = {
   },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
-  happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  weatherIn, goToWeather, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
@@ -1074,6 +1074,34 @@ let asked = new Set();
 let askedDays = null; // [first, until]: days of the city's events that a question is about
 let answerAgain = () => {};
 let towns = [];
+let townMeant = null;
+const townWeather = new Map(); // name -> {town, state, data, time}
+/** The forecast of the town somebody asks about in the search box, or null when no town has that name. */
+function weatherIn(text, again = false) {
+  const town = townNamed(towns, text);
+  if (!town) return null;
+  townMeant = town.name;
+  const kept = townWeather.get(town.name);
+  if (kept && !again && (kept.state !== 'ready' || Date.now() - kept.time < 900000)) return kept;
+  const entry = { town, state: 'loading', data: null, time: Date.now() };
+  townWeather.set(town.name, entry);
+  // "Ii" may become "Iisalmi": asked only once the typing has stopped there.
+  setTimeout(async () => {
+    if (townMeant !== town.name) { townWeather.delete(town.name); return; }
+    try {
+      Object.assign(entry, { data: await fetchForecast(town), state: 'ready' });
+    } catch (error) {
+      console.error('The weather of another town failed', error);
+      entry.state = 'error';
+    }
+    if (townMeant === town.name) answerAgain();
+  }, again ? 0 : 400);
+  return entry;
+}
+function goToWeather(town) {
+  setArea(town, app.radius, town.name);
+  app.jump('weather', 'now');
+}
 /** Read when somebody goes to a search box, so that it knows the names by the time they are typed. */
 const readTowns = () => { if (!towns.length) loadTowns().then(knowTowns, () => { /* The search on the web still finds them. */ }); };
 function knowTowns(list) {
@@ -3713,6 +3741,7 @@ function buildControls() {
     }
     readTowns();
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
+    townMeant = null;
     const answered = answers(query);
     asked = new Set(answered?.needs);
     if (asked.size) wake();

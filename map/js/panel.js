@@ -341,30 +341,68 @@ export function createPanel(app) {
     const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
     const at = (ms) => clock(localText(ms, app.localOffset()));
     const eventSpan = (day, weekend) => (weekend ? weekendFrom(today()) : { day: day === null ? null : addDays(today(), day), until: null });
-    /** From the hours of one day, or that the forecast does not reach it. */
-    const ofDay = (title, day, section, read) => {
-      const hours = hoursLeft(allHours()).filter((hour) => hour.time.startsWith(addDays(today(), day)));
-      return { title: `${title} ${name(day)}`, text: hours.length ? read(hours) : 'The forecast does not reach that day', run: () => { if (hours.length) pickDay(addDays(today(), day)); app.jump('weather', section); } };
+    /** Hours of the day a word stands for. A night goes on into the next day. */
+    const PARTS = { morning: [6, 11], afternoon: [12, 18], evening: [18, 24], night: [22, 31] };
+    const partOf = (date, part) => ({ time }) => {
+      const [from, to] = PARTS[part] || [0, 24];
+      const hour = Number(time.slice(11, 13)) + (time.slice(0, 10) === date ? 0 : time.slice(0, 10) === addDays(date, 1) ? 24 : NaN);
+      return hour >= from && hour < to;
     };
-    const wet = (hours) => {
+    const partName = (day, part) => (!part ? name(day) : day ? `${name(day)} ${part}` : { morning: 'this morning', afternoon: 'this afternoon', evening: 'tonight', night: 'in the coming night' }[part]);
+    const clockOf = (offset) => (ms) => clock(localText(ms, offset));
+    const wet = (hours, at) => {
       const some = hours.filter((hour) => hour.rain >= 0.1);
       if (!hours.every((hour) => Number.isFinite(hour.rain))) return 'rain not known for every hour';
       return some.length ? `${hours.reduce((sum, hour) => sum + hour.rain, 0).toFixed(1)} mm of ${wetWord(some)} between ${at(some[0].t)} and ${at(some.at(-1).t + 3600000)}` : 'dry';
     };
     return {
-      weather: (day) => (day === null ? { title: 'Weather now', text: weatherText(app.sources.forecast.data), run: () => app.jump('weather', 'now') }
-        : ofDay('Weather', day, 'conditions', (hours) => { const { min, max, wind } = summarizeHours(hours, limits()); return `${wholeDegrees(min)} to ${wholeDegrees(max)} °C, wind up to ${wholeDegrees(wind)} m/s, ${wet(hours)}`; })),
-      rain: (day) => {
-        if (day > 0) return ofDay('Rain', day, 'conditions', wet);
-        const hours = hoursLeft(allHours());
-        const { steps, temp } = weatherNow();
-        return { title: 'Rain', text: (hours.length && rainStory(steps, hours, temp, at).filter(Boolean).join(', then ')) || 'Not known', run: () => app.jump('weather', 'now') };
+      /** The weather, rain or wind of a day, a part of it, a weekend or the days ahead, here or in another town: rows. */
+      weatherOf({ topic, day, part, weekend, week }, town = null, data = app.sources.forecast.data) {
+        const at = clockOf(data.offset);
+        const first = localText(Date.now(), data.offset).slice(0, 10);
+        const hours = hoursLeft(town ? data.hours : allHours());
+        const where = town ? ` in ${town.name}` : '';
+        const open = (section, date) => (town ? () => app.goToWeather(town) : () => { if (date) pickDay(date); app.jump('weather', section); });
+        const what = { weather: 'Weather', rain: 'Rain', wind: 'Wind' }[topic];
+        const read = {
+          weather: (list) => { const { min, max, wind } = summarizeHours(list, limits()); return `${wholeDegrees(min) === wholeDegrees(max) ? '' : `${wholeDegrees(min)} to `}${wholeDegrees(max)} °C, wind up to ${wholeDegrees(wind)} m/s, ${wet(list, at)}`; },
+          rain: (list) => wet(list, at),
+          wind: (list) => { const top = list.reduce((x, y) => (y.wind > x.wind ? y : x)); return `up to ${formatWind(top.wind)} around ${at(top.t)}`; },
+        }[topic];
+        const ofDay = (n, more = part) => {
+          const date = addDays(first, n);
+          const list = hours.filter(partOf(date, more));
+          return { title: `${what}${where} ${partName(n, more)}`, text: list.length ? read(list) : 'The forecast does not reach that day', run: open('conditions', list.length ? date : null) };
+        };
+        if (!hours.length) return [{ title: what, text: 'The saved forecast is too old', run: open('now') }];
+        if (week) {
+          const days = summarizeDays(hours, limits()).filter(({ date }) => date > first);
+          const damp = days.filter(({ rain }) => rain >= 0.5);
+          return [{
+            title: `${what}${where}, the next ${days.length} days`, run: open('conditions'),
+            text: topic === 'wind' ? `up to ${formatWind(Math.max(...days.map(({ wind }) => wind)))}` : `${wholeDegrees(Math.min(...days.map(({ min }) => min)))} to ${wholeDegrees(Math.max(...days.map(({ max }) => max)))} °C`,
+            note: topic === 'wind' ? null : damp.length === days.length ? 'Rain or snow every day' : damp.length ? `Rain or snow on ${damp.map(({ date }) => new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })).join(', ')}` : 'Dry',
+          }];
+        }
+        if (weekend) {
+          const weekday = new Date(`${first}T12:00Z`).getUTCDay();
+          return (weekday === 0 ? [0] : [6 - weekday, 7 - weekday]).map((n) => ofDay(n));
+        }
+        // "In the morning" is the next one there is.
+        if (part && day === null) return [ofDay(hours.some(partOf(first, part)) ? 0 : 1)];
+        if (day !== null && (day > 0 || part || topic !== 'rain')) return [ofDay(day)];
+        if (town) {
+          const { temp, wind } = hours[0] === data.hours[0] ? { ...hours[0], ...data.now } : hours[0];
+          return [{ title: `${what}${where}${topic === 'rain' ? '' : ' now'}`, text: topic === 'rain' ? rainStory([], hours, temp, at).filter(Boolean).join(', then ') : `${topic === 'wind' ? '' : `${formatTemp(temp)}, wind `}${formatWind(wind)}`, run: open('now') }, ...(topic === 'rain' ? [] : [ofDay(0)])];
+        }
+        const { steps, temp, wind, gust, from } = weatherNow();
+        if (topic === 'rain') return [{ title: what, text: rainStory(steps, hours, temp, at).filter(Boolean).join(', then ') || 'Not known', run: open('now') }];
+        if (topic === 'wind') return [{ title: 'Wind now', text: `${formatWind(wind)}${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`, run: open('conditions') }];
+        return [{ title: 'Weather now', text: weatherText(data), run: open('now') }];
       },
-      wind: (day) => {
-        const text = (hours) => { const top = hours.reduce((a, b) => (b.wind > a.wind ? b : a)); return `up to ${formatWind(top.wind)} around ${at(top.t)}`; };
-        if (day !== null) return ofDay('Wind', day, 'conditions', text);
-        const { wind, gust, from } = weatherNow();
-        return { title: 'Wind now', text: `${formatWind(wind)}${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`, run: () => app.jump('weather', 'conditions') };
+      snow: () => {
+        const station = snowStation();
+        return { title: 'Snow on the ground', text: station ? `${station.snow.toFixed(0)} cm, measured ${formatDistance(station.distance)} away` : 'Not measured near here', run: () => app.jump('weather', 'measured') };
       },
       sun: (day) => {
         const run = () => app.jump('weather', 'sun');
@@ -403,7 +441,7 @@ export function createPanel(app) {
         const next = first.day && near.find((item) => item.first > (first.until || first.day) && (!kind || item.kind === kind));
         return [{ title: what, text: `Nothing listed ${{ area: 'in this area', near: 'within 50 km', far: 'within 100 km' }[app.calendar.reach] || ''}`.trim(), run: all }, next && one(next, 'The next one'), city].filter(Boolean);
       },
-      roads: () => { const said = drivingText(app.sources.roadcond.data, at, Date.now(), app.keptRoads); return said && { title: 'Road conditions', text: said.text, run: () => app.jump('roads', 'roadcond') }; },
+      roads: (day) => { const said = drivingText(app.sources.roadcond.data, at, Date.now(), app.keptRoads); return said && { title: `Road conditions${day ? ' now' : ''}`, text: said.text, note: day ? 'They are known only for the coming hours' : null, run: () => app.jump('roads', 'roadcond') }; },
       // Where somebody wants to get off matters more than where the train ends.
       ride: (d, call) => ({ title: `${departureTime(d)} ${rideName(d)}`, text: `${call ? `${call.name} ${departureTime(call)}, from ` : ''}${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, note: lateness(d), run: () => app.showHere('departure', d) }),
     };
