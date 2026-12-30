@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { byEffect, firstStories, topStory } from '../js/security.js';
-import { joinStories, normalizeLinks, siteOf } from '../js/headlines.js';
+import { isForeign, joinStories, languageName, languagesRead, normalizeLinks, setLanguagesRead, siteOf } from '../js/headlines.js';
 import { formatAgo } from '../js/util.js';
 
 const NOW = Date.parse('2026-12-29T06:00:00Z');
@@ -43,4 +43,19 @@ test('what matters for the country is on the first screen, beside something from
   assert.equal(firstStories([], country, 3, NOW)[0].title, 'Suomi ampui alas ohjuksen');
   assert.equal(firstStories([story('Vanha', 100)], [story('Liian vanha', 90)], 1, NOW)[0].title, 'Vanha', 'something from here even when it is old');
   assert.equal(topStory([story('Vanha', 80, 9)], NOW), null);
+});
+
+test('stories in a language that is read come first', () => {
+  assert.deepEqual(['it', 'fi-FI', 'xx', '', null].map(languageName), ['Italian', 'Finnish', '', '', '']);
+  const story = (title, language, hours, shares = 1) => ({ title, language, time: NOW - hours * 3600000, shares });
+  const list = [story('Putin si scusa per il missile', 'Italian', 1), story('A near-apology after the missile', 'English', 24), story('Reflexer', 'Swedish', 2)];
+  assert.equal(topStory(list, NOW).language, 'English');
+  assert.equal(topStory([story('Tutti ne parlano', 'Italian', 1, 9), ...list], NOW).shares, 9, 'what very many share comes through');
+  assert.deepEqual(list.map(isForeign), [true, false, true]);
+  assert.equal(isForeign({ language: '' }), false);
+  setLanguagesRead(languagesRead('any'));
+  assert.equal(topStory(list, NOW).language, 'Italian');
+  setLanguagesRead(languagesRead('sv', ['it-IT']));
+  assert.deepEqual(list.map(isForeign), [false, false, false]);
+  setLanguagesRead(languagesRead('fi'));
 });

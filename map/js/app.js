@@ -25,7 +25,7 @@ import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { createMapFileLayer, notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
-import { fetchFinland } from './headlines.js';
+import { fetchFinland, languagesRead, setLanguagesRead } from './headlines.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createGestures, isSecond } from './gestures.js';
@@ -4203,7 +4203,7 @@ const dock = $('dock');
 const settings = createSettings((key) => {
   if (key !== 'size') map.closePopup();
   applySettings();
-  panel.render('settings');
+  panel.render('settings', ...(key === 'news' || !key ? ['news', 'newsnow', 'glance'] : []));
 });
 app.settings = settings;
 const phoneLight = matchMedia('(prefers-color-scheme: light)');
@@ -4218,6 +4218,7 @@ function applyLooks() {
 }
 function applySettings() {
   applyLooks();
+  setLanguagesRead(languagesRead(settings.get('news'), navigator.languages || []));
   placeDock();
   const touch = matchMedia('(pointer: coarse)').matches;
   map.options.zoomSnap = touch && settings.get('zoom') === 'exact' ? 0 : 1;

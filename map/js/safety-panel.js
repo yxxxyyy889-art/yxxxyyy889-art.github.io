@@ -9,6 +9,7 @@ import { isCovered } from './nordic.js';
 import { DOSE, LIGHTNING, NEAR_RADIATION, QUAKES, RESCUE_KINDS, nearestHelp, officialPages, seesLightning } from './safety.js';
 import { POWER_CUTS, ahead, cents, cheapest, renderPrices, span } from './power.js';
 import { listenButton } from './radio.js';
+import { isForeign } from './headlines.js';
 import { TOPICS, securityLinks } from './security.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store, finePrint } from './util.js';
 
@@ -105,7 +106,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       state === 'ready' && data.partial && hint('Only a part of the sources has answered so far.'),
       state === 'ready' && data.saved && hint(`The news service does not answer. This was read ${formatTime(data.saved)}.`),
       articles.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', el('select', { onchange: (e) => { store.set('newsSort', e.target.value); security(); } }, [['weight', 'Most relevant first'], ['sent', 'Newest first']].map(([key, label]) => el('option', { value: key, selected: (key === 'sent') === newest }, label)))),
-      articles.length > 0 && shortList('security', articles, (a) => row(outside(a.url, a.title), `${TOPICS[a.topic].label}, ${a.site}, ${formatTime(a.time)}`), { limit: 5 }),
+      articles.length > 0 && shortList('security', articles, (a) => row(outside(a.url, a.title), `${TOPICS[a.topic].label}, ${a.site}, ${isForeign(a) ? `in ${a.language}, ` : ''}${formatTime(a.time)}`), { limit: 5 }),
       state === 'ready' && !articles.length && hint('No matching headlines.'),
       hint('Headlines found by words, not confirmed alerts. Search more: ', newsLinks({ name: 'Suomi puolustusvoimat ilmatila', country: 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)]), '.'),
       el('h3', {}, 'Military areas nearby'),

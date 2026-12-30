@@ -1,6 +1,6 @@
 // Security around Finland: what the news says, and the military areas on the map. News matches are found by
 // words, so they are leads to read, never confirmed alerts. That is why they stay out of the alert levels.
-import { askGdelt, fetchFinland, joinStories } from './headlines.js';
+import { askGdelt, fetchFinland, isForeign, joinStories } from './headlines.js';
 import { normalizeNews } from './media.js';
 import { askMap } from './sources.js';
 import { boxAround, distance, inFinland, store, validPoint } from './util.js';
@@ -18,8 +18,9 @@ export const topicOf = (title) => Object.keys(TOPICS).find((key) => TOPICS[key].
 const FINLAND = /finland|finnish|finska|suom|helsin|lapland|lappi|åland|ahvenanmaa/i;
 
 const DAY = 86400000;
+const FOREIGN = 2; // what a language that is not read takes away. What very many share still comes through.
 /** How much a story matters: how many share it, whether it is about the country's security, and how fresh it is. A day takes away as much as one more person adds. */
-const effect = (story, now) => (story.shares || 1) + (TOPICS[topicOf(story.title)]?.weight || 0) / 2 - (now - story.time) / DAY;
+const effect = (story, now) => (story.shares || 1) - (isForeign(story) ? FOREIGN : 0) + (TOPICS[topicOf(story.title)]?.weight || 0) / 2 - (now - story.time) / DAY;
 /** What matters most first. */
 export const byEffect = (stories, now = Date.now()) => stories.toSorted((a, b) => effect(b, now) - effect(a, now));
 /** The one story of the last three days that matters most, or null. */
@@ -41,7 +42,7 @@ export function pickSecurity(articles, now = Date.now()) {
     if (!topic || told.has(gist)) return [];
     told.add(gist);
     const hours = Math.max(0, now - article.time) / 3600000;
-    return [{ ...article, topic, relevance: TOPICS[topic].weight + (FINLAND.test(article.title) ? 3 : 0) - hours / 24 }];
+    return [{ ...article, topic, relevance: TOPICS[topic].weight + (FINLAND.test(article.title) ? 3 : 0) - (isForeign(article) ? FOREIGN : 0) - hours / 24 }];
   }).sort((a, b) => b.relevance - a.relevance);
 }
 

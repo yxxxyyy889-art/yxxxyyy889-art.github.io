@@ -55,10 +55,10 @@ export function createSteady(later) {
       if (!loading) row.done = true; // a refresh hides nothing
       return Boolean(loading) && !row.done && row.shown.length === 0 && now - row.since < patience;
     },
-    /** The things of a row in their order. id(one) names it. seen: whether somebody can see it; otherwise the next time starts afresh. all: also what `next` left out. */
+    /** The things of a row in their order. id(one) names it. seen: whether somebody can see it; otherwise nothing is held. all: also what `next` left out. */
     order(key, next, id, seen, all = next) {
       const row = rows.get(key);
-      const found = keepPlaces(row.shown, next, all, id);
+      const found = keepPlaces(seen ? row.shown : [], next, all, id);
       row.shown = seen ? found.map(id) : [];
       return found;
     },

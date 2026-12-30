@@ -50,8 +50,8 @@ test('the quick sources are waited for, the slow ones are not', () => {
   assert.equal(steady.waits('rows', oulu, true, true, SETTLE_MS), false);
   assert.deepEqual(steady.order('rows', ['b'], same, true), ['b']);
   assert.deepEqual(steady.order('rows', ['a', 'b'], same, true), ['b', 'a']);
-  assert.deepEqual(steady.order('rows', ['a', 'b'], same, false), ['b', 'a']);
-  assert.deepEqual(steady.order('rows', ['a', 'b'], same, true), ['a', 'b'], 'nobody was looking, so the usual order is back');
+  assert.deepEqual(steady.order('rows', ['a', 'b'], same, false), ['a', 'b'], 'nobody is looking, so nothing is held');
+  assert.deepEqual(steady.order('rows', ['a', 'b'], same, true), ['a', 'b'], 'the usual order stays');
   assert.equal(steady.waits('rows', oulu, true, true, 99), false, 'a refresh hides nothing');
   assert.equal(steady.waits('rows', paris, true, true, 100000), true, 'another area starts afresh');
   assert.equal(steady.waits('rows', oulu, false, true, 100000), false, 'nothing to wait for');

@@ -23,6 +23,7 @@ import { isSlow, CONDITIONS, roadsAt, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, isMuch, poorRoads, poorTimes, sortNotices, speedText } from './roads-now.js';
+import { isForeign } from './headlines.js';
 import { byEffect, firstStories } from './security.js';
 import { hasEvents, newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
@@ -684,7 +685,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       ...(street.data || []).slice(0, 3).map((s) => ({ src: s.picture, title: 'Street photo', detail: day(s.date), credit: s.credit, run: () => app.showMoving('street', s) }))];
     const picturesWait = steady.waits('pictures', app.center, [scenes, nature, street].some(({ state }) => state === 'loading' || state === 'idle'), app.isTab('news'));
     redraw('newsnow', () => bodies.newsnow('', el('div', { class: 'brief latest' },
-      el('ul', { class: `headlines${isLooking && top.length < 2 ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.from, a.site, Number.isFinite(a.time) && formatAgo(a.time)].filter(Boolean).join(', ')))),
+      el('ul', { class: `headlines${isLooking && top.length < 2 ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.from, a.site, isForeign(a) && `in ${a.language}`, Number.isFinite(a.time) && formatAgo(a.time)].filter(Boolean).join(', ')))),
         el('li', {}, found.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
       el('div', { class: 'next-rides next-events', role: 'group', 'aria-label': 'What’s on next' }, coming.map((item) => {
         const { top: over, big, rest } = whenParts(item);
@@ -695,20 +696,27 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   function news() {
     const wait = pending('news');
     if (wait) return bodies.news('', wait);
-    const { place, articles: found, region, error, linksError, waiting } = app.sources.news.data;
-    const story = (a) => row(el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.language && a.language !== 'English' && a.language, a.shares > 1 && `shared by ${a.shares}`].filter(Boolean).join(', '));
+    const { place, articles, region, error, linksError, waiting } = app.sources.news.data;
+    // The slow source answers when somebody may be reading already.
+    steady.waits('news', app.center, waiting, app.isTab('news'), Date.now(), 0);
+    const found = steady.order('news', articles, ({ url }) => url, app.isTab('news'));
+    const story = (a) => row(el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), [a.site, isForeign(a) && `in ${a.language}`, Number.isFinite(a.time) && formatAgo(a.time), a.shares > 1 && `shared by ${a.shares}`].filter(Boolean).join(', '));
     const { near: nearby, wide } = furtherNews(app.sources.news.data);
     const again = button('Try again', () => app.load('news'));
     const newest = Math.max(...[...found, ...nearby, ...wide].map((a) => a.time).filter(Number.isFinite));
+    // Below the stories when there are some: what it says changes, and they should stay where they are.
+    const any = found.length + nearby.length + wide.length > 0;
+    const state = waiting ? hint('Looking for more news…')
+      : error && linksError ? el('p', {}, `The news did not load: ${error}. `, again)
+        : (error || linksError) && el('p', { class: 'hint' }, 'One of the two news sources did not answer, so some stories may be missing. ', again);
     return bodies.news(newest > 0 ? `newest ${formatAgo(newest)}` : waiting ? '' : 'none found',
       found.length > 0 && el('h3', {}, place.name),
-      waiting && hint('Looking for more news…'),
-      error && linksError ? el('p', {}, `The news did not load: ${error}. `, again)
-        : (error || linksError) && el('p', { class: 'hint' }, 'One of the two news sources did not answer, so some stories may be missing. ', again),
+      !any && state,
       found.length > 0 && list('news', found, story, 5),
       !found.length && !error && !linksError && !waiting && hint(`Nothing found about ${place.name} in the last seven days.`),
       nearby.length > 0 && [el('h3', {}, `In ${region.name}`), list('news', nearby, story, 5, 'region')],
       wide.length > 0 && [el('h3', {}, 'In Finland, what matters most first'), list('news', wide, story, 5, 'finland')],
+      any && state,
       el('p', { class: 'links' }, 'Search in: ', newsLinks(place).map(([name, url]) => outside(url, name))),
       finePrint('From a search of news sites (GDELT) and from links to known news sites in public Mastodon posts. The map does not check them.'));
   }
