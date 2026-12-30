@@ -141,7 +141,7 @@ export class Tv {
       for (const [n, x, y] of [[0, p.axes[0], p.axes[1]], [1, p.axes[2], p.axes[3]]]) el.children[n].style.setProperty('--at', `${(x || 0) * 8}px ${(y || 0) * 8}px`)
     })
     // For telling what an Xbox does, if this does not help.
-    const text = [`${innerWidth}×${innerHeight} ×${devicePixelRatio}`, list.map(p => `${p.mapping || 'other'} ${p.buttons}/${p.axes.length}`).join(', ') || 'no controller heard', 'gamepadInputEmulation' in navigator ? navigator.gamepadInputEmulation : '', ...this.heard].filter(Boolean).join(' · ')
+    const text = [document.getElementById('version').textContent, `${innerWidth}×${innerHeight} ×${devicePixelRatio}`, list.map(p => `${p.mapping || 'other'} ${p.buttons}/${p.axes.length}`).join(', ') || 'no controller heard', 'gamepadInputEmulation' in navigator ? navigator.gamepadInputEmulation : '', ...this.heard].filter(Boolean).join(' · ')
     if (this.about.textContent !== text) this.about.textContent = text
   }
 }
