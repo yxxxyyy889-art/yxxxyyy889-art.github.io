@@ -1091,22 +1091,22 @@ let asked = new Set();
 let askedDays = null; // [first, until]: days of the city's events that a question is about
 let answerAgain = () => {};
 let towns = [];
-let townMeant = null;
+const townsMeant = new Set(); // what the question that is in the search box asks of which town
 const askedTowns = new Map(); // what of which town -> {town, state, data, time}
 /** What read(town) gives for the town somebody asks about in the search box, or null when no town has that name. */
 function inTown(what, text, read, again = false) {
   const town = townNamed(towns, text);
   if (!town) return null;
   const key = `${what}/${town.name}`;
-  townMeant = key;
+  townsMeant.add(key);
   const kept = askedTowns.get(key);
   if (kept && !again && (kept.state !== 'ready' || Date.now() - kept.time < 900000)) return kept;
   const entry = { town, state: 'loading', data: null, time: Date.now() };
   askedTowns.set(key, entry);
   // "Ii" may become "Iisalmi": asked only once the typing has stopped there.
   setTimeout(async () => {
-    if (townMeant !== key) { askedTowns.delete(key); return; }
-    const late = setTimeout(() => { entry.slow = true; if (townMeant === key) answerAgain(); }, 8000);
+    if (!townsMeant.has(key)) { askedTowns.delete(key); return; }
+    const late = setTimeout(() => { entry.slow = true; if (townsMeant.has(key)) answerAgain(); }, 8000);
     try {
       Object.assign(entry, { data: await read(town), state: 'ready' });
     } catch (error) {
@@ -1114,7 +1114,7 @@ function inTown(what, text, read, again = false) {
       entry.state = 'error';
     }
     clearTimeout(late);
-    if (townMeant === key) answerAgain();
+    if (townsMeant.has(key)) answerAgain();
   }, again ? 0 : 400);
   return entry;
 }
@@ -1140,7 +1140,7 @@ function eventsIn(text, first, until, again) {
     return { items: comingNear([...(list?.items || []), ...(sold?.items || []), ...(city?.items || []).map(fromCity)], town, 50000), partial: city === null || sold === null };
   }, again);
 }
-/** One kind of service, while the whole list is still on its way or from further away than it reaches: null until it is there, false when it did not load. */
+/** One kind of place, while the whole list is still on its way or from further away than it reaches: null until it is there, false when it did not load. */
 const firstKinds = new Map();
 function kindHere(kind, radius = app.radius) {
   const key = [kind, app.center.lat, app.center.lon, radius].join();
@@ -1148,7 +1148,7 @@ function kindHere(kind, radius = app.radius) {
     if (firstKinds.size > 9) firstKinds.clear();
     firstKinds.set(key, null);
     const keep = (places) => { firstKinds.set(key, places); if (radius > app.radius || !app.sources.services.data) answerAgain(); };
-    fetchKindHere(kind, app.center, radius).then(keep, () => { keep(false); setTimeout(() => firstKinds.delete(key), 60000); });
+    (isService(kind) ? fetchKindHere(kind, app.center, radius) : fetchOutdoorIn(kind, app.center, radius).then(({ places }) => places)).then(keep, () => { keep(false); setTimeout(() => firstKinds.delete(key), 60000); });
   }
   return firstKinds.get(key);
 }
@@ -3826,7 +3826,7 @@ function buildControls() {
     }
     readTowns();
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
-    townMeant = null;
+    townsMeant.clear();
     const answered = answers(query);
     lastAsked = answered?.rows.some(({ stay }) => !stay) ? query : null;
     asked = new Set(answered?.needs);

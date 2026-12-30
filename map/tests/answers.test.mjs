@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { wordsFor, examplesFor, questionsNow, readQuestion, ridesFor } from '../js/answers.js';
+import { createAnswers, wordsFor, examplesFor, questionsNow, readQuestion, ridesFor } from '../js/answers.js';
 
 const TUESDAY = 2;
 const ask = (text) => readQuestion(text, TUESDAY);
@@ -128,4 +128,22 @@ test('indoor sports, apart from what is outside', () => {
   for (const text of ['swimming', 'water', 'park']) assert.notEqual(ask(text)?.category, 'indoor', text);
   assert.ok(!wordsFor({ category: 'indoor', kind: 'Gym' }).includes('uimahalli') && wordsFor({ category: 'indoor', kind: 'Gym' }).includes('kuntosali'));
   assert.ok(!wordsFor({ category: 'health', kind: 'Dentist' }).split(' ').includes('apteekki'));
+});
+
+test('a place outside at another time', () => {
+  assert.deepEqual(['laavu huomenna', 'uimaranta auki', 'leikkipuisto sunnuntaina', 'laavu'].map((text) => ask(text) && [ask(text).category, ask(text).day ?? null]), [['shelter', 1], ['swim', null], ['play', ask('leikkipuisto sunnuntaina').day], null]);
+  const center = { lat: 65, lon: 25.5 };
+  const spot = (north, more) => ({ id: String(north), lat: 65 + north / 200, lon: 25.5, category: 'shelter', kind: 'Lean-to shelter', name: 'S'.repeat(north), facts: [], hours: '', ...more });
+  const places = [spot(1, { hours: 'Mo-Su off' }), spot(2), spot(3, { hours: '24/7' }), spot(4), spot(5)];
+  const asked = [];
+  const app = { center, radius: 5000, localOffset: () => 0, sources: { places: { state: 'ready', data: {} }, services: { state: 'ready', data: {} }, forecast: { state: 'ready', data: {} } }, allPlaces: () => places, officialCharging: () => false, kindHere: () => null };
+  const answer = createAnswers(app, { weatherOf: (question) => { asked.push(question); return [{ title: 'Weather tomorrow', text: 'dry' }]; }, sun: () => ({ text: 'It does not rise' }) });
+  const { rows, needs } = answer('laavu huomenna');
+  assert.deepEqual(rows.map(({ text }) => text), ['SS', 'SSS', 'SSSS', 'More in the Places tab', 'dry'], 'without the one that is closed, but with those that tell no hours');
+  assert.equal(rows.at(-1).note, 'Sun it does not rise');
+  assert.deepEqual([needs, asked[0].day], [['places', 'forecast'], 1]);
+  app.sources.forecast = { state: 'error' };
+  assert.equal(answer('laavu huomenna').rows.length, 4, 'the places do not wait for a forecast that failed');
+  places.length = 0;
+  assert.equal(answer('laavu huomenna').rows[0].note, 'Looking further away…');
 });

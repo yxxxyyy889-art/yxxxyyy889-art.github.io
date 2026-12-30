@@ -332,7 +332,7 @@ export const EXAMPLES = {
   'Right now': ['Next bus', ['Train to {town}', 'trains'], ['Road conditions', 'roadcond'], ['Electricity price', 'prices']],
   'What’s on': [['What’s on tonight', 'happenings'], ['Events this weekend', 'happenings'], ['Concert', 'happenings'], ['Rally', 'happenings']],
   'In another town': ['Weather in {town} tomorrow', 'Pharmacy in {town}', ['Events in {town}', 'happenings'], 'Hotel in {town}', 'Beach in {town}'],
-  'In Finnish': ['sää viikonloppuna', 'apteekki auki sunnuntaina', 'uimahalli auki huomenna', ['seuraava bussi', 'happenings'], ['konsertti huomenna', 'happenings'], 'frisbeegolf', ['sähkön hinta', 'prices']],
+  'In Finnish': ['sää viikonloppuna', 'apteekki auki sunnuntaina', 'uimahalli auki huomenna', 'laavu huomenna', ['seuraava bussi', 'happenings'], ['konsertti huomenna', 'happenings'], 'frisbeegolf', ['sähkön hinta', 'prices']],
 };
 /** Kinds of place that an empty search box offers. */
 export const NEARBY = ['Food shop', 'Pharmacy', 'Fuel', 'Café', 'Toilet', 'Cash machine'];

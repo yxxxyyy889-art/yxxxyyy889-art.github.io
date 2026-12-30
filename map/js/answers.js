@@ -1,5 +1,5 @@
 // Direct answers in the search box: "weather tomorrow", "bussi 21", "apteekki auki", "sähkön hinta".
-import { EXAMPLES, PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
+import { EXAMPLES, PLACE_CATEGORIES, PLACE_WORDS, placeKind } from './config.js';
 import { hasSource } from './coverage.js';
 import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn, stateOnDay } from './facts.js';
 import { comingHoliday, readHoliday } from './holidays.js';
@@ -104,6 +104,10 @@ const PARTS_OF = [
   ['luistelu luistelurata luistelukentta luistin kaukalo jaakentta skating rink', 'Ice skating', /ice-skating|speed-skating|^rink/i, 'ski'],
   ['nakotorni nakotornit lintutorni lintutornit torni tower towers', 'Tower', /tower|torni/i, 'view'], ['avanto avantouinti talviuinti', 'Winter swimming', /winter swimming/i, 'swim'], ['autiotupa autiotuvat hut huts', 'Hut', /hut|lodge/i, 'shelter'],
 ].map(([names, label, only, category, section]) => ({ names: names.split(' '), label, only, category, section }));
+/** Where nobody closes a door: without hours these can be used at any time, and the weather and the light matter. */
+const isOutside = (category) => category === 'play' || OUTDOORS.includes(category);
+/** What is over in a minute, whatever the weather. */
+const BRIEF = ['toilet', 'parking', 'bike', 'info', 'water'];
 const partOf = (word) => PARTS_OF.find(({ names }) => names.includes(word));
 
 /** The outdoor kind that all the words fit, or null. */
@@ -200,7 +204,7 @@ export function readQuestion(text, today = new Date().getDay(), date = null) {
   const service = serviceOf(rest);
   const happening = !service && !open && readEvents(all, today, last, true);
   if (happening) return happening;
-  const place = service || (!when && rest.length === 1 && partOf(rest[0]) && outdoorOf(rest)) || serviceElsewhere(rest);
+  const place = service || (rest.length > 0 && (when || open || (rest.length === 1 && partOf(rest[0]))) && outdoorOf(rest)) || serviceElsewhere(rest);
   return place && { topic: 'place', ...place, open, ...(when && { day, ...more }) };
 }
 
@@ -295,12 +299,14 @@ export function createAnswers(app, facts) {
     const stateAt = stateFor(when, now);
     // Whoever names another time wants to know what is open then, also without the word.
     const later = when.day != null || when.part || when.weekend;
-    const open = asked || later;
+    const outside = isOutside(category);
+    const open = (asked || later) && !outside;
     const all = within((there?.places || here).filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || (offer.only ? offer.only.test(`${place.kind || ''} ${place.name}`) : hasOffer(place, offer)))), center, radius)
       .map((place) => ({ place, state: stateAt(place) }));
     const sure = all.filter(({ state }) => state?.open);
     // None is: then the nearest say when they open. On a public holiday most hours are not known, and the nearest are what to ask.
-    const list = !open ? all : sure.length ? sure : all.filter(({ state }) => (later ? state?.open === null : state));
+    const usableThen = all.filter(({ state }) => state?.open !== false);
+    const list = outside && (asked || later) ? (usableThen.length ? usableThen : all) : !open ? all : sure.length ? sure : all.filter(({ state }) => (later ? state?.open === null : state));
     const name = `${offer?.label || kind || PLACE_CATEGORIES[category].label}${there ? ` in ${there.town.name}` : ''}`;
     // The tab then has only what was asked for.
     const only = { sort: kind, filter: offer && !offer.only ? `has-${offer.names[0]}` : null };
@@ -308,7 +314,7 @@ export function createAnswers(app, facts) {
     const tracks = offer?.section && { title: `Ski tracks${there ? ` in ${there.town.name}` : ''}`, text: there ? `Go to ${there.town.name} to see them` : 'On the map and in the Places tab', run: () => app.goToSection(there?.town, 'places', offer.section) };
     if (!list.length && tracks) return [tracks];
     // None in the area: then the nearest there are, for exactly what was asked.
-    const canGoOn = !there && radius < FAR && isService(category) && !(category === 'charging' && app.officialCharging());
+    const canGoOn = !there && radius < FAR && !(category === 'charging' && app.officialCharging());
     const far = canGoOn && (!all.length || (open && !sure.length)) && app.kindHere(category, FAR);
     if (canGoOn && !all.length) {
       if (!far) return [{ title: name, text: `None known within ${radius / 1000} km`, note: far === null ? 'Looking further away…' : 'What is further away did not load', stay: far === null, run: () => (far === null ? null : inTab()) }];
@@ -323,14 +329,14 @@ export function createAnswers(app, facts) {
     };
     const rowOf = ({ place, state }) => ({
       ...(there ? { title: `${offer ? offer.label : place.kind || PLACE_CATEGORIES[category].one} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
-        : { title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind }), note: state?.text, open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
+        : { title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || placeKind(place) }), note: state?.text || (open ? 'Hours not known' : null), open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
     });
     // There are some, but none is open: the nearest that is comes first, then those here with their hours, for an evening or a night those that close last.
     if (open && !sure.length && (canGoOn || !list.length)) {
       const none = (metres) => ({ title: name, text: `None known to be open ${later ? 'then' : 'now'} within ${metres / 1000} km${there ? ' of the centre' : ''}` });
       const open30 = far ? placesFor({ category, kind, open: asked, offer, ...when }, null, far, FAR).filter((row) => row.open) : [];
-      const known = list.length ? [...list] : all.filter(({ state }) => state);
-      if (['evening', 'night'].includes(when.part)) known.sort((a, b) => b.state.until - a.state.until);
+      const known = list.length ? [...list] : all.some(({ state }) => state) ? all.filter(({ state }) => state) : [...all];
+      if (['evening', 'night'].includes(when.part)) known.sort((a, b) => (b.state?.until || 0) - (a.state?.until || 0));
       const rest = apartOf(known).slice(0, SHOWN - 1).map(rowOf);
       if (canGoOn && far === null) return [{ ...none(radius), note: 'Looking further away…', stay: true, run: () => {} }, ...rest];
       if (open30.length) return [...open30.slice(0, rest.length ? 1 : SHOWN), ...rest];
@@ -343,11 +349,18 @@ export function createAnswers(app, facts) {
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
     const thatDay = () => inTab(when.day > 6 ? null : ((new Date(now).getUTCDay() + 6) % 7 + when.day) % 7);
-    const untold = sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
+    const untold = open && sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
     // What is further away is not in the Places tab.
     const whole = !there && reach > app.radius ? null : untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
       : apart.length > SHOWN && !(offer?.only && !there) && !(open && !there && (when.day == null || when.part)) && [{ title: name, text: there ? `More: go to ${there.town.name}` : `${when.day == null ? `All ${apart.length}` : 'More'} in the Places tab`, run: when.day != null && !when.part ? thatDay : () => inTab() }];
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(rowOf).concat(whole || [], tracks || []);
+  }
+
+  /** For a place outside at another time: the weather then, and how long it is light. */
+  function weatherFor({ topic, category, day, part, weekend }, town = null, data = app.sources.forecast.data) {
+    if (topic !== 'place' || !isOutside(category) || BRIEF.includes(category) || !data || (day == null && !part && !weekend)) return [];
+    const rows = facts.weatherOf({ topic: 'weather', day: day ?? null, part, weekend }, town, data);
+    return town || day == null ? rows : rows.map((row) => ({ ...row, note: `Sun ${facts.sun(day).text.replace(/^It /, 'it ')}` }));
   }
 
   /** The weather, the places or the events of another town, without going there. */
@@ -360,7 +373,8 @@ export function createAnswers(app, facts) {
     const { town, data, state, slow } = look() || {};
     if (!town) return null;
     if (distance(app.center, town) < 3000) return ask({ ...question, where: null });
-    return { needs: [], rows: data ? read(town, data) : [{ title: `${title} in ${town.name}`, text: state === 'error' ? 'This did not load. Try again' : slow ? 'Still looking: the server is slow' : 'Looking…', stay: true, run: () => { if (state === 'error') look(true); } }] };
+    const outside = topic === 'place' && isOutside(category) && (question.day != null || question.part || question.weekend) && app.weatherIn(where)?.data;
+    return { needs: [], rows: data ? [...read(town, data), ...(outside ? weatherFor(question, town, outside) : [])] : [{ title: `${title} in ${town.name}`, text: state === 'error' ? 'This did not load. Try again' : slow ? 'Still looking: the server is slow' : 'Looking…', stay: true, run: () => { if (state === 'error') look(true); } }] };
   }
 
   function ask(question) {
@@ -369,6 +383,7 @@ export function createAnswers(app, facts) {
     if (!needs.every((key) => hasSource(key, app.center, app.radius))) return null;
     // The cities' own events and the user's Ticketmaster come along where there are any. The answer does without them when they fail.
     if (question.topic === 'events') needs = [...needs, ...[hasSource('events', app.center, app.radius) && 'events', app.ticketKey && 'tickets'].filter((key) => key && app.sources[key].state !== 'error')];
+    if (question.topic === 'place' && isOutside(question.category) && (question.day != null || question.part || question.weekend) && app.sources.forecast.state !== 'error') needs = [...needs, 'forecast'];
     const waiting = needs.filter((key) => !app.sources[key].data);
     if (waiting.length || (question.topic === 'events' && !facts.eventDays(question))) {
       const failed = waiting.some((key) => app.sources[key].state === 'error');
@@ -378,7 +393,7 @@ export function createAnswers(app, facts) {
     }
     const rows = question.topic === 'ride' ? rides(question) : question.topic === 'place' ? placesFor(question) : question.topic === 'events' ? facts.events(question) : HOURLY.includes(question.topic) ? facts.weatherOf(question) : [facts[question.topic](question.day)].filter(Boolean);
     if (rows && !Array.isArray(rows)) return rows; // asked further away
-    return answer(needs, rows);
+    return answer(needs, rows && [...rows, ...(rows.some((row) => row.place) ? weatherFor(question) : [])]);
   }
 
   function answer(needs, rows) { return rows?.length ? { needs, rows, places: rows.map((row) => row.place).filter(Boolean) } : null; }
