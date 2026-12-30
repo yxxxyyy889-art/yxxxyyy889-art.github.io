@@ -27,7 +27,7 @@ import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
 import { myRides, rideKey, ridesHere } from './kept.js';
-import { departureTime, groupRides, lateness, leavesIn, nextRide, nextRides, trackOf } from './transit.js';
+import { departureTime, groupRides, inReach, lateness, leavesIn, linesOf, nextRide, nextRides, trackOf, walkMinutes } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
 const USUAL_AIR = 60; // the European index; up to here, moderate, everybody can be outdoors as usual
@@ -104,7 +104,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   function redraw(key, draw) {
     const { body } = bodies[key];
     const held = body.contains(document.activeElement) && document.activeElement;
-    const swiped = ['.road-strip', '.next-rides'].map((one) => [one, body.querySelector(one)?.scrollLeft || 0]);
+    const swiped = ['.road-strip', '.next-rides', '.line-chips'].map((one) => [one, body.querySelector(one)?.scrollLeft || 0]);
     draw();
     for (const [one, left] of swiped) if (left && body.querySelector(one)) body.querySelector(one).scrollLeft = left;
     if (held && !body.contains(document.activeElement)) (held.isConnected ? held : held.dataset.ride && body.querySelector(`[data-ride="${CSS.escape(held.dataset.ride)}"]`))?.focus?.({ preventScroll: true });
@@ -279,10 +279,11 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const soon = leavesIn(d);
     const trouble = d.cancelled || d.late > 2;
     const clocks = [...(/^now$| min$/.test(soon) ? [d] : []), ...later].slice(0, 3).map((one) => departureTime(one));
-    return el('li', {}, el('button', { type: 'button', class: 'ride', onclick: () => app.showHere('departure', d) },
+    return el('li', {}, el('button', { type: 'button', class: 'ride', 'data-ride': `${d.mode}|${d.line || d.number}|${d.to}`, onclick: () => app.showHere('departure', d) },
       el('span', { class: `line line-${d.mode.toLowerCase().replace(/ /g, '-')}` }, d.line || d.number || d.mode),
       el('span', { class: 'ride-to' }, el('b', {}, isMine(d) && starred(), d.to || d.mode), el('span', { class: 'dim' }, [d.name || d.mode, !trouble && lateness(d), where].filter(Boolean).join(', ')),
         trouble && el('span', { class: 'error' }, lateness(d)),
+        d.before && el('span', { class: 'dim' }, `One before it: ${leavesIn(d.before)}, too soon on foot`),
         dropped.length > 0 && el('span', { class: 'error' }, `${dropped.map((one) => departureTime(one)).join(', ')} cancelled`), note && el('span', { class: 'warn' }, note)),
       el('span', { class: 'ride-in' }, el('b', { class: d.cancelled ? 'gone' : null }, soon), clocks.length > 0 && el('span', { class: 'dim' }, clocks.join('  ')))));
   };
@@ -301,7 +302,15 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       finePrint('Timetables and live times: ', outside('https://www.digitraffic.fi/en/railway-traffic/', 'Fintraffic / digitraffic.fi'), ' (CC BY 4.0). To find one by where it stops, search for example “train Tampere”.')];
   }
 
-  function departures() {
+  const MANY_LINES = 6;
+  let onlyLine = null; // 'Bus|5', the one somebody looks for
+  /** The lines that leave here, to pick one from. */
+  const lineChips = (lines) => lines.length >= MANY_LINES && el('div', { class: 'chips kind-chips line-chips', role: 'group', 'aria-label': 'Only one line' }, lines.map(({ key, mode, line: number }) => el('button', {
+    type: 'button', class: 'chip', 'data-ride': key, 'aria-pressed': String(key === onlyLine), 'aria-label': `${number}, ${mode.toLowerCase()}`,
+    onclick: () => { onlyLine = key === onlyLine ? null : key; departures(); },
+  }, el('span', { class: `line line-${mode.toLowerCase().replace(/ /g, '-')}` }, number))));
+  const departures = () => redraw('departures', drawDepartures);
+  function drawDepartures() {
     const wait = pending('departures');
     if (wait) return bodies.departures('', wait, ...trains(), ...busNotices());
     const { data: changes } = app.sources.changes;
@@ -309,15 +318,19 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const source = finePrint('Timetables: ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.');
     // The trains of Finland have a list of their own, which knows more about them.
     const theirs = trains();
-    const mine = keptRides();
-    const rides = [...mine.filter((d) => d.time), ...groupRides(theirs.length ? coming.filter((d) => d.mode !== 'Train') : coming).filter((d) => !isMine(d))];
+    const local = theirs.length ? coming.filter((d) => d.mode !== 'Train') : coming;
+    const lines = linesOf(local);
+    if (!lines.some(({ key }) => key === onlyLine)) onlyLine = null;
+    const mine = onlyLine ? [] : keptRides();
+    const rides = [...mine.filter((d) => d.time), ...inReach(groupRides(local.filter((d) => !onlyLine || `${d.mode}|${d.line}` === onlyLine))).filter((d) => onlyLine || !isMine(d))];
     const silent = mine.filter((d) => !d.time);
     const first = nextRide(rides);
     return bodies.departures(first ? `${inTime(first)}, ${formatDistance(first.distance)} away` : 'none soon',
-      rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance).replace(' ', '\u00a0')}`, lineChanged(changes, d.line) && 'changes on this line, see below'), Math.max(5, mine.length))
+      lineChips(lines),
+      rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance).replace(' ', '\u00a0')}`, d.tooSoon ? `${walkMinutes(d)} min on foot, so too soon` : lineChanged(changes, d.line) && 'changes on this line, see below'), Math.max(5, mine.length))
         : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`),
       silent.map((d) => el('p', {}, starred(), `${d.mode} ${d.line} to ${d.to} from ${d.stop}: ${unread(d) ? 'did not load' : 'nothing leaves soon'}. `, linkButton('Stop keeping it', () => app.keepRide(d)))),
-      rides.length > 0 && !app.keptRides.length && hint('Tap the line you use and keep it with ☆ to see it first.'), source, ...theirs, ...busNotices());
+      rides.length > 0 && !app.keptRides.length && hint('Tap the line you use and keep it with ☆ to see it first.'), source, ...(onlyLine ? [] : theirs), ...busNotices());
   }
 
   /** Only the garages of Oulu tell how full they are. */

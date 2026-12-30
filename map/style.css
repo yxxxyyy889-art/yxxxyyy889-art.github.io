@@ -444,6 +444,9 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .filters { gap: 5px 8px; }
 .kind-chips { flex-wrap: nowrap; margin: 0 0 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .kind-chips .chip { flex: none; }
+.line-chips { margin: 0 0 8px; }
+.line-chips .chip { padding: 3px; }
+.line-chips .line { display: block; min-width: 34px; }
 .filter-chips select { flex: none; width: auto; min-height: 26px; padding: 3px 6px; background-color: transparent; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
 .filter-chips select.on { border-color: var(--link); color: var(--text); }
 .kind-chips .chips-label { flex: none; align-self: center; margin: 0 2px 0 0; }

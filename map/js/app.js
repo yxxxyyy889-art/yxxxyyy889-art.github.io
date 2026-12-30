@@ -4061,7 +4061,8 @@ function redrawNow() {
   if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
   nowDrawn = Date.now();
   if (app.isLate()) drawStations();
-  for (const key of ['glance', 'now', 'roadsnow', 'departures']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
+  // The departures keep the focus where it is: minutes that stand still after a tap would be wrong.
+  for (const key of ['glance', 'now', 'roadsnow', 'departures']) if (['roadsnow', 'departures'].includes(key) || !panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
 }
 setInterval(redrawNow, 10000);
 setInterval(() => panel.tripPlan.tick(), 20000);
