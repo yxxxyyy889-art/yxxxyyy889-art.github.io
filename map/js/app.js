@@ -50,6 +50,7 @@ import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
 import { createAnswers, examplesFor, questionsNow, wordsFor } from './answers.js';
 import { exactFirst, findFeatures, findThings, isNamed } from './find.js';
+import { REACH, evidence, neededFor, unmeasured } from './evidence.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
@@ -165,6 +166,8 @@ const SECOND = 1000;
  * `wide` sources cover all of Finland, so a new area does not need a new request.
  * `alerts` sources can hold something urgent, so they are always read, after everything that is on the screen.
  */
+/** Whether an alert that somebody may open now is explained by this source. */
+const forAlerts = (key) => (tabOpen('safety') || watch.on) && neededFor(app.watching.alerts).has(key);
 const ON_DEMAND = {
   nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
@@ -176,7 +179,7 @@ const ON_DEMAND = {
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
-  roadcond: { tab: 'roads', wanted: () => tabOpen('area') && inFinland(app.center), every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
+  roadcond: { tab: 'roads', wanted: () => inFinland(app.center) && (tabOpen('area') || forAlerts('roadcond')), every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
   lights: { tab: 'roads', every: 120 * SECOND, wanted: () => app.layers.has('flow'), fetch: (signal) => fetchLights(app.center, signal) },
   signs: { tab: 'roads', every: 120 * SECOND, wide: true, fetch: fetchSigns },
   garages: { tab: 'roads', every: 120 * SECOND, fetch: (signal) => fetchGarages(app.center, signal) },
@@ -189,7 +192,7 @@ const ON_DEMAND = {
   sea: { tab: 'weather', every: 1800 * SECOND, wide: true, fetch: fetchSea },
   seaAhead: { tab: 'weather', every: 3600 * SECOND, fetch: (signal) => fetchSeaForecast(app.center, signal) },
   ice: { tab: 'weather', wide: true, fetch: fetchIce },
-  levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
+  levels: { tab: 'weather', wanted: () => forAlerts('levels'), fetch: (signal) => fetchLevels(app.center, Math.max(app.radius, REACH), signal) },
   rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },
   spot: { alerts: true, every: 300 * SECOND, fetch: (signal) => fetchSpotWarnings(app.center, signal) },
   away: { alerts: true, every: 300 * SECOND, wide: true, fetch: (signal) => fetchAway(awayPlan = plansAway(app.center, otherPlaces()), signal) },
@@ -498,6 +501,11 @@ const app = {
     L.popup().setLatLng(place).setContent(placePopup(place, there)).openOn(map);
   },
   isTab: (name) => tabOpen(name),
+  /** What is measured near here for an alert. */
+  nearHere(alert) {
+    const read = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
+    return unmeasured(alert, (key) => app.sources[key].state === 'error' && !app.sources[key].data) || evidence(alert, { center: app.center, stations: ['stations', 'observations'].flatMap((key) => app.sources[key].data || []), levels: read('levels'), roads: read('roadcond') });
+  },
   toggleImage(image) {
     imagery.toggle(image);
     panel.render('imagery');
@@ -1482,6 +1490,7 @@ const watch = createWatch({
   raised: (alerts) => flash(`New: ${alerts.slice(0, 3).map((a) => `${LEVELS[a.level].name}, ${a.title}, ${when(a)}`).join('. ')}`),
   show: showAlert,
   jump: (...to) => app.jump(...to),
+  near: (alert) => app.nearHere(alert),
   emergency: () => app.openEmergency(),
 });
 

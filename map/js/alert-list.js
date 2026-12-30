@@ -10,8 +10,12 @@ const CUTS_POWER = ['wind', 'thunder', 'snow'];
 const outside = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
 export const badge = (level) => el('span', { class: `level level-${level}` }, LEVELS[level].name);
 
-/** actions: {known, open: Set of ids, show(alert)?, jump(tab, section)}. `told` is advice that stands next to the list already. */
-export function alertCard(alert, { known, open, show, jump, told }) {
+/** What is measured near here for the warning. */
+const measuredHere = (said) => said && el('div', { class: 'alert-near' }, el('b', {}, said.title), said.detail && el('span', { class: 'dim' }, said.detail),
+  said.rows && el('ul', {}, said.rows.map(([name, words, away]) => el('li', {}, el('span', { lang: 'fi' }, name), el('b', {}, words), el('span', { class: 'dim' }, away)))));
+
+/** actions: {known, open: Set of ids, show(alert)?, jump(tab, section), near(alert)?: see evidence.js}. `told` is advice that stands next to the list already. */
+export function alertCard(alert, { known, open, show, jump, told, near }) {
   const advice = adviceOn(alert);
   const upFront = tellsWhatToDo(alert) && advice !== told;
   const kind = KINDS[alert.kind] || KINDS.other;
@@ -23,6 +27,7 @@ export function alertCard(alert, { known, open, show, jump, told }) {
     advice && !upFront && el('p', { class: 'advice' }, advice),
     alert.smoke && el('p', {}, alert.smoke),
     alert.text && el('p', {}, alert.text),
+    measuredHere(near?.(alert)),
     el('div', { class: 'actions' },
       alert.act && el('button', { type: 'button', class: 'btn main', onclick: () => { jump('plan', 'directions'); alert.act.run(); } }, alert.act.label),
       show && (alert.regions.length > 0 || alert.point || alert.outline) && el('button', { type: 'button', class: 'btn', onclick: () => show(alert) }, 'Show on the map'),

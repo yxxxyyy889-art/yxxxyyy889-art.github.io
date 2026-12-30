@@ -46,7 +46,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const source = app.sources.warnings;
     const choose = el('select', { onchange: (e) => { store.set('alertSort', e.target.value); hazards(); } }, Object.entries(SORTS).map(([key, { label }]) => el('option', { value: key, selected: key === sortKey() }, label)));
     const [minor, main] = [alerts.filter((a) => a.level === 0), alerts.filter((a) => a.level > 0)];
-    const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump });
+    const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump, near: app.nearHere });
     const [count, onWay] = [main.filter((a) => a.here).length, main.filter((a) => !a.here && a.onRoute).length];
     const listed = (names) => names.join(', ').replace(/, ([^,]+)$/, ' and $1');
     // A quiet page has to say what it looked at, or it looks the same as one that has read nothing.
@@ -208,6 +208,6 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   return {
     renderers: { emergency, hazards, security, rescue, power, lightning, radiation, quakes },
     // The alerts themselves are drawn by app.js, which puts them together from many sources.
-    uses: { warnings: ['hazards'], security: ['security'], military: ['security', 'drone'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'], prices: ['power'] },
+    uses: { warnings: ['hazards'], levels: ['hazards'], roadcond: ['hazards'], security: ['security'], military: ['security', 'drone'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'], prices: ['power'] },
   };
 }

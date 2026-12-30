@@ -595,7 +595,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         spots.some((s) => s.ice) && el('p', { class: 'warning' }, 'One spot per lake, about every ten days. Ice is weaker near currents, shores and bridges, so measure it yourself before you step on it.'),
         show('water', (s) => `surface water ${formatTemp(s.water)}`),
       ],
-      el('h3', {}, 'Water level'), waitLevels || (levels.length ? list('lakes', levels, (l) => row(linkButton(l.name, () => app.showHere('lake', l)), el('span', {}, describeLevel(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`), 2, 'levels') : hint('No level gauges in this area. These cover Finland only.')),
+      el('h3', {}, 'Water level'), waitLevels || (levels.length ? list('lakes', levels, (l) => row(linkButton(l.name, () => app.showHere('lake', l)), el('span', {}, describeLevel(l)), `${formatDistance(l.distance)}, ${formatDay(l.time)}`), 2, 'levels') : hint('No level gauges within 40 km. These cover Finland only.')),
       finePrint('Source: ', outside('https://www.syke.fi/en-US/Open_information', 'Finnish Environment Institute (Syke)'), ', CC BY 4.0.'));
   }
 

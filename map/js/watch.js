@@ -256,7 +256,7 @@ export function createWatch(hooks) {
     const front = shown.filter((a) => upFront(a, settings.scope)).slice(0, 6);
     const rest = shown.filter((a) => !front.includes(a));
     const focused = document.activeElement?.closest?.('.alert')?.dataset.id;
-    const card = (a) => alertCard(a, { known, open, told: advice, show: (alert) => { dialog.close(); hooks.show(alert); }, jump: (...to) => { dialog.close(); hooks.jump(...to); } });
+    const card = (a) => alertCard(a, { known, open, told: advice, near: hooks.near, show: (alert) => { dialog.close(); hooks.show(alert); }, jump: (...to) => { dialog.close(); hooks.jump(...to); } });
     list.replaceChildren(...front.map(card));
     others.hidden = rest.length === 0;
     if (rest.length) {

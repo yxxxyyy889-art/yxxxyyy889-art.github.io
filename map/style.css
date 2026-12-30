@@ -1314,6 +1314,10 @@ section.is-none { display: none; }
   .xr-overlay .btn { min-height: 44px; padding: 4px 6px; font-size: calc(13px * var(--size, 1)); }
 }
 .on-foot { margin: 0 0 8px; }
+.alert-near { display: grid; gap: 4px; margin: 8px 0; padding: 8px 10px; background: var(--box-bg); border-left: 3px solid var(--link); }
+.alert-near ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.alert-near li { display: grid; grid-template-columns: minmax(0, 1fr) auto 52px; gap: 10px; align-items: baseline; }
+.alert-near li > :last-child { text-align: right; }
 .blocked { margin: 0 0 6px; font-size: calc(12px * var(--size, 1)); }
 .on-foot .btn { margin: 4px 4px 0 0; }
 
