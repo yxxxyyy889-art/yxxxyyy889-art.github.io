@@ -19,4 +19,11 @@ test('a quick device stays as it is', () => { for (const hz of [60, 120, 144]) a
 test('a slow one finds its place in a few steps and stays there', () => {
   for (const cost of [18, 24, 40]) { const r = run(cost, 60, 240); assert.ok(r.changes <= 6, `${cost}: ${r.changes}`); assert.ok(r.scale < 1 && 3 + cost * r.scale ** 2 < 17 || r.scale === .5, `${cost}: ${r.scale}`) }
 })
+test('what is slow for another reason keeps its pixels', () => {
+  const p = new Pace()
+  let scale = 1, changes = 0
+  for (let i = 0; i < 2000; i++) { const s = p.add(55 + Math.random() * 4, scale, 1); if (s) { scale = s; changes++ } }
+  assert.deepEqual([scale, changes], [1, 2])
+})
+test('a slow one gets there within a few seconds', () => { const r = run(60, 60, 8); assert.equal(r.scale, .5) })
 test('one that can never do it stops at half', () => { const r = run(200, 60, 60); assert.equal(r.scale, .5); assert.ok(r.changes <= 5) })
