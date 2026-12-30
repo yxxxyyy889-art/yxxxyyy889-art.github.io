@@ -266,16 +266,16 @@ export function createLabelLayer(map, kind = '', spacing = 46) {
       const point = map.latLngToLayerPoint(item);
       if (placed.some((other) => Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing / 2)) continue;
       placed.push(point);
-      const icon = L.divIcon({ className: `value-label ${kind}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
+      const icon = L.divIcon({ className: `value-label ${kind}${item.old ? ' is-old' : ''}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
       const known = before.get(name);
       if (!known) { shown.set(name, { item, marker: L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup) }); continue; }
       const { marker } = known;
       shown.set(name, { item, marker });
       if (known.item === item) continue;
       if (!marker.isPopupOpen()) marker.getPopup().setContent(item.popup);
-      if (known.item.label === item.label && known.item.color === item.color) continue;
+      if (known.item.label === item.label && known.item.color === item.color && !known.item.old === !item.old) continue;
       marker.setIcon(icon);
-      marker.getElement()?.setAttribute('aria-label', `${item.title}, ${item.label}`);
+      marker.getElement()?.setAttribute('aria-label', `${item.title}, ${item.label}${item.old ? ', old' : ''}`);
     }
     before.forEach(({ marker }, name) => { if (!shown.has(name)) group.removeLayer(marker); });
     shown.forEach(({ marker }) => group.addLayer(marker));
@@ -290,10 +290,11 @@ export const tempColor = (t) => TEMP_COLORS.find(([limit]) => t < limit)[1];
 const snowColor = (cm) => (cm < 1 ? '#8a93a3' : cm < 20 ? '#7dd3fc' : cm < 50 ? '#3b82f6' : '#a855f7');
 const windColor = (w) => (w < 8 ? '#4ade80' : w < 14 ? '#facc15' : w < 21 ? '#fb923c' : '#ef4444');
 
-export function stationLabels(stations, metric) {
+/** now: when given, what was measured over an hour before it is marked as old. */
+export function stationLabels(stations, metric, now = null) {
   return stations.filter((s) => Number.isFinite(s[metric])).map((s) => ({
     lat: s.lat, lon: s.lon, title: s.name,
-    label: `${Math.round(s[metric]) + 0}${STATION_METRICS[metric].unit}`,
+    label: `${Math.round(s[metric]) + 0}${STATION_METRICS[metric].unit}`, old: now != null && now - new Date(s.time) > 3600000,
     color: (metric === 'wind' ? windColor : metric === 'snow' ? snowColor : tempColor)(s[metric]),
     popup: () => stationPopup(s),
   }));

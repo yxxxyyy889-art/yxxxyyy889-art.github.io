@@ -1001,7 +1001,7 @@ const draw = {
   street: (data) => street.set(data),
 };
 // FMI's stations come first: there are fewer of them, so they would otherwise be crowded out.
-const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));
+const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric, app.isLate() ? Date.now() : null));
 const drawPlaces = () => {
   const data = app.sources.places.data;
   places.set(app.allPlaces().filter(app.isWanted));
@@ -3855,6 +3855,7 @@ let nowDrawn = Date.now();
 function redrawNow() {
   if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
   nowDrawn = Date.now();
+  if (app.isLate()) drawStations();
   for (const key of ['glance', 'now', 'roadsnow', 'departures']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
 }
 setInterval(redrawNow, 10000);

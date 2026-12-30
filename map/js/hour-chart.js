@@ -79,6 +79,7 @@ export function renderHours(hours, limits, label) {
   function chart({ name, series, height, limits: marks, domain, bars, limited = 'limit' }) {
     if (!domain) return;
     title(name);
+    top += 5; // the highest number of the axis keeps clear of the title
     const [low, high] = domain;
     const floor = top + height;
     const y = (value) => floor - ((value - low) / (high - low)) * height;

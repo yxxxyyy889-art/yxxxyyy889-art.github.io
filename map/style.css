@@ -167,7 +167,8 @@ main { flex: 1; min-height: 0; display: flex; }
 .tabs button:nth-child(5) { border-right: 0; }
 .tabs button:nth-child(-n+5) { border-bottom: 1px solid var(--border); }
 .tabs [aria-selected="true"] { background: var(--btn-grad-active); color: var(--link-hover); box-shadow: inset 0 -2px 0 var(--link); }
-.view { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
+/* Relative: else what is hidden for the eye in a long tab makes the whole page taller than the screen, and it can be swiped away. */
+.view { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
 
 
 /* Panel content */
@@ -176,9 +177,9 @@ select { max-width: 100%; padding: 5px 8px; background: var(--field-bg); border:
 /* What for and how far mean nothing before there is an area. */
 .is-asking .area-form { display: none; }
 .area-form > * { display: grid; gap: 3px; flex: 1 1 0; min-width: 0; color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
-.area-form .area-place { flex-grow: 1.25; }
+.area-form .area-place { flex-grow: calc(2.3 - 1.05 * var(--size, 1)); }
 /* A width of its own from the start, so that the row does not jump when the list gets its choices. */
-.area-form .area-radius { flex: 0 0 calc(84px * max(1, var(--size, 1))); }
+.area-form .area-radius { flex: 0 0 calc(50px + 34px * max(1, var(--size, 1))); }
 .area-form select, #area-name { width: 100%; color: var(--text); font-size: calc(13px * var(--size, 1)); }
 /* Looks like the lists beside it: it too opens something to choose from. */
 #area-name { position: relative; width: 100%; padding: 5px 22px 5px 8px; overflow: hidden; background: var(--field-bg); border: 1px solid var(--border); text-align: left; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; cursor: pointer; }
@@ -225,7 +226,7 @@ h3 { margin: 10px 0 4px; font-size: calc(12px * var(--size, 1)); }
 .road-strip { scrollbar-width: none; }
 .camera-strip.road-strip .thumb { flex-basis: 124px; }
 .camera-strip.road-strip .thumb span:not(.dim) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 2.7em; white-space: normal; }
-.next-rides button { flex: 0 0 auto; display: grid; gap: 3px; max-width: 150px; padding: 6px 8px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text); font: inherit; font-size: calc(12px * var(--size, 1)); text-align: left; }
+.next-rides button { flex: 0 0 auto; display: grid; gap: 3px; max-width: calc(150px * var(--size, 1)); padding: 6px 8px; background: var(--field-bg); border: 1px solid var(--border-inner); color: var(--text); font: inherit; font-size: calc(12px * var(--size, 1)); text-align: left; }
 .next-rides button:hover { border-color: var(--link); }
 .next-rides button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .star, .next-rides .warn { color: var(--marginal); }
@@ -365,7 +366,7 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .days button { flex: 0 0 auto; display: grid; align-content: start; gap: 2px; padding: 6px 9px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: calc(11px * var(--size, 1)); text-align: left; white-space: nowrap; }
 .days button:hover { border-color: var(--border); }
 .days b { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; color: var(--text); }
-.days [aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); }
+.days [aria-pressed="true"] { background: var(--btn-grad-active); border-color: var(--link); color: var(--on-dim); }
 
 .next-days { margin-bottom: 4px; scrollbar-width: thin; }
 .next-days button { gap: 1px; min-width: 76px; }
@@ -374,7 +375,7 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .next-days .wet { color: var(--link); }
 
 .profile { display: block; width: 100%; touch-action: pan-y; }
-.profile text { fill: var(--text-muted); font-size: calc(9.5px * var(--size, 1)); }
+.profile text { fill: var(--text-muted); font-size: calc(10.5px * var(--size, 1)); }
 .profile .grid { stroke: var(--border-inner); }
 .profile .area { fill: var(--mark); opacity: 0.14; }
 .profile .line { fill: none; stroke: var(--mark); stroke-width: 2; stroke-linejoin: round; }
@@ -627,6 +628,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .pin-cluster b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #242934; color: #fff; }
 .value-label { display: grid; place-items: center; }
 .value-label span { min-width: 34px; padding: 1px 4px; background: rgba(16, 19, 26, 0.92); border: 0 solid; border-left-width: 4px; color: #fff; font: 700 11px/16px Verdana, Arial, sans-serif; text-align: center; }
+/* Measured long ago: dashed and dim, but still to be read. */
+.value-label.is-old span { border: 1px dashed #aeb6c4; background: rgba(58, 64, 77, 0.92); color: #d3d9e4; font-weight: 400; }
 .value-label.speed span { background: #f4f6fa; color: #10131a; }
 .route-handle { background: #fff; border: 3px solid #ff5fa2; border-radius: 50%; }
 .drawing { cursor: crosshair; }
@@ -946,6 +949,8 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 .loop.picked { box-shadow: -3px 0 0 var(--link); }
 
 /* For screen readers, and what appears only for the keyboard. */
+/* What scrolls sideways holds its own hidden words, or they widen the whole tab. */
+:is(.next-rides, .strip, .days, .kind-chips) { position: relative; }
 .unseen { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: fixed; z-index: 2000; top: 4px; left: 4px; padding: 8px 12px; background: var(--box-bg); border: 1px solid var(--link); }
 .skip:not(:focus) { transform: translateY(-60px); }
@@ -1271,6 +1276,9 @@ section.is-none { display: none; }
   .brief-row, .near-place { align-content: center; }
   .brief-row .link, .away .link { padding: 11px 2px; }
   .ride { min-height: 42px; }
+  /* Links in a sentence and small round buttons answer to a finger that lands beside them. */
+  p > .link, .credits-button { position: relative; }
+  p > .link::before, .credits-button::before { content: ''; position: absolute; inset: -9px -4px; }
   .chip { min-height: 38px; padding: 6px 11px; font-size: calc(12px * var(--size, 1)); }
   .show-all { min-height: 40px; }
   .popup-links { gap: 0 16px; }
