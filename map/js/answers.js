@@ -3,7 +3,7 @@ import { EXAMPLES, PLACE_CATEGORIES, PLACE_WORDS, placeKind } from './config.js'
 import { hasSource } from './coverage.js';
 import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn, stateOnDay } from './facts.js';
 import { comingHoliday, readHoliday } from './holidays.js';
-import { inFinland, direction, distance, formatDistance, within } from './util.js';
+import { inFinland, direction, distance, formatDistance, formatReach, within } from './util.js';
 
 import { FAR, SERVICES, isService } from './services.js';
 
@@ -275,7 +275,7 @@ export function createAnswers(app, facts) {
     const what = `${question.mode || 'Ride'}${question.line ? ` ${question.line.toUpperCase()}` : ''}`;
     // A busy city fills the list in minutes, so it says how far ahead was looked.
     const minutes = Math.round((Math.max(0, ...list.map((d) => d.time)) - Date.now()) / 60000);
-    return [{ title: what, text: `None ${minutes > 0 && minutes < 120 ? `in the next ${minutes} min` : 'soon'} ${rail ? 'from the nearest stations' : `within ${formatDistance(reach)} of the centre`}`, run: () => app.jump('roads', 'departures') }];
+    return [{ title: what, text: `None ${minutes > 0 && minutes < 120 ? `in the next ${minutes} min` : 'soon'} ${rail ? 'from the nearest stations' : `within ${formatReach(reach)} of the centre`}`, run: () => app.jump('roads', 'departures') }];
   }
 
   /** place -> its hours at the time somebody asks about, as stateNow() gives them. */

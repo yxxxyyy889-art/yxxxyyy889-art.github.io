@@ -45,7 +45,7 @@ import { AIRFIELD_RADIUS, PLACE_CAP, cameraImage, localText } from './sources.js
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
 import { topStory } from './security.js';
-import { compassPoint, direction, distance, el, formatDay, formatClock, formatAgo, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
+import { compassPoint, direction, distance, el, formatDay, formatClock, formatAgo, formatDistance, formatReach, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -1143,7 +1143,7 @@ export function createPanel(app) {
       bodies.nearby('', chips, filterChips(kind, local), shortList('nearby', apartPlaces(wanted), ({ place, beside }) => el('li', {}, placeRow(place, app.showPlace, local, beside > 0 && `${beside} more beside it`)), { limit: 6 }),
         ...notes, failed && readAgain(...failed),
         !wanted.length && (isAsking || (waiting && !isService(kind)) ? hint(`Looking for ${what.toLowerCase()}…`)
-          : far.length ? far.map(farRow) : !failed && hint(app.filters.size || app.sort ? 'None passes the filters.' : `${what}: none mapped within ${formatDistance(app.radius)}.`)),
+          : far.length ? far.map(farRow) : !failed && hint(app.filters.size || app.sort ? 'None passes the filters.' : `${what}: none mapped within ${formatReach(app.radius)}.`)),
         onTheMap);
     } else {
       bodies.nearby('', chips, isAsking && hint('Looking for shops and services…'),
@@ -1228,7 +1228,7 @@ export function createPanel(app) {
         ? [shortList('places', apartPlaces(inList), ({ place, beside }) => el('li', {}, placeRow(place, app.showPlace, local, beside > 0 && `${beside} more beside it`)), { limit: listed ? 8 : 5 }), el('div', { class: 'actions' }, mapButton(chosen.length))]
         : !beyond.length && !(nothingFar.length && !ofKinds.length) && (ofKinds.length || [...app.kinds()].every(isCounted)) && hint(ofKinds.length ? 'No place passes the filters.' : 'Nothing mapped here for the chosen types.'),
       beyond.length > 0 && [el('h3', {}, 'None here. The nearest further away'), el('ul', { class: 'rows' }, beyond.map((p) => el('li', {}, placeRow(p, app.showBeyond, local))))],
-      nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatDistance(Math.max(FAR, app.radius))} of the centre.`));
+      nothingFar.length > 0 && hint(`${nothingFar.map((key) => PLACE_CATEGORIES[key].label).join(', ')}: none mapped within ${formatReach(Math.max(FAR, app.radius))} of the centre.`));
   }
 
   /** Only what a list needs: a warning, or when it closes. With a day chosen, the hours of that day. */
@@ -1299,7 +1299,7 @@ export function createPanel(app) {
         pending('protected') || (reserves.length
           ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!guarded.data.mapped && !app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? `${formatDistance(one.distance)} ${direction(app.center, one)}` : 'around the centre'}`), { limit: 4, id: 'nature' }),
             hint(inFinland(app.center) ? 'Many reserves allow flying if it disturbs nobody. Some have rules of their own, and strict nature reserves are mostly closed. ' : 'Many reserves ban drones or have rules of their own. Look them up before you go. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', inFinland(app.center) && [outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.'])]
-          : hint(`None within ${formatDistance(guarded.data.reach)}.`)),
+          : hint(`None within ${formatReach(guarded.data.reach)}.`)),
         guarded.data?.mapped && hint(inFinland(app.center) ? 'The register of the Finnish Environment Institute did not answer, so these are from OpenStreetMap. Bird protection areas and some reserves are missing. ' : 'From OpenStreetMap, which does not have them all. ', inFinland(app.center) && button('Try again', () => app.load('protected'))),
       ],
       el('h3', {}, 'Military areas'),

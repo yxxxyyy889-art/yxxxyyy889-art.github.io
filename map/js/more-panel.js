@@ -29,7 +29,7 @@ import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
 import { myRides, rideKey, ridesHere } from './kept.js';
 import { departureTime, groupRides, inReach, lateness, leavesIn, linesOf, nextRide, nextRides, trackOf, walkMinutes } from './transit.js';
-import { compassPoint, direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
+import { compassPoint, direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatReach, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
 const USUAL_AIR = 60; // the European index; up to here, moderate, everybody can be outdoors as usual
 /** Activities for which the state of lakes and the sea is a main thing. */
@@ -163,7 +163,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       hasOulu(app.center) && line('Paths', 'traffic', notices, (data) => (data.cityFailed ? { text: 'The city’s notices did not load' } : pathsText(sortNotices(near(data), Date.now()), formatDistance))),
       soon.length === 0 && !ridesWait && line('Next ride', 'departures', rides, ({ list: coming, reach }) => {
         const next = nextRide(groupRides(coming));
-        return { text: next ? `${inTime(next)}: ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatDistance(reach)}` };
+        return { text: next ? `${inTime(next)}: ${next.mode} ${next.line}${next.to ? ` to ${next.to}` : ''}, from ${next.stop}, ${formatDistance(next.distance)}` : `None found within ${formatReach(reach)}` };
       }),
       feedsNear(app.center, app.radius).length > 0 && line('Changes', 'departures', app.sources.changes, (data) => busNoticesText(data || []))].filter(Boolean);
     const broken = lines.filter((one) => one.failed);
@@ -329,7 +329,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     return bodies.departures(first ? `${inTime(first)}, ${formatDistance(first.distance)} away` : 'none soon',
       lineChips(lines),
       rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance).replace(' ', '\u00a0')}`, d.tooSoon ? `${walkMinutes(d)} min on foot, so too soon` : lineChanged(changes, d.line) && 'changes on this line, see below'), Math.max(5, mine.length))
-        : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`),
+        : hint(`No departures found within ${formatReach(reach)}. A larger radius looks further.`),
       silent.map((d) => el('p', {}, starred(), `${d.mode} ${d.line} to ${d.to} from ${d.stop}: ${unread(d) ? 'did not load' : 'nothing leaves soon'}. `, linkButton('Stop keeping it', () => app.keepRide(d)))),
       rides.length > 0 && !app.keptRides.length && hint('Tap the line you use and keep it with ☆ to see it first.'), source, ...(onlyLine ? [] : theirs), ...busNotices());
   }
@@ -357,9 +357,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const rows = [
       ...byName(found.vehicles).map(({ name, count, nearest: one }) => row(linkButton(name, () => app.showMoving('rentals', one)), `${count} free, nearest ${formatDistance(one.distance)} away`)),
       ...stations.map((one) => row(linkButton(one.name, () => app.showMoving('rentals', one)), `${stationText(one)}, ${formatDistance(one.distance)}`))];
-    return bodies.rentals(nearest ? calm(`nearest ${formatDistance(nearest.distance)} away`) : none(`none within ${formatDistance(reach)}`),
+    return bodies.rentals(nearest ? calm(`nearest ${formatDistance(nearest.distance)} away`) : none(`none within ${formatReach(reach)}`),
       rows.length ? [list('rentals', rows, (one) => one, 5), el('div', { class: 'actions' }, onMap('rentals'))]
-        : hint(found.stations.length || found.stored ? 'The bikes here seem to be put away for now, as city bikes in Finland are in winter.' : `No shared bikes or scooters found within ${formatDistance(reach)} of the centre.`),
+        : hint(found.stations.length || found.stored ? 'The bikes here seem to be put away for now, as city bikes in Finland are in winter.' : `No shared bikes or scooters found within ${formatReach(reach)} of the centre.`),
       finePrint('Only operators with open data are here. From ', outside('https://transitous.org/sources/', 'Transitous and its sources'), '.'));
   }
 
@@ -382,7 +382,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       }),
       items.length > 0 && el('div', { class: 'actions' }, onMap('sports'),
         button(app.layers.has('trails') ? `Hide the ${trailsFor(app.activity).what}` : `Draw the ${trailsFor(app.activity).what}`, () => app.toggleLayer('trails'), { 'aria-pressed': String(app.layers.has('trails')) })),
-      finePrint(`Within ${formatDistance(items.reach)}. The distance to a track is to its nearest point. From Finland’s register of sports facilities, `, outside('https://www.lipas.fi/', 'LIPAS'), ', University of Jyväskylä (CC BY 4.0).'));
+      finePrint(`Within ${formatReach(items.reach)}. The distance to a track is to its nearest point. From Finland’s register of sports facilities, `, outside('https://www.lipas.fi/', 'LIPAS'), ', University of Jyväskylä (CC BY 4.0).'));
   }
 
   function sports() {
@@ -405,7 +405,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
           kind !== 'swim' && shut > 0 && hint(`${on.length ? `The other ${shut}` : `All ${shut} ${SPORTS[kind].many}`} are closed${kind === 'ski' ? ', without snow' : ''} or have no recent report.`)];
       }),
       items.some(isOn) && el('div', { class: 'actions' }, onMap('sports')),
-      finePrint(`Within ${formatDistance(Math.max(app.radius, 15000))}. As the cities tell it, so a thaw can be ahead of them. From `, outside('https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta', 'Helsinki metropolitan area Service Map APIs'), ' (CC BY 4.0).'));
+      finePrint(`Within ${formatReach(Math.max(app.radius, 15000))}. As the cities tell it, so a thaw can be ahead of them. From `, outside('https://hri.fi/data/en/dataset/paakaupunkiseudun-palvelukartan-rest-rajapinta', 'Helsinki metropolitan area Service Map APIs'), ' (CC BY 4.0).'));
   }
 
   function heritage() {
@@ -427,7 +427,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       ...list('heritage', chosen, (site) => row(linkButton(site.name, () => app.showMoving('heritage', site)), `${heritageText(site)}, ${formatDistance(site.distance)} away`), 5),
       el('div', { class: 'actions' }, sites.length > 0 && onMap('heritage'), button(app.layers.has('reserves') ? 'Hide nature reserves' : 'Show nature reserves', () => app.toggleLayer('reserves'), { 'aria-pressed': String(app.layers.has('reserves')) })),
       sites.some((site) => site.ancient) && hint('Protected by law: do not dig, move stones or use a metal detector.'),
-      finePrint(`${app.radius > HERITAGE_REACH ? `Within ${formatDistance(reach)} of the centre. ` : ''}Many old sites are hard to see on the ground, and some are in private yards. From the `, outside('https://www.museovirasto.fi/en/services-and-guidelines/data-systems/kulttuuriympaeristoen-tietojaerjestelmae/kulttuuriympaeristoen-paikkatietoaineistot', 'Finnish Heritage Agency'), ' and the ', outside('https://www.syke.fi/en/environmental-data', 'Finnish Environment Institute'), ' (both CC BY 4.0).'));
+      finePrint(`${app.radius > HERITAGE_REACH ? `Within ${formatReach(reach)} of the centre. ` : ''}Many old sites are hard to see on the ground, and some are in private yards. From the `, outside('https://www.museovirasto.fi/en/services-and-guidelines/data-systems/kulttuuriympaeristoen-tietojaerjestelmae/kulttuuriympaeristoen-paikkatietoaineistot', 'Finnish Heritage Agency'), ' and the ', outside('https://www.syke.fi/en/environmental-data', 'Finnish Environment Institute'), ' (both CC BY 4.0).'));
   }
 
   function charging() {
@@ -446,7 +446,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       el('div', { class: 'chips', role: 'group', 'aria-label': 'Which stations' }, Object.entries(POWERS).map(([kw, label]) => chip(label, app.chargingPower === Number(kw), () => app.setChargingPower(Number(kw)))),
         !noStatus && chip('Free now', Boolean(app.onlyFree), () => { app.onlyFree = !app.onlyFree; charging(); })),
       noStatus && el('p', { class: 'warn' }, `What is free now did not load (${noStatus}).`),
-      !inside.length && hint(`None within ${formatDistance(app.radius)}${found.length ? '. The nearest further away:' : ` or ${formatDistance(Math.max(CHARGING_REACH, app.radius))}.`}`),
+      !inside.length && hint(`None within ${formatReach(app.radius)}${found.length ? '. The nearest further away:' : ` or ${formatReach(Math.max(CHARGING_REACH, app.radius))}.`}`),
       list('charging', inside.length ? inside : found.slice(0, 5), (place) => row(linkButton(place.name, () => (place.distance <= app.radius ? app.showPlace(place) : app.showBeyond(place))), `${place.offer}, ${formatDistance(place.distance)}`,
         el('span', { class: place.live.open ? 'open' : place.live.open === false ? 'warn' : 'dim' }, place.live.text)), 6),
       el('div', { class: 'actions' }, button(on ? 'Hide from the map' : 'Show on the map', () => app.toggleCharging(), { 'aria-pressed': String(on) })),
@@ -507,7 +507,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       known.length > 0 && el('ul', { class: 'rows' }, known.map(({ label, category, place, outside: far, count }) => row(
         el('span', {}, place.name && el('span', { class: 'dim' }, `${label}: `), linkButton(place.name || label, () => (far ? app.showBeyond(place) : app.showPlace(place)))),
         [`${formatDistance(place.distance)} ${direction(app.center, place)}`, walkText(place.distance), count > 1 && `${reach[category] < A_WALK ? 'at least ' : ''}${count} within 1 km`].filter(Boolean).join(', '), placeState(place, local)))),
-      missing.length > 0 && hint(`${saved ? 'Not in the saved data' : `None mapped within ${formatDistance(app.radius)}`}: ${missing.join(', ')}.`),
+      missing.length > 0 && hint(`${saved ? 'Not in the saved data' : `None mapped within ${formatReach(app.radius)}`}: ${missing.join(', ')}.`),
       el('div', { class: 'actions' }, button('Departures', () => app.jump('roads', 'departures')), button('People and homes', () => app.jump('area', 'residents')), button('Compare with another area', () => app.jump('area', 'saved')), button('Print or save as PDF', () => app.openReport('living'))),
       finePrint('From the centre of the area. Walking times are estimates from the straight line. From OpenStreetMap, where small places can be missing or closed for good.'));
   }
@@ -526,7 +526,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     picker.value = app.accidentKind;
     return bodies.accidents(calm(`${thousands(all.length)} in ${plural(years.length, 'year')}`),
       missing.length > 0 && el('p', { class: 'warning' }, `Not read now: ${missing.join(', ')}.`),
-      el('p', {}, all.length ? `${thousands(all.length)} ${all.length === 1 ? 'accident' : 'accidents'} with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}. ${harmText(all)}` : `The police know of no accidents with injuries within ${formatDistance(reach)} in ${years[0]}–${years.at(-1)}.`),
+      el('p', {}, all.length ? `${thousands(all.length)} ${all.length === 1 ? 'accident' : 'accidents'} with injuries within ${formatReach(reach)} in ${years[0]}–${years.at(-1)}. ${harmText(all)}` : `The police know of no accidents with injuries within ${formatReach(reach)} in ${years[0]}–${years.at(-1)}.`),
       all.length > 0 && el('div', { class: 'actions' }, picker, onMap('accidents')),
       places.length > 0 && el('h3', {}, 'Where they repeat'),
       ...(places.length ? list('accidents', places, (place) => row(linkButton(`${place.count} accidents, ${formatDistance(place.distance)} ${direction(app.center, place)}`, () => app.showHere('accidents', place)),
@@ -547,10 +547,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       failed.length > 0 && el('p', { class: 'warning' }, `Not read now: ${failed.join(' and ')}.`),
       el('h3', {}, 'Navigational warnings'), near_.length
         ? list('boating', near_, (w) => row(linkButton(w.title, () => app.showMoving('boating', w)), el('span', {}, w.text), [w.place, formatDistance(w.distance), w.time && `given ${formatDay(w.time)}`].filter(Boolean).join(', ')), 3, 'boating-warnings')
-        : !failed.includes('navigational warnings') && hint(`None within ${formatDistance(reach)}. ${warnings.length} elsewhere in Finland.`),
+        : !failed.includes('navigational warnings') && hint(`None within ${formatReach(reach)}. ${warnings.length} elsewhere in Finland.`),
       el('h3', {}, 'Faulty lights, buoys and marks'), broken.length
         ? list('boating', broken, (f) => row(linkButton(f.title, () => app.showMoving('boating', f)), [f.text, f.place, `${formatDistance(f.distance)} away`, f.time && `reported ${formatDay(f.time)}`].filter(Boolean).join(', ')), 3, 'boating-faults')
-        : !failed.includes('faulty sea marks') && hint(`None reported within ${formatDistance(reach)}. ${faults.length} elsewhere in Finland.`),
+        : !failed.includes('faulty sea marks') && hint(`None reported within ${formatReach(reach)}. ${faults.length} elsewhere in Finland.`),
       hint('Not for navigation: on the water, use an official, updated chart.'),
       finePrint('Warnings and chart: ', outside('https://www.traficom.fi/en/transport-system/geoinformationsmaterial/interfaces', 'Traficom'), '. Sea marks: ', outside('https://www.digitraffic.fi/en/marine-traffic/', 'Fintraffic'), ' (both CC BY 4.0).'));
   }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flightFactors, hasAloft, isIcing, nextFlight, normalizeAloft, whyNot, withAloft } from '../js/aloft.js';
+import { factorRules, factorTurn, flightFactors, hasAloft, isIcing, nextFlight, normalizeAloft, whyNot, withAloft } from '../js/aloft.js';
 import { assessHour } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 
@@ -56,4 +56,15 @@ test('each thing that decides about flying, and the worst of them is the level o
     const hour = { ...fine, ...change };
     assert.equal(Math.max(...flightFactors(hour, limits).map(({ level }) => level)), assessHour(hour, limits).level, JSON.stringify(change));
   }
+});
+
+test('each box says what its limit is, and when it turns', () => {
+  const fine = { isDay: 1, isLight: true, rain: 0, rainChance: 10, visibility: 20000, wind: 3, gust: 5, wind120: 6, temp: 12, cloudBase: 800, icing: null, levels: [], kp: 2 };
+  assert.deepEqual(Object.keys(factorRules(limits)), flightFactors(fine, limits).map(({ name }) => name), 'one for every box');
+  assert.equal(factorRules(limits).Gusts, 'Too much over 10 m/s, marginal over 8.');
+  const hours = [{ gust: 12 }, { gust: 9 }, { gust: 7 }, { gust: 9 }].map((change, i) => ({ ...fine, ...change, t: T + i * HOUR }));
+  assert.deepEqual(factorTurn(hours, hours[0], limits, 'Gusts'), { from: T + 2 * HOUR, level: 0 });
+  assert.deepEqual(factorTurn(hours, hours[2], limits, 'Gusts'), { from: T + 3 * HOUR, level: 1 });
+  assert.deepEqual(factorTurn(hours, hours[0], limits, 'Light'), { until: T + 4 * HOUR });
+  assert.deepEqual(factorTurn([hours[0], { ...hours[1], kp: null }], hours[0], limits, 'GPS'), { until: T + HOUR }, 'nothing is said past what is known');
 });

@@ -11,7 +11,7 @@ import { peopleText, thousands } from './people.js';
 import { climb, routeLength } from './route.js';
 import { drawQr } from './qr.js';
 import { toUtm } from './scene.js';
-import { direction, distance, el, formatDay, formatDistance, formatTemp, formatMoment, inFinland, store, within, wholeDegrees } from './util.js';
+import { direction, distance, el, formatDay, formatDistance, formatReach, formatTemp, formatMoment, inFinland, store, within, wholeDegrees } from './util.js';
 
 const PAGE_WIDTH = 703; // A4 with 12 mm margins, in CSS pixels
 const PARTS = { weather: 'Weather', places: 'Places', articles: 'Wikipedia', traffic: 'Traffic', route: 'Route', notes: 'Notes', living: 'Living here', compare: 'Compared areas' };
@@ -122,7 +122,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
         people && el('p', {}, `${peopleText(people)}.${people.children != null && people.old != null ? ` ${people.children} % are under 15 and ${people.old} % are 65 or older.` : ''}`),
         postal && el('p', {}, `${postal.code} ${postal.name}: ${[postal.income && `median income ${thousands(postal.income)} € a year`, of(postal.rented, 'live in a rented home'), of(postal.flats, 'of homes are flats'), postal.cottages > 0 && `${thousands(postal.cottages)} holiday home${postal.cottages === 1 ? '' : 's'}`].filter(Boolean).join(', ')}.`),
         known && missing('accidents', 'Road accidents'),
-        crashes && el('p', {}, `Road accidents with injuries within ${formatDistance(crashes.reach)} in ${YEARS[0]}–${YEARS.at(-1)}: ${thousands(crashes.accidents.length)}. ${crashes.accidents.length ? harmText(crashes.accidents) : ''}${crashes.missing.length ? ` Not read: ${crashes.missing.join(', ')}.` : ''}`));
+        crashes && el('p', {}, `Road accidents with injuries within ${formatReach(crashes.reach)} in ${YEARS[0]}–${YEARS.at(-1)}: ${thousands(crashes.accidents.length)}. ${crashes.accidents.length ? harmText(crashes.accidents) : ''}${crashes.missing.length ? ` Not read: ${crashes.missing.join(', ')}.` : ''}`));
     },
     compare() {
       const { state, areas, tables, error } = app.sideBySide;

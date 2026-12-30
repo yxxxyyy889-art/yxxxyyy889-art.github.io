@@ -2,7 +2,7 @@
 import { PLACE_CATEGORIES, placeName } from './config.js';
 import { stateThen } from './facts.js';
 import { ON_THE_WAY, SHORT } from './on-the-way.js';
-import { el, formatDistance, formatTime } from './util.js';
+import { el, formatDistance, formatReach, formatTime } from './util.js';
 
 const nameOf = (place) => placeName(place);
 
@@ -20,7 +20,7 @@ export function stopFinder({ title, mode, found, find, show, add, redraw, where,
     el('div', { class: 'chips', role: 'group', 'aria-label': title }, kinds.map((key) => el('button', { type: 'button', class: 'chip', 'data-kind': key, 'aria-pressed': String(key === kind), onclick() { find(key); } }, SHORT[key]))),
     el('div', { role: 'status' },
       state === 'loading' && hint(`Looking for ${label.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}…`),
-      state === 'ready' && !list.length && el('p', {}, `${label}: none found within ${formatDistance(reach)} of the way.`)),
+      state === 'ready' && !list.length && el('p', {}, `${label}: none found within ${formatReach(reach)} of the way.`)),
     state === 'error' && el('p', { class: 'error', role: 'alert' }, `Could not look for stops: ${error}. `, button('Try again', () => find(kind))),
     saved && state === 'ready' && hint(`From what this browser keeps for the route, read ${formatTime(saved)}.`),
     list.length > 0 && [

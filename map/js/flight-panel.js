@@ -1,6 +1,6 @@
 // "Weather for flying" on the Drone tab: can one fly now, when is better, and what the air is like higher up.
 import { ACTIVITIES } from './config.js';
-import { flightFactors, hasAloft, isIcing, nextFlight, whyNot } from './aloft.js';
+import { factorRules, factorTurn, flightFactors, hasAloft, isIcing, nextFlight, whyNot } from './aloft.js';
 import { LEVELS, assessHour, describeLimits } from './conditions.js';
 import { localText } from './sources.js';
 import { compassPoint, el, formatTemp, finePrint } from './util.js';
@@ -13,6 +13,7 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
   const { limits } = ACTIVITIES.drone;
   let chosen = null; // ms, or null for now
   let byHeight = false; // is the table open
+  let asked = null; // the name of the box that is explained
 
   function flying() {
     const wait = pending('forecast');
@@ -49,6 +50,14 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
       el('td', { class: ice || wind > limits.wind120 ? 'fit-2' : null }, Number.isFinite(wind) ? `${wind.toFixed(0)} m/s` : '–'),
       el('td', {}, Number.isFinite(from) ? compassPoint(from) : '–'), el('td', {}, formatTemp(temp), ice && ', icing'));
     const levels = hour.levels || [];
+    const explain = (name) => { asked = name === asked ? null : name; flying(); bodies.flying.body.querySelector(`[data-factor="${name}"]`)?.focus({ preventScroll: true }); bodies.flying.body.querySelector('.factor-why:not(:empty)')?.scrollIntoView({ block: 'nearest' }); };
+    /** What the limit is, and when it turns. */
+    const why = ({ name, level: how } = {}) => {
+      if (!name) return null;
+      const { from, until, level: then } = how === null ? {} : factorTurn(hours, hour, limits, name);
+      return [el('b', {}, `${name}. `), factorRules(limits)[name], from ? ` ${how ? 'Good again from' : `${LEVELS[then]} from`} ${clock(from)}.` : until && until > hour.t + HOUR ? ` ${how ? 'No better' : 'Good'} until at least ${clock(until)}.` : ''];
+    };
+    const factors = flightFactors(hour, limits);
     const better = next && !(isNow && next.from <= hour.t && next.level === level);
     const strip = () => bodies.flying.body.querySelector('.fly-hours');
     const swiped = strip()?.scrollLeft;
@@ -59,8 +68,9 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
         : el('p', {}, `Poor all through the next ${hours.length} hours.`),
       flightRules(),
       el('div', { class: 'strip fly-hours', role: 'group', 'aria-label': 'Hours to choose from, with the wind higher up' }, el('ol', {}, shown.map(cell))),
-      el('ul', { class: 'factors' }, flightFactors(hour, limits).map((one) => el('li', { class: one.level ? `is-${one.level}` : null },
-        el('span', { class: 'dim' }, one.name), el('b', {}, one.value), one.level !== null && el('i', { class: `fit-${one.level}`, role: 'img', 'aria-label': LEVELS[one.level] }, MARKS[one.level])))),
+      el('ul', { class: 'factors' }, factors.map((one) => el('li', { class: one.level ? `is-${one.level}` : null }, el('button', { type: 'button', 'data-factor': one.name, 'aria-expanded': String(one.name === asked), onclick: () => explain(one.name) },
+        el('span', { class: 'dim' }, one.name), el('b', {}, one.value), one.level !== null && el('i', { class: `fit-${one.level}`, role: 'img', 'aria-label': LEVELS[one.level] }, MARKS[one.level]))))),
+      el('p', { class: 'strip-hour factor-why', 'aria-live': 'polite' }, why(factors.find(({ name }) => name === asked))),
       hasAloft(app.center) && el('details', { class: 'fold-out', open: byHeight, ontoggle: (event) => { byHeight = event.target.open; } }, el('summary', {}, 'Wind by height'), el('div', { class: 'hours' }, el('table', {}, el('caption', { class: 'unseen' }, 'Wind and temperature by height above the ground'),
         el('thead', {}, el('tr', {}, ['Height', 'Wind', 'From', 'Temp'].map((name) => el('th', { scope: 'col' }, name)))),
         el('tbody', {}, levels.toReversed().map((one) => row(`${one.height} m`, one.wind, one.from, one.temp, isIcing(one))),

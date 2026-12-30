@@ -95,6 +95,8 @@ export const nearestFirst = ({ lat, lon }) => `power((ST_X(ST_Centroid(ST_Envelo
 /** Overpass cuts long answers short anywhere, so it is asked first for what is this near, in metres. */
 export const NEAR_FIRST = 2000;
 export const formatDistance = (m) => (m < 995 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 9950 ? 1 : 0)} km`);
+/** A round distance that somebody or the page chose: "3 km", not "3.0 km". */
+export const formatReach = (m) => formatDistance(m).replace('.0 km', ' km');
 export const formatTemp = (t) => (Number.isFinite(t) ? `${(Math.round(t * 10) / 10 + 0).toFixed(1)} °C` : '–');
 /** Whole degrees without a unit, and never "-0". */
 export const wholeDegrees = (t) => (Number.isFinite(t) ? String(Math.round(t) + 0) : '–');

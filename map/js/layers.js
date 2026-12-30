@@ -22,7 +22,7 @@ import { LIGHT_COLORS, LIGHT_WORDS, waitText } from './lights.js';
 import { stationText } from './rentals.js';
 import { departureTime, lateness, rideName, trackOf } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
-import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
+import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatReach, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
 
 const MAX_ZOOM = 20;
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
@@ -732,7 +732,7 @@ export function createTeamLayer(map) {
           className: `person${person.online && Date.now() - place.time < 120000 ? '' : ' person-old'}`, iconSize: [30, 30],
           html: el('span', { style: `background:${personColor(person.id)}` }, initials(name)),
         });
-        const content = () => popup(name, `Here ${formatAgo(place.time)}, within ${formatDistance(Math.max(10, place.accuracy))}`, !person.online && 'Not connected now');
+        const content = () => popup(name, `Here ${formatAgo(place.time)}, within ${formatReach(Math.max(10, place.accuracy))}`, !person.online && 'Not connected now');
         // Moving a marker instead of replacing it keeps its popup open.
         const marker = markers.get(person.id);
         if (marker) marker.setLatLng(place).setIcon(icon).setPopupContent(content);

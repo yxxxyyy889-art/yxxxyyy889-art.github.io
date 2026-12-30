@@ -70,6 +70,29 @@ export function flightFactors(hour, limits) {
   ].map(([name, value, only]) => ({ name, value: value || 'Not known', level: value ? assessHour(hour, only).level : null }));
 }
 
+/** What each of those has to be, in words. */
+export function factorRules({ temp, ok, coldWhy, wind, gust, wind120, visibility, kp }) {
+  const upTo = (most) => `Too much over ${most} m/s, marginal over ${+(most * 0.8).toFixed(1)}.`;
+  return {
+    Light: 'It has to be daylight or twilight.', 'Rain or snow': 'It has to be dry, and is marginal when the chance of rain or snow is over 50 %.', Visibility: `Over ${visibility / 1000} km is needed to see the drone and what flies near it.`,
+    'Wind, ground': upTo(wind), Gusts: upTo(gust), 'Wind, 120 m': upTo(wind120), Temperature: `Good from ${ok[0]} to ${ok[1]} °C, too much below ${temp[0]} (${coldWhy}) or over ${temp[1]}.`,
+    'Clouds, ice': 'Marginal when clouds are below 120 m, or where ice can gather on the propellers.', GPS: `Kp over ${kp} can disturb GPS.`,
+  };
+}
+/** When one of them turns: {from, level} of the first hour after `hour` that is good when it is not good now, or the other way round. {until} when it stays as it is for as long as is known. */
+export function factorTurn(hours, hour, limits, name) {
+  const levelOf = (one) => flightFactors(one, limits).find((factor) => factor.name === name).level;
+  const now = levelOf(hour);
+  let until = hour.t + HOUR;
+  for (const one of hours.slice(hours.indexOf(hour) + 1)) {
+    const level = levelOf(one);
+    if (level === null) break;
+    if ((level === 0) !== (now === 0)) return { from: one.t, level };
+    until = one.t + HOUR;
+  }
+  return { until };
+}
+
 /** Why an hour is less than good, in words, the worst first; what is not known at the end. '' when nothing is wrong. */
 export function whyNot(reasons) {
   const unknown = reasons.map((one) => one.match(/^no (.+) data$/)?.[1]).filter(Boolean);
