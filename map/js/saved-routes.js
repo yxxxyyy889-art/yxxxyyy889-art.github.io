@@ -16,5 +16,16 @@ export function openRoute(data) {
   return { name: String(data.name || 'Route').slice(0, 60), path: data.path, stops, points, metres: routeLength(points) };
 }
 
+/** A name that none of them has: “Evening walk 2” when there is an “Evening walk”. */
+export function freeName(name, list) {
+  const taken = new Set(list.map((one) => one.name));
+  const [, stem] = name.match(/^(.*?)(?: \d{1,2})?$/);
+  let free = name;
+  for (let i = 2; taken.has(free); i++) free = `${stem} ${i}`;
+  return free;
+}
+/** The changed one in the place of the one it was made of, whose line is `path`. */
+export const replaceRoute = (list, path, route) => list.filter((one) => one.path === path || one.path !== route.path).map((one) => (one.path === path ? route : one));
+
 /** Puts one first. The same line is there only once, under the newest name. */
 export const withRoute = (list, route) => [route, ...list.filter((one) => one.path !== route.path)].slice(0, MOST_ROUTES);

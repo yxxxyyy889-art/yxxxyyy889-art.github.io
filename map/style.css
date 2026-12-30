@@ -536,7 +536,8 @@ legend { padding: 0 4px; font-weight: 700; }
 .edit-bar { display: grid; gap: 5px; box-sizing: border-box; width: min(100%, 470px); }
 .edit-text { margin: 0; min-height: 1.5em; line-height: 1.5; }
 .edit-buttons { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.edit-buttons > :nth-last-child(2) { margin-left: auto; }
+.edit-buttons > :first-child, #draw-remove { margin-right: auto; }
+.edit-buttons .btn { padding-inline: 10px; }
 #measure-bar { border-color: #ffb000; }
 #measure-bar .sight { display: block; }
 #radar-time { flex: 1 1 150px; min-width: 0; accent-color: var(--link); }

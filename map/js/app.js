@@ -20,7 +20,7 @@ import { findTowns, loadTowns, townAt } from './towns.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
-import { openRoute, packRoute, withRoute } from './saved-routes.js';
+import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
@@ -232,8 +232,8 @@ const invitedTo = secretFrom(location.hash);
 if (!location.hash && !store.get('state', null) && !store.get('welcome', null)) store.set('welcome', 'open');
 const savedZones = store.get('zones', null);
 function storedRoute() {
-  const { points = [], name = null, stops, guide = null } = store.get('route', null) || {};
-  return { points, name, guide, stops: toStops(points, stops) };
+  const { points = [], name = null, stops, guide = null, from = null } = store.get('route', null) || {};
+  return { points, name, guide, from, stops: toStops(points, stops) };
 }
 let placeList = { all: [] };
 /** The departures around the centre, and those of kept lines that are not among them, from their own stops. */
@@ -1634,7 +1634,6 @@ async function copyInvite() {
   }
 }
 function takeRoute(points, name) {
-  if (app.route.points.length && !confirm('This replaces your own route. Continue?')) return;
   keepRoute();
   setRoute(points, name || null);
   app.fitRoute();
@@ -1677,9 +1676,16 @@ const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points
  * The line stays as it is, and between them more can be added.
  */
 const inReach = (stops) => (stops.length > 80 ? mergeStops(stops, matchMedia('(pointer: coarse)').matches ? 15 : 40) : stops);
+const storeRoute = () => {
+  const { points, name, stops, guide, from } = app.route;
+  store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide, from } : null);
+};
 const steps = createSteps(); // for Undo, until another route takes this one's place
 function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null, mine = false) {
-  if (!mine) steps.clear();
+  if (!mine) {
+    steps.clear();
+    app.route.from = null;
+  }
   if (app.route.drawing && !mine) stops = inReach(stops);
   const points = flatten(stops);
   clearAhead();
@@ -1687,7 +1693,7 @@ function setStops(stops, name = app.route.name, keep = true, straight = null, gu
   drawAccidents();
   drawHeritage();
   Object.values(journeyRequests).forEach((request) => request.abort());
-  if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide } : null);
+  if (keep) storeRoute();
   drawRoute();
   elevationRequest?.abort();
   if (points.length > 1) { loadElevationSoon(); wakeSoon(); }
@@ -1727,7 +1733,7 @@ async function followPath(stop) {
 }
 /** A change made by hand. */
 function editStops(next) {
-  steps.keep(app.route.stops, { seeking: [...seeking] });
+  steps.keep(app.route.stops, { seeking: [...seeking], guide: app.route.guide });
   setStops(next, app.route.name, true, null, null, true);
 }
 function addStop(point) {
@@ -1942,9 +1948,9 @@ function turnsNow() {
   return turnCache.turns;
 }
 /** Keeps the route for "Bring back", and the one kept before it. */
-function remember({ points, stops, name, guide = null }) {
+function remember({ points, stops, name, guide = null, from = null }) {
   const { before: _, ...earlier } = app.routeBefore || {};
-  app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
+  app.routeBefore = { points, stops: stopIndexes(stops), name, guide, from, before: earlier.points ? earlier : null };
   store.set('routeBefore', app.routeBefore);
 }
 function keepMyRoutes(list) {
@@ -2625,21 +2631,39 @@ Object.assign(app, {
     const { points, stops } = app.route;
     const route = openRoute(packRoute({ name: name || `${app.placeName || 'Route'}, ${formatDistance(routeLength(points))}`, points, stops: stopIndexes(stops) }));
     app.route.name = route.name;
-    store.set('route', { points, name: route.name, stops: stopIndexes(stops), guide: app.route.guide });
+    app.route.from = route.path;
+    storeRoute();
     keepMyRoutes(withRoute(app.myRoutes, route));
     flash(`Saved as “${route.name}”. It is under Saved routes in the Plan tab.`);
+  },
+  freeName: (name) => freeName(name, app.myRoutes),
+  /** The saved route that the one on the map was made of by changing it, or undefined. */
+  changedRoute() { return app.route.from && !app.keptRoute() ? app.myRoutes.find((one) => one.path === app.route.from) : undefined; },
+  saveChanges() {
+    const old = app.changedRoute();
+    const { points, stops } = app.route;
+    const route = openRoute(packRoute({ name: old.name, points, stops: stopIndexes(stops) }));
+    remember({ ...old, stops: toStops(old.points, old.stops) });
+    app.route.name = old.name;
+    app.route.from = route.path;
+    storeRoute();
+    keepMyRoutes(replaceRoute(app.myRoutes, old.path, route));
+    flash(`The changes to “${old.name}” are saved.`);
   },
   openMyRoute(route) {
     if (route !== app.keptRoute()) { if (!app.keptRoute()) keepRoute(); setStops(toStops(route.points, route.stops), route.name); }
     app.jump('plan', 'route');
     routeLayer.fit();
   },
-  deleteMyRoute(route) { keepMyRoutes(app.myRoutes.filter((one) => one !== route)); },
+  deleteMyRoute(route) { if (confirm(`Delete the saved route “${route.name}”?`)) keepMyRoutes(app.myRoutes.filter((one) => one !== route)); },
   restoreRoute() {
-    const { points, stops, name, guide = null, before = null } = app.routeBefore;
+    const { points, stops, name, guide = null, from = null, before = null } = app.routeBefore;
     app.routeBefore = before;
     store.set('routeBefore', before);
     setStops(toStops(points, stops), name, true, null, guide);
+    app.route.from = from;
+    storeRoute();
+    panel.render('route');
     routeLayer.fit();
   },
   look(thing = null, from = null) {
@@ -2777,7 +2801,6 @@ Object.assign(app, {
     loopLayer.highlight(index);
   },
   takeLoop(index) {
-    if (app.route.points.length > 1 && !confirm('Replace your route with this round trip?')) return;
     const { points, stops } = app.loops.list[index];
     app.clearLoops();
     keepRoute();
@@ -2864,7 +2887,6 @@ Object.assign(app, {
   },
   exportTrack: (track) => download(`${track.name} ${new Date(track.start).toISOString().slice(0, 10)}.gpx`, 'application/gpx+xml', trackGpx(track)),
   trackToRoute(track) {
-    if (app.route.points.length > 1 && !confirm('Replace your route with this track?')) return;
     app.showTrack(null);
     keepRoute();
     setRoute(simplifyRoute(track.parts.flat(), 500).map(({ lat, lon }) => ({ lat, lon })), track.name);
@@ -2905,6 +2927,20 @@ function offerSpot() {
   $('look-here').setAttribute('aria-disabled', String(map.getZoom() < 8 || map.distance(middle, app.center) < app.radius / 4));
 }
 
+let atStart = null; // the route when changing it began, for Cancel
+/** Leaves the route as it was. What was drawn can be brought back. */
+function cancelDrawing() {
+  const { from, ...was } = atStart;
+  const drawn = steps.size > 0 && app.route.points.length > 1;
+  if (drawn) remember(app.route);
+  setDrawing(false);
+  if (!steps.size) return;
+  setStops(was.stops, was.name, true, null, was.guide);
+  app.route.from = from;
+  storeRoute();
+  panel.render('route');
+  if (drawn) flash(`${was.stops.length > 1 ? 'The route is as it was.' : 'The drawing is gone.'} “Bring back the route I had” in the Plan tab returns what you drew.`);
+}
 function setDrawing(on) {
   if (on) measure.set(false);
   app.route.drawing = on;
@@ -2912,14 +2948,17 @@ function setDrawing(on) {
   offerSpot();
   if (on) {
     wholeMap();
-    app.route.stops = inReach(app.route.stops);
+    const { stops, name, guide } = app.route;
+    app.route.from = app.keptRoute()?.path || app.route.from;
+    atStart = { stops, name, guide, from: app.route.from };
+    app.route.stops = inReach(stops);
   }
   drawRoute();
 }
 /** Takes back the last change. Of a route that was there before, its last point. */
 function undoPoint() {
   const last = steps.back();
-  setStops(last ? last.items : app.route.stops.slice(0, -1), app.route.name, true, null, null, true);
+  setStops(last ? last.items : app.route.stops.slice(0, -1), app.route.name, true, null, last?.more.guide, true);
   // A path that was still being looked for then is looked for again.
   last?.more.seeking.filter((stop) => app.route.stops.includes(stop) && !stop.leg?.length && !seeking.has(stop)).forEach(followPath);
 }
@@ -3442,6 +3481,7 @@ function buildControls() {
   $('draw-follow').checked = app.follow;
   $('draw-follow').addEventListener('change', () => { app.follow = $('draw-follow').checked; store.set('follow', app.follow); });
   $('draw-undo').addEventListener('click', undoPoint);
+  $('draw-cancel').addEventListener('click', () => { cancelDrawing(); openTab('plan'); });
   $('draw-remove').addEventListener('click', () => removeStop(app.route.stops.indexOf(chosenStop)));
   $('draw-done').addEventListener('click', () => {
     setDrawing(false);
@@ -3869,7 +3909,7 @@ if (shared.route.length) {
   setRoute(shared.route, null, !own);
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
 } else {
-  setStops(app.route.stops, app.route.name, true, null, app.route.guide);
+  setStops(app.route.stops, app.route.name, true, null, app.route.guide, true);
 }
 follower.resume();
 ride.resume();

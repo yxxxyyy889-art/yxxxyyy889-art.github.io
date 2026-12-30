@@ -1156,11 +1156,13 @@ export function createPanel(app) {
     const long = points.length > 1;
     const kept = long && app.keptRoute();
     if (!long || kept) naming = false;
+    const source = long && app.changedRoute();
     const importing = button(long ? 'Import another GPX' : 'Import GPX', () => file.click());
     const actions = el('div', { class: 'actions' }, file,
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       long && button('Show whole route', () => app.fitRoute()),
-      long && !kept && !naming && button('Save', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }, { 'aria-label': 'Save this route' }),
+      source && !naming && button('Save changes', () => app.saveChanges(), { 'aria-label': `Save changes to ${source.name}` }),
+      long && !kept && !naming && button(source ? 'Save as new' : 'Save', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }, source ? {} : { 'aria-label': 'Save this route' }),
       button(drawing ? 'Stop drawing' : long ? 'Change route' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       !long && importing,
       app.routeBefore && !app.isKept(app.routeBefore) && button('Bring back the route I had', () => app.restoreRoute()),
@@ -1193,7 +1195,7 @@ export function createPanel(app) {
 
   let naming = false; // is a name being asked for the route
   function nameForm() {
-    const name = el('input', { id: 'route-name', type: 'text', maxlength: '60', value: app.route.name || '', placeholder: 'Name this route', 'aria-label': 'Name for this route' });
+    const name = el('input', { id: 'route-name', type: 'text', maxlength: '60', value: app.route.name ? app.freeName(app.route.name) : '', placeholder: 'Name this route', 'aria-label': 'Name for this route' });
     return el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); naming = false; app.saveRoute(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
   }
   /** The routes that were kept, to open again. */
