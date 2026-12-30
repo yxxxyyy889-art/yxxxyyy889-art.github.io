@@ -69,7 +69,7 @@ const STRIP_HOURS = 24;
 
 /** tab -> its sections, in order: [key, title, what it holds, where its heading has no fact to tell]. */
 export const LAYOUT = {
-  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['settings', 'Settings', 'panel, map and gestures'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
+  area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['elsewhere', 'Open this area in', 'other maps and services'], ['saved', 'Saved areas', 'none yet'], ['offline', 'Offline use', 'save this area'], ['data', 'Your data', 'back it up or move it'], ['settings', 'Settings', 'panel, map and gestures'], ['about', 'About this page', 'contact and sources']],
   weather: [['now', 'Now'], ['conditions', 'Days and hours'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['rentals', 'Shared bikes and scooters'], ['garages', 'Free parking spaces'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['maintenance', 'Ploughs and maintenance'], ['accidents', 'Road accidents'], ['transit', 'Trains and ships'], ['boating', 'Boating']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
@@ -86,7 +86,7 @@ const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic:
 export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
 
 /** What stands above the first section of a group: what somebody made after what the page tells, and kinds of traffic. */
-const GROUPS = { myroutes: 'Yours', departures: 'Getting around', cameras: 'On the road', transit: 'Rail and sea' };
+const GROUPS = { residents: 'About this area', saved: 'Yours', settings: 'This page', myroutes: 'Yours', departures: 'Getting around', cameras: 'On the road', transit: 'Rail and sea' };
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along', 'past'];
 
@@ -441,7 +441,7 @@ export function createPanel(app) {
     const snowText = () => {
       const station = snowStation();
       if (!station) return snowMonth && 'Not measured near here';
-      return (station.snow > 0 || snowMonth || ACTIVITIES[app.activity].ground === 'snow') && `${station.snow.toFixed(0)} cm at ${station.name}, ${formatDistance(station.distance)} away`;
+      return (station.snow > 0 || snowMonth || ACTIVITIES[app.activity].ground === 'snow') && `${station.snow.toFixed(0)} cm, measured ${formatDistance(station.distance)} away`;
     };
     const trackText = (items) => {
       const [kind, on] = app.activity === 'skiing' ? ['ski', (item) => item.state?.usable] : ['swim', (item) => item.water];
