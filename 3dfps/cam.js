@@ -3,6 +3,7 @@
 import { Scene, PerspectiveCamera, Mesh, MeshBasicMaterial, DirectionalLight, HemisphereLight, Group, Vector3, SphereGeometry, Sprite, SpriteMaterial, AdditiveBlending } from './lib/three.js'
 import { eye } from './physics.js'
 import { gunMesh, gunShape, armShape } from './models.js'
+import { Lean } from './lean.js'
 import { clamp, lerp, ahead, turn, yawTo } from './shared.js'
 
 export class Cam {
@@ -38,9 +39,10 @@ export class Cam {
     if (this.held !== who) {
       this.held = who
       this.hands.clear()
-      this.gun = gunMesh(key, view.skin)
-      this.right = new Mesh(armShape(p.team, p.look, false), view.skin)
-      this.left = new Mesh(armShape(p.team, p.look, true), view.skin)
+      const skin = this.skin = view.light_ ? this.lean ??= view.lean.hands() : view.skin
+      this.gun = gunMesh(key, skin)
+      this.right = new Mesh(armShape(p.team, p.look, false), skin)
+      this.left = new Mesh(armShape(p.team, p.look, true), skin)
       this.gun.add(this.right)
       if (at.left) this.gun.add(this.left)
       if (at.hole) { this.dot.position.set(...at.hole); this.gun.add(this.dot) }
@@ -86,6 +88,7 @@ export class Cam {
     if (!(view.frames % 6)) this.lit = view.world.ray(p.x, p.y + 1.5, p.z, ...view.air.sun.value.toArray(), 90) >= 90 ? 1 : 0
     this.sun.intensity += ((this.lit ? view.mood.power * .75 : .2) - this.sun.intensity) * Math.min(1, dt * 7)
     this.dome.intensity += (view.mood.fill * .8 * (.45 + .55 * view.roomy(p)) - this.dome.intensity) * Math.min(1, dt * 4)
+    if (this.skin === this.lean) Lean.hold(this.lean, this.sun, this.dome)
   }
 
   // Puts the eye where it belongs. look: { yaw, pitch } of the one who plays,
