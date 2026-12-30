@@ -28,6 +28,8 @@ test('the radars decide for the hours that they cover to the end', () => {
   const hours = [0, 1, 2].map((i) => ({ t: T + i * HOUR, rain: 0.5 }));
   const steps = Array.from({ length: 20 }, (_, i) => ({ t: T + 20 * 60000 + i * 300000, rate: i < 8 ? 0 : 1.2 }));
   assert.deepEqual(withRadar(hours, steps).map((hour) => hour.rain.toFixed(1)), ['0.0', '1.2', '0.5'], 'the third hour is only begun');
+  const pour = [{ t: hours[0].t, rate: 6 }, { t: hours[0].t + 300000, rate: 6 }];
+  assert.equal(withRadar([{ ...hours[0], rain: 0 }], pour)[0].rain, 1, 'what falls in the part that is seen');
   assert.equal(withRadar(hours, []), hours);
 });
 

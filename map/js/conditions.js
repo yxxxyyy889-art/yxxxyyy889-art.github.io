@@ -147,6 +147,9 @@ export function bestWindow(levels) {
   return best;
 }
 
+/** For how many hours from the first one it stays good. */
+export const goodFor = (levels) => (levels.every((level) => level === 0) ? levels.length : levels.findIndex((level) => level !== 0));
+
 /** "Today 09:00–16:00". A long time that ends on the next day names that too. from and to: {day, clock}. */
 export function windowText(from, to, hours) {
   if (hours < 12 || from.day === to.day || to.clock === '00:00') return `${from.day} ${from.clock}–${to.clock}`;

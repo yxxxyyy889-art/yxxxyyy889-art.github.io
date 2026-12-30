@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hoursAfter, isFresh, normalizeNowcast, rainStory, soonText, stepsAhead } from '../js/nowcast.js';
+import { hoursAfter, isFresh, normalizeNowcast, rainStory, soonText, stepsAhead, dayClock, rainAhead } from '../js/nowcast.js';
 
 const T = Date.UTC(2026, 11, 29, 3, 35);
 const clock = (ms) => new Date(ms + 7200000).toISOString().slice(11, 16);
@@ -54,4 +54,15 @@ test('the radars and the forecast are told as one', () => {
   assert.deepEqual(tell([...wet.slice(6), 0, 0, 0, 0, 0, 0], 0.4, 0, 0, 0), ['light rain or snow until about 06:05', 'dry for the next 3 hours']);
   assert.deepEqual(rainStory([], hours(1, 1, 0, 0), 1, clock), ['rain or snow until 07:00', null]);
   assert.deepEqual(rainStory([], [], 1, clock), [null, null]);
+});
+
+test('a time that could be taken for one that has been names its day', () => {
+  const now = Date.UTC(2026, 11, 30, 11, 40); // 13:40 in Finland
+  const hours = (...rain) => rain.map((mm, i) => ({ t: Date.UTC(2026, 11, 30, 11) + i * 3600000, rain: mm, temp: 5 }));
+  const at = dayClock(now, 7200000);
+  assert.deepEqual([3, 11, 13, 23].map((h) => at(now + h * 3600000)), ['16:40', '00:40', '02:40 tomorrow', '12:40 tomorrow']);
+  const dry = (n) => Array(n).fill(0);
+  assert.deepEqual(rainAhead([], hours(...dry(22), 1, 1), 5, now, 7200000), ['rain from 11:00 tomorrow', null]);
+  assert.deepEqual(rainAhead([], hours(...dry(19), 1, 1, 0, 0, 0), 5, now, 7200000), ['rain from 08:00 to 10:00 tomorrow', null]);
+  assert.deepEqual(rainAhead([], hours(0, 0, 0, 1, 1, 0, 0), 5, now, 7200000), ['rain from 16:00 to 18:00', null]);
 });

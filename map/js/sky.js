@@ -37,8 +37,11 @@ export function withRadar(hours, steps) {
   if (!steps.length) return hours;
   return hours.map((hour) => {
     const inside = steps.filter((step) => step.t + STEP > hour.t && step.t < hour.t + HOUR);
-    if (!inside.length || steps.at(-1).t < hour.t + HOUR - STEP) return hour;
-    return { ...hour, rain: inside.reduce((sum, step) => sum + step.rate, 0) / inside.length };
+    if (!inside.length) return hour;
+    // Of an hour that they see only the beginning of, at least what falls in that.
+    if (steps.at(-1).t < hour.t + HOUR - STEP) return { ...hour, rain: Math.max(hour.rain ?? 0, inside.reduce((sum, step) => sum + step.rate, 0) * STEP / HOUR) };
+    // What is seen on the radar is no longer a matter of chance.
+    return { ...hour, rain: inside.reduce((sum, step) => sum + step.rate, 0) / inside.length, rainChance: null };
   });
 }
 

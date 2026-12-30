@@ -2,6 +2,7 @@
 import { rainSpell, rainText, wetWord } from './brief.js';
 import { svg } from './profile.js';
 import { el, fetchJson } from './util.js';
+import { localText } from './sources.js';
 
 const MINUTE = 60000;
 const STEP = 5 * MINUTE;
@@ -79,6 +80,16 @@ export function rainStory(steps, hours, temp, clock) {
   if (!spell.word || spell.from !== null) return [`${word}${from ? `${from} to` : ' until about'} ${clock(edge)}`, rest];
   return [spell.until ? `${word}${from ? `${from} to` : ' until about'} ${clock(spell.until)}` : `${spell.word}${from || ` for the next ${spell.hours} hours`}`, null];
 }
+
+/** A time by the clock, with the day when somebody would take it for one that has been: at two o'clock "until 12:00" is about tomorrow. */
+export const dayClock = (now, offset) => (ms) => {
+  const time = localText(ms, offset);
+  const days = Math.round((Date.parse(time.slice(0, 10)) - Date.parse(localText(now, offset).slice(0, 10))) / 86400000);
+  return `${time.slice(11, 16)}${days === 1 && ms - now > 12 * 3600000 ? ' tomorrow' : ''}`;
+};
+/** rainStory with such times. */
+export const rainAhead = (steps, hours, temp, now, offset) => rainStory(steps, hours, temp, dayClock(now, offset))
+  .map((words) => words && words.replace(/(\d\d:\d\d) tomorrow to (\d\d:\d\d) tomorrow/, '$1 to $2 tomorrow'));
 
 const WIDTH = 360;
 const [LEFT, TOP, HEIGHT] = [30, 16, 44];

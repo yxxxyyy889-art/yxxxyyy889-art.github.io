@@ -7,7 +7,7 @@ import { inSeason } from './facilities.js';
 import { LEVELS as ALERT_LEVELS } from './alerts.js';
 import { createDirectionsPanel } from './directions-panel.js';
 import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_CITIES, PLACE_CATEGORIES, placeKind, placeName } from './config.js';
-import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, whyNot, windowText } from './conditions.js';
+import { LEVELS, addKp, assessHour, bestWindow, describeLimits, goodFor, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, whyNot, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
 import { DAY_PARTS, FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces, sortKey, sortsOf, usefulFilters } from './facts.js';
@@ -34,7 +34,7 @@ import { renderProfile, svg } from './profile.js';
 import { keepFocus } from './keep-focus.js';
 import { describeHour, renderHours } from './hour-chart.js';
 import { closuresText, drivingText, pathsText, roadsInShort, sortNotices } from './roads-now.js';
-import { isFresh, rainStory, renderSoon, soonText, stepsAhead } from './nowcast.js';
+import { isFresh, rainAhead, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteName, noteOwner } from './share.js';
 import { cutTrack, trackDay, trackFacts, trackTotals, trackWhen } from './tracks.js';
@@ -286,7 +286,7 @@ export function createPanel(app) {
   const near = (list, radius = app.radius) => within(list, app.center, radius);
   const keptFirst = (list) => app.keptCameras.map((id) => list.find((camera) => camera.id === id)).filter(Boolean);
   const limits = () => ACTIVITIES[app.activity].limits;
-  const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(point === app.center ? withAloft(hoursLeft(forecast.hours), app.sources.aloft.data) : hoursLeft(forecast.hours), app.sources.kp.data, point);
+  const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(point === app.center ? withRadar(withAloft(hoursLeft(forecast.hours), app.sources.aloft.data), stepsAhead(app.sources.nowcast.data, Date.now())) : hoursLeft(forecast.hours), app.sources.kp.data, point);
   const stations = () => ['stations', 'observations'].flatMap((key) => app.sources[key].data || []);
   const imagesHere = () => app.sources.imagery.data.images.filter((image) => distanceToOutline(app.center, image.outline) <= app.radius);
   const airfieldRadius = () => Math.max(app.radius, AIRFIELD_RADIUS);
@@ -313,7 +313,7 @@ export function createPanel(app) {
     const at = (ms) => clock(localText(ms, offset));
     const now = weatherNow();
     return {
-      temp: formatTemp(now.temp), sky: skyNow(hours, now.steps, Date.now()), rain: rainStory(now.steps, hours, now.temp, at)[0],
+      temp: formatTemp(now.temp), sky: skyNow(hours, now.steps, Date.now()), rain: rainAhead(now.steps, hours, now.temp, Date.now(), offset)[0],
       air: [Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 && `feels like ${wholeDegrees(now.feels)}`, `wind ${wholeDegrees(now.wind)} m/s`].filter(Boolean).join(', '),
     };
   }
@@ -331,6 +331,13 @@ export function createPanel(app) {
   function goodText() {
     const hours = allHours();
     const soon = bestText(hours.slice(0, 24));
+    // Somebody ready to go wants to hear that it is good already, also when a longer time comes later.
+    const open = soon && soon !== 'any time' && hours[0].t - Date.now() < 3600000 ? goodFor(hours.slice(0, 24).map((hour) => assessHour(hour, limits()).level)) : 0;
+    if (open) {
+      const until = clock(localText(hours[open - 1].t + 3600000, app.sources.forecast.data.offset));
+      const later = bestText(hours.slice(open, 24));
+      return { level: 0, text: `Good until ${until}${later ? ` and ${inSentence(later)}` : ''}` };
+    }
     if (soon) return { level: 0, text: soon === 'any time' ? 'Good at any time in the next 24 hours' : `Best ${inSentence(soon)}` };
     const lamp = bestText(hours.slice(0, 24), true);
     if (lamp) return { level: 1, text: `Good with a lamp ${lamp === 'any time' ? 'at any time in the next 24 hours' : inSentence(lamp)}` };
@@ -395,10 +402,10 @@ export function createPanel(app) {
         if (day !== null && (day > 0 || part || topic !== 'rain')) return [ofDay(day)];
         if (town) {
           const { temp, wind } = hours[0] === data.hours[0] ? { ...hours[0], ...data.now } : hours[0];
-          return [{ title: `${what}${where}${topic === 'rain' ? '' : ' now'}`, text: topic === 'rain' ? rainStory([], hours, temp, at).filter(Boolean).join(', then ') : `${topic === 'wind' ? '' : `${formatTemp(temp)}, wind `}${formatWind(wind)}`, run: open('now') }, ...(topic === 'rain' ? [] : [ofDay(0)])];
+          return [{ title: `${what}${where}${topic === 'rain' ? '' : ' now'}`, text: topic === 'rain' ? rainAhead([], hours, temp, Date.now(), data.offset).filter(Boolean).join(', then ') : `${topic === 'wind' ? '' : `${formatTemp(temp)}, wind `}${formatWind(wind)}`, run: open('now') }, ...(topic === 'rain' ? [] : [ofDay(0)])];
         }
         const { steps, temp, wind, gust, from } = weatherNow();
-        if (topic === 'rain') return [{ title: what, text: rainStory(steps, hours, temp, at).filter(Boolean).join(', then ') || 'Not known', run: open('now') }];
+        if (topic === 'rain') return [{ title: what, text: rainAhead(steps, hours, temp, Date.now(), data.offset).filter(Boolean).join(', then ') || 'Not known', run: open('now') }];
         if (topic === 'wind') return [{ title: 'Wind now', text: `${formatWind(wind)}${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`, run: open('conditions') }];
         return [{ title: 'Weather now', text: weatherText(data), run: open('now') }];
       },
@@ -866,7 +873,7 @@ export function createPanel(app) {
     const at = (ms) => clock(localText(ms, offset));
     const { temp, feels, wind, gust, from, steps } = weatherNow();
     const soon = soonText(steps, temp, at);
-    const [rain, then] = rainStory(steps, hours, temp, at);
+    const [rain, then] = rainAhead(steps, hours, temp, Date.now(), offset);
     const good = goodText();
     const radar = app.layers.has('radar');
     // Drawn again every few minutes, so whoever swiped or tabbed there stays where they were.
@@ -1602,7 +1609,7 @@ export function createPanel(app) {
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
-    finland: ['glance'], nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'conditions', 'conditions', 'space', 'summary', 'onway'],
+    finland: ['glance'], nowcast: ['glance', 'now', 'conditions'], forecast: ['glance', 'now', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'conditions', 'conditions', 'space', 'summary', 'onway'],
     protected: ['drone'], places: ['glance', 'nearby', 'places', 'drone', 'along'], services: ['glance', 'nearby', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];

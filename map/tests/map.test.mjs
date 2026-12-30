@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { when } from '../js/alerts.js';
-import { addKp, assessHour, whyNot, groundNote, windChill, bestWindow, kpNeeded, summarizeDays, needsLamp, summarizeHours, windowText } from '../js/conditions.js';
+import { addKp, assessHour, whyNot, groundNote, windChill, bestWindow, goodFor, kpNeeded, summarizeDays, needsLamp, summarizeHours, windowText } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 import { normalizeCameras, normalizeFmiForecast, normalizeFmiTemperatures, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
@@ -312,6 +312,7 @@ test('the cameras before and after one, and what was measured beside it', async 
 
 test('a good time that lasts into the next day names that day', () => {
   const [morning, night, midnight] = [{ day: 'Today', clock: '04:00' }, { day: 'Tomorrow', clock: '02:00' }, { day: 'Tomorrow', clock: '00:00' }];
+  assert.deepEqual([[0, 0, 2, 0], [1, 0], [0, 0], []].map(goodFor), [2, 0, 2, 0]);
   assert.equal(windowText(morning, { day: 'Today', clock: '16:00' }, 12), 'Today 04:00–16:00');
   assert.equal(windowText(morning, night, 22), 'Today 04:00 to tomorrow 02:00');
   assert.equal(windowText(morning, midnight, 20), 'Today 04:00–00:00');
