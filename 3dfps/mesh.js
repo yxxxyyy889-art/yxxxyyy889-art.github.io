@@ -35,8 +35,33 @@ function sheet(h, o, a, b, n, c, uv, part = PART) {
   }
 }
 
-function box(h, b, c, world) {
-  const { x1, y1, z1, x2, y2, z2 } = b, w = x2 - x1, t = y2 - y1, d = z2 - z1, own = HOLD[b.m], part = b.far ? 60 : PART
+// Two faces in the same place that look the same way would flicker, as neither is
+// in front. The smaller one comes out a few millimetres. For each box: how far
+// each of its sides moves, in the order of SIDES.
+const SIDES = [['x1', -1, 'y', 'z'], ['x2', 1, 'y', 'z'], ['y1', -1, 'x', 'z'], ['y2', 1, 'x', 'z'], ['z1', -1, 'x', 'y'], ['z2', 1, 'x', 'y']]
+export function apart(boxes) {
+  const out = new Map(boxes.map(b => [b, [0, 0, 0, 0, 0, 0]]))
+  SIDES.forEach(([k, , u, v], n) => {
+    const U = u + '1', U2 = u + '2', V = v + '1', V2 = v + '2', l = [...boxes].sort((p, q) => p[k] - q[k]), size = b => (b[U2] - b[U]) * (b[V2] - b[V])
+    for (let i = 0; i < l.length;) {
+      let e = i + 1
+      while (e < l.length && l[e][k] - l[e - 1][k] < .004) e++
+      if (e - i > 1) {
+        const same = l.slice(i, e).sort((p, q) => size(q) - size(p))
+        same.forEach((b, j) => {
+          let up = 0
+          for (let m = 0; m < j; m++) { const a = same[m]; if (Math.min(a[U2], b[U2]) - Math.max(a[U], b[U]) > .01 && Math.min(a[V2], b[V2]) - Math.max(a[V], b[V]) > .01) up = Math.max(up, out.get(a)[n] + .005) }
+          out.get(b)[n] = Math.min(.018, up)
+        })
+      }
+      i = e
+    }
+  })
+  return out
+}
+
+function box(h, b, c, world, o) {
+  const x1 = b.x1 - o[0], x2 = b.x2 + o[1], y1 = b.y1 - o[2], y2 = b.y2 + o[3], z1 = b.z1 - o[4], z2 = b.z2 + o[5], w = x2 - x1, t = y2 - y1, d = z2 - z1, own = HOLD[b.m], part = b.far ? 60 : PART
   const side = own ? (x, y, z, s, q) => [s, q] : null
   // What no one can see is left out: faces against, or in, something solid.
   const hidden = (x, y, z) => world && covered(world, b, x, y, z)
@@ -122,13 +147,13 @@ function rock(h, b, c) {
 
 // { material: { pos, nor, uv, col, idx, mid } }
 export function shapes(map, world) {
-  const out = {}
+  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam))
   for (const l of map.looks) {
     const h = out[l.m] ??= new Heap(), c = ink(l.c || '#ffffff')
     if (l.rock) rock(h, l, c)
     else if (l.tube) tube(h, l, c)
     else if (l.beam) beam(h, l, c)
-    else box(h, l, c, world)
+    else box(h, l, c, world, moved.get(l))
   }
   return out
 }

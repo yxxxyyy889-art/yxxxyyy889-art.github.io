@@ -8,7 +8,7 @@ import { clamp, lerp, ahead, turn, yawTo } from './shared.js'
 export class Cam {
   constructor(view) {
     this.view = view
-    this.camera = new PerspectiveCamera(75, 1, .05, 1400)
+    this.camera = new PerspectiveCamera(75, 1, .1, 1400)
     this.own = new Scene()
     this.ownCamera = new PerspectiveCamera(54, 1, .01, 8)
     this.own.add(this.sun = new DirectionalLight('#ffe2b8', 2.6), this.dome = new HemisphereLight('#c5dcea', '#6b6f6a', 2.2), this.hands = new Group())
@@ -64,7 +64,7 @@ export class Cam {
     this.flash.visible = this.flashFor > 0
     this.sway.x += (clamp(turned.x * 1.4, -.05, .05) - this.sway.x) * Math.min(1, dt * 12)
     this.sway.y += (clamp(turned.y * 1.4, -.05, .05) - this.sway.y) * Math.min(1, dt * 12)
-    const a = p.aim * p.aim * (3 - 2 * p.aim), g = this.gun, b = (1 - a * .93), m = Math.min(1, speed / 5.2) * b
+    const t = this.sight, a = t * t * (3 - 2 * t), g = this.gun, b = (1 - a * .93), m = Math.min(1, speed / 5.2) * b
     const run = this.run = lerp(this.run || 0, p.running ? 1 : 0, Math.min(1, dt * 10)), up = clamp(p.up / w.draw, 0, 1), up2 = up * up
     const load = p.load > 0 ? 1 - p.load / w.reload : 0, dip = p.load > 0 ? Math.min(1, load * 7, (1 - load) * 6) : 0
     const narrow = this.w < this.h ? .07 : 0
@@ -100,10 +100,12 @@ export class Cam {
       if (Math.abs(p.lift) > 1) p.lift = 0
       if (p.alive) {
         hands = true
-        const w = f.gun(p), a = p.aim * p.aim * (3 - 2 * p.aim), m = Math.min(1, Math.hypot(p.vx, p.vz) / 5) * (p.ground ? 1 : 0) * (1 - a)
+        const w = f.gun(p), t = this.sight = lerp(p.oaim ?? p.aim, p.aim, k), a = t * t * (3 - 2 * t), m = Math.min(1, Math.hypot(p.vx, p.vz) / 5) * (p.ground ? 1 : 0) * (1 - a)
+        // All of it between two steps, or a fast screen would show the steps.
+        const low = lerp(p.olow ?? p.low, p.low, k), kx = lerp(p.okx ?? p.kx, p.kx, k), ky = lerp(p.oky ?? p.ky, p.ky, k)
         zoom = lerp(1, w.zoom, a)
-        cam.position.set(x, y + eye(p) - p.lift + Math.sin(this.bob * 2) * .014 * m, z)
-        cam.rotation.set(look.pitch + p.ky + (Math.random() - .5) * this.shake, look.yaw + p.kx + (Math.random() - .5) * this.shake, 0, 'YXZ')
+        cam.position.set(x, y + eye({ low }) - p.lift + Math.sin(this.bob * 2) * .014 * m, z)
+        cam.rotation.set(look.pitch + ky + (Math.random() - .5) * this.shake, look.yaw + kx + (Math.random() - .5) * this.shake, 0, 'YXZ')
         this.over = 0
         this.gunner(f, p, dt, { x: turn(this.lastYaw ?? look.yaw, look.yaw), y: look.pitch - (this.lastPitch ?? look.pitch) })
         this.lastYaw = look.yaw; this.lastPitch = look.pitch
