@@ -10,7 +10,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, whyNot, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
-import { FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces, usefulFilters } from './facts.js';
+import { DAY_PARTS, FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces, usefulFilters } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, wetWord } from './brief.js';
@@ -341,10 +341,8 @@ export function createPanel(app) {
     const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
     const at = (ms) => clock(localText(ms, app.localOffset()));
     const eventSpan = (day, weekend) => (weekend ? weekendFrom(today()) : { day: day === null ? null : addDays(today(), day), until: null });
-    /** Hours of the day a word stands for. A night goes on into the next day. */
-    const PARTS = { morning: [6, 11], afternoon: [12, 18], evening: [18, 24], night: [22, 31] };
     const partOf = (date, part) => ({ time }) => {
-      const [from, to] = PARTS[part] || [0, 24];
+      const [from, to] = DAY_PARTS[part] || [0, 24];
       const hour = Number(time.slice(11, 13)) + (time.slice(0, 10) === date ? 0 : time.slice(0, 10) === addDays(date, 1) ? 24 : NaN);
       return hour >= from && hour < to;
     };

@@ -180,8 +180,11 @@ export function comingWeekday(weekday, local) {
   const ahead = (weekday - (today.getUTCDay() + 6) % 7 + 7) % 7;
   return { ahead, date: new Date(today.getTime() + ahead * DAY_MS), name: ['today', 'tomorrow'][ahead] || LONG_DAYS[weekday] };
 }
-/** The hours of a place on the next of a weekday: {open, text}, or null when nothing is known. open: null for a public holiday nobody tells about. */
-export function stateOn(place, weekday, local) {
+/** Hours of the day that words such as "in the evening" stand for. A night goes on into the next day. */
+export const DAY_PARTS = { morning: [6, 11], afternoon: [12, 18], evening: [18, 24], night: [22, 31] };
+/** The hours of a place on the next of a weekday: {open, text}, or null when nothing is known. open: null for a public holiday nobody tells about.
+ * during: [from, to, least] in hours, to know whether it is open for that long in that part of the day. */
+export function stateOn(place, weekday, local, during = null) {
   const { date, name } = comingWeekday(weekday, local);
   const seasons = readSeasons(place.seasons, date.getUTCMonth() + 1);
   if (seasons?.off) return { open: false, text: seasons.text };
@@ -191,7 +194,10 @@ export function stateOn(place, weekday, local) {
   if (known.unsure(date)) return { open: null, text: `${day} is a public holiday: check the hours` };
   const spans = known.on(date);
   const at = (minutes) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-  return { open: spans.length > 0, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}` };
+  const next = during?.[1] > 24 ? known.on(new Date(date.getTime() + DAY_MS)).map(([from, to]) => [from + 1440, to + 1440]) : [];
+  const inside = during && [...spans, ...next].reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, during[1] * 60) - Math.max(from, during[0] * 60)), 0);
+  const open = during ? spans.length > 0 && inside >= (during[2] ?? 0.5) * 60 : spans.length > 0;
+  return { open, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}` };
 }
 
 /** What a place has, by its everyday names: what to call it, the group of services, and what its name or what it says about itself must have. */

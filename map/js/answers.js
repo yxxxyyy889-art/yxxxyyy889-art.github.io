@@ -1,7 +1,7 @@
 // Direct answers in the search box: "weather tomorrow", "bussi 21", "apteekki auki", "sähkön hinta".
 import { PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
 import { hasSource } from './coverage.js';
-import { OFFERS, apartPlaces, hasOffer, stateNow } from './facts.js';
+import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn } from './facts.js';
 import { direction, distance, formatDistance, within } from './util.js';
 
 import { SERVICES } from './services.js';
@@ -33,8 +33,8 @@ const EVENT_KINDS = wordsOf({
 const BROAD = new Set('sports urheilu urheilua lapset lasten children kids fair'.split(' '));
 const EVENT_ASKS = new Set('event things do tehda tekemista menoa menot happening going'.split(' '));
 const EVENING = new Set('tonight evening illalla iltana ilta'.split(' '));
-/** Times of day for the weather, see PARTS in js/panel.js. */
-const PARTS = wordsOf({ morning: 'morning aamu aamulla aamuna', afternoon: 'afternoon iltapaiva iltapaivalla', evening: [...EVENING].join(' '), night: 'night yo yolla yona overnight' });
+/** Times of day, see DAY_PARTS in js/facts.js. */
+const PARTS = wordsOf({ morning: 'morning aamu aamulla aamuna', afternoon: 'afternoon iltapaiva iltapaivalla', evening: [...EVENING].join(' '), night: 'night yo yolla yona overnight 24h yoapteekki' });
 const WEEK = new Set('week viikko viikon viikolla viikoksi'.split(' '));
 const HOURLY = ['weather', 'rain', 'wind']; // what the forecast tells for any hour and any town
 const WEEKENDS = ['weekend', 'viikonloppuna', 'viikonloppu'];
@@ -100,6 +100,7 @@ function readEvents(all, today, last) {
 
 /**
  * What somebody wants to know, or null when it is no such question.
+ * For places: day, part and weekend are about when they are open.
  * {topic, day} day: days from today, or null · for the weather also with part (of the day), weekend, week, where: a town · events also with weekend, evening, kind · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
  */
 export function readQuestion(text, today = new Date().getDay()) {
@@ -117,7 +118,7 @@ export function readQuestion(text, today = new Date().getDay()) {
     const together = word.match(/^huomen(aamulla|illalla)$/);
     if (said !== null) day = said;
     else if (together) { day = 1; more.part = PARTS.get(together[1]); }
-    else if (PARTS.has(word)) more.part = PARTS.get(word);
+    else if (PARTS.has(word)) { more.part = PARTS.get(word); if (word === 'yoapteekki') rest.push('apteekki'); }
     else if (WEEK.has(word)) more.week = true;
     else if (isWeekend(word, i, last)) more.weekend = true;
     else if (!topic && !mode && TOPICS.has(word)) topic = TOPICS.get(word);
@@ -135,9 +136,9 @@ export function readQuestion(text, today = new Date().getDay()) {
     const line = rest.length === 1 && /^\d+\p{L}?$|^\p{L}$/u.test(rest[0]) ? rest[0] : null;
     return { topic: 'ride', mode: mode === 'Any' ? null : mode, line, to: line ? null : rest.join(' ') || null };
   }
-  if (day || (when && day === null)) return null; // hours of another day are in the Places tab
+  if (more.week) return null;
   const service = serviceOf(rest);
-  return service && { topic: 'place', ...service, open };
+  return service && { topic: 'place', ...service, open, ...(when && { day, ...more }) };
 }
 
 /** "ouluun", "tampereelle", "joensuuhun": the name without the Finnish ending for where to. A long name may lose a vowel more: "rovaniemelle". */
@@ -191,22 +192,50 @@ export function createAnswers(app, facts) {
     return [{ title: what, text: `None ${minutes > 0 && minutes < 120 ? `in the next ${minutes} min` : 'soon'} ${rail ? 'from the nearest stations' : `within ${formatDistance(reach)} of the centre`}`, run: () => app.jump('roads', 'departures') }];
   }
 
-  function placesFor({ category, kind, open, offer }) {
+  /** place -> its hours at the time somebody asks about, as stateNow() gives them. */
+  function stateFor({ day, part, weekend }, now) {
+    const today = (new Date(now).getUTCDay() + 6) % 7;
+    const hour = (now / 3600000) % 24;
+    // Open until eleven is no help at night.
+    const during = (ahead) => { const [from, to, least] = part === 'night' ? [23, 30, 3] : DAY_PARTS[part] || [0, 24, 0.01]; return [ahead ? from : Math.max(from, hour), to, least]; };
+    if (weekend) {
+      return (place) => {
+        const both = (today === 6 ? [6] : [5, 6]).map((weekday) => stateOn(place, weekday, now, during(weekday - today)));
+        return both[0] && { open: both.some((state) => state.open) || (both.some((state) => state.open === null) ? null : false), text: both.map((state) => state.text).join(', ') };
+      };
+    }
+    if (day == null && !part) return (place) => stateNow(place, now);
+    // "In the morning" is the next one there is.
+    const ahead = day ?? (hour >= DAY_PARTS[part][1] ? 1 : 0);
+    return (place) => stateOn(place, (today + ahead) % 7, now, during(ahead));
+  }
+
+  function placesFor({ category, kind, open: asked, offer, ...when }) {
     const now = local();
+    const stateAt = stateFor(when, now);
+    // Whoever names another time wants to know what is open then, also without the word.
+    const later = when.day != null || when.part || when.weekend;
+    const open = asked || later;
     const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || hasOffer(place, offer))), app.center, app.radius)
-      .map((place) => ({ place, state: stateNow(place, now) }));
-    const list = open ? all.filter(({ state }) => state?.open) : all;
+      .map((place) => ({ place, state: stateAt(place) }));
+    const sure = all.filter(({ state }) => state?.open);
+    // On a public holiday most hours are not known, and then the nearest are what to ask.
+    const list = !open ? all : sure.length || !later ? sure : all.filter(({ state }) => state?.open === null);
     const name = offer?.label || kind || PLACE_CATEGORIES[category].label;
-    if (!list.length) return [{ title: name, text: all.length ? 'None known to be open now' : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
+    if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
     // Several toilets of one building are one answer.
     const first = new Set(apartPlaces(list.map(({ place }) => place)).map(({ place }) => place));
     const apart = list.filter(({ place }) => first.has(place));
     const shown = apart.slice(0, SHOWN);
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
+    const inTab = () => app.showOpenOn(category, ((new Date(now).getUTCDay() + 6) % 7 + when.day) % 7);
+    const untold = sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
+    const whole = untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: inTab }]
+      : when.day != null && !when.part && apart.length > SHOWN && [{ title: name, text: 'More in the Places tab', run: inTab }];
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(({ place, state }) => ({
       title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind, note: state?.text, open: state?.open, place, run: () => app.showPlace(place),
-    }));
+    })).concat(whole || []);
   }
 
   /** The weather of another town, without going there. */

@@ -541,6 +541,12 @@ const app = {
     else switchFilter(app.filters, key);
     placesChanged();
   },
+  /** The same, with only what is open on a weekday, 0 = Monday. */
+  showOpenOn(key, weekday) {
+    const filter = Object.keys(FILTERS).find((one) => FILTERS[one].weekday === weekday);
+    if (!app.filters.has(filter)) app.toggleFilter(filter);
+    app.showServices(key);
+  },
   /** One kind of everyday service, on the map and in the list. */
   showServices(key) {
     if (app.kind !== key) app.lookFor(key);

@@ -72,5 +72,13 @@ test('the weather by the time of day, the weekend, the week and in another town'
     ['sää huomenaamulla', { topic: 'weather', day: 1, part: 'morning' }], ['tuuli ensi yönä', { topic: 'wind', day: null, part: 'night' }], ['weather next week', { topic: 'weather', day: null, week: true }],
     ['sää Rovaniemellä huomenna', { topic: 'weather', day: 1, where: 'rovaniemella' }], ['snow', { topic: 'snow', day: null }], ['snow tomorrow', { topic: 'rain', day: 1 }], ['sunset this weekend', { topic: 'sun', day: 4 }],
   ]) assert.deepEqual(ask(text), expected, text);
-  for (const text of ['bus tonight', 'kahvila illalla', 'yö', 'morning']) assert.equal(ask(text), null, text);
+  for (const text of ['bus tonight', 'yö', 'morning', 'apteekki viikolla']) assert.equal(ask(text), null, text);
+});
+
+test('places that are open on another day or part of it', () => {
+  for (const [text, expected] of [
+    ['apteekki auki sunnuntaina', { category: 'health', kind: 'Pharmacy', open: true, day: 5 }], ['kahvila illalla', { category: 'food', kind: 'Café', open: false, day: null, part: 'evening' }],
+    ['kahvila auki viikonloppuna', { category: 'food', kind: 'Café', open: true, day: null, weekend: true }], ['yöapteekki', { category: 'health', kind: 'Pharmacy', open: false, day: null, part: 'night' }],
+    ['kauppa auki huomenaamulla', { category: 'grocery', kind: null, open: true, day: 1, part: 'morning' }],
+  ]) assert.deepEqual(ask(text), { topic: 'place', ...expected }, text);
 });
