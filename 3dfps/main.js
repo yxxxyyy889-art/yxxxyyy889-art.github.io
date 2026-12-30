@@ -19,8 +19,8 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 
 const FIRST = {
   mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
-  sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', hand: 'right', fire2: true, opacity: .7, layout: {},
-  gyro: 'off', gyroSens: 1, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0
+  sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
+  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0
 }
 let set = { ...FIRST }
 try { const s = JSON.parse(localStorage.rigops); for (const k in FIRST) if (typeof s[k] === typeof FIRST[k]) set[k] = s[k] } catch { }
@@ -41,6 +41,9 @@ const alone = () => !room || room.host && !others().length
 document.body.classList.toggle('touch', input.touch)
 input.on.touch = () => document.body.classList.toggle('touch', input.touch)
 input.on.pause = () => { if (game) pause(!paused) }
+// The setting is kept, but not the leave to feel how the phone is turned.
+addEventListener('click', () => { input.tilt() })
+input.on.deaf = () => { if (set.gyro === 'off') return; const t = 'This phone does not tell how it is turned.'; if (game && !paused) hud.news(t); else note(t) }
 input.on.table = on => { if (!game || paused) return; $('table').hidden = !on; if (on) $('table').replaceChildren(...table(game)) }
 
 // ---- a match
@@ -530,10 +533,10 @@ const MAKE = {
       yes('Quick swipes', 'curve', { note: 'Quick swipes turn farther, slow ones are finer.' }),
       choice('Sights button', 'aim', [['tap', 'Tap'], ['hold', 'Hold']]),
       yes('Sights on shooting', 'sights'), yes('Sniper on release', 'release', { note: 'Hold the red button to look through the scope, let go to shoot.' }),
-      choice('Stick', 'stick', [['floating', 'Under thumb'], ['fixed', 'Fixed']]), yes('Run when pushed up', 'sprint'),
+      choice('Stick', 'stick', [['floating', 'Under thumb'], ['fixed', 'Fixed']]), range('Stick distance', 'reach', .5, 2, .05, v => Math.round(v * 100) + '%', () => input.place()), yes('Run when pushed up', 'sprint', { note: 'Off: runs only when pushed far beyond the ring.' }),
       yes('Left red button', 'fire2', { then: () => input.place() }), choice('Walk with', 'hand', [['right', 'Left hand'], ['left', 'Right hand']], { then: () => input.place() }),
-      choice('Turn the phone', 'gyro', [['off', 'Off'], ['aim', 'In sights'], ['always', 'Always']], { note: 'Aims by moving the phone itself, on top of the thumb.', then: async v => { if (v !== 'off' && !await input.tilt()) { set.gyro = 'off'; save(); open('controls'); note('This phone does not let the page feel how it is turned.') } } }),
-      range('Phone speed', 'gyroSens', .3, 3, .1), range('How visible', 'opacity', .2, 1, .05, v => Math.round(v * 100) + '%', () => input.place()), yes('Vibrate', 'buzz'),
+      choice('Turn the phone', 'gyro', [['off', 'Off'], ['aim', 'In sights'], ['always', 'Always']], { note: 'Aims by turning the phone itself, on top of the thumb.', then: async v => { if (v !== 'off' && !await input.tilt()) { set.gyro = 'off'; save(); open('controls'); note('This phone does not let the page feel how it is turned.') } } }),
+      range('Phone speed', 'gyroSens', .2, 4, .1), yes('Phone up and down reversed', 'tiltInvert'), range('How visible', 'opacity', .2, 1, .05, v => Math.round(v * 100) + '%', () => input.place()), yes('Vibrate', 'buzz'),
       el('div', { className: 'field wide' }, (() => { const b = el('button', { textContent: 'Move and resize the buttons' }); b.addEventListener('click', edit); return b })()))
   },
   more: () => pageOf(true,
