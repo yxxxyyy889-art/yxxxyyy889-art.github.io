@@ -36,3 +36,8 @@ test('a town is known by its whole name, also with the ending for where', () => 
   for (const [text, name] of [['Rovaniemi', 'Rovaniemi'], ['rovaniemellä', 'Rovaniemi'], ['Helsingissä', 'Helsinki'], ['tampereella', 'Tampere'], ['Oulussa', 'Oulu'], ['turussa', 'Turku'], ['Lahdessa', 'Lahti'], ['lappeenrannassa', 'Lappeenranta'], ['Helsingin', 'Helsinki'], ['kempeleen', 'Kempele'], ['lahden', 'Lahti'], ['London', 'London'], ['seinäjoella', 'Seinäjoki'], ['Kempeleessä', 'Kempele'], ['vantaalla', 'Vantaa'], ['Limingassa', 'Liminka']]) assert.equal(townNamed(towns, text)?.name, name, text);
   for (const text of ['radar', 'rovan', 'x']) assert.equal(townNamed(towns, text), null, text);
 });
+
+test('ski resorts and other well-known spots count when somebody names them', () => {
+  assert.deepEqual(['Levi', 'levin', 'ylläs', 'syöte', 'Nuuksiossa'].map((text) => townNamed(towns, text)?.about), ['Ski resort, Kittilä', 'Ski resort, Kittilä', 'Ski resort, Kolari', 'Ski resort, Pudasjärvi', 'National park, Espoo']);
+  assert.notEqual(townAt(towns, { lat: 65.03, lon: 25.412 }), 'Nallikari');
+});

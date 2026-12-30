@@ -6,6 +6,13 @@ const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{
 const KINDS = { c: 'City', t: 'Town', v: 'Village', s: 'District', m: 'Municipality' };
 const WEIGHT = { c: 4, m: 3, t: 3, v: 1, s: 0 };
 
+/** What people name as if it were a town, and the lists of towns leave out: [name, other names, what, lat, lon]. */
+const SPOTS = [
+  ['Levi', '', 'Ski resort, Kittilä', 67.808, 24.806], ['Ylläs', 'Yllästunturi', 'Ski resort, Kolari', 67.565, 24.225], ['Pyhä', 'Pyhätunturi', 'Ski resort, Pelkosenniemi', 67.019, 27.252], ['Tahko', '', 'Ski resort, Kuopio', 63.291, 28.037],
+  ['Himos', '', 'Ski resort, Jämsä', 61.881, 25.3], ['Iso-Syöte', 'Syöte', 'Ski resort, Pudasjärvi', 65.626, 27.605], ['Olos', 'Olostunturi', 'Ski resort, Muonio', 67.924, 23.809], ['Ounasvaara', '', 'Ski resort, Rovaniemi', 66.503, 25.802],
+  ['Nuuksio', '', 'National park, Espoo', 60.312, 24.474], ['Nallikari', '', 'Beach, Oulu', 65.03, 25.412], ['Hiekkasärkät', 'Kalajoen hiekkasärkät', 'Beach, Kalajoki', 64.239, 23.818], ['Linnanmäki', '', 'Amusement park, Helsinki', 60.188, 24.94],
+];
+
 /** The file -> [{name, names (to compare with), about, lat, lon, weight, foreign}] */
 export function readTowns({ finland, abroad }) {
   const names = (name, more) => [name, ...more.split('|')].filter(Boolean).map(plain);
@@ -14,6 +21,7 @@ export function readTowns({ finland, abroad }) {
       name, names: names(name, more), about: name === where ? KINDS[kind] : `${KINDS[kind]}, ${where}`, lat, lon, weight: WEIGHT[kind] + (name === where ? 1 : 0), foreign: false,
     }))),
     ...abroad.map(([name, more, lat, lon, thousands]) => ({ name, names: names(name, more), about: thousands >= 100 ? 'City' : 'Town', lat, lon, weight: thousands >= 1000 ? 4 : thousands >= 100 ? 2 : 0, foreign: true })),
+    ...SPOTS.map(([name, more, about, lat, lon]) => ({ name, names: names(name, more), about, lat, lon, weight: 2, foreign: false, spot: true })),
   ];
 }
 
@@ -45,7 +53,7 @@ export function townNamed(towns, text) {
 /** What people would call this spot: the largest town or village within 3 km, or "Near" the closest within 25 km. */
 export function townAt(towns, point) {
   // Cheap first: a degree of latitude is 111 km.
-  const near = towns.filter(({ lat, lon }) => Math.abs(lat - point.lat) < 0.23 && Math.abs(lon - point.lon) * Math.cos(point.lat * Math.PI / 180) < 0.23)
+  const near = towns.filter(({ lat, lon, spot }) => !spot && Math.abs(lat - point.lat) < 0.23 && Math.abs(lon - point.lon) * Math.cos(point.lat * Math.PI / 180) < 0.23)
     .map((town) => ({ town, away: distance(point, town) })).sort((a, b) => a.away - b.away);
   const [here] = near.filter(({ away }) => away <= 3000).sort((a, b) => b.town.weight - a.town.weight || a.away - b.away);
   if (here) return here.town.name;

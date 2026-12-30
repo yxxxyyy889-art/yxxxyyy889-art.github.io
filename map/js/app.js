@@ -38,7 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { fetchKindIn, fetchServices, isService } from './services.js';
+import { TOWN_REACH, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
 import { canKeep, cleanIds, cleanRides, rideKey, ridesHere, toggleRide } from './kept.js';
@@ -93,7 +93,7 @@ import { drawScene } from './scene.js';
 import { noteName, readShare, writeShare } from './share.js';
 import { createPages } from './pages.js';
 import { createShareDialog } from './share-dialog.js';
-import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
+import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchOutdoorIn, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
@@ -279,7 +279,7 @@ const app = {
   },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
-  weatherIn, placesIn, eventsIn, goToWeather, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  weatherIn, placesIn, eventsIn, goToWeather, goToSection, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
@@ -1110,11 +1110,12 @@ function inTown(what, text, read, again = false) {
   return entry;
 }
 function weatherIn(text, again) { return inTown('weather', text, fetchForecast, again); }
-/** Everyday places of one kind there, with the clock of the town: {places, offset}. */
+/** Places of one kind there, with the clock of the town: {places, offset, reach, partial}. Outdoors people go further. */
 function placesIn(kind, text, again) {
   return inTown(kind, text, async (town) => {
-    const [places, offset] = await Promise.all([fetchKindIn(kind, town), inFinland(town) ? finnishOffset() : fetchForecast(town).then((data) => data.offset, () => app.localOffset())]);
-    return { places, offset };
+    const reach = isService(kind) ? TOWN_REACH : 2 * TOWN_REACH;
+    const [found, offset] = await Promise.all([isService(kind) ? fetchKindIn(kind, town).then((places) => ({ places })) : fetchOutdoorIn(kind, town, reach), inFinland(town) ? finnishOffset() : fetchForecast(town).then((data) => data.offset, () => app.localOffset())]);
+    return { ...found, offset, reach };
   }, again);
 }
 /** What is on there: {items, unread: why nothing is known, partial: a list did not load}. first, until: days, or null for the coming ones. */
@@ -1135,10 +1136,11 @@ function goToServices(town, kind, weekday = null) {
   if (weekday === null) app.showServices(kind);
   else app.showOpenOn(kind, weekday);
 }
-function goToWeather(town) {
-  setArea(town, app.radius, town.name);
-  app.jump('weather', 'now');
+function goToSection(town, tab, section) {
+  if (town) setArea(town, app.radius, town.name);
+  app.jump(tab, section);
 }
+function goToWeather(town) { goToSection(town, 'weather', 'now'); }
 /** Read when somebody goes to a search box, so that it knows the names by the time they are typed. */
 const readTowns = () => { if (!towns.length) loadTowns().then(knowTowns, () => { /* The search on the web still finds them. */ }); };
 function knowTowns(list) {

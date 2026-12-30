@@ -4,7 +4,7 @@ import { hasSource } from './coverage.js';
 import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn } from './facts.js';
 import { direction, distance, formatDistance, within } from './util.js';
 
-import { SERVICES, TOWN_REACH } from './services.js';
+import { SERVICES, isService } from './services.js';
 
 const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 const split = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -75,12 +75,31 @@ function serviceOf(words) {
   return { category, kind };
 }
 
+const OUTDOORS = Object.keys(PLACE_CATEGORIES).filter((key) => !PLACE_CATEGORIES[key].service);
+/** Words for a part of an outdoor kind: [words, what it is called, the kinds that are meant, the group, the section of the Places tab that knows more]. */
+const PARTS_OF = [
+  ['frisbee frisbeegolf frisbeegolfrata discgolf', 'Disc golf', /disc golf/i, 'sport'], ['tennis tenniskentta', 'Tennis', /tennis/i, 'sport'], ['padel', 'Padel', /padel/i, 'sport'], ['koripallo koripallokentta basketball', 'Basketball', /basketball/i, 'sport'],
+  ['beachvolley rantalentis rantalentopallo volleyball', 'Beach volleyball', /volleyball/i, 'sport'], ['skeitti skeittipuisto skatepark skateboarding', 'Skateboarding', /skateboard/i, 'sport'], ['ulkokuntosali kuntosali workout', 'Outdoor gym', /workout/i, 'sport'], ['jalkapallo jalkapallokentta football', 'Football', /ball field|football/i, 'sport'],
+  ['laskettelu laskettelukeskus rinne downhill slopes', 'Downhill skiing', /downhill/i, 'ski'], ['hiihto latu ladut hiihtokeskus', 'Cross-country skiing', /cross-country/i, 'ski', 'sports'], ['pulkkamaki pulkkailu sledding', 'Sledding hill', /sledding/i, 'ski'],
+  ['luistelu luistelurata luistelukentta luistin kaukalo jaakentta skating rink', 'Ice skating', /ice-skating|speed-skating|^rink/i, 'ski'],
+  ['nakotorni nakotornit lintutorni lintutornit torni tower towers', 'Tower', /tower|torni/i, 'view'], ['avanto avantouinti talviuinti', 'Winter swimming', /winter swimming/i, 'swim'], ['autiotupa autiotuvat hut huts', 'Hut', /hut|lodge/i, 'shelter'],
+].map(([names, label, only, category, section]) => ({ names: names.split(' '), label, only, category, section }));
+const partOf = (word) => PARTS_OF.find(({ names }) => names.includes(word));
+
+/** The outdoor kind that all the words fit, or null. */
+function outdoorOf(words) {
+  const part = words.length === 1 && partOf(words[0]);
+  if (part) return { category: part.category, kind: null, offer: part };
+  const category = OUTDOORS.find((key) => { const all = split(`${PLACE_WORDS[key] || ''} ${PLACE_CATEGORIES[key].label} ${PLACE_CATEGORIES[key].one}`); return words.every((word) => word !== 'and' && word !== 'or' && all.includes(word)); });
+  return category ? { category, kind: null } : null;
+}
+
 /** "apteekki rovaniemi", "helsinki airport hotel": the words that are left may be a town. */
 function serviceElsewhere(words) {
   for (let n = words.length - 1; n > 0; n--) {
     for (const [some, others] of [[words.slice(0, n), words.slice(n)], [words.slice(-n), words.slice(0, -n)]]) {
       const where = others.join(' ');
-      const service = /^\p{L}{2}/u.test(where) && !others.some((word) => serviceOf([word])) && serviceOf(some);
+      const service = /^\p{L}{2}/u.test(where) && !others.some((word) => serviceOf([word]) || outdoorOf([word])) && (serviceOf(some) || outdoorOf(some));
       if (service) return { ...service, where };
     }
   }
@@ -158,7 +177,7 @@ export function readQuestion(text, today = new Date().getDay()) {
   const service = serviceOf(rest);
   const happening = !service && !open && readEvents(all, today, last, true);
   if (happening) return happening;
-  const place = service || serviceElsewhere(rest);
+  const place = service || (!when && rest.length === 1 && partOf(rest[0]) && outdoorOf(rest)) || serviceElsewhere(rest);
   return place && { topic: 'place', ...place, open, ...(when && { day, ...more }) };
 }
 
@@ -231,25 +250,29 @@ export function createAnswers(app, facts) {
     return (place) => stateOn(place, (today + ahead) % 7, now, during(ahead));
   }
 
-  /** there: {town, places, offset} when it is about another town. */
+  /** there: {town, places, offset, reach, partial} when it is about another town. */
   function placesFor({ category, kind, open: asked, offer, ...when }, there = null) {
     const now = there ? Date.now() + there.offset : local();
-    const [center, radius] = there ? [there.town, TOWN_REACH] : [app.center, app.radius];
+    const [center, radius] = there ? [there.town, there.reach] : [app.center, app.radius];
     const stateAt = stateFor(when, now);
     // Whoever names another time wants to know what is open then, also without the word.
     const later = when.day != null || when.part || when.weekend;
     const open = asked || later;
-    const all = within((there?.places || app.allPlaces()).filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || hasOffer(place, offer))), center, radius)
+    const all = within((there?.places || app.allPlaces()).filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || (offer.only ? offer.only.test(`${place.kind || ''} ${place.name}`) : hasOffer(place, offer)))), center, radius)
       .map((place) => ({ place, state: stateAt(place) }));
     const sure = all.filter(({ state }) => state?.open);
     // None is: then the nearest say when they open. On a public holiday most hours are not known, and the nearest are what to ask.
     const list = !open ? all : sure.length ? sure : all.filter(({ state }) => (later ? state?.open === null : state));
     const name = `${offer?.label || kind || PLACE_CATEGORIES[category].label}${there ? ` in ${there.town.name}` : ''}`;
     const inTab = (weekday) => (there ? app.goToServices(there.town, category, weekday) : weekday == null ? app.showServices(category) : app.showOpenOn(category, weekday));
-    if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${radius / 1000} km${there ? ' of the centre' : ''}`, run: () => inTab() }];
+    const tracks = offer?.section && { title: `Ski tracks${there ? ` in ${there.town.name}` : ''}`, text: there ? `Go to ${there.town.name} to see them` : 'On the map and in the Places tab', run: () => app.goToSection(there?.town, 'places', offer.section) };
+    if (!list.length && tracks) return [tracks];
+    if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${radius / 1000} km${there ? ' of the centre' : ''}`, note: there?.partial ? 'Part of the list did not load' : null, run: () => inTab() }];
     // Several toilets of one building are one answer.
     const first = new Set(apartPlaces(list.map(({ place }) => place)).map(({ place }) => place));
-    const apart = list.filter(({ place }) => first.has(place));
+    // "Tennis court 4", 5 and 6 are one answer as well.
+    const site = ({ name }) => name && name.replace(/[\s\d/]+$/, '');
+    const apart = list.filter(({ place }) => first.has(place)).filter(({ place }, i, all) => !/\d$/.test(place.name) || !all.slice(0, i).some((other) => site(other.place) === site(place) && distance(other.place, place) < 300));
     const shown = apart.slice(0, SHOWN);
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
@@ -258,9 +281,9 @@ export function createAnswers(app, facts) {
     const whole = untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
       : (there || (when.day != null && !when.part)) && apart.length > SHOWN && [{ title: name, text: there ? `More: go to ${there.town.name}` : 'More in the Places tab', run: when.day != null && !when.part ? thatDay : () => inTab() }];
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(({ place, state }) => ({
-      ...(there ? { title: `${offer ? offer.label : place.kind} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
+      ...(there ? { title: `${offer ? offer.label : place.kind || PLACE_CATEGORIES[category].one} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
         : { title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind }), note: state?.text, open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
-    })).concat(whole || []);
+    })).concat(whole || [], tracks || []);
   }
 
   /** The weather, the places or the events of another town, without going there. */
@@ -278,7 +301,7 @@ export function createAnswers(app, facts) {
 
   function ask(question) {
     if (question.where) return elsewhere(question);
-    let needs = question.from ? [question.from] : SOURCES[question.topic];
+    let needs = question.from ? [question.from] : question.topic === 'place' && !isService(question.category) ? ['places'] : SOURCES[question.topic];
     if (!needs.every((key) => hasSource(key, app.center, app.radius))) return null;
     // The cities' own events and the user's Ticketmaster come along where there are any. The answer does without them when they fail.
     if (question.topic === 'events') needs = [...needs, ...[hasSource('events', app.center, app.radius) && 'events', app.ticketKey && 'tickets'].filter((key) => key && app.sources[key].state !== 'error')];

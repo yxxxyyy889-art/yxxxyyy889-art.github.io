@@ -52,7 +52,7 @@ test('food and fuel by what a place has', () => {
   assert.deepEqual(read('jäätelö'), ['Ice cream', 'food', null, false]);
   assert.deepEqual(read('biokaasu'), ['Biogas', 'fuel', null, false]);
   assert.equal(readQuestion('pizza apteekki', 3), null);
-  assert.equal(readQuestion('pizza hut', 3).where, 'hut'); // a name: no town is called that, so nothing is answered
+  assert.equal(readQuestion('pizza hut', 3), null); // a name
   assert.equal(readQuestion('kahvila', 3).offer, undefined);
 });
 
@@ -93,6 +93,7 @@ test('places in another town', () => {
   for (const [text, expected] of [
     ['apteekki Rovaniemi', { category: 'health', kind: 'Pharmacy', open: false, where: 'rovaniemi' }], ['Kempeleen alko auki huomenna', { category: 'alcohol', kind: null, open: true, day: 1, where: 'kempeleen' }],
     ['pizza Tampereella', { category: 'food', kind: null, open: false, where: 'tampereella' }], ['open pharmacy in New York', { category: 'health', kind: 'Pharmacy', open: true, where: 'new york' }],
+    ['uimaranta Kuopio', { category: 'swim', kind: null, open: false, where: 'kuopio' }], ['laavut rovaniemellä', { category: 'shelter', kind: null, open: false, where: 'rovaniemella' }],
   ]) { const { offer, ...said } = ask(text); assert.deepEqual(said, { topic: 'place', ...expected }, text); }
   assert.equal(ask('pizza apteekki'), null);
 });
@@ -100,4 +101,12 @@ test('places in another town', () => {
 test('events in another town', () => {
   for (const [text, expected] of [['konsertti Tampere viikonloppuna', { day: null, weekend: true, kind: 'music', where: 'tampere' }], ['tapahtumat Rovaniemellä', { day: null, where: 'rovaniemella' }], ['events in Turku tomorrow', { day: 1, where: 'turku' }], ['teatteri lauantaina Helsinki', { day: 4, kind: 'stage', where: 'helsinki' }]])
     assert.deepEqual(ask(text), { topic: 'events', ...expected }, text);
+});
+
+test('a part of an outdoor kind by its own word', () => {
+  for (const [text, label, category, where] of [['frisbeegolf Kempele', 'Disc golf', 'sport', 'kempele'], ['luistelu', 'Ice skating', 'ski'], ['latu Levi', 'Cross-country skiing', 'ski', 'levi'], ['näkötorni', 'Tower', 'view']]) {
+    const said = ask(text);
+    assert.deepEqual([said.topic, said.offer.label, said.category, said.where], ['place', label, category, where], text);
+  }
+  assert.ok(ask('luistelu').offer.only.test('Rink') && !ask('luistelu').offer.only.test('Skateboarding/roller-blading rink'));
 });

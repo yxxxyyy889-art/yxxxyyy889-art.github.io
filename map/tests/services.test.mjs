@@ -71,3 +71,11 @@ test('one kind can be asked for alone', () => {
   assert.ok(sql.includes("tags->>'shop' IN ('alcohol')") && !sql.includes("'pharmacy'") && sql.endsWith('place <= 200'));
   assert.equal(servicesQuery(town, 10000, ['alcohol'], 200).match(/nwr/g).length <= 2, true);
 });
+
+test('one outdoor kind can be asked for alone', () => {
+  const town = { lat: 62.9, lon: 27.7 };
+  const sql = placesSql(town, 20000, 'swim');
+  assert.ok(sql.includes("'swimming_area'") && !sql.includes('aeroway') && !sql.includes("'peak'") && !sql.includes('UNION'));
+  const query = placesQuery(town, 20000, 'swim');
+  assert.ok(query.includes('"swimming_area"') && !query.includes('aeroway') && !query.includes('"peak"'));
+});

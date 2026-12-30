@@ -10,7 +10,7 @@ import { readNotices } from './notices.js';
 import { readBackupHeights, readHeights } from './terrain.js';
 import { fetchPathStations, fetchStreetWorks } from './street-works.js';
 import { hasOulu } from './oulu.js';
-import { boxAround, distance, fetchJson, fetchText, inFinland, isTrial, NEAR_FIRST, nearestFirst, roadName, safeUrl, store, validPoint } from './util.js';
+import { boxAround, distance, fetchJson, fetchText, inFinland, inTurn, isTrial, NEAR_FIRST, nearestFirst, roadName, safeUrl, store, validPoint, within } from './util.js';
 
 const ROAD = 'https://tie.digitraffic.fi/api';
 export const roadJson = (path, options) => fetchJson(ROAD + path, { ...options, headers: { 'Digitraffic-User': 'area-research-map' } });
@@ -375,12 +375,16 @@ const SAME_PAD = 60; // metres
 const isAirfield = (tags) => ['aerodrome', 'heliport', 'helipad'].includes(tags.aeroway);
 const matches = (tags, wanted) => Object.entries(wanted).every(([k, v]) => tags[k] === v);
 
-export function placesQuery({ lat, lon }, radius) {
+/** Those of the outdoor kinds that OpenStreetMap knows, or only one of them. */
+const mapped = (only) => Object.entries(OUTDOORS).filter(([key, { match }]) => match.length && (!only || key === only));
+
+/** only: one kind, without the airfields. */
+export function placesQuery({ lat, lon }, radius, only = null) {
   const around = (r) => `(around:${Math.round(r)},${lat.toFixed(5)},${lon.toFixed(5)})`;
-  const kinds = Object.entries(OUTDOORS).filter(([, { match }]) => match.length).map(([key, { match }]) => (r) => `(${match.map((tags) => `nwr${selector(tags)}${key === 'parking' ? '["access"!~"^(private|no|customers|permit)$"]' : ''}${around(r)};`).join('')});out center ${PLACE_CAP};`);
+  const kinds = mapped(only).map(([key, { match }]) => (r) => `(${match.map((tags) => `nwr${selector(tags)}${key === 'parking' ? '["access"!~"^(private|no|customers|permit)$"]' : ''}${around(r)};`).join('')});out center ${PLACE_CAP};`);
   return `[out:json][timeout:25];
-nwr["aeroway"~"^(aerodrome|heliport|helipad)$"]${around(Math.max(radius, AIRFIELD_RADIUS))};out center 200;
-${[...(radius > NEAR_FIRST ? [NEAR_FIRST] : []), radius].flatMap((r) => kinds.map((ask) => ask(r))).join('\n')}`;
+${only ? '' : `nwr["aeroway"~"^(aerodrome|heliport|helipad)$"]${around(Math.max(radius, AIRFIELD_RADIUS))};out center 200;
+`}${[...(radius > NEAR_FIRST ? [NEAR_FIRST] : []), radius].flatMap((r) => kinds.map((ask) => ask(r))).join('\n')}`;
 }
 
 export function normalizePlaces(data) {
@@ -413,16 +417,17 @@ export function normalizePlaces(data) {
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 /** The same question as placesQuery, for Postpass, which takes SQL. It searches a box, so the corners are cut off later. */
-export function placesSql(center, radius) {
+export function placesSql(center, radius, only = null) {
   const inBox = (r) => {
     const { west, south, east, north } = boxAround(center, r);
     return `geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)`;
   };
   const has = (tags) => `(${Object.entries(tags).map(([k, v]) => `tags->>${quote(k)}=${quote(v)}`).join(' AND ')})`;
-  const kinds = Object.entries(OUTDOORS).filter(([, { match }]) => match.length).map(([key, { match }]) => [key, `(${match.map(has).join(' OR ')})`]);
+  const kinds = mapped(only).map(([key, { match }]) => [key, `(${match.map(has).join(' OR ')})`]);
   const open = `NOT (COALESCE(tags->>'amenity','')='parking' AND COALESCE(tags->>'access','') IN ('private','no','customers','permit'))`;
-  return `(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE ${inBox(Math.max(radius, AIRFIELD_RADIUS))} AND tags->>'aeroway' IN ('aerodrome','heliport','helipad') ORDER BY ${nearestFirst(center)} LIMIT 200)
-    UNION ALL (SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
+  const airfields = `(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM postpass_pointpolygon WHERE ${inBox(Math.max(radius, AIRFIELD_RADIUS))} AND tags->>'aeroway' IN ('aerodrome','heliport','helipad') ORDER BY ${nearestFirst(center)} LIMIT 200)
+    UNION ALL `;
+  return `${only ? '' : airfields}(SELECT osm_type, osm_id, tags, ST_PointOnSurface(geom) AS geom FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
       SELECT osm_type, osm_id, tags, geom, CASE ${kinds.map(([key, is]) => `WHEN ${is} THEN ${quote(key)}`).join(' ')} END AS kind, ${nearestFirst(center)} AS away
       FROM postpass_pointpolygon WHERE ${inBox(radius)} AND (${kinds.map(([, is]) => is).join(' OR ')}) AND ${open}) AS found) AS ranked WHERE place <= ${PLACE_CAP})`;
 }
@@ -555,13 +560,13 @@ export const normalizeLipas = (data) => data.features.flatMap((feature) => {
   return point && category ? [{ ...point, id: `lipas/${p.id}`, lipasId: p.id, category, name: text(p.nimi_fi), kind: LIPAS_KINDS[p.tyyppikoodi] || text(p.tyyppi_nimi_en).trim(), about: text(p.lisatieto_fi).trim().replace(/^([\s\S]{300}\S*)\s[\s\S]+$/, '$1…'), website: safeUrl(p.www), town: text(p.kunta_nimi_fi), lipas: true }] : [];
 });
 
-export async function fetchLipas(center, radius, signal) {
+export async function fetchLipas(center, radius, signal, codes = [...LIPAS_CATEGORY.keys()]) {
   if (!inFinland(center)) return [];
   const { west, south, east, north } = boxAround(center, radius);
   const query = new URLSearchParams({
     service: 'WFS', version: '2.0.0', request: 'GetFeature', outputFormat: 'application/json', srsName: 'EPSG:4326', typeNames: 'lipas:lipas_kaikki_pisteet', count: LIPAS_CAP,
     propertyName: 'the_geom,id,tyyppikoodi,tyyppi_nimi_en,nimi_fi,lisatieto_fi,www,kunta_nimi_fi',
-    cql_filter: `BBOX(the_geom,${west},${south},${east},${north},'EPSG:4326') AND tyyppikoodi IN (${[...LIPAS_CATEGORY.keys()]})`,
+    cql_filter: `BBOX(the_geom,${west},${south},${east},${north},'EPSG:4326') AND tyyppikoodi IN (${codes})`,
   });
   return normalizeLipas(await fetchJson(`${LIPAS}?${query}`, { signal }));
 }
@@ -593,6 +598,23 @@ export async function fetchAllPlaces(center, radius, signal, show) {
   ]);
   if (!osm && !lipas?.length) throw problems.osm;
   return combine({ osmError: problems.osm?.message, lipasError: problems.lipas?.message });
+}
+
+/** One outdoor kind around the middle of another town, from both. `partial`: one of them did not answer. */
+export async function fetchOutdoorIn(kind, town, radius) {
+  const { match, lipas: codes } = PLACE_CATEGORIES[kind];
+  const body = (data) => ({ method: 'POST', body: new URLSearchParams({ data }) });
+  const [osm, lipas] = await Promise.allSettled([
+    match.length ? inTurn([
+      async (signal) => fromPostpass(await fetchJson(POSTPASS, { ...body(placesSql(town, radius, kind)), signal, timeout: 40000 }), town, radius),
+      (signal) => fetchJson(PRIVATE_COFFEE, { ...body(placesQuery(town, radius, kind)), signal, timeout: 40000 }),
+    ]).then((data) => normalizePlaces(data).places) : [],
+    codes ? fetchLipas(town, radius, undefined, codes) : [],
+  ]);
+  const known = [osm, lipas].filter(({ status, value }) => status === 'fulfilled' && value.length);
+  const failed = [osm, lipas].find(({ status }) => status === 'rejected');
+  if (failed && !known.length) throw failed.reason;
+  return { places: within(mergePlaces(osm.value || [], lipas.value || []).filter(({ category }) => category === kind), town, radius), partial: Boolean(failed) };
 }
 
 // --- OpenAerialMap: openly licensed drone and other aerial imagery --------------------------------
