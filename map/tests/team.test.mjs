@@ -127,7 +127,7 @@ test('a team shares messages, places and goodbyes, and shuts strangers out', asy
 test('a backup comes back whole, and other files are refused', () => {
   const app = { saved: [{ name: 'Nuuksio', lat: 60.3, lon: 24.5, radius: 10000, activity: 'hiking' }], notes: [{ id: 'n', lat: 60, lon: 24, kind: 'water', text: 'spring', at: 5 }], route: { name: 'Loop', points: [{ lat: 60, lon: 24 }, { lat: 60.1, lon: 24.1 }] }, tracks: [] };
   const back = readBackup(writeBackup(app));
-  assert.deepEqual(back, { saved: app.saved, notes: app.notes, route: { name: 'Loop', points: app.route.points }, tracks: [], home: null, keptCameras: [], keptRides: [], keptRoads: [], myRoutes: [], settings: {} });
+  assert.deepEqual(back, { saved: app.saved, notes: app.notes, route: { name: 'Loop', points: app.route.points }, tracks: [], home: null, keptCameras: [], keptRides: [], keptRoads: [], layerSets: [], myRoutes: [], settings: {} });
   assert.deepEqual(readBackup(writeBackup({ ...app, keptCameras: ['C01', 5] })).keptCameras, ['C01']);
   assert.throws(() => readBackup('{}'), /not exported/);
   assert.throws(() => readBackup('nope'), /not a JSON/);

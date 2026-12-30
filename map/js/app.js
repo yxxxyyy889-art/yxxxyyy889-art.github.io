@@ -20,6 +20,7 @@ import { findTowns, loadTowns, townAt, townNamed } from './towns.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LAYER_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
 import { fetchAir, fetchSea, fetchSeaForecast } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
+import { changeTo, cleanSets, createLayerSets, isShown, readySets, withSet } from './layer-sets.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
@@ -262,6 +263,7 @@ const app = {
   saved: store.get('saved', []),
   keptCameras: store.get('keptCameras', []), // their numbers, the newest first
   keptRides: cleanRides(store.get('keptRides', [])), // lines from their stops
+  layerSets: cleanSets(store.get('layerSets', [])),
   keptRoads: cleanIds(store.get('keptRoads', [])), // ids of forecast sections
   keepRide(ride) {
     app.keptRides = toggleRide(app.keptRides, ride);
@@ -882,6 +884,7 @@ const updateSwitches = createSwitches($('switches'), {
     $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again';
     $('layers-none').disabled = !any && !hidden;
     tellLacks();
+    updateSets();
   },
   isBusy: (key) => app.sources[key]?.state === 'loading',
   lack: (key) => lackHere(key),
@@ -899,6 +902,38 @@ const updateSwitches = createSwitches($('switches'), {
     if (on) tellReach(key);
   },
 });
+let beforeSet = null; // what a set took the place of: {layers, base}
+const updateSets = createLayerSets($('sets'), $('set-tools'), {
+  layers: () => app.layers, base: () => app.base, center: () => app.center, radius: () => app.radius, own: () => app.layerSets, choose: chooseSet,
+  keep(name) {
+    const sets = withSet(app.layerSets, { name, layers: [...app.layers], base: app.base });
+    if (!sets) { flash('There is room for 12 sets. Delete one first.'); return false; }
+    keepSets(sets);
+    return true;
+  },
+  remove(set) {
+    const before = app.layerSets;
+    keepSets(before.filter((other) => other !== set));
+    undoable(`Deleted “${set.name}”.`, () => keepSets(before));
+  },
+});
+function keepSets(sets) {
+  app.layerSets = sets;
+  if (!store.set('layerSets', sets)) flash('This browser does not allow saving.');
+  updateSwitches();
+}
+/** Just these layers, with their map mode. Pressed again: back to what was there before. */
+function chooseSet(set) {
+  const again = isShown(set, app.layers, app.base);
+  const next = again ? beforeSet || { layers: [] } : set;
+  beforeSet = again ? null : { layers: [...app.layers], base: app.base };
+  hiddenLayers = [];
+  if (next.base && next.base !== app.base) { setBasemap(next.base); offerBases(); }
+  const { off, on } = changeTo({ layers: next.layers.filter((key) => overlayLayers[key]) }, app.layers);
+  off.forEach((key) => setLayer(key, false));
+  on.forEach((key) => setLayer(key, true));
+  updateSwitches();
+}
 /** An empty map, or what was on it before. */
 function hideLayers() {
   const hide = app.layers.size > 0;
@@ -1759,6 +1794,7 @@ async function importData(file) {
     app.keptCameras = [...new Set([...app.keptCameras, ...data.keptCameras])];
     store.set('keptCameras', app.keptCameras);
     for (const ride of data.keptRides) if (!app.keptRides.some((one) => rideKey(one) === rideKey(ride))) app.keptRides = [...app.keptRides, ride];
+    keepSets(data.layerSets.reduce((sets, set) => withSet(sets, set) || sets, app.layerSets));
     app.keptRoads = [...new Set([...app.keptRoads, ...data.keptRoads])];
     store.set('keptRides', app.keptRides);
     store.set('keptRoads', app.keptRoads);
@@ -3558,6 +3594,7 @@ function features() {
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).filter(([key]) => !OWN_LINES[key] || OWN_LINES[key].list().length).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key), isLayer: true })),
     ...Object.keys(PLACE_CATEGORIES).map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: isService(key) ? 'Services' : undefined, run: () => app.showServices(key) })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
+    ...[...readySets(app.center, app.radius), ...app.layerSets].map((set) => named('sets', `${set.name} layers`, 'Set of layers', () => { if (!isShown(set, app.layers, app.base)) chooseSet(set); seeMap(); }, { isLayer: true })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); }, { isLayer: true })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
     { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },

@@ -525,6 +525,14 @@ legend { padding: 0 4px; font-weight: 700; }
 .layer-menu { width: 340px; max-width: calc(100% - 72px); padding: 0 12px 10px; }
 .menu-head { position: sticky; z-index: 1; top: 0; margin: 0 -12px 8px; padding: 8px 12px; background: var(--box-bg); display: flex; align-items: center; gap: 8px; }
 .menu-head b { margin-right: auto; }
+#sets { display: flex; gap: 6px; margin-bottom: 10px; padding-bottom: 2px; overflow-x: auto; scrollbar-width: none; }
+.set { flex: 1 0 auto; max-width: 14em; min-height: 32px; padding: 4px 11px; background: var(--field-bg); border: 1px solid var(--border); color: var(--text); font: inherit; font-size: calc(12px * var(--size, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.set:hover { border-color: var(--link); }
+.set[aria-pressed="true"] { background: var(--on-bg); border-color: var(--link); color: var(--strong); }
+#set-tools { min-height: 42px; margin-top: 6px; }
+#set-tools .link { min-height: 42px; }
+#set-tools form { display: flex; gap: 6px; }
+#set-tools input { flex: 1; min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; color: var(--text); font: inherit; }
 .mml { margin-bottom: 10px; padding: 8px; border: 1px solid var(--link); }
 .mml label, .field { display: grid; gap: 3px; margin-bottom: 6px; color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
 .mml input, .field input { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; color: var(--text); font-size: calc(13px * var(--size, 1)); }
@@ -840,6 +848,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   #query { min-height: 44px; font-size: max(16px, 14px * var(--size, 1)); }
   .bar-btn { padding: 9px 12px; }
   .map-tools button { width: 46px; height: 46px; }
+  .set { min-height: 38px; font-size: calc(13px * var(--size, 1)); }
   .switch, .layer-chip span { min-height: 38px; font-size: calc(13px * var(--size, 1)); }
   /* The layers come up from below, so that what they change on the map above can be seen. */
   .layer-menu { position: fixed; z-index: 1300; inset: auto 0 0; width: auto; max-width: none; max-height: max(260px, var(--sheet, 55%)); padding-bottom: calc(env(safe-area-inset-bottom) + 12px); border-width: 1px 0 0; border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.5); }

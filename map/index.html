@@ -154,6 +154,7 @@
   <link rel="modulepreload" href="./js/sharing.js">
   <link rel="modulepreload" href="./js/answers.js">
   <link rel="modulepreload" href="./js/switches.js">
+  <link rel="modulepreload" href="./js/layer-sets.js">
   <link rel="modulepreload" href="./js/crowd.js">
   <link rel="modulepreload" href="./js/team.js">
 </head>
@@ -206,7 +207,9 @@
       </div>
       <div id="layer-menu" class="map-menu layer-menu" role="region" aria-label="Map mode and layers" hidden>
         <div class="menu-head"><b>Layers</b><button type="button" class="btn" id="layers-none">Hide all</button><button type="button" class="btn" id="layers-close">Done</button></div>
+        <div id="sets" role="group" aria-label="Sets of layers"></div>
         <div id="switches" class="layer-chips" role="group" aria-label="What the map shows"></div>
+        <div id="set-tools"></div>
         <h2>Map mode</h2>
         <div id="basemaps" class="layer-chips" role="group" aria-label="Map mode"></div>
         <form id="mml-form" class="mml" hidden>
