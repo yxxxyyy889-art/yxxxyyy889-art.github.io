@@ -14,7 +14,9 @@ test('when a road is poor', () => {
   assert.equal(poorTimes(steps(N, N), clock), null);
   assert.equal(words(N, P, N, N), 'from 06:00 to 08:00 (snow)');
   assert.equal(words(P, P, N), 'now, until 08:00 (snow)');
-  assert.equal(words(P, X), 'now and until at least 06:00 (snow)');
+  assert.equal(words(P, X), 'now and until at least 06:00 (snow), very poor from 06:00 (snow)');
+  assert.equal(poorTimes(steps(P, X), clock).label, 'Poor', 'as it is now, not as it will be');
+  assert.equal(words(P, N, X), 'now, until 06:00 (snow), and very poor from 08:00 (snow)');
   assert.equal(words(N, P), 'from 06:00 on (snow)');
   assert.equal(words(N, P, N, P), 'from 06:00 to 08:00 (snow), and again from 10:00');
 });
@@ -22,8 +24,10 @@ test('when a road is poor', () => {
 test('the main roads in one line, the worst named', () => {
   const road = (name, ...list) => ({ name, steps: steps(...list) });
   assert.deepEqual(drivingText([road('A', N, N), road('B', N, N)], clock), { level: 0, quiet: true, text: 'Normal on all 2 main roads until 06:00' });
-  assert.deepEqual(drivingText([road('A', N, P, N), road('B', N, X, N), road('C', N, N, N)], clock), { level: 2, text: 'Normal now, very poor later on 2 of 3 main roads. B: from 06:00 to 08:00 (snow)' });
+  assert.deepEqual(drivingText([road('A', N, P, N), road('B', N, X, N), road('C', N, N, N)], clock), { level: 2, text: 'Normal now, very poor later on 1 of 3 main roads, poor on 1 more. B: from 06:00 to 08:00 (snow)' });
   assert.equal(drivingText([road('A', N, N, P), road('B', N, P, N)], clock).text, 'Normal now, poor later on 2 of 2 main roads. B: from 06:00 to 08:00 (snow)', 'the earlier one');
+  assert.equal(drivingText([road('A', P, P), road('B', X, X), road('C', P, N), road('D', N, N)], clock).text, 'Very poor on 1 of 4 main roads, poor on 2 more. B: now and until at least 06:00 (snow)');
+  assert.equal(drivingText([road('A', P, X), road('B', P, P), road('C', N, P)], clock).text, 'Poor on 2 of 3 main roads. A: very poor from 06:00 (snow)');
   assert.equal(drivingText([], clock), null);
   const kept = (ids) => drivingText([{ ...road('A', N, N, N), id: 'a' }, { ...road('B', N, X, N), id: 'b' }], clock, 0, ids);
   assert.deepEqual(kept(['a']), { level: 0, text: '★ A: normal until 08:00. Poor on 1 other main road' }, 'a kept road is named also when it is fine');
@@ -56,7 +60,9 @@ test('the roads in one line for the overview', () => {
   const calm = { level: 0, text: 'No closures or accidents' };
   const shut = { level: 1, text: 'Road closed: Road 20, 3 km' };
   const said = (roads, closures = calm, count = 0) => roadsInShort(roads, closures, count, clock, T);
-  assert.deepEqual(said([road(P, X, N), road(N, P), road(N, N)]), { level: 2, text: 'Very poor driving now on 1 of 3 main roads' });
+  assert.deepEqual(said([road(P, X, N), road(N, P), road(N, N)]), { level: 1, text: 'Poor driving now on 1 of 3 main roads, worse later' });
+  assert.equal(said([road(X, X), road(P, P)]).text, 'Very poor driving now on 1 of 2 main roads, poor on 1 more');
+  assert.equal(said([road(N, P, P), road(N, N, X)]).text, 'Very poor driving from 08:00 on 1 of 2 main roads, poor on 1 more');
   assert.deepEqual(said([road(N, P), road(N, N)]), { level: 1, text: 'Poor driving from 06:00 on 1 of 2 main roads' });
   assert.equal(roadsInShort([road(N, P), road(N, N)], calm, 0, clock, T - 5 * 3600000).level, 0, 'too far ahead to stand out');
   assert.deepEqual(said([road(P, P)], shut, 4), { level: 1, text: 'Road closed: Road 20, 3 km. Poor driving now on the main road' });
@@ -67,7 +73,7 @@ test('the roads in one line for the overview', () => {
 
 test('a road forecast read long ago: what has passed goes', () => {
   const road = { name: 'A', steps: steps(P, N, N, X) };
-  assert.equal(drivingText([road], clock, T + 60000).text, 'Poor on 1 of 1 main road. A: now, until 06:00 (snow), and again from 10:00');
+  assert.equal(drivingText([road], clock, T + 60000).text, 'Poor on 1 of 1 main road. A: very poor from 10:00 (snow)');
   assert.equal(drivingText([road], clock, T + 3 * 3600000).text, 'Normal now, very poor later on 1 of 1 main road. A: from 10:00 on (snow)', 'last night was poor, now is not');
   assert.equal(roadsInShort([road], { level: 0, text: '' }, 0, clock, T + 3 * 3600000).text, 'Very poor driving from 10:00 on the main road');
 });

@@ -21,7 +21,7 @@ import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { LIGHT_COLORS, LIGHT_WORDS, waitText } from './lights.js';
 import { stationText } from './rentals.js';
-import { departureTime, lateness, rideName, trackOf } from './transit.js';
+import { departureTime, lateness, rideName, trackOf, walkMinutes } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatReach, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
 
@@ -508,8 +508,8 @@ export function stopPopup(stop, fetchStopDepartures, open, notices = []) {
   return popup(stop.name, kindLine([`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' ')), notices.length > 0 && el('div', { class: 'warn', lang: 'fi' }, notices.slice(0, 2).map(({ title, url }) => el('div', {}, url ? link(url, title) : title))), details);
 }
 
-/** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. keep: {isOn(), toggle()} or null */
-export function runPopup(d, fetchRun, { drawn, whole, keep }) {
+/** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. keep: {isOn(), toggle()} or null. later: a promise of those that leave after it, and `open(d)` shows one */
+export function runPopup(d, fetchRun, { drawn, whole, keep, later, open }) {
   const details = el('div', { class: 'run' }, d.id ? 'Loading the stops…' : 'The timetable does not tell its stops.');
   const time = (stop) => (Number.isFinite(stop.time) ? departureTime(stop) : '');
   if (d.id) fetchRun(d).then((run) => {
@@ -526,7 +526,13 @@ export function runPopup(d, fetchRun, { drawn, whole, keep }) {
     ].filter(Boolean));
     drawn(run);
   }, (error) => { details.replaceChildren(`No stops: ${error.message}`); });
-  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`), keep && keepButton('this line', keep.isOn, keep.toggle), details);
+  // Its row is there from the start, so that nothing below it moves.
+  const after = later && el('div', { class: 'popup-links later' }, el('span', { class: 'dim' }, 'Then…'));
+  later?.then((list) => after.replaceChildren(...(list.length ? [el('span', {}, 'Then'), ...list.map((one) => el('button', { type: 'button', class: 'link', 'aria-label': `The one at ${departureTime(one)}`, onclick: () => open(one) }, departureTime(one)))] : [el('span', { class: 'dim' }, 'No later one known')])),
+    () => after.replaceChildren(el('span', { class: 'dim' }, 'Later ones did not load')));
+  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`),
+    Number.isFinite(d.distance) && el('span', { class: 'dim' }, `About ${walkMinutes(d)} min on foot from the centre`),
+    after, keep && keepButton('this line', keep.isOn, keep.toggle), details);
   box.dataset.name = d.stop; // the buttons are about the stop
   return box;
 }

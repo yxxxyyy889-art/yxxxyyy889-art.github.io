@@ -77,7 +77,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   const at = (ms) => formatClock(ms);
   const poorLine = (road) => {
-    const { level, label, words } = poorTimes(road.steps, at);
+    const { first: level, label, words } = poorTimes(road.steps, at);
     return el('span', { class: 'dim' }, dot(Object.values(CONDITIONS)[level].color), `${label} ${words}`);
   };
 
@@ -178,7 +178,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const quiet = lines.filter((one) => one.quiet);
     const together = quiet.length > 1 || (quiet.length === 1 && waits.length > 0);
     const cams = camerasNow() || (app.sources.cameras.state === 'loading' && local && emptyRow('camera-strip road-strip', emptyThumb));
-    redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 ? rideRow(soon) : ridesWait && emptyRow('next-rides', () => el('button', { type: 'button', disabled: true }, el('span', {}, 'Bus'), el('span', { class: 'to' }, 'loading…'), el('span', { class: 'dim' }, '…'))),
+    redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, soon.length > 0 ? rideRow(soon) : ridesWait && emptyRow('next-rides', () => el('button', { type: 'button', disabled: true }, el('span', {}, 'Bus'), el('span', { class: 'to' }, 'loading…'), el('span', { class: 'dim' }, '…'))), cams,
       broken.length > 0 && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Missing'), el('span', {}, `${broken.map((one) => one.label).join(', ')} did not load. `, button('Try again', again))),
       steady.order('roadsnow', lines.filter((one) => !one.waits && !one.failed && (!together || !one.quiet)), ({ label }) => label, app.isTab('roads')).map((one) => one.node()),
       // One row for what is fine and what has not answered, so that a name moves over to the other side and nothing else does.

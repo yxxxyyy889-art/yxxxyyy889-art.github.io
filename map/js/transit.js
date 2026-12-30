@@ -64,6 +64,11 @@ const ride = (reach, query, keep) => async (center, signal) => ({
 export const fetchWiderRides = ride(2000, { n: 300 }, Boolean);
 export const fetchTransitTrains = ride(15000, { n: 150, mode: 'RAIL' }, (d) => d.mode === 'Train'); // the service counts metros as rail
 export const fetchStopDepartures = async (stopId, signal) => normalizeDepartures(await askTransit('v5/stoptimes', { stopId, n: 8 }, signal), null).slice(0, 6);
+/** The next ones of the same line from the same stop, asked from the stop itself: at a busy one the list of the area ends within minutes. */
+export async function fetchLater(d, signal) {
+  const list = normalizeDepartures(await askTransit('v5/stoptimes', { stopId: d.stopId, n: 80, time: new Date(d.time).toISOString() }, signal), null);
+  return laterOf({ ...d, distance: null }, list);
+}
 
 /** Two timetables often know the same stop; one copy is enough, because either gives all its departures. */
 export const normalizeStops = (list) => [...new Map(list.filter((stop) => stop.vertexType === 'TRANSIT' && stop.modes?.length)
@@ -117,6 +122,9 @@ export function nextRide(rides, now = Date.now()) {
 /** The next departure of each line that somebody can still walk to, the first one first. rides: from groupRides */
 export const nextRides = (rides, now = Date.now(), most = 8) => rides.map((d) => nextRide([d], now)).filter(Boolean)
   .filter((d) => canCatch(d, now)).sort((a, b) => a.time - b.time).slice(0, most);
+/** The next ones of the same line from the same stop. list: what leaves in the area */
+export const laterOf = (d, list, most = 3) => list.filter((one) => one.time > d.time && !one.cancelled && ['mode', 'line', 'to', 'stop', 'track', 'distance'].every((key) => one[key] === d[key]))
+  .sort((a, b) => a.time - b.time).slice(0, most);
 /** "now", "3 min" or, from an hour on, the time by the clock. */
 export function leavesIn(d, now = Date.now()) {
   const minutes = Math.floor((d.time - now) / 60000);

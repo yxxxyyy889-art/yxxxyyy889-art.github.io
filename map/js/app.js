@@ -52,7 +52,7 @@ import { createAnswers, examplesFor, questionsNow, wordsFor } from './answers.js
 import { exactFirst, findFeatures, findThings, isNamed } from './find.js';
 import { REACH, evidence, neededFor, unmeasured } from './evidence.js';
 import { fetchIce, fetchLevels } from './lakes.js';
-import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops, fetchLater, laterOf } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
 import { tripFromOpenStop } from './open-stop.js';
 import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
@@ -480,6 +480,7 @@ const app = {
     const box = L.popup();
     let way = null;
     const run = {
+      later: laterRides(kind, item), open: (d) => app.showHere('departure', { ...d, distance: item.distance }),
       drawn(found) { if (!box.isOpen()) return; way = found; runLayer.set(way); box.update(); },
       // All of the line leaves no room for the list, so a short word at its end takes over.
       keep: canKeep(item) ? { isOn: () => app.keptRides.some((one) => rideKey(one) === rideKey(item)), toggle: () => app.keepRide(item) } : null,
@@ -741,6 +742,12 @@ const ice = createLabelLayer(map, 'ice', 56);
 const roads = createRoadLayer(map, { isOn: ({ id }) => app.keptRoads.includes(id), toggle: (road) => app.keepRoad(road) });
 const paths = createPathLayer();
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
+/** What the list of the area knows is enough where it reaches far. */
+function laterRides(kind, ride) {
+  if (kind !== 'departure') return undefined;
+  const known = laterOf(ride, app.sources.departures.data?.list || []);
+  return known.length > 1 || !ride.stopId ? Promise.resolve(known) : fetchLater(ride);
+}
 const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures, (d) => app.showHere('departure', d), noticesAtStop(app.sources.changes.data, s)), true);
 stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Transitous</a>';
 const runLayer = createRunLayer(map);

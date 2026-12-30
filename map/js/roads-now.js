@@ -5,20 +5,29 @@ import { noticeNow } from './notices.js';
 const level = (step) => CONDITIONS[step.condition].level;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** When a road is poor to drive on: {level, words}, or null when it stays normal. clock(ms) names a time. */
+/** When a road is poor to drive on, or null when it stays normal: {level: the worst to come, first: how it begins, with its label, words}. clock(ms) names a time. */
 export function poorTimes(steps, clock) {
   const first = steps.findIndex((step) => level(step) > 0);
   if (first < 0) return null;
   const at = (i) => clock(Date.parse(steps[i].time));
   const end = steps.findIndex((step, i) => i > first && level(step) === 0);
   const again = end < 0 ? -1 : steps.findIndex((step, i) => i > end && level(step) > 0);
-  const spell = steps.slice(first, end < 0 ? undefined : end);
-  const worst = spell.reduce((a, b) => (level(b) > level(a) ? b : a));
+  // Poor now and very poor tonight is not very poor now.
+  const worse = steps.findIndex((step, i) => i > first && level(step) > level(steps[first]));
+  const surface = (i) => (steps[i].surface ? ` (${steps[i].surface})` : '');
+  const more = worse < 0 ? '' : `${again === worse ? ', and' : ','} ${CONDITIONS[steps[worse].condition].label.toLowerCase()} from ${at(worse)}${surface(worse)}`;
   const start = steps[first].observed ? 'now' : `from ${at(first)}`;
   const until = end < 0 ? (steps[first].observed ? ` and until at least ${at(steps.length - 1)}` : ' on') : `${steps[first].observed ? ', until' : ' to'} ${at(end)}`;
-  return { level: Math.max(...steps.map(level)), start: Date.parse(steps[first].time), fromNormal: first > 0, label: CONDITIONS[worst.condition].label, words: `${start}${until}${worst.surface ? ` (${worst.surface})` : ''}${again < 0 ? '' : `, and again from ${at(again)}`}` };
+  return { level: Math.max(...steps.map(level)), start: Date.parse(steps[first].time), fromNormal: first > 0, first: level(steps[first]), worse: worse < 0 ? null : more.replace(/^,( and)? /, ''), label: CONDITIONS[steps[first].condition].label, words: `${start}${until}${surface(first)}${again < 0 || again === worse ? '' : `, and again from ${at(again)}`}${more}` };
 }
 
+/** On how many roads, the worst first: "2 of 4 main roads, poor on 1 more". list: from poorTimes. of(n) names that many. */
+const worsening = (list) => list.filter((times) => times.fromNormal || times.level > times.first).length;
+function onRoads(list, of) {
+  const top = Math.max(...list.map((times) => times.first));
+  const n = list.filter((times) => times.first === top).length;
+  return { label: Object.values(CONDITIONS)[top].label, start: Math.min(...list.filter((times) => times.first === top).map((times) => times.start)), on: `${of(n)}${n < list.length ? `, poor on ${list.length - n} more` : ''}` };
+}
 const AHEAD = 6 * 3600000; // a road that turns poor later than this is told, but does not stand out yet
 /** Of roads from roadsAt(), those that are or will be poor: {count, already, start, level, near: whether it matters by now}, or null. */
 export function poorRoads(roads, clock, now) {
@@ -43,11 +52,14 @@ export function drivingText(all, clock, now = 0, kept = []) {
   }
   const poor = roads.flatMap((road) => { const times = poorTimes(road.steps, clock); return times ? [{ name: road.name, ...times }] : []; }).sort((a, b) => b.level - a.level || a.start - b.start);
   if (!poor.length) return { level: 0, quiet: true, text: `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${clock(Math.min(...roads.map((road) => Date.parse(road.steps.at(-1).time))))}` };
-  const [{ name, label, words }] = poor;
+  const [{ name, words, worse, fromNormal }] = poor;
   const { near } = poorRoads(roads, clock, now);
-  // Only where it is known that nothing is poor yet.
-  const later = poor.every((times) => times.fromNormal);
-  return { level: near ? poor[0].level : 0, text: `${later ? `Normal now, ${label.toLowerCase()} later` : label} on ${poor.length} of ${plural(roads.length, 'main road')}. ${name}: ${words}` };
+  const already = poor.filter((times) => !times.fromNormal);
+  const worsens = already.length ? worsening(poor) : 0;
+  const { label, on } = onRoads(already.length ? already : poor, (n) => `${n} of ${plural(roads.length, 'main road')}`);
+  // A dot tells how it is, the words what comes.
+  const shown = already.length ? Math.max(...already.map((times) => times.first)) : poor[0].level;
+  return { level: near ? shown : 0, text: `${already.length ? label : `Normal now, ${label.toLowerCase()} later`} on ${on}${worsens && !worse ? `, worse later${roads.length > 1 ? ` on ${worsens}` : ''}` : ''}. ${name}: ${worse && !fromNormal ? worse : words}` };
 }
 
 /** All of it in one line, for the overview: {level, text}, or null when nothing is known.
@@ -59,9 +71,10 @@ export function roadsInShort(roads, closures, count, clock, now = 0) {
   const spell = already.length ? already : poor;
   const worst = Math.max(0, ...spell.map((times) => times.level));
   const of = (n) => (n === valid.length ? (n === 1 ? 'the main road' : `all ${n} main roads`) : `${n} of ${valid.length} main roads`);
-  const driving = poor.length > 0 && `${Object.values(CONDITIONS)[worst].label} driving ${already.length ? 'now' : `from ${clock(Math.min(...poor.map((times) => times.start)))}`} on ${of(spell.length)}`;
+  const { label, on, start } = spell.length ? onRoads(spell, of) : {};
+  const driving = poor.length > 0 && `${label} driving ${already.length ? 'now' : `from ${clock(start)}`} on ${on}${already.length && worsening(poor) ? ', worse later' : ''}`;
   const shut = closures.level > 0 && closures.text;
-  if (driving || shut) return { level: Math.max(closures.level, poorRoads(valid, clock, now)?.near ? worst : 0), text: [shut, driving].filter(Boolean).join('. ') };
+  if (driving || shut) return { level: Math.max(closures.level, poorRoads(valid, clock, now)?.near ? (already.length ? Math.max(...already.map((times) => times.first)) : worst) : 0), text: [shut, driving].filter(Boolean).join('. ') };
   const rest = count > 0 && plural(count, 'traffic notice');
   if (valid.length) return { level: 0, text: `Normal driving on ${of(valid.length)}${rest ? `. ${rest}` : ''}` };
   return rest ? { level: 0, text: rest } : null;

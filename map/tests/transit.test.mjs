@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { departureTime, groupRides, inReach, lateness, leavesIn, linesOf, nextRide, nextRides, normalizeDepartures, normalizeRun, normalizeStops, walkMinutes } from '../js/transit.js';
+import { departureTime, groupRides, inReach, laterOf, lateness, leavesIn, linesOf, nextRide, nextRides, normalizeDepartures, normalizeRun, normalizeStops, walkMinutes } from '../js/transit.js';
 
 const place = { name: 'Haltia', stopId: 'fi-hsl_1', lat: 60.294, lon: 24.557, tz: 'Europe/Helsinki', scheduledDeparture: '2026-12-28T16:46:00Z', departure: '2026-12-28T16:49:00Z', pickupType: 'NORMAL' };
 const trip = { place, mode: 'BUS', routeShortName: '245', headsign: 'Espoon keskus', realTime: true, cancelled: false };
@@ -73,4 +73,11 @@ test('each line shows the next departure within reach on foot; what leaves too s
   assert.deepEqual(list.map((d) => d.before && (d.before.time - now) / 60000), [undefined, undefined, 3, undefined]);
   assert.equal(walkMinutes(at('2', 2)), 4);
   assert.deepEqual(linesOf([at('10', 1), at('2', 1), at('2', 5), at('', 1), at('1T', 1, { mode: 'Tram' })]).map(({ key }) => key), ['Bus|2', 'Bus|10', 'Tram|1T']);
+});
+
+test('what leaves after one is of the same line, way and stop', () => {
+  const one = (time, more) => ({ mode: 'Bus', line: '2', to: 'Ritaharju', stop: 'Kaupungintalo', track: 'P', distance: 200, time, ...more });
+  const list = [one(5), one(4, { cancelled: true }), one(3), one(3, { to: 'Hiironen' }), one(3, { track: 'E' }), one(1), one(2), one(9)];
+  assert.deepEqual(laterOf(list[5], list).map((d) => d.time), [2, 3, 5]);
+  assert.deepEqual(laterOf(list[7], list), []);
 });
