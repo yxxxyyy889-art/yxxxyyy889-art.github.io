@@ -6,13 +6,27 @@ const text = (value) => (value == null ? '' : String(value));
 
 // --- The name of the municipality, which the news is searched with --------------------------------
 
+// ISO 3166-2 code: what people tag it with, and its name in English.
+const REGIONS = {
+  '01': ['Ahvenanmaa', 'Åland'], '02': ['Etelä-Karjala', 'South Karelia'], '03': ['Etelä-Pohjanmaa', 'South Ostrobothnia'], '04': ['Etelä-Savo', 'South Savo'], '05': ['Kainuu', 'Kainuu'],
+  '06': ['Kanta-Häme', 'Kanta-Häme'], '07': ['Keski-Pohjanmaa', 'Central Ostrobothnia'], '08': ['Keski-Suomi', 'Central Finland'], '09': ['Kymenlaakso', 'Kymenlaakso'], 10: ['Lappi', 'Lapland'],
+  11: ['Pirkanmaa', 'Pirkanmaa'], 12: ['Pohjanmaa', 'Ostrobothnia'], 13: ['Pohjois-Karjala', 'North Karelia'], 14: ['Pohjois-Pohjanmaa', 'North Ostrobothnia'], 15: ['Pohjois-Savo', 'North Savo'],
+  16: ['Päijät-Häme', 'Päijät-Häme'], 17: ['Satakunta', 'Satakunta'], 18: ['Uusimaa', 'Uusimaa'], 19: ['Varsinais-Suomi', 'Southwest Finland'],
+};
+/** The region of Finland in the answer of a place search, as {tag, name}, or null. */
+export function regionOf(address) {
+  const code = /^FI-(\d\d)$/.exec(text(address['ISO3166-2-lvl4']))?.[1];
+  const found = REGIONS[code] || (text(address.country_code) === 'fi' && Object.values(REGIONS).find((names) => names.includes(text(address.state))));
+  return found ? { tag: tagOf(found[0]), name: found[1] } : null;
+}
+
 let named = null;
 export async function nameOf(center, signal) {
   if (named && distance(named.center, center) < 500) return named;
   const spot = { lat: center.lat.toFixed(4), lon: center.lon.toFixed(4) };
   let address;
   try {
-    ({ address = {} } = await fetchJson(`https://nominatim.openstreetmap.org/reverse?${new URLSearchParams({ format: 'jsonv2', zoom: 10, ...spot })}`, { signal, timeout: 12000 }));
+    ({ address = {} } = await fetchJson(`https://nominatim.openstreetmap.org/reverse?${new URLSearchParams({ format: 'jsonv2', zoom: 10, ...(inFinland(center) && { 'accept-language': 'fi' }), ...spot })}`, { signal, timeout: 12000 }));
   } catch (error) {
     if (signal?.aborted) throw error;
     const { features } = await fetchJson(`https://photon.komoot.io/reverse?${new URLSearchParams(spot)}`, { signal, timeout: 12000 }).catch(() => { throw error; });
@@ -21,7 +35,7 @@ export async function nameOf(center, signal) {
   }
   const name = address.city || address.town || address.municipality || address.village || address.county || address.state;
   if (!name) throw new Error('there is no named place here');
-  named = { center, name: text(name), country: text(address.country_code) };
+  named = { center, name: text(name), country: text(address.country_code), region: regionOf(address) };
   return named;
 }
 
@@ -55,13 +69,15 @@ export async function fetchNews(center, signal, guess, show = () => {}) {
     return { name: guess, country: inFinland(center) ? 'fi' : '' };
   });
   const isFinnish = place.country === 'fi';
-  const result = { place, articles: [], finland: isFinnish ? [] : null, error: null, waiting: true };
+  const result = { place, articles: [], region: place.region ? { name: place.region.name, articles: [] } : null, finland: isFinnish ? [] : null, error: null, waiting: true };
   const add = (stories) => { result.articles = joinStories(result.articles, stories); show({ ...result }); };
   // The name and the search links are useful at once; the feed can take a while.
   show({ ...result });
   const [search, links] = await Promise.allSettled([
     askGdelt({ query: `"${place.name.replaceAll('"', '')}"`, maxrecords: 40, timespan: '7d' }, signal).then((data) => add(normalizeNews(data))),
     fetchLinks([tagOf(place.name)], signal).then(add),
+    // A small town is seldom in the news, but its region is.
+    place.region && fetchLinks([place.region.tag], signal).then((stories) => { result.region = { ...result.region, articles: stories }; show({ ...result }); }),
     isFinnish && fetchFinland(signal).then((stories) => { result.finland = stories; show({ ...result }); }),
   ]);
   if (signal?.aborted) throw signal.reason;

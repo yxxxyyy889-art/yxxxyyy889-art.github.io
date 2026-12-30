@@ -598,14 +598,23 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
         : hint('No Wikipedia articles about places here.'));
   }
 
+  /** What the region and the whole country write, without what is told already: {near, wide}. */
+  const furtherNews = ({ articles = [], region, finland }) => {
+    const told = new Set(articles.map((a) => a.url));
+    const fresh = (list) => byWeight((list || []).filter((a) => !told.has(a.url)));
+    const nearby = fresh(region?.articles);
+    nearby.forEach((a) => told.add(a.url));
+    return { near: nearby, wide: fresh(finland) };
+  };
+
   /** The first screen of the News tab: a few headlines, what is on next and the latest pictures. Everything else is folded below. */
   function newsnow() {
     const { news: stories, scenes, nature, street } = app.sources;
-    const { place, articles: found = [], finland, waiting, error, linksError } = stories.data || {};
-    const local = new Set(found.map((a) => a.url));
-    const top = [...found.slice(0, 3), ...byWeight((finland || []).filter((a) => !local.has(a.url))).map((a) => ({ ...a, wide: true }))].slice(0, 3);
+    const { place, articles: found = [], region, finland, waiting, error, linksError } = stories.data || {};
+    const { near: nearby, wide } = furtherNews(stories.data || {});
+    const top = [...found.slice(0, 3), ...nearby.map((a) => ({ ...a, from: region.name })), ...wide.map((a) => ({ ...a, from: 'elsewhere in Finland' }))].slice(0, 3);
     const more = (words, section) => el('button', { type: 'button', class: 'link', onclick: () => app.jump('news', section) }, words);
-    const quiet = stories.state === 'loading' || stories.state === 'idle' || waiting ? 'Looking for news…' : stories.state === 'error' || (error && linksError) ? 'The news did not load.' : `Nothing about ${place?.name || 'this area'} in the last seven days.`;
+    const quiet = stories.state === 'loading' || stories.state === 'idle' || waiting ? 'Looking for news…' : stories.state === 'error' || (error && linksError) ? 'The news did not load.' : `Nothing found about ${place?.name || 'this area'} this week.`;
     const coming = app.happeningsNear().filter((item) => !item.cancelled).slice(0, 8);
     const lists = ['happenings', 'events'].map((key) => app.sources[key].state);
     const thisYear = new Date().getUTCFullYear();
@@ -615,8 +624,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       ...species.slice(0, 5).map((n) => ({ src: n.picture, title: n.name, detail: `Seen ${day(n.date)}`, href: n.url, credit: n.credit })),
       ...(street.data || []).slice(0, 3).map((s) => ({ src: s.picture, title: 'Street photo', detail: day(s.date), credit: s.credit, run: () => app.showMoving('street', s) }))];
     redraw('newsnow', () => bodies.newsnow('', el('div', { class: 'brief latest' },
-      el('ul', { class: `headlines${top.length === 0 && quiet.startsWith('Looking') ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.wide && 'elsewhere in Finland'].filter(Boolean).join(', ')))),
-        el('li', {}, top.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
+      el('ul', { class: `headlines${top.length === 0 && quiet.startsWith('Looking') ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.from].filter(Boolean).join(', ')))),
+        el('li', {}, found.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
       el('div', { class: 'next-rides next-events', role: 'group', 'aria-label': 'What’s on next' }, coming.map((item) => {
         const { top: over, big, rest } = whenParts(item);
         return el('button', { type: 'button', 'data-ride': item.id || item.name, onclick: () => (item.lat === undefined ? app.jump('news', 'events') : app.showHappening(item)) }, el('b', {}, [over, big].filter(Boolean).join(' ')), el('span', { class: 'to' }, item.name), el('span', { class: 'dim' }, [rest, item.distance != null && !(item.rough && item.distance < 10000) ? formatDistance(item.distance) : item.place].filter(Boolean).join(', ')));
@@ -626,18 +635,18 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   function news() {
     const wait = pending('news');
     if (wait) return bodies.news('', wait);
-    const { place, articles: found, finland, error, linksError, waiting } = app.sources.news.data;
+    const { place, articles: found, region, error, linksError, waiting } = app.sources.news.data;
     const story = (a) => row(el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.language && a.language !== 'English' && a.language, a.shares > 1 && `shared by ${a.shares}`].filter(Boolean).join(', '));
-    const local = new Set(found.map((a) => a.url));
-    const wider = byWeight((finland || []).filter((a) => !local.has(a.url)));
+    const { near: nearby, wide } = furtherNews(app.sources.news.data);
     const again = button('Try again', () => app.load('news'));
     return bodies.news(place.name,
       waiting && hint('Looking for more news…'),
       error && linksError ? el('p', {}, `The news did not load: ${error}. `, again)
         : (error || linksError) && el('p', { class: 'hint' }, 'One of the two news sources did not answer, so some stories may be missing. ', again),
       found.length > 0 && list('news', found, story, 5),
-      !found.length && !error && !linksError && !waiting && hint(`Nothing about ${place.name} in the last seven days.`),
-      wider.length > 0 && [el('h3', {}, 'In Finland, the most shared first'), list('news', wider, story, 5, 'finland')],
+      !found.length && !error && !linksError && !waiting && hint(`Nothing found about ${place.name} in the last seven days.`),
+      nearby.length > 0 && [el('h3', {}, `In ${region.name}`), list('news', nearby, story, 5, 'region')],
+      wide.length > 0 && [el('h3', {}, 'In Finland, the most shared first'), list('news', wide, story, 5, 'finland')],
       el('p', { class: 'links' }, 'Search in: ', newsLinks(place).map(([name, url]) => outside(url, name))),
       finePrint('From a search of news sites (GDELT) and from links to known news sites in public Mastodon posts. The map does not check them.'));
   }

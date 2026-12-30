@@ -60,7 +60,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Weather on the way | The same three forecast sources, read at up to five places on the route, and every start in the next three days compared | World |
 | Trails and tracks | LIPAS, Waymarked Trails | Finland, world |
 | Place search and names | Nominatim, then Photon. Both are told roughly where the area is, to a tenth of a degree, so that near matches come first | World |
-| News | GDELT, one question every 5.5 s and asked again once when it refuses, joined with stories that public Mastodon posts tagged with the municipality link to (in Finland also `#suomi`, `#finland`, `#uutiset` and `#yle`). Only links to the news sites and authorities listed in `js/headlines.js` count, never the words of the posts. Links to news searches | World |
+| News | GDELT, one question every 5.5 s and asked again once when it refuses, joined with stories that public Mastodon posts tagged with the municipality link to (in Finland also those tagged with the region, such as `#uusimaa`, which small towns need, and `#suomi`, `#finland`, `#uutiset` and `#yle`). Only links to the news sites and authorities listed in `js/headlines.js` count, never the words of the posts. Links to news searches | World |
 | Public posts, on request | Mastodon | World |
 | What’s on: festivals, motorsport, International Grand Markets, Oulu’s yearly events | Saved in `data/happenings.json` by `tools/update-happenings.mjs` from [Finland Festivals](https://festivals.fi/en/festivals/), [AKK](https://www.autourheilu.fi/kalenterit/kilpailukalenteri/) (six disciplines that draw a crowd), and two lists written by hand in the tool | Finland |
 | What’s on: city events by day | Linked Events | Helsinki region |

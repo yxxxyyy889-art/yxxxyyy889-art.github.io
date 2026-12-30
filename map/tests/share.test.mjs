@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizePosts, plainText, tagOf } from '../js/media.js';
+import { normalizePosts, plainText, regionOf, tagOf } from '../js/media.js';
 import { nearestOnSegment } from '../js/util.js';
 import { simplifyRoute } from '../js/route.js';
 import { stretch, toUtm } from '../js/scene.js';
@@ -66,4 +66,10 @@ test('a brief link has a simpler route', () => {
   assert.ok(brief.length < 330 && brief.length < full.length / 2, `${brief.length} of ${full.length}`);
   const read = readShare(brief).route;
   assert.ok(read.length <= 40 && read.length > 10);
+});
+
+test('the region of a place, whatever the language of the answer', () => {
+  assert.deepEqual(regionOf({ 'ISO3166-2-lvl4': 'FI-14', state: 'North Ostrobothnia', country_code: 'fi' }), { tag: 'pohjoispohjanmaa', name: 'North Ostrobothnia' });
+  assert.deepEqual([regionOf({ state: 'Lappi', country_code: 'fi' })?.name, regionOf({ state: 'Lapland', country_code: 'fi' })?.tag], ['Lapland', 'lappi'], 'the second place search gives no code');
+  assert.deepEqual([regionOf({}), regionOf({ 'ISO3166-2-lvl4': 'SE-BD', state: 'Norrbotten', country_code: 'se' }), regionOf({ 'ISO3166-2-lvl4': 'FI-99' })], [null, null, null]);
 });
