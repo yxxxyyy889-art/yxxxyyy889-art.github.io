@@ -38,6 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, sortKey, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
+import { fetchNamed, nameWords } from './names.js';
 import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
@@ -3758,6 +3759,36 @@ function buildControls() {
     if (place.name) store.set('recent', [{ lat: place.lat, lon: place.lon, name: place.name }, ...store.get('recent', []).filter((other) => other.name !== place.name)].slice(0, 5));
     setArea(place, app.radius, place.name?.split(',')[0]);
   };
+  let goesThere = false; // the list was opened to change the area
+  /** A place in the area, or one with that name around it, shows its card. Everything else moves the area there. */
+  const see = (place, away = distance(place, app.center) > app.radius) => {
+    if (goesThere || away) return choose(place);
+    results.replaceChildren();
+    $('query').value = '';
+    app.showPlace({ id: '', category: '', facts: [], hours: '', ...place, name: place.title || place.name, kind: place.kind || (place.about || 'place').split(',')[0].replace(/^./, (c) => c.toUpperCase()) });
+  };
+  let named = { query: '', list: null }; // what has the name that is in the box
+  let namedLater = 0;
+  let namedStop = null;
+  /** Asked once the typing stops. Gives the list, or null while it is not there. */
+  function namesFor(query) {
+    if (named.query === query && named.center === app.center) return named.list;
+    clearTimeout(namedLater);
+    namedStop?.abort();
+    if (!nameWords(query)) return null;
+    const mine = named = { query, center: app.center, list: null, done: null };
+    mine.done = new Promise((resolve) => {
+      namedStop = new AbortController();
+      const { signal } = namedStop;
+      signal.addEventListener('abort', () => resolve([]));
+      namedLater = setTimeout(async () => {
+        mine.list = await fetchNamed(query, app.center, AbortSignal.any([signal, AbortSignal.timeout(12000)])).catch(() => []); // the search everywhere is still there
+        resolve(mine.list);
+        if (named === mine && mine.list.length) answerAgain();
+      }, 500);
+    });
+    return null;
+  }
   const run = (item) => {
     results.replaceChildren();
     $('query').value = '';
@@ -3782,6 +3813,7 @@ function buildControls() {
   $('area-name').addEventListener('click', () => {
     $('query').value = '';
     $('query').focus();
+    goesThere = true;
     show(chips('My places', [{ label: 'Where I am', run: () => app.locate() }, ...myPlaces()]), chips('Cities', START_CITIES.map((city) => ({ label: city.name, run: () => app.startAt(city) }))), recentPlaces(), say('Or type a place, an address or coordinates.'));
   });
   /** Everything the page does, by tab. Layers and map modes have their own menu. */
@@ -3839,15 +3871,17 @@ function buildControls() {
     const found = findFeatures(query, features()).filter((item) => !whole || item.id !== `places/${whole}`).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
     const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id) && !(whole && thing.where.category === whole))
       // Several toilets of one building are one answer.
-      .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
-    const named = findTowns(towns, query, answered ? 1 : 3).filter((town) => town.exact || !answered);
+      .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)), thing.where]);
+    const byName = answered ? [] : (namesFor(query) || []).filter((place) => !things.some(([, , at]) => distance(at, place) < 60))
+      .map((place) => line(place.name, `${place.kind}, ${formatDistance(place.distance)}`, () => see(place, false)));
+    const townsNamed = findTowns(towns, query, answered ? 1 : 3).filter((town) => town.exact || !answered);
     // A small one far away is less likely than what is around here.
     const placeOf = (town) => (town.exact ? 0 : town.weight >= 2 ? 1 : 2);
-    const townsWhere = (order) => named.filter((town) => placeOf(town) === order).map(townLine);
+    const townsWhere = (order) => townsNamed.filter((town) => placeOf(town) === order).map(townLine);
     const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
     // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
     // with the word in the middle of another.
-    return show(direct, townsWhere(0), found.filter(([rank]) => rank < 3).map(([, node]) => node), townsWhere(1), thingsWhere(false), townsWhere(2).slice(0, 2), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
+    return show(direct, townsWhere(0), found.filter(([rank]) => rank < 3).map(([, node]) => node), townsWhere(1), thingsWhere(false), byName, townsWhere(2).slice(0, 2), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
   };
   /** New data for the question that is still in the box. Not while somebody is choosing from the list, or it would move under them. */
   answerAgain = () => { if (results.childElementCount && document.activeElement === $('query')) suggest(); };
@@ -3872,6 +3906,12 @@ function buildControls() {
     if (answers(query)) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
     const [town] = findTowns(towns, query, 1);
     if (town?.exact) return choose(town);
+    // Something around here has that name: the list of them is the answer.
+    if (nameWords(query)) {
+      namesFor(query);
+      if ((await named.done)?.length && $('query').value.trim() === query) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
+      if ($('query').value.trim() !== query) return;
+    }
     await searchEverywhere(query);
   });
   async function searchEverywhere(query) {
@@ -3879,14 +3919,14 @@ function buildControls() {
     try {
       const found = await searchPlace(query, app.center);
       // One answer needs no choice.
-      if (found.length === 1) return choose(found[0]);
-      if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => choose(place))));
+      if (found.length === 1) return see(found[0]);
+      if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => see(place))));
       else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
     } catch (error) {
       show(say(`The search did not work: ${error.message}.`));
     }
   }
-  new MutationObserver(() => { if (!results.childElementCount) keepAsked(); }).observe(results, { childList: true });
+  new MutationObserver(() => { if (!results.childElementCount) { keepAsked(); goesThere = false; } }).observe(results, { childList: true });
   $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
   // By its path: a button in the results may have been replaced by what it did.
   document.addEventListener('click', (event) => { if (![$('search'), $('area-name')].some((one) => event.composedPath().includes(one))) results.replaceChildren(); });

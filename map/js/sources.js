@@ -651,9 +651,9 @@ const countries = new Intl.DisplayNames(['en'], { type: 'region' });
 const countryOf = (code, name) => (/^[a-z]{2}$/i.test(code || '') ? countries.of(code.toUpperCase()) : text(name));
 const ROADS = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|road)(_link)?$/;
 /** What it is, from the key and value of its OpenStreetMap tag. */
-function kindOf(key, value, wider) {
+export function kindOf(key, value, wider) {
   if (key === 'highway' && ROADS.test(value)) return 'street';
-  if (key === 'shop') return value === 'yes' ? 'shop' : `${text(value).replaceAll('_', ' ')} shop`;
+  if (key === 'shop') return value === 'yes' ? 'shop' : `${text(value).replaceAll('_', ' ')} shop`.replace(/(store|market|agency|agent|kiosk|bakery|boutique|mall|hairdresser|optician) shop$/, '$1');
   return text(['administrative', 'yes'].includes(value) ? wider || key : value).replaceAll('_', ' ');
 }
 /** The same street or stop can come in several pieces, and a city also as its municipality, suburb and district. */
