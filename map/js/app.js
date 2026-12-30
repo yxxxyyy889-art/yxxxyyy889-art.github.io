@@ -1015,7 +1015,7 @@ function openSpot(event) {
   const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
   const box = L.popup().setLatLng(event.latlng);
   box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
-    ...placeActions(...(app.route.points.length ? [] : [['start', 'Start a route here']]), ...(app.teamwork.team ? [['team', 'Point here for the team']] : []))));
+    ...placeActions(...(app.route.points.length ? [] : [['start', 'Draw route', '', 'Draw route from here']]), ...(app.teamwork.team ? [['team', 'Show team', '', 'Show team this spot']] : []))));
   return box.openOn(map);
 }
 

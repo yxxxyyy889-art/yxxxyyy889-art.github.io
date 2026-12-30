@@ -174,10 +174,11 @@ const facts = (...pairs) => { const told = pairs.filter(([, value]) => value); r
 const small = (...words) => el('div', { class: 'popup-small', 'data-own': '' }, words.filter(Boolean).join(' · '));
 const number = (value, words) => Number.isFinite(value) && words(value);
 
-const goButton = ([what, label, more = '']) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what }, label);
+/** whole: what it does in full, when the label is short. */
+const goButton = ([what, label, more = '', whole]) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what, ...(whole && { 'aria-label': whole, title: whole }) }, label);
 /** The same buttons for every pin and for an empty spot. app.js handles them for whichever popup is open. */
 export function placeActions(...more) {
-  const rest = el('div', { class: 'actions', hidden: true }, [['from', 'Directions from here'], ['look', 'Point the way'], ['research', 'Research here'], ['measure', 'Measure from here'], ['home', 'Set as home'], ...more].map(goButton));
+  const rest = el('div', { class: 'actions card-more', hidden: true }, [['from', 'From here', '', 'Directions from here'], ['look', 'Point to it', '', 'Point to it: an arrow over the camera'], ['research', 'Research', '', 'Research here: make this the area'], ['measure', 'Measure', '', 'Measure from here'], ['home', 'Set home', '', 'Set home: directions home start with one press'], ...more].map(goButton));
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => {
     rest.hidden = !rest.hidden;
     toggle.setAttribute('aria-expanded', String(!rest.hidden));
