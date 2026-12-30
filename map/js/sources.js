@@ -671,14 +671,14 @@ export const normalizeNominatim = (results, center) => withoutTwins(results.flat
   return validPoint(point.lat, point.lon) && title ? [namedPlace(point, title, kind, town, countryOf(a.country_code, a.country), center)] : [];
 }));
 /** Only roughly where the area is, as the service needs no more than that to prefer what is near. */
-async function searchNominatim(query, center) {
+async function searchNominatim(query, center, signal) {
   const params = new URLSearchParams({ format: 'jsonv2', addressdetails: 1, limit: 10, q: query });
   if (center) {
     const [lat, lon] = [center.lat, center.lon].map((degree) => Math.round(degree * 10) / 10);
     const wide = NEARBY / Math.max(0.1, Math.cos(lat * Math.PI / 180));
     params.set('viewbox', [lon - wide, lat + NEARBY, lon + wide, lat - NEARBY].map((degree) => degree.toFixed(2)).join());
   }
-  return normalizeNominatim(await fetchJson(`https://nominatim.openstreetmap.org/search?${params}`, { timeout: 12000 }), center);
+  return normalizeNominatim(await fetchJson(`https://nominatim.openstreetmap.org/search?${params}`, { signal, timeout: 9000 }), center);
 }
 export const normalizePhoton = (data, center) => withoutTwins(data.features.flatMap((feature) => {
   const point = pointOf(feature);
@@ -686,14 +686,14 @@ export const normalizePhoton = (data, center) => withoutTwins(data.features.flat
   const title = text(name) || [street, housenumber].filter(Boolean).map((part) => text(part)).join(' ') || text(city);
   return point && title ? [namedPlace(point, title, name && value ? kindOf(key, value) : '', text(city) || text(state), countryOf(countrycode, country), center)] : [];
 }));
-const searchPhoton = async (query, center) => normalizePhoton(await fetchJson(`https://photon.komoot.io/api/?${new URLSearchParams({ q: query, limit: 10, ...(center && { lat: center.lat.toFixed(1), lon: center.lon.toFixed(1) }) })}`, { timeout: 12000 }), center);
+const searchPhoton = async (query, center, signal) => normalizePhoton(await fetchJson(`https://photon.komoot.io/api/?${new URLSearchParams({ q: query, limit: 10, ...(center && { lat: center.lat.toFixed(1), lon: center.lon.toFixed(1) }) })}`, { signal, timeout: 9000 }), center);
 /** [{lat, lon, name, title, about}], those near the center before others that fit as well. The world's place names, or those of the saved areas when no search service can be reached. */
 export async function searchPlace(query, center = null) {
   try {
-    const attempts = [() => searchNominatim(query, center), () => searchPhoton(query, center)];
+    const attempts = [(signal) => searchNominatim(query, center, signal), (signal) => searchPhoton(query, center, signal)];
     // Both can fail for a moment. The first allows one question per second.
-    if (navigator.onLine !== false) attempts.push(() => new Promise((resolve) => { setTimeout(resolve, 1500); }).then(() => searchNominatim(query, center)));
-    const found = await firstOf(attempts);
+    if (navigator.onLine !== false) attempts.push((signal) => new Promise((resolve) => { setTimeout(resolve, 1500); }).then(() => searchNominatim(query, center, signal)));
+    const found = await inTurn(attempts, null, 4000);
     return found.length ? found : await searchSaved(query);
   } catch (error) {
     const saved = await searchSaved(query);

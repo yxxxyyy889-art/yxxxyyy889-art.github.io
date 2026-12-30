@@ -4,7 +4,7 @@ import { readFacts } from './facts.js';
 import { findThings } from './find.js';
 import { normalizeServices } from './services.js';
 import { askMap, kindOf } from './sources.js';
-import { boxAround, direction, distance, formatDistance, safeUrl, validPoint } from './util.js';
+import { boxAround, direction, distance, formatDistance, inTurn, safeUrl, validPoint } from './util.js';
 
 /** How far around the centre, in metres. */
 export const NAMED_WITHIN = 30000;
@@ -189,6 +189,17 @@ export async function fetchWhere(point, signal) {
 }
 
 export const fetchSpot = async (point, signal = AbortSignal.timeout(10000)) => normalizeSpot(await askMap(spotSql(point), signal));
+
+/**
+ * What is called so around here, or else the places of the world: when there is nothing near, or when that takes long. near, world: promise of a list, and what gives one.
+ * {list, near: is it from around here, error}
+ */
+export function nearOrWorld(near, world, patience = 3000) {
+  const here = async () => { const list = await near.catch(() => []); if (!list.length) throw new Error('nothing near'); return { list, near: true }; };
+  return inTurn([here, async () => {
+    try { return { list: await world(), near: false }; } catch (error) { return here().catch(() => ({ list: [], near: false, error })); }
+  }], null, patience);
+}
 
 /** For a field: ask(query, center) gives {list, done}, where list is null until the typing has stopped and the answer is there. then: called at that moment. */
 export function nameAsker(then) {

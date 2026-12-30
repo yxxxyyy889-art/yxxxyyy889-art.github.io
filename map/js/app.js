@@ -38,7 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, sortKey, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { addressFirst, fetchNamed, fetchSpot, nameAsker, nameWords } from './names.js';
+import { addressFirst, fetchNamed, fetchSpot, nameAsker, nearOrWorld } from './names.js';
 import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
@@ -2505,12 +2505,13 @@ Object.assign(app, {
     Object.assign(app.trip, { asked: text, found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
-      const near = everywhere ? [] : (await fetchNamed(text, app.center).catch(() => [])).map(({ lat, lon, name, kind }) => ({ lat, lon, name, about: kind }));
-      const found = near.length ? near : addressFirst(text, await searchPlace(text, app.center));
+      const named = everywhere ? Promise.resolve([]) : fetchNamed(text, app.center).then((list) => list.map(({ lat, lon, name, kind }) => ({ lat, lon, name, about: kind })));
+      const { list: found, near: isNear, error } = await nearOrWorld(named, async () => (app.trip.asked === text ? addressFirst(text, await searchPlace(text, app.center)) : []));
+      if (error) throw error;
       if (app.trip.asked !== text) return; // something else was asked, chosen or cleared since
       // An address that is there once needs no choice.
-      if (near.length === 1 && near[0].about === 'Address') return app.chooseTarget(near[0]);
-      Object.assign(app.trip, found.length ? { found, wider: near.length ? text : '', state: 'idle' } : { state: 'none', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
+      if (isNear && found.length === 1 && found[0].about === 'Address') return app.chooseTarget(found[0]);
+      Object.assign(app.trip, found.length ? { found, wider: isNear ? text : '', state: 'idle' } : { state: 'none', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
     } catch (error) {
       if (app.trip.asked !== text) return;
       Object.assign(app.trip, { state: 'error', error: `The search did not work: ${error.message}.` });
@@ -3782,6 +3783,7 @@ function buildControls() {
   const results = $('results');
   const line = (label, where, onclick) => el('button', { type: 'button', onclick }, el('span', {}, label), where && el('span', { class: 'dim' }, where));
   const choose = (place) => {
+    map.closePopup(); // it was about the place before
     results.replaceChildren();
     $('query').value = '';
     if (place.name) store.set('recent', [{ lat: place.lat, lon: place.lon, name: place.name }, ...store.get('recent', []).filter((other) => other.name !== place.name)].slice(0, 5));
@@ -3914,26 +3916,23 @@ function buildControls() {
     const [town] = findTowns(towns, query, 1);
     if (town?.exact) return choose(town);
     // Something around here has that name: the list of them is the answer.
-    if (nameWords(query)) {
-      const list = await namesFor(query, app.center).done;
-      // One answer needs no choice.
-      if (list?.length === 1 && $('query').value.trim() === query) { see(list[0], false); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
-      if (list?.length && $('query').value.trim() === query) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
-      if ($('query').value.trim() !== query) return;
-    }
-    await searchEverywhere(query);
+    const asked = namesFor(query, app.center);
+    if (asked.list?.length > 1) { suggest(); putKeyboardAway(); return; }
+    await searchFor(query, asked.done);
   });
-  async function searchEverywhere(query) {
+  const putKeyboardAway = () => { if (matchMedia('(pointer: coarse)').matches) $('query').blur(); };
+  const searchEverywhere = (query) => searchFor(query, Promise.resolve([]));
+  /** near: what has that name around here, when that counts. */
+  async function searchFor(query, near) {
     show(say('Searching…'));
-    try {
-      const found = addressFirst(query, await searchPlace(query, app.center));
-      // One answer needs no choice.
-      if (found.length === 1) return see(found[0]);
-      if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => see(place))));
-      else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
-    } catch (error) {
-      show(say(`The search did not work: ${error.message}.`));
-    }
+    const left = () => $('query').value.trim() !== query || !results.childElementCount; // something else was typed, or the list was closed
+    const found = await nearOrWorld(near, async () => (left() ? [] : addressFirst(query, await searchPlace(query, app.center))));
+    if (left()) return;
+    // One answer needs no choice.
+    if (found.list.length === 1) { see(found.list[0], found.near ? false : undefined); putKeyboardAway(); }
+    else if (found.near) { suggest(); putKeyboardAway(); }
+    else if (found.list.length) results.replaceChildren(...found.list.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => see(place))));
+    else show(say(!found.error ? 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' : navigator.onLine === false ? 'No connection. Only what this page has read before can be found.' : `The search did not work: ${found.error.message}.`), found.error && line('Try again', '', () => searchFor(query, near)));
   }
   new MutationObserver(() => { if (!results.childElementCount) { keepAsked(); goesThere = false; } }).observe(results, { childList: true });
   $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressFirst, addressSql, nameAsker, nameWords, namesSql, normalizeAddresses, normalizeNamed, normalizeSpot, normalizeStreets, readAddress, whereWords } from '../js/names.js';
+import { addressFirst, addressSql, nameAsker, nameWords, namesSql, nearOrWorld, normalizeAddresses, normalizeNamed, normalizeSpot, normalizeStreets, readAddress, whereWords } from '../js/names.js';
 
 const center = { lat: 65, lon: 25.5 };
 
@@ -83,4 +83,18 @@ test('where somebody is, to say on the phone', () => {
   assert.equal(whereWords([town('Luleå kommun', '7')], center), 'Luleå kommun');
   assert.equal(whereWords([house(10), ...towns, road(8, { ref: '4' })], { ...center, accuracy: 150 }), 'Near Linnunrata 21, Kempele');
   assert.equal(whereWords([], center), '');
+});
+
+test('near comes first, but nobody waits long for it', async () => {
+  const later = (value, ms) => new Promise((resolve) => { setTimeout(resolve, ms, value); });
+  let asked = 0;
+  const world = async () => { asked += 1; return ['far']; };
+  assert.deepEqual(await nearOrWorld(Promise.resolve(['close']), world), { list: ['close'], near: true });
+  assert.equal(asked, 0);
+  assert.deepEqual(await nearOrWorld(Promise.resolve([]), world), { list: ['far'], near: false });
+  assert.deepEqual(await nearOrWorld(Promise.reject(new Error('down')), world), { list: ['far'], near: false });
+  assert.deepEqual(await nearOrWorld(later(['close'], 60), world, 10), { list: ['far'], near: false });
+  const broken = async () => { throw new Error('no world'); };
+  assert.deepEqual(await nearOrWorld(later(['close'], 60), broken, 10), { list: ['close'], near: true }, 'what is slow still counts when the other one fails');
+  assert.equal((await nearOrWorld(Promise.resolve([]), broken)).error.message, 'no world');
 });
