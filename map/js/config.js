@@ -239,7 +239,7 @@ export const PLACE_CATEGORIES = {
  * at -20 °C; many drones are made for -10 to 40 °C, with batteries warmed before a flight in the cold.
  */
 export const ACTIVITIES = {
-  general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 27], chill: true, wind: 10, gust: 17, rain: 1, snow: 1, daylight: 'lamp' } },
+  general: { label: 'Outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 27], chill: true, wind: 10, gust: 17, rain: 1, snow: 1, daylight: 'lamp' } },
   hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking', 'trails'], speed: 4, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 25], chill: true, wind: 12, gust: 18, rain: 1, snow: 1, daylight: 'lamp' } },
   cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], speed: 16, ground: 'grip', limits: { temp: [-20, 32], ok: [-10, 27], chill: true, wind: 8, gust: 14, rain: 0.5, snow: 0.5, daylight: 'lamp' } },
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [15, 35], ok: [20, 32], wind: 8, gust: 14, rain: 0.5, daylight: 'preferred' } },

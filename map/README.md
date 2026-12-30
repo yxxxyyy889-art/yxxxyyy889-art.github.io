@@ -163,6 +163,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Sizes for fingers are in the last block of `style.css` (`pointer: coarse`): whole rows of a list answer to a tap, controls are about 40 px high, and fields use 16 px text, as an iPhone zooms in on smaller ones.
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`. Long lists go through `shortList()` there: a few rows and "Show all". Where everything is normal (traffic speed, road conditions, radiation) one sentence says so, and the list stays closed
 - Rain radar timeline: `js/radar.js`
+- The first lines of the Area tab: `glance()` in `js/panel.js`. The road line is `roadsInShort` in `js/roads-now.js`; what did not load is always said there.
 - Team: `js/net.js` (PeerJS connections), `js/secret.js` (encryption), `js/team.js` (who is here), `js/log.js` (what is shared), `js/teamwork.js` and `js/team-panel.js` (the app's side)
 - Route maths and GPX: `js/route.js`
 - What a route is like on the way (surfaces, arrival times): `js/journey.js`, shown by `js/journey-panel.js`

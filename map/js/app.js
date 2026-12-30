@@ -17,7 +17,7 @@ import { fetchFacilities } from './facilities.js';
 import { locationProblem } from './position.js';
 import { createRetries, isPartial, lost } from './retry.js';
 import { findTowns, loadTowns, townAt } from './towns.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { openRoute, packRoute, withRoute } from './saved-routes.js';
@@ -167,7 +167,7 @@ const ON_DEMAND = {
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
-  roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
+  roadcond: { tab: 'roads', wanted: () => tabOpen('area') && inFinland(app.center), every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
   lights: { tab: 'roads', every: 120 * SECOND, wanted: () => app.layers.has('flow'), fetch: (signal) => fetchLights(app.center, signal) },
   signs: { tab: 'roads', every: 120 * SECOND, wide: true, fetch: fetchSigns },
   garages: { tab: 'roads', every: 120 * SECOND, fetch: (signal) => fetchGarages(app.center, signal) },
@@ -3454,6 +3454,13 @@ function buildControls() {
     return [...mine, { label: 'Save this area',
       run: saveHere }];
   }
+  const recentPlaces = () => store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
+  /** Only somewhere to go. Typing searches as usual. */
+  $('area-name').addEventListener('click', () => {
+    $('query').value = '';
+    $('query').focus();
+    show(chips('My places', [{ label: 'Where I am', run: () => app.locate() }, ...myPlaces()]), chips('Cities', START_CITIES.map((city) => ({ label: city.name, run: () => app.startAt(city) }))), recentPlaces(), say('Or type a place, an address or coordinates.'));
+  });
   /** Everything the page does, by tab. Layers and map modes have their own menu. */
   function browse() {
     const groups = Object.groupBy(features().filter((item) => item.group), (item) => item.group);
@@ -3472,9 +3479,8 @@ function buildControls() {
       const all = features();
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
       const used = store.get('used', []);
-      const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
       const ask = (list) => list.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
-      return show(chips('My places', myPlaces()), chips('Nearby', ask(NEARBY)), chips('Ask', ask(QUESTIONS)), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+      return show(chips('My places', myPlaces()), chips('Nearby', ask(NEARBY)), chips('Ask', ask(QUESTIONS)), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].filter((id) => !used.includes(id)).slice(0, 7))), recentPlaces(), line('Everything this page does', 'Browse', browse));
     }
     readTowns();
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
@@ -3536,7 +3542,7 @@ function buildControls() {
   }
   $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
   // By its path: a button in the results may have been replaced by what it did.
-  document.addEventListener('click', (event) => { if (!event.composedPath().includes($('search'))) results.replaceChildren(); });
+  document.addEventListener('click', (event) => { if (![$('search'), $('area-name')].some((one) => event.composedPath().includes(one))) results.replaceChildren(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       // The browser would empty the box as well, which would open the list again.
@@ -3578,7 +3584,12 @@ const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'ma
 const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
 /** While the panel is away its strip tells where this is and the weather. */
 function nameGrip(state = sheetState()) {
-  $('grip-text').replaceChildren(el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather || ''}`);
+  const name = app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area');
+  if ($('area-name').textContent !== name) {
+    $('area-name').textContent = name;
+    $('area-name').setAttribute('aria-label', `${name}. Choose another place`);
+  }
+  $('grip-text').replaceChildren(el('b', {}, name), ` ${app.watching.weather || ''}`);
   $('grip').setAttribute('aria-label', state !== 'map' ? GRIP[state] : `${$('grip-text').textContent}. ${GRIP.map}`);
 }
 const backChanged = createBackButton(() => {

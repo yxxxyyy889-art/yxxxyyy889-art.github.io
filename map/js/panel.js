@@ -31,7 +31,7 @@ import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile } from './profile.js';
 import { renderHours } from './hour-chart.js';
-import { closuresText, drivingText, pathsText, sortNotices } from './roads-now.js';
+import { closuresText, drivingText, pathsText, roadsInShort, sortNotices } from './roads-now.js';
 import { isFresh, hoursAfter, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteOwner } from './share.js';
@@ -429,10 +429,19 @@ export function createPanel(app) {
       const shut = notices.state === 'ready' ? pathsText(sortNotices(near(notices.data), Date.now()), formatDistance) : { level: 0 };
       return [latest ? `${share} % maintained in 24 h, latest ${formatTime(latest)}` : 'No maintenance reported in 3 days', station && `surface ${formatTemp(station.road)}`, shut.level > 0 && shut.text].filter(Boolean).join('. ');
     };
-    const roadText = () => {
+    /** Notices and how the roads are to drive on. What is late or missing is said, so that the rest does not look like all there is. */
+    const roadLine = () => {
+      const { roadcond } = app.sources;
+      const asked = hasSection('roadcond', app.center, app.radius);
+      const waits = !['ready', 'error'].includes(notices.state) || (asked && !['ready', 'error'].includes(roadcond.state));
+      if (waits) return whole(line('Roads', 'loading…', 'roads'));
       const news = near(notices.data || []);
-      const { level, text } = closuresText(sortNotices(news, Date.now()), formatDistance);
-      return news.length > 0 && (level > 0 ? text : plural(news.length, 'traffic notice'));
+      const said = roadsInShort(asked ? roadcond.data : null, closuresText(sortNotices(news, Date.now()), formatDistance), news.length, (ms) => clock(localText(ms, localOffset)), Date.now());
+      const missing = [notices.state === 'error' && 'traffic notices', asked && roadcond.state === 'error' && 'road conditions'].filter(Boolean).join(' and ');
+      if (!said && !missing) return null;
+      const row = whole(line('Roads', [said?.text, missing && `${missing.replace(/^./, (c) => c.toUpperCase())} did not load`].filter(Boolean).join('. '), 'roads'));
+      if (said?.level > 0) row.classList.add('brief-good', `is-${said.level}`);
+      return row;
     };
     /** The nearest cameras open at once: their pictures say more than any line. */
     const cameraLinks = () => {
@@ -473,9 +482,9 @@ export function createPanel(app) {
         app.isNew && swipe('What for?', Object.entries(ACTIVITIES).filter(([key]) => key !== app.activity).map(([key, { label: other }]) => chip(other, () => app.chooseActivity(key)))),
         app.activity === 'cycling' && hasOulu(app.center) && whole(from(app.sources.paths, 'Paths', pathText, 'roads', 'maintenance')),
         ['skiing', 'swimming'].includes(app.activity) && hasSection('sports', app.center, app.radius) && whole(from(app.sources.sports, app.activity === 'skiing' ? 'Tracks' : app.sources.sports.data?.listed ? 'Swim at' : 'Water', trackText, 'places', 'sports')),
+        inFinland(app.center) && roadLine(),
         // The sun needs no server, only the local time: this device's (or Finland's) when the forecast has not told it.
         line('Light', lightText(Date.now(), app.center, localOffset, (ms) => clock(localText(ms, localOffset)), formatHours), 'weather', 'sun'),
-        notices.state === 'error' ? line('Roads', roadText() ? `${roadText()}. Not everything loaded` : 'did not load', 'roads') : from(notices, 'Roads', roadText, 'roads'),
         // Asked for in the months when there usually is some.
         (observations.state === 'ready' || (observations.state === 'loading' && snowMonth)) && from(observations, 'Snow', snowText, 'weather', 'measured'),
         (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),

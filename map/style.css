@@ -175,8 +175,14 @@ select { max-width: 100%; padding: 5px 8px; background: var(--field-bg); border:
 .area-form { display: flex; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--border-inner); }
 /* What for and how far mean nothing before there is an area. */
 .is-asking .area-form { display: none; }
-.area-form label { display: grid; gap: 3px; flex: 1; color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
-.area-form select { color: var(--text); font-size: calc(13px * var(--size, 1)); }
+.area-form > * { display: grid; gap: 3px; flex: 1 1 0; min-width: 0; color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
+.area-form .area-place { flex-grow: 1.25; }
+/* A width of its own from the start, so that the row does not jump when the list gets its choices. */
+.area-form .area-radius { flex: 0 0 calc(84px * max(1, var(--size, 1))); }
+.area-form select, #area-name { color: var(--text); font-size: calc(13px * var(--size, 1)); }
+/* Looks like the lists beside it: it too opens something to choose from. */
+#area-name { position: relative; width: 100%; padding: 5px 22px 5px 8px; overflow: hidden; background: var(--field-bg); border: 1px solid var(--border); text-align: left; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; cursor: pointer; }
+#area-name::after { content: ''; position: absolute; top: calc(50% - 5px); right: 9px; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .hint, .dim { color: var(--text-muted); font-size: calc(11.5px * var(--size, 1)); }
 .error { color: var(--poor); }
 .warning { padding: 7px 9px; background: var(--warning-bg); border: 1px solid var(--warning-border); }
@@ -1096,8 +1102,8 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
   .panel-hidden:not(.sheet-pulled) .grip span { display: block; padding: 18px 12px 0; overflow: hidden; font-size: 13px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   .tab-row { touch-action: none; }
   .area-form { align-items: center; gap: 8px; padding: 8px 10px; }
-  .area-form label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .area-form select { width: 100%; min-height: 40px; }
+  .area-form > * > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .area-form select, #area-name { width: 100%; min-height: 40px; }
   /* Set once in a while, so the other tabs use its room for what they say. */
   #panel:has(#view-area[hidden]) .area-form { display: none; }
   #panel-toggle { display: none; }
@@ -1242,8 +1248,8 @@ section.is-none { display: none; }
   .bar-btn, .alert-bar button { padding: 4px 10px; }
   #panel { flex-basis: 46%; }
   .area-form { padding: 5px 8px; }
-  .area-form label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .area-form select { width: 100%; min-height: 36px; }
+  .area-form > * > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .area-form select, #area-name { width: 100%; min-height: 36px; }
   #panel:has(#view-area[hidden]) .area-form { display: none; }
   .tabs button { min-height: 36px; }
   .map-tools { top: 6px; right: 6px; gap: 6px; }
@@ -1273,6 +1279,7 @@ section.is-none { display: none; }
   .popup > :first-child { padding-right: 22px; }
   .fold-out > summary { padding: 11px 0; }
   /* Below 16 px an iPhone zooms the whole page in when a field is chosen. */
+  #panel #area-name { font-size: max(16px, 14px * var(--size, 1)); }
   :is(#panel, dialog, .map-menu, .popup) :is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 42px; font-size: max(16px, 14px * var(--size, 1)); }
 }
 @media (max-width: 559.98px) and (max-height: 600px) {

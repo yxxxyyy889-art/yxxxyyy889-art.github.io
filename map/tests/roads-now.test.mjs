@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { closuresText, drivingText, poorTimes, sortNotices, speedText } from '../js/roads-now.js';
+import { closuresText, drivingText, poorTimes, roadsInShort, sortNotices, speedText } from '../js/roads-now.js';
 
 const T = Date.UTC(2026, 11, 29, 4);
 const clock = (ms) => new Date(ms).toISOString().slice(11, 16);
@@ -49,4 +49,17 @@ test('traffic speed', () => {
   assert.equal(speedText([]), null);
   assert.equal(speedText([{ free: 95, cars: 900, name: 'A' }]).text, 'Flows normally at the only counter');
   assert.equal(speedText([{ free: 70, cars: 900, name: 'A' }, { free: 50, cars: 900, name: 'B' }, { free: 20, cars: 5, name: 'C' }]).text, 'Slow at 2 of 3 counters, the most at B');
+});
+
+test('the roads in one line for the overview', () => {
+  const road = (...list) => ({ steps: steps(...list) });
+  const calm = { level: 0, text: 'No closures or accidents' };
+  const shut = { level: 1, text: 'Road closed: Road 20, 3 km' };
+  const said = (roads, closures = calm, count = 0) => roadsInShort(roads, closures, count, clock);
+  assert.deepEqual(said([road(P, X, N), road(N, P), road(N, N)]), { level: 2, text: 'Very poor driving now on 1 of 3 main roads' });
+  assert.deepEqual(said([road(N, P), road(N, N)]), { level: 1, text: 'Poor driving from 06:00 on 1 of 2 main roads' });
+  assert.deepEqual(said([road(P, P)], shut, 4), { level: 1, text: 'Road closed: Road 20, 3 km. Poor driving now on the main road' });
+  assert.deepEqual(said([road(N, N), road(N, N)], calm, 11), { level: 0, text: 'Normal driving on all 2 main roads. 11 traffic notices' });
+  assert.deepEqual([said(null, calm, 1)?.text, said([], calm), said(null, shut, 1)?.text], ['1 traffic notice', null, shut.text]);
+  assert.equal(roadsInShort([road(P, P)], calm, 0, clock, T + 9 * 3600000), null, 'a forecast that has run out says nothing');
 });

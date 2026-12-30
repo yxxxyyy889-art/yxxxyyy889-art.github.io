@@ -36,6 +36,23 @@ export function drivingText(all, clock, now = 0, kept = []) {
   return { level: poor[0].level, text: `${label} on ${poor.length} of ${plural(roads.length, 'main road')}. ${name}: ${words}` };
 }
 
+/** All of it in one line, for the overview: {level, text}, or null when nothing is known.
+ * roads: from the road forecast, or null. closures: from closuresText. count: notices of any kind. */
+export function roadsInShort(roads, closures, count, clock, now = 0) {
+  const valid = (roads || []).filter((road) => Date.parse(road.steps.at(-1).time) > now);
+  const poor = valid.map((road) => poorTimes(road.steps, clock)).filter(Boolean);
+  const already = poor.filter((times) => times.words.startsWith('now'));
+  const spell = already.length ? already : poor;
+  const worst = Math.max(0, ...spell.map((times) => times.level));
+  const of = (n) => (n === valid.length ? (n === 1 ? 'the main road' : `all ${n} main roads`) : `${n} of ${valid.length} main roads`);
+  const driving = poor.length > 0 && `${Object.values(CONDITIONS)[worst].label} driving ${already.length ? 'now' : `from ${clock(Math.min(...poor.map((times) => times.start)))}`} on ${of(spell.length)}`;
+  const shut = closures.level > 0 && closures.text;
+  if (driving || shut) return { level: Math.max(closures.level, worst), text: [shut, driving].filter(Boolean).join('. ') };
+  const rest = count > 0 && plural(count, 'traffic notice');
+  if (valid.length) return { level: 0, text: `Normal driving on ${of(valid.length)}${rest ? `. ${rest}` : ''}` };
+  return rest ? { level: 0, text: rest } : null;
+}
+
 /** Notices with what they mean now, those that matter most first. notices: with `distance`. */
 export const sortNotices = (notices, now) => notices.map((one) => ({ ...one, now: one.notice && noticeNow(one.notice, now) }))
   .sort((a, b) => (b.now?.weight ?? -1) - (a.now?.weight ?? -1) || a.distance - b.distance);
