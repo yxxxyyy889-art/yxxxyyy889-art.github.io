@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { summarizeDays, summarizeHours } from '../js/conditions.js';
 import { EMERGENCY_NUMBERS } from '../js/config.js';
-import { degreesMinutes, findHazards, helpMessage, normalizeLightning, normalizeQuakes, normalizeRadiation, nearestHelp, normalizeRescue, rescueQuery, rescueSql } from '../js/safety.js';
+import { degreesMinutes, findHazards, helpMessage, normalizeLightning, normalizeQuakes, normalizeRadiation, nearestHelp, normalizeRescue, officialPages, rescueQuery, rescueSql } from '../js/safety.js';
 
 const center = { lat: 60.29, lon: 24.56 };
 
@@ -12,6 +12,7 @@ test('coordinates for the emergency centre', () => {
   assert.equal(degreesMinutes({ lat: 59.99999, lon: -0.05 }), 'N 60° 00.00′, W 0° 03.00′');
   const message = helpMessage({ lat: 60.2941, lon: 24.5567, accuracy: 12, time: 0 }, () => '19:05');
   assert.match(message, /60\.29410, 24\.55670 \(within 12 m\), 19:05\. Map: https:\/\/www\.openstreetmap\.org\/\?mlat=60\.29410&mlon=24\.55670#map=16\/60\.29410\/24\.55670$/);
+  assert.match(helpMessage({ lat: 60.2941, lon: 24.5567, time: 0 }, () => '19:05', 'Torikatu 12, Oulu'), /19:05\. Address: Torikatu 12, Oulu\. Map:/);
 });
 
 test('each number dials what it shows', () => {
@@ -33,6 +34,9 @@ test('rescue points from either server', () => {
   assert.ok(!points[1].website);
   assert.match(rescueSql(center, 1000), /ST_MakeEnvelope\(24\./);
   assert.match(rescueQuery(center, 1000), /around:1000,60\.29000,24\.56000/);
+  assert.match(rescueSql(center, 1000), /PARTITION BY kind ORDER BY away/, 'the nearest of each kind, not any');
+  const far = rescueQuery(center, 9000);
+  assert.ok(far.indexOf('around:2000') > 0 && far.indexOf('around:2000') < far.indexOf('around:9000'), 'Overpass is asked for what is near first');
 });
 
 const coverage = (fields, positions, values) => `${fields.map((f) => `<swe:field name="${f}"/>`).join('')}<gml:Point gml:id="point-7" x="1"><gml:name>Espoo</gml:name><gml:pos>60.29 24.56 </gml:pos></gml:Point><gmlcov:positions>${positions}</gmlcov:positions><gml:doubleOrNilReasonTupleList>${values}</gml:doubleOrNilReasonTupleList>`;
@@ -81,4 +85,22 @@ test('a psychiatric clinic is no emergency department for somebody who is hurt',
   assert.notEqual(kind({ name: 'Psykiatrian päivystys' }), 'urgent');
   assert.notEqual(kind({ 'healthcare:speciality': 'psychiatry' }), 'urgent');
   assert.equal(kind({ name: 'OYS', 'healthcare:speciality': 'emergency;psychiatry' }), 'urgent');
+});
+
+test('offices of the police where nobody helps a passer-by are left out', () => {
+  const kinds = (tags) => normalizeRescue([{ type: 'N', id: 7, lat: 65, lon: 25.5, tags }]).map((p) => p.kind);
+  assert.deepEqual(kinds({ amenity: 'police', name: 'Suojelupoliisi', 'name:en': 'Finnish Security Intelligence Service' }), []);
+  assert.deepEqual(kinds({ amenity: 'police', name: 'Keskusrikospoliisi, Oulun yksikkö' }), []);
+  assert.deepEqual(kinds({ amenity: 'fire_station', name: 'Stora Enso Oulun tehdaspalokunta' }), []);
+  assert.deepEqual(kinds({ amenity: 'police', name: 'Oulun pääpoliisiasema' }), ['station']);
+  assert.deepEqual(kinds({ amenity: 'fire_station' }), ['station']);
+});
+
+test('what could not be read has a page to look at, each only once and only where it knows something', () => {
+  const [oulu, paris] = [{ lat: 65.01, lon: 25.47 }, { lat: 48.85, lon: 2.35 }];
+  const pages = (keys, center) => officialPages(keys, center).map(([what]) => what);
+  assert.deepEqual(pages(['warnings', 'spot', 'lightning', 'radiation', 'kp'], oulu), ['the official warnings', 'lightning on the rain map', 'radiation today']);
+  assert.deepEqual(pages(['away', 'warnings', 'radiation'], paris), ['warnings in Europe']);
+  assert.deepEqual(pages([], oulu), []);
+  assert.ok(officialPages(['warnings', 'lightning', 'radiation', 'away'], oulu).every(([, url]) => url.startsWith('https://')));
 });

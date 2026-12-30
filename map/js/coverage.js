@@ -22,18 +22,19 @@ export const REGIONS = {
   // Stations are looked for within 100 km.
   stations: { name: 'in Finland', covers: (point, radius) => nearFinland(point, Math.max(radius, 100000)) },
   baltic: { name: 'in Finland and on the northern Baltic Sea', covers: box(57, 70.2, 16, 32) },
+  sea: { name: 'on the Nordic coasts', covers: box(53.5, 72, -1, 33) },
   lightning: { name: 'in northern Europe', covers: box(54, 72, 3, 36) },
 };
 
 /** Section -> its region. A section that is not here works everywhere, or says itself what is missing. */
 const SECTIONS = {
   residents: 'finland', accidents: 'finland', heritage: 'finland', boating: 'finland', roadcond: 'finland', traffic: 'finland', signs: 'finland', flow: 'finland', cameras: 'finland', maintenance: 'finland', transit: 'baltic', garages: 'oulu',
-  measured: 'stations', lakes: 'stations', sea: 'stations', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'finland', imagery: 'finland',
+  measured: 'stations', lakes: 'stations', sea: 'sea', power: 'finland', radiation: 'finland', lightning: 'lightning', sports: 'finland', imagery: 'finland',
 };
 /** Layers that are not named like their section. */
 const LAYERS = { stations: 'stations', ice: 'stations', trains: 'finland', ships: 'baltic', paths: 'oulu', radar: 'finland', rainDay: 'finland', reserves: 'finland', chart: 'finland', trails: 'finland' };
 /** Sources that only their section shows. */
-const SOURCES = { lights: 'oulu', events: 'events', happenings: 'finland', protected: 'finland', paths: 'oulu', trains: 'baltic', ships: 'baltic', levels: 'stations', ice: 'stations', prices: 'finland' };
+const SOURCES = { lights: 'oulu', events: 'events', happenings: 'finland', paths: 'oulu', trains: 'baltic', ships: 'baltic', levels: 'stations', ice: 'stations', prices: 'finland' };
 
 const regionOf = (key, kind) => REGIONS[(kind && kind[key]) || SECTIONS[key]];
 export const hasSection = (key, center, radius = 0) => regionOf(key)?.covers(center, radius) ?? true;
@@ -75,6 +76,6 @@ export const EVERYWHERE = [
   ['Finland', 'ski tracks, rinks and swimming places, road cameras, conditions, closures, electronic signs and speeds, ploughs, trains, weather stations, lake ice, water levels, radiation, electricity prices, free car chargers, population, road accidents, ancient sites, nature reserves, nautical charts and boating warnings, festivals, races and markets'],
   ['Finland, Sweden, Norway', 'official weather warnings'],
   ['Germany and Austria', 'official weather warnings, in Austria for single places'],
-  ['Northern Europe', 'lightning'],
+  ['Northern Europe', 'lightning, and a forecast of waves and sea temperature'],
   ['Worldwide', 'forecast, air quality, places, directions, news, radio, satellite pictures, earthquakes, and departures and shared bikes where they are open data'],
 ];

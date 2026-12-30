@@ -90,13 +90,23 @@ export function validPoint(lat, lon) {
   return Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 85 && Math.abs(lon) <= 180;
 }
 
+/** SQL that puts the nearest first, cheaply: by the middle of the box around each shape. */
+export const nearestFirst = ({ lat, lon }) => `power((ST_X(ST_Centroid(ST_Envelope(geom))) - ${lon.toFixed(5)}) * ${Math.cos(lat * Math.PI / 180).toFixed(4)}, 2) + power(ST_Y(ST_Centroid(ST_Envelope(geom))) - ${lat.toFixed(5)}, 2)`;
+/** Overpass cuts long answers short anywhere, so it is asked first for what is this near, in metres. */
+export const NEAR_FIRST = 2000;
 export const formatDistance = (m) => (m < 995 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 9950 ? 1 : 0)} km`);
+/** A round distance that somebody or the page chose: "3 km", not "3.0 km". */
+export const formatReach = (m) => formatDistance(m).replace('.0 km', ' km');
 export const formatTemp = (t) => (Number.isFinite(t) ? `${(Math.round(t * 10) / 10 + 0).toFixed(1)} °C` : '–');
 /** Whole degrees without a unit, and never "-0". */
 export const wholeDegrees = (t) => (Number.isFinite(t) ? String(Math.round(t) + 0) : '–');
 export const formatWind = (w) => (Number.isFinite(w) ? `${w.toFixed(1)} m/s` : '–');
 
-export const formatClock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+/** Put together by hand: the browser's own formatter is slow, and lists ask for hundreds of times. */
+export function formatClock(ms) {
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? 'unknown time' : `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
 const calendarDay = (date, now, options) => date.toLocaleDateString('en-GB', { ...options, day: 'numeric', month: 'short', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric' }).replace(',', '');
 /** "yesterday", "today", "tomorrow", or null. */
 const dayWord = (date, now) => ['yesterday', 'today', 'tomorrow'].find((_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + i - 1).toDateString() === date.toDateString()) || null;
@@ -154,13 +164,42 @@ export function loadScript(path) {
   });
 }
 
+/**
+ * The answer of the first server, or of the next when that one fails or takes long: then both are asked, and the
+ * first to answer counts. asks: [(signal) -> promise]
+ */
+export function inTurn(asks, signal, patience = 8000) {
+  return new Promise((resolve, reject) => {
+    const stop = new AbortController();
+    const forward = () => stop.abort();
+    signal?.addEventListener('abort', forward, { once: true });
+    let [next, running, timer, problem] = [0, 0, null, null];
+    const finish = (settle, value) => { clearTimeout(timer); signal?.removeEventListener('abort', forward); settle(value); stop.abort(); };
+    const start = async () => {
+      clearTimeout(timer);
+      const ask = asks[next++];
+      running++;
+      if (next < asks.length) timer = setTimeout(start, patience);
+      try {
+        finish(resolve, await ask(stop.signal));
+      } catch (error) {
+        running--;
+        problem ??= error;
+        if (signal?.aborted || (next >= asks.length && !running)) finish(reject, problem);
+        else if (next < asks.length && !running) start();
+      }
+    };
+    start();
+  });
+}
+
 /** fetch with a timeout. Rejects with a readable message on any failure. */
 async function request(url, read, { signal, timeout = 30000, fresh = false, ...options } = {}) {
   const limit = AbortSignal.timeout(timeout);
   try {
     const response = await fetch(url, { ...options, signal: signal ? AbortSignal.any([signal, limit]) : limit });
     if (!response.ok) {
-      const message = response.status === 429 ? 'the service is over its request limit for now' : `the server answered ${response.status}`;
+      const message = response.status === 429 ? 'the service is over its request limit for now' : response.status >= 500 ? 'the service is not working right now' : `the server answered ${response.status}`;
       throw Object.assign(new Error(message), { status: response.status });
     }
     // sw.js answers with the last saved copy when the source cannot be reached.
@@ -216,7 +255,11 @@ export const store = {
   },
 };
 
-/** How far the clocks in Finland are ahead of UTC now, in milliseconds. */
-export function finnishOffset(now = Math.floor(Date.now() / 1000) * 1000) {
-  return Date.parse(`${new Date(now).toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).replace(' ', 'T')}Z`) - now;
+const HOUR = 3600000;
+const offsets = new Map(); // hour -> ms
+/** How far the clocks in Finland are ahead of UTC now, in milliseconds. Asked for every place in a list, so each hour is worked out only once: clocks are turned on the hour. */
+export function finnishOffset(now = Date.now()) {
+  const hour = Math.floor(now / HOUR) * HOUR;
+  if (!offsets.has(hour)) offsets.set(hour, Date.parse(`${new Date(hour).toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).replace(' ', 'T')}Z`) - hour);
+  return offsets.get(hour);
 }

@@ -1,7 +1,8 @@
 // The next hour and a half: when rain or snow starts and stops, from the weather radars.
-import { wetWord } from './brief.js';
+import { rainSpell, rainText, wetWord } from './brief.js';
 import { svg } from './profile.js';
 import { el, fetchJson } from './util.js';
+import { localText } from './sources.js';
 
 const MINUTE = 60000;
 const STEP = 5 * MINUTE;
@@ -32,6 +33,12 @@ export const fetchNowcast = async (point, signal) => (reaches(point)
 
 /** What of it still lies ahead, the running step included. */
 export const stepsAhead = (nowcast, now) => (nowcast?.steps || []).filter((step) => step.t > now - STEP);
+/** The forecast from where the radars stop. An hour that they see half of begins there, so that nothing is said about a time that has been told already. */
+export function hoursAfter(hours, steps) {
+  if (!steps.length) return hours;
+  const end = steps.at(-1).t;
+  return hours.filter((hour) => hour.t + 12 * STEP > end + STEP).map((hour) => (hour.t < end ? { ...hour, t: end } : hour));
+}
 export const isFresh = (nowcast, now) => Boolean(nowcast) && Math.abs(now - nowcast.time) < FRESH;
 
 const strength = (rate) => (rate >= HEAVY ? 'heavy' : rate >= MODERATE ? 'moderate' : 'light');
@@ -52,6 +59,37 @@ export function soonText(steps, temp, clock) {
   if (first === 0) return end < 0 ? `${word} until at least ${until}` : `${word} until about ${clock(steps[end].t)}`;
   return `${word} from about ${clock(steps[first].t)}${end < 0 ? '' : ` to ${clock(steps[end].t)}`}`;
 }
+
+/** The radars and then the forecast, as one story: [what comes first, what comes then or null]. Both null when nothing is known. */
+export function rainStory(steps, hours, temp, clock) {
+  const soon = soonText(steps, temp, clock);
+  if (!soon) return [rainText(hours, clock), null];
+  const spell = rainSpell(hoursAfter(hours, steps));
+  if (!spell) return [soon, null];
+  const edge = steps.at(-1).t;
+  if (soon.startsWith('dry')) {
+    if (!spell.word) return [`dry for the next ${spell.hours} hours`, null];
+    return [`dry until about ${clock(spell.from ?? edge)}`, `${spell.word}${spell.until ? ` until ${clock(spell.until)}` : ''}`];
+  }
+  const rest = rainText(hoursAfter(hours, steps), clock);
+  const goesOn = steps.slice(-DRY_STEPS).some((step) => step.rate >= WET);
+  if (!goesOn) return [soon, rest];
+  const from = steps[0].rate >= WET ? '' : ` from about ${clock(steps.find((step) => step.rate >= WET).t)}`;
+  // How strong it is, only the radars know: not said about hours beyond them.
+  const word = spell.word && spell.from === null && spell.until - edge > 3600000 ? spell.word : rainWord(Math.max(...steps.map((step) => step.rate)), temp);
+  if (!spell.word || spell.from !== null) return [`${word}${from ? `${from} to` : ' until about'} ${clock(edge)}`, rest];
+  return [spell.until ? `${word}${from ? `${from} to` : ' until about'} ${clock(spell.until)}` : `${spell.word}${from || ` for the next ${spell.hours} hours`}`, null];
+}
+
+/** A time by the clock, with the day when somebody would take it for one that has been: at two o'clock "until 12:00" is about tomorrow. */
+export const dayClock = (now, offset) => (ms) => {
+  const time = localText(ms, offset);
+  const days = Math.round((Date.parse(time.slice(0, 10)) - Date.parse(localText(now, offset).slice(0, 10))) / 86400000);
+  return `${time.slice(11, 16)}${days === 1 && ms - now > 12 * 3600000 ? ' tomorrow' : ''}`;
+};
+/** rainStory with such times. */
+export const rainAhead = (steps, hours, temp, now, offset) => rainStory(steps, hours, temp, dayClock(now, offset))
+  .map((words) => words && words.replace(/(\d\d:\d\d) tomorrow to (\d\d:\d\d) tomorrow/, '$1 to $2 tomorrow'));
 
 const WIDTH = 360;
 const [LEFT, TOP, HEIGHT] = [30, 16, 44];

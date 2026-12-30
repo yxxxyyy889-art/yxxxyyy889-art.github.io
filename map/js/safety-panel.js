@@ -1,20 +1,20 @@
 // The sections of the Safety tab.
 import { numberList } from './emergency.js';
 import { LEVELS, SORTS, dayLevels, groupAlerts, sortAlerts } from './alerts.js';
-import { alertCard, badge, cannotRead } from './alert-list.js';
+import { alertCard, badge, cannotRead, lookThere } from './alert-list.js';
 import { stateNow } from './facts.js';
 import { calm } from './folds.js';
 import { newsLinks } from './media.js';
 import { isCovered } from './nordic.js';
-import { DOSE, LIGHTNING, QUAKES, RESCUE_KINDS, nearestHelp, seesLightning } from './safety.js';
+import { DOSE, LIGHTNING, NEAR_RADIATION, QUAKES, RESCUE_KINDS, nearestHelp, officialPages, seesLightning } from './safety.js';
 import { POWER_CUTS, ahead, cents, cheapest, renderPrices, span } from './power.js';
 import { listenButton } from './radio.js';
+import { isForeign } from './headlines.js';
 import { TOPICS, securityLinks } from './security.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTime, inFinland, store, finePrint } from './util.js';
 
 const SEVERE = 3; // of LEVELS
 const SORTABLE = 4; // alerts from which on an order is worth choosing
-const NEAR_RADIATION = 100000;
 const FRESH_QUAKE = 7 * 86400000;
 
 export function createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList }) {
@@ -42,16 +42,20 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
 
   /** Everything that matters now, the most serious first, however it was found out. */
   function hazards() {
-    const { ready, alerts, known, head, checked, unread, covered } = app.watching;
+    const { ready, alerts, known, head, checked, unread, covered, quiet = [], waiting = [] } = app.watching;
     const source = app.sources.warnings;
     const choose = el('select', { onchange: (e) => { store.set('alertSort', e.target.value); hazards(); } }, Object.entries(SORTS).map(([key, { label }]) => el('option', { value: key, selected: key === sortKey() }, label)));
     const [minor, main] = [alerts.filter((a) => a.level === 0), alerts.filter((a) => a.level > 0)];
-    const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump });
+    const card = (a) => alertCard(a, { known, open: app.openAlerts, show: app.showAlert, jump: app.jump, near: app.nearHere });
     const [count, onWay] = [main.filter((a) => a.here).length, main.filter((a) => !a.here && a.onRoute).length];
+    const listed = (names) => names.join(', ').replace(/, ([^,]+)$/, ' and $1');
+    // A quiet page has to say what it looked at, or it looks the same as one that has read nothing.
+    const looked = [checked && covered && `Official warnings read ${formatTime(checked)}.`, quiet.length > 0 && `Nothing ${count ? 'else ' : ''}serious in: ${listed(quiet)}.`, waiting.length > 0 && `Still reading: ${listed(waiting)}.`].filter(Boolean).join(' ');
     // By time it is one list, but by weight what is about you stands apart from the rest.
     const byWeight = sortKey() === 'weight' || main.length < SORTABLE;
     const groups = byWeight ? groupAlerts(main, inFinland(app.center)) : null;
-    const nothing = ready && groups?.length > 0 && !count && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : 'Nothing serious here.');
+    const nothing = ready && groups?.length > 0 && !count && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : covered ? 'Nothing serious here.' : 'Nothing found here, but this page reads no official warnings for this country.');
+    const europe = el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.');
     // What is far away and not severe takes one line.
     const parts = groups?.map(({ key, title, list }) => (['finland', 'abroad'].includes(key) && list[0].level < SEVERE ? foldedAlerts(key, title, list, card) : el('div', { class: 'alert-group', 'data-group': key },
       el('h3', {}, `${title} (${list.length})`, !['here', 'danger'].includes(key) && [' ', badge(list[0].level)]),
@@ -59,17 +63,18 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const focused = document.activeElement?.closest('.alert, .alert-fold')?.dataset.id;
     bodies.hazards(main.length ? `${count} here${onWay ? `, ${onWay} on your way` : ''}, ${main.length - count - onWay} elsewhere` : '',
       unread.length > 0 && el('p', { class: 'error' }, `Not read now: ${unread.join(', ')}. `, button('Try again', () => app.checkAlerts())),
+      unread.length > 0 && lookThere(app.watching.official),
       !ready && source.state !== 'error' && hint('Loading…'),
-      !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Nothing in what could be read.' : 'Nothing serious in what this page reads.'),
-      nothing, ...(parts || (main.length ? shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }) : [])),
-      minor.length > 0 && foldedAlerts('minor', 'Good to know', sortAlerts(minor), card),
+      !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : covered ? 'Nothing serious in what this page reads.' : 'Nothing found, but this page reads no official warnings for this country.'),
+      nothing, !covered && europe,
+      ...(count ? [] : [looked && hint(looked)]), ...(parts || (main.length ? shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }) : [])),
+      minor.length > 0 && foldedAlerts('minor', inFinland(app.center) || minor.some((a) => a.here) ? 'Good to know' : 'Good to know elsewhere', sortAlerts(minor), card),
+      count > 0 && looked && hint(looked),
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
       main.length >= SORTABLE && el('label', { class: 'inline-choice' }, 'Order ', choose),
       ready && known && days(),
-      checked && hint(`Official warnings read ${formatTime(checked)}.`),
-      checked && !unread.length && finePrint('Also read: forecast, lightning, radiation, earthquakes, solar storms, accidents and disasters abroad.'),
+      finePrint('Disasters abroad come with the official warnings. Lightning is read for northern Europe, radiation and accidents for Finland.'),
       app.watching.spot?.country && el('p', { class: 'hint' }, app.watching.spot.whole && app.watching.spot.country === 'Germany' ? 'The official warnings are from ' : `The official warnings are those for ${app.watching.spot.place}, at the centre of the area. From `, outside(app.watching.spot.web, app.watching.spot.source), '.'),
-      !covered && el('p', { class: 'hint' }, 'Official warnings are read for Finland, Sweden, Norway, Germany and Austria only. For the rest of Europe: ', outside('https://meteoalarm.org/', 'Meteoalarm'), '.'),
       cannotRead(),
       !app.watching.spot?.country && el('div', { class: 'actions' }, listenButton(app.player, app.center)));
     if (focused) [...bodies.hazards.body.querySelectorAll('.alert, .alert-fold')].find((node) => node.dataset.id === focused)?.querySelector('summary').focus({ preventScroll: true });
@@ -94,13 +99,14 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const newest = store.get('newsSort', 'weight') === 'sent';
     const articles = state === 'ready' ? (newest ? data.articles.toSorted((a, b) => b.time - a.time) : data.articles) : [];
     const areas = app.sources.military;
-    bodies.security('',
+    const latest = Math.max(...articles.map((a) => a.time).filter(Number.isFinite));
+    bodies.security(latest > 0 ? `news ${formatAgo(latest)}` : '',
       el('h3', {}, 'In the news, last 3 days'),
       state === 'error' ? el('p', { class: 'error' }, `The news did not load: ${error}. `, button('Try again', () => app.load('security'))) : state !== 'ready' && hint('Loading…'),
       state === 'ready' && data.partial && hint('Only a part of the sources has answered so far.'),
       state === 'ready' && data.saved && hint(`The news service does not answer. This was read ${formatTime(data.saved)}.`),
       articles.length > 1 && el('label', { class: 'inline-choice' }, 'Order ', el('select', { onchange: (e) => { store.set('newsSort', e.target.value); security(); } }, [['weight', 'Most relevant first'], ['sent', 'Newest first']].map(([key, label]) => el('option', { value: key, selected: (key === 'sent') === newest }, label)))),
-      articles.length > 0 && shortList('security', articles, (a) => row(outside(a.url, a.title), `${TOPICS[a.topic].label}, ${a.site}, ${formatTime(a.time)}`), { limit: 5 }),
+      articles.length > 0 && shortList('security', articles, (a) => row(outside(a.url, a.title), `${TOPICS[a.topic].label}, ${a.site}, ${isForeign(a) ? `in ${a.language}, ` : ''}${formatTime(a.time)}`), { limit: 5 }),
       state === 'ready' && !articles.length && hint('No matching headlines.'),
       hint('Headlines found by words, not confirmed alerts. Search more: ', newsLinks({ name: 'Suomi puolustusvoimat ilmatila', country: 'fi' }).flatMap(([label, href], i) => [i > 0 && ', ', outside(href, label)]), '.'),
       el('h3', {}, 'Military areas nearby'),
@@ -156,7 +162,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   function lightning() {
     if (!seesLightning(app.center)) return bodies.lightning(calm('not shown here'), hint('Lightning is shown for northern Europe only.'));
     const wait = pending('lightning');
-    if (wait) return bodies.lightning('', wait);
+    if (wait) return bodies.lightning('', wait, app.sources.lightning.state === 'error' && lookThere(officialPages(['lightning'], app.center)));
     const strokes = app.sources.lightning.data.map((s) => ({ ...s, distance: distance(app.center, s) })).filter((s) => s.distance <= LIGHTNING.reach);
     if (!strokes.length) return bodies.lightning(calm(`none within ${LIGHTNING.reach / 1000} km`), el('p', {}, `None within ${LIGHTNING.reach / 1000} km in the last ${LIGHTNING.hours} hours.`));
     const closest = strokes.reduce((a, b) => (b.distance < a.distance ? b : a));
@@ -174,7 +180,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   function radiation() {
     if (!inFinland(app.center)) return bodies.radiation(calm('not shown here'), hint('Radiation is shown for Finland only.'));
     const wait = pending('radiation');
-    if (wait) return bodies.radiation('', wait);
+    if (wait) return bodies.radiation('', wait, app.sources.radiation.state === 'error' && lookThere(officialPages(['radiation'], app.center)));
     const [first, ...rest] = near(app.sources.radiation.data, NEAR_RADIATION).slice(0, 3);
     if (!first) return bodies.radiation(calm('no station near'), hint('No radiation station within 100 km.'));
     const all = [first, ...rest];
@@ -202,6 +208,6 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
   return {
     renderers: { emergency, hazards, security, rescue, power, lightning, radiation, quakes },
     // The alerts themselves are drawn by app.js, which puts them together from many sources.
-    uses: { warnings: ['hazards'], security: ['security'], military: ['security', 'drone'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'], prices: ['power'] },
+    uses: { warnings: ['hazards'], levels: ['hazards'], roadcond: ['hazards'], security: ['security'], military: ['security', 'drone'], rescue: ['rescue'], lightning: ['lightning'], radiation: ['radiation'], quakes: ['quakes'], prices: ['power'] },
   };
 }

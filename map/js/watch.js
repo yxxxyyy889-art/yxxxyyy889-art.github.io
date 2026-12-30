@@ -1,7 +1,7 @@
 // Watch mode: a plain full-screen view that keeps the screen on, checks again every two minutes and gives an
 // alarm when something new and serious enough appears.
 import { LEVELS, adviceOn, isNow, when } from './alerts.js';
-import { alertCard, badge, cannotRead } from './alert-list.js';
+import { alertCard, badge, cannotRead, lookThere } from './alert-list.js';
 import { keepAwake } from './awake.js';
 import { watchPosition } from './position.js';
 import { distance, el, formatClock, store } from './util.js';
@@ -54,7 +54,7 @@ export function quietSound(seconds = 4, rate = 8000) {
 const TONES = [[], [[660, 0, 0.2]], [[660, 0, 0.25], [660, 0.4, 0.25]], [[880, 0, 0.25], [660, 0.3, 0.25], [880, 0.6, 0.25], [660, 0.9, 0.25]], Array.from({ length: 8 }, (_, i) => [i % 2 ? 700 : 1100, i * 0.3, 0.28])];
 
 /**
- * hooks: read() -> {all: every alert, alerts: the joined ones, known, head: {level, text, failed}, weather, checked, covered, unread: [text]},
+ * hooks: read() -> {all: every alert, alerts: the joined ones, known, head: {level, text, failed}, weather, checked, covered, unread: [text], official: pages to look at instead},
  * area() -> {center, radius}, move(center), check() reads the sources again, changed(on), show(alert), jump(tab, section), emergency()
  */
 export function createWatch(hooks) {
@@ -84,6 +84,7 @@ export function createWatch(hooks) {
   const chips = el('div', { class: 'watch-chips' });
   const weather = el('p', { class: 'watch-weather' });
   const state = el('p', { class: 'hint', role: 'status' });
+  const pages = el('div'); // where to look while something cannot be read
   const button = (label, onclick, props = {}) => el('button', { type: 'button', class: 'btn', onclick, ...props }, label);
   const keep = () => store.set('watch', settings);
   const choice = (key, label, options) => el('label', {}, `${label} `, el('select', { onchange: (e) => { settings[key] = key === 'scope' ? e.target.value : Number(e.target.value); keep(); draw(); } },
@@ -105,12 +106,12 @@ export function createWatch(hooks) {
       tick('notify', 'Notifications', askNotify),
       tick('background', 'Try to go on with the screen off', setBackground)),
     el('div', { class: 'actions' }, button('Test the alarm', () => { ring(3); notify([{ id: 'test', level: 3, title: 'Test alarm', kind: 'other', regions: [], from: null, until: null }]); })),
-    el('p', { class: 'hint' }, 'The alarm works while this view is open and the screen is on, which it keeps on where the browser allows. “With the screen off” plays a sound too quiet to hear, because phones stop pages that make no sound. Many phones stop them anyway after a while, so do not rely on it for a night or for anything that matters: the 112 Suomi app and a radio do not depend on this page.'));
+    el('p', { class: 'hint' }, 'The alarm works while this view is open and the screen is on, which it keeps on where the browser allows. “Try to go on with the screen off” plays a sound too quiet to hear, because phones stop pages that make no sound. Many phones stop them anyway after a while, so do not rely on it for a night or for anything that matters: the 112 Suomi app and a radio do not depend on this page.'));
 
   const dialog = el('dialog', { class: 'watch', 'aria-labelledby': 'watch-title' },
     el('div', { class: 'watch-head' }, el('h2', { id: 'watch-title' }, 'Watching'), button('Map', () => dialog.close(), { title: 'Back to the map. The watch goes on.' }), button('Stop', stop)),
     news,
-    el('div', { class: 'watch-now' }, el('div', { class: 'watch-time' }, clock, weather), band, state, chips),
+    el('div', { class: 'watch-now' }, el('div', { class: 'watch-time' }, clock, weather), band, state, pages, chips),
     el('div', { class: 'watch-more' }, list, others, options, el('div', { class: 'actions' }, button('Emergency: 112', () => { dialog.close(); hooks.emergency(); }, { class: 'btn sos' })), cannotRead()));
   document.body.append(dialog);
 
@@ -243,7 +244,7 @@ export function createWatch(hooks) {
 
   function draw() {
     if (!on) return;
-    const { alerts, known, head, weather: now, checked, unread } = hooks.read();
+    const { alerts, known, head, weather: now, checked, unread, official } = hooks.read();
     const silent = toldSilence;
     clock.textContent = formatClock(Date.now());
     const worst = alerts.find((a) => a.here && a.level === head.level);
@@ -255,7 +256,7 @@ export function createWatch(hooks) {
     const front = shown.filter((a) => upFront(a, settings.scope)).slice(0, 6);
     const rest = shown.filter((a) => !front.includes(a));
     const focused = document.activeElement?.closest?.('.alert')?.dataset.id;
-    const card = (a) => alertCard(a, { known, open, show: (alert) => { dialog.close(); hooks.show(alert); }, jump: (...to) => { dialog.close(); hooks.jump(...to); } });
+    const card = (a) => alertCard(a, { known, open, told: advice, near: hooks.near, show: (alert) => { dialog.close(); hooks.show(alert); }, jump: (...to) => { dialog.close(); hooks.jump(...to); } });
     list.replaceChildren(...front.map(card));
     others.hidden = rest.length === 0;
     if (rest.length) {
@@ -278,6 +279,7 @@ export function createWatch(hooks) {
     if (state.dataset.told !== told) {
       state.dataset.told = told;
       state.replaceChildren(...wrong.map((words) => el('span', { class: 'watch-wrong' }, words)), fine);
+      pages.replaceChildren(...[unread.length > 0 && lookThere(official)].filter(Boolean));
     }
     drawChips();
     const dark = dimmed();

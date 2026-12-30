@@ -2,6 +2,9 @@
 
 import { wetWord } from './brief.js';
 
+/** Kp comes in thirds, and 4.7 is not yet the 5 of a solar storm. */
+export const tenth = (value) => String(Math.round(value * 10) / 10);
+
 export const LEVELS = ['Good', 'Marginal', 'Poor'];
 
 /** Wind chill index, °C, from the air temperature and the wind in m/s at 10 m. The air temperature where the index does not apply. */
@@ -12,64 +15,78 @@ export function windChill(temp, wind) {
 /** Degrees without "-0". */
 const degrees = (value) => `${Math.round(value) + 0} °C`;
 
+const [DARK, DAYLIGHT, MISSING] = ['darkness', 'daylight', 'missing data'];
 const MAX_CHECKS = [
   ['wind', 'wind', 'm/s'],
   ['gust', 'gusts', 'm/s'],
   ['wind120', 'wind at 120 m', 'm/s'],
 ];
 
-/** {level: 0 good | 1 marginal | 2 poor, reasons: []}. A missing value never counts as good. */
+/** {level: 0 good | 1 marginal | 2 poor, reasons: [], causes: []}. A cause is a reason without its number. A missing value never counts as good. */
 export function assessHour(hour, limits) {
   let level = 0;
   const found = [];
-  const flag = (value, reason) => { level = Math.max(level, value); found.push([value, reason]); };
+  const flag = (value, reason, cause) => { level = Math.max(level, value); found.push([value, reason, cause]); };
   const has = (key, name) => {
     if (Number.isFinite(hour[key])) return true;
-    flag(1, `no ${name} data`);
+    flag(1, `no ${name} data`, MISSING);
     return false;
   };
 
   if (limits.temp && has('temp', 'temperature')) {
     const { temp, ok = temp, chill, coldWhy } = limits;
     const felt = chill && Number.isFinite(hour.wind) ? windChill(hour.temp, hour.wind) : hour.temp;
-    if (felt < ok[0]) flag(felt < temp[0] ? 2 : 1, coldWhy ? `${degrees(felt)}, ${coldWhy}` : hour.temp - felt >= 2 ? `feels like ${degrees(felt)}` : `${degrees(felt)} is cold`);
-    if (hour.temp > ok[1]) flag(hour.temp > temp[1] ? 2 : 1, `${degrees(hour.temp)} is ${ok[1] < 15 ? 'mild' : 'hot'}`);
+    if (felt < ok[0]) flag(felt < temp[0] ? 2 : 1, coldWhy ? `${degrees(felt)}, ${coldWhy}` : hour.temp - felt >= 2 ? `feels like ${degrees(felt)}` : `${degrees(felt)} is cold`, 'cold');
+    if (hour.temp > ok[1]) flag(hour.temp > temp[1] ? 2 : 1, `${degrees(hour.temp)} is ${ok[1] < 15 ? 'mild' : 'hot'}`, ok[1] < 15 ? 'mild weather' : 'heat');
   }
   for (const [key, name, unit] of MAX_CHECKS) {
     if (limits[key] == null || !has(key, name)) continue;
-    if (hour[key] > limits[key]) flag(2, `${name} ${hour[key].toFixed(0)} ${unit}`);
-    else if (hour[key] > limits[key] * 0.8) flag(1, `${name} ${hour[key].toFixed(0)} ${unit}`);
+    if (hour[key] > limits[key]) flag(2, `${name} ${hour[key].toFixed(0)} ${unit}`, 'wind');
+    else if (hour[key] > limits[key] * 0.8) flag(1, `${name} ${hour[key].toFixed(0)} ${unit}`, 'wind');
   }
   if (limits.rain != null && has('rain', 'rain')) {
     // Dry snow wets nobody, so it takes more of it, and a chance of some is no reason to stay in.
     const word = wetWord([hour]);
     const snow = word === 'snow' && limits.snow != null;
     const limit = snow ? limits.snow : limits.rain;
-    if (hour.rain > limit) flag(2, hour.rain < 0.05 ? `a little ${word}` : `${hour.rain.toFixed(1)} mm/h ${word}`);
-    else if (hour.rain > limit / 2) flag(1, `${hour.rain.toFixed(1)} mm/h ${word}`);
-    else if (!snow && hour.rainChance > 50) flag(1, `${word} ${hour.rainChance} %`);
+    if (hour.rain > limit) flag(2, hour.rain < 0.05 ? `a little ${word}` : `${hour.rain.toFixed(1)} mm/h ${word}`, word);
+    else if (hour.rain > limit / 2) flag(1, `${hour.rain.toFixed(1)} mm/h ${word}`, word);
+    else if (!snow && hour.rainChance > 50) flag(1, `${word} ${hour.rainChance} %`, word);
   }
   if (limits.visibility != null && (!limits.seen || has('visibility', 'visibility')) && hour.visibility != null && hour.visibility < limits.visibility) {
-    flag(2, `visibility ${(hour.visibility / 1000).toFixed(1)} km`);
+    flag(2, `visibility ${(hour.visibility / 1000).toFixed(1)} km`, 'poor visibility');
   }
   if (limits.cloud != null && has('cloud', 'cloud')) {
-    if (hour.cloud > limits.cloud) flag(2, `${Math.round(hour.cloud)} % cloud`);
-    else if (hour.cloud > limits.cloud * 0.6) flag(1, `${Math.round(hour.cloud)} % cloud`);
+    if (hour.cloud > limits.cloud) flag(2, `${Math.round(hour.cloud)} % cloud`, 'clouds');
+    else if (hour.cloud > limits.cloud * 0.6) flag(1, `${Math.round(hour.cloud)} % cloud`, 'clouds');
   }
   if (limits.icing) {
-    if (hour.icing != null) flag(1, `icing possible at ${hour.icing} m`);
-    if (hour.cloudBase != null && hour.cloudBase < 120) flag(1, `clouds from ${Math.round(hour.cloudBase / 10) * 10} m up`);
+    if (hour.icing != null) flag(1, `icing possible at ${hour.icing} m`, 'risk of icing');
+    if (hour.cloudBase != null && hour.cloudBase < 120) flag(1, `clouds from ${Math.round(hour.cloudBase / 10) * 10} m up`, 'low clouds');
   }
   // Kp is forecast for three days only, so a missing value says nothing about the hour.
-  if (limits.kp != null && hour.kp > limits.kp) flag(2, `Kp ${hour.kp.toFixed(0)} can disturb GPS`);
+  if (limits.kp != null && hour.kp > limits.kp) flag(2, `Kp ${tenth(hour.kp)} can disturb GPS`, 'GPS disturbance');
   if (limits.aurora && has('kp', 'Kp')) {
-    if (hour.kp < hour.kpNeeded - 1) flag(2, `Kp ${hour.kp.toFixed(0)}, needs about ${hour.kpNeeded.toFixed(0)}`);
-    else if (hour.kp < hour.kpNeeded) flag(1, `Kp ${hour.kp.toFixed(0)}, needs about ${hour.kpNeeded.toFixed(0)}`);
+    if (hour.kp < hour.kpNeeded - 1) flag(2, `Kp ${tenth(hour.kp)}, needs about ${hour.kpNeeded.toFixed(0)}`, 'too little solar activity');
+    else if (hour.kp < hour.kpNeeded) flag(1, `Kp ${tenth(hour.kp)}, needs about ${hour.kpNeeded.toFixed(0)}`, 'too little solar activity');
   }
-  if (limits.dark && !hour.isDark) flag(2, 'not dark');
-  if (limits.daylight && !isLight(hour)) flag(limits.daylight === 'required' ? 2 : 1, 'dark');
+  if (limits.dark && !hour.isDark) flag(2, 'not dark', DAYLIGHT);
+  if (limits.daylight && !isLight(hour)) flag(limits.daylight === 'required' ? 2 : 1, 'dark', DARK);
   // What weighs most is said first.
-  return { level, reasons: found.sort((a, b) => b[0] - a[0]).map(([, reason]) => reason) };
+  return { level, reasons: found.sort((a, b) => b[0] - a[0]).map(([, reason]) => reason), causes: [...new Set(found.map(([, , cause]) => cause))] };
+}
+
+/** What keeps hours from being good, in words: "clouds and wind". The light is named only when nothing else is in the way. Null when every hour is good. */
+export function whyNot(hours, limits) {
+  const bad = hours.map((hour) => assessHour(hour, limits).causes).filter((causes) => causes.length);
+  // An hour at the wrong time of day says nothing about the weather that somebody waits for.
+  const right = bad.filter((causes) => !causes.includes(DARK) && !causes.includes(DAYLIGHT));
+  const list = right.length ? right : bad;
+  const count = {};
+  const known = list.flat().filter((cause) => cause !== MISSING);
+  for (const cause of known.length ? known : list.flat()) count[cause] = (count[cause] || 0) + 1;
+  const most = Object.entries(count).filter(([, n]) => n >= list.length / 2).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([cause]) => cause);
+  return most.length ? most.join(' and ') : null;
 }
 
 /**
@@ -130,6 +147,15 @@ export function bestWindow(levels) {
   return best;
 }
 
+/** For how many hours from the first one it stays good. */
+export const goodFor = (levels) => (levels.every((level) => level === 0) ? levels.length : levels.findIndex((level) => level !== 0));
+
+/** "Today 09:00–16:00". A long time that ends on the next day names that too. from and to: {day, clock}. */
+export function windowText(from, to, hours) {
+  if (hours < 12 || from.day === to.day || to.clock === '00:00') return `${from.day} ${from.clock}–${to.clock}`;
+  return `${from.day} ${from.clock} to ${to.day.replace(/^(Today|Tomorrow)$/, (day) => day.toLowerCase())} ${to.clock}`;
+}
+
 /** One entry per calendar day: extremes, rain total and how many hours suit the activity. */
 /** The extremes of some hours, and how many of them suit the activity. */
 export function summarizeHours(list, limits) {
@@ -146,6 +172,11 @@ export function summarizeHours(list, limits) {
     lamp: list.filter((hour) => needsLamp(hour, limits)).length,
   };
 }
+
+/** "Today", "Tomorrow" or "Fri 1 Jan", for dates like 2026-12-31. By the calendar: late in the evening a forecast may begin with tomorrow. */
+export const dayLabel = (date, today) => ['Today', 'Tomorrow'][(Date.parse(date) - Date.parse(today)) / 86400000]
+  || new Date(`${date}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '');
+
 export const summarizeDays = (hours, limits) => Object.entries(Object.groupBy(hours, (hour) => hour.time.slice(0, 10))).map(([date, list]) => ({ date, hours: list, ...summarizeHours(list, limits) }));
 
 export function describeLimits(limits) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, levelOf, named, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, routePlace, sortAlerts, weight, when } from '../js/alerts.js';
+import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, isNow, joinAlerts, levelOf, named, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, quietChecks, readRegions, regionLevels, routePlace, smokeText, sortAlerts, tellsWhatToDo, weight, when } from '../js/alerts.js';
 import { isCovered, normalizeNorway as readNorway, normalizeSweden as readSweden, outlineOf, partsFor } from '../js/nordic.js';
 import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
 import { newAlerts, quietSound, remember, alarmFrom, upFront } from '../js/watch.js';
@@ -258,9 +258,18 @@ test('an alert that gets worse gives an alarm again, also under the same id', ()
 });
 
 test('the bar on a day without any warnings, and when the outlines did not load', () => {
-  const bar = (alerts, regions) => headline({ alerts: placeAlerts(alerts, nuuksio, 10000, regions, now), warnings: { parts: {} }, state: 'ready', center: nuuksio, known: regions }, now);
+  const bar = (alerts, regions, placing) => headline({ alerts: placeAlerts(alerts, nuuksio, 10000, regions, now), warnings: { parts: {} }, state: 'ready', center: nuuksio, known: regions, placing }, now);
   assert.equal(bar([], null).text, 'No official warnings here or elsewhere in Finland');
   assert.equal(bar(read([warning()]), null).failed, true);
+  assert.deepEqual([bar(read([warning()]), null, true).text, bar(read([warning()]), null, true).failed], ['Checking warnings…', false], 'on their way is not missing');
+});
+
+test('a page that slept over night does not say that all is calm', () => {
+  const at = (hours, alerts = []) => headline({ alerts, warnings: { parts: { weather: { time: now - hours * 3600000 }, floods: { time: now } } }, state: 'ready', center: nuuksio, known }, now);
+  assert.match(at(0.2).text, /^No official warnings here/);
+  assert.match(at(10).text, /^Checking warnings… Last read /);
+  assert.equal(at(10).failed, false);
+  assert.equal(at(10, [{ here: true, level: 2, title: 'Wind warning', from: now - 1, until: now + 3600000 }]).level, 2, 'a warning that still holds stays');
 });
 
 test('the scale: by what it does to people, not by the colour alone', () => {
@@ -340,4 +349,33 @@ test('the watch keeps in sight what is here, in saved places or severe', () => {
   assert.equal(upFront({ level: 1, places: [] }, 'here'), false);
   assert.equal(upFront({ level: 1 }, 'finland'), true);
   assert.equal(upFront({ level: 3 }, 'here'), true);
+});
+
+test('a quiet page names only what was read for this place', () => {
+  const ready = { forecast: 'ready', lightning: 'ready', radiation: 'ready', quakes: 'ready', kp: 'ready', traffic: 'ready' };
+  const oulu = { center: { lat: 65.01, lon: 25.47 }, station: true, alerts: [], states: ready };
+  assert.deepEqual(quietChecks(oulu), { quiet: ['forecast', 'lightning', 'radiation', 'quakes', 'kp', 'traffic'], waiting: [] });
+  assert.deepEqual(quietChecks({ ...oulu, center: { lat: 48.86, lon: 2.35 } }).quiet, ['forecast', 'quakes', 'kp'], 'not read abroad');
+  assert.ok(!quietChecks({ ...oulu, station: false }).quiet.includes('radiation'), 'no station near');
+  const half = quietChecks({ ...oulu, station: false, states: { ...ready, lightning: 'failed', radiation: 'waiting', forecast: 'waiting' } });
+  assert.deepEqual(half, { quiet: ['quakes', 'kp', 'traffic'], waiting: ['forecast', 'radiation'] });
+});
+test('what has something serious here is not called quiet', () => {
+  const states = { forecast: 'ready', lightning: 'ready', radiation: 'ready', quakes: 'ready', kp: 'ready', traffic: 'ready' };
+  const of = (...alerts) => quietChecks({ states, center: { lat: 65.01, lon: 25.47 }, station: true, alerts }).quiet;
+  assert.ok(!of({ kind: 'lightning', level: 1, here: true }).includes('lightning'));
+  assert.ok(!of({ kind: 'closed', level: 2, here: true }).includes('traffic'));
+  assert.ok(!of({ kind: 'wind', level: 1, here: true }).includes('forecast'));
+  assert.ok(of({ kind: 'lightning', level: 0, here: true }, { kind: 'quake', level: 3, here: false }, { kind: 'wind', level: 2, here: true, official: true }).length === 6);
+});
+
+test('a danger at one spot says how far and which way it is, and where its smoke goes', () => {
+  const at = (lat, lon, more) => placeAlerts([{ id: 'x', kind: 'fire', level: 4, regions: [], point: { lat, lon }, from: null, until: null, ...more }], nuuksio, 10000, known, now)[0];
+  const near = at(nuuksio.lat + 0.027, nuuksio.lon);
+  assert.equal(placeText(near), '3.0 km north of here');
+  assert.equal(placeText(at(nuuksio.lat + 0.001, nuuksio.lon)), 'Here');
+  assert.deepEqual([tellsWhatToDo(near), tellsWhatToDo({ ...near, level: 1 }), tellsWhatToDo({ ...near, here: false })], [true, false, false]);
+  const hours = [{ t: now - 1800000, wind: 5.2, from: 180 }, { t: now + 1800000, wind: 9, from: 90 }];
+  assert.equal(smokeText(hours, now), 'Wind from the south, 5 m/s: smoke moves north.');
+  assert.deepEqual([smokeText([{ t: now, wind: 0.4, from: 180 }], now), smokeText([{ t: now, wind: 4, from: null }], now), smokeText(hours, now + 9 * 3600000), smokeText(undefined, now)], ['', '', '', ''], 'calm, unknown or old');
 });

@@ -17,6 +17,20 @@ const SITES = new Set(`yle.fi hs.fi is.fi iltalehti.fi mtvuutiset.fi aamulehti.f
   err.ee lsm.lv lrt.lt svt.se sverigesradio.se dn.se svd.se aftonbladet.se expressen.se gp.se nrk.no vg.no aftenposten.no dr.dk politiken.dk ruv.is thebarentsobserver.com
   tagesschau.de spiegel.de zeit.de faz.net sueddeutsche.de lemonde.fr lefigaro.fr liberation.fr elpais.com elmundo.es corriere.it repubblica.it ansa.it nos.nl nrc.nl vrt.be rtbf.be orf.at derstandard.at srf.ch nzz.ch rte.ie`.split(/\s+/));
 const NOT_NEWS = /^(areena|arenan)\./; // programmes to watch
+const LANGUAGES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'language' }) : null;
+/** 'it' or 'it-IT' -> 'Italian', '' when it is not known. */
+export function languageName(code) {
+  const short = text(code).split('-')[0];
+  if (!LANGUAGES || !/^[a-z]{2,3}$/i.test(short)) return '';
+  const name = LANGUAGES.of(short);
+  return name.toLowerCase() === short.toLowerCase() ? '' : name;
+}
+/** The languages somebody likes to read, by the setting and by what the browser is set to. null: any. */
+export const languagesRead = (setting, browser = []) => (setting === 'any' ? null : new Set(['English', setting === 'sv' ? 'Swedish' : 'Finnish', ...browser.map(languageName).filter(Boolean)]));
+let read = languagesRead('fi');
+export const setLanguagesRead = (languages) => { read = languages; };
+/** Whether a story is in a language that is not read here. One without a known language is not. */
+export const isForeign = ({ language }) => Boolean(read && language && !read.has(language));
 export function siteOf(url) {
   const address = safeUrl(url);
   const host = address ? new URL(address).hostname.replace(/^www\./, '') : '';
@@ -36,7 +50,7 @@ export function normalizeLinks(posts, now = Date.now()) {
     const time = Date.parse(post.card.published_at || post.created_at);
     if (!(now - time < 7 * DAY)) continue;
     const key = url.replace(/[?#].*$/, '');
-    const story = stories.get(key) || { url, title, site, language: '', time, by: new Set() };
+    const story = stories.get(key) || { url, title, site, language: languageName(post.card.language), time, by: new Set() };
     story.by.add(text(post.account?.acct));
     story.time = Math.min(story.time, time);
     stories.set(key, story);
@@ -54,9 +68,6 @@ export function joinStories(...lists) {
     return true;
   }).sort((a, b) => b.time - a.time);
 }
-
-/** What matters most first: many who share it, and not old. A day takes away as much as one more person adds. */
-export const byWeight = (stories, now = Date.now()) => stories.toSorted((a, b) => ((b.shares || 1) - (now - b.time) / DAY) - ((a.shares || 1) - (now - a.time) / DAY));
 
 async function tagged(tag, signal) {
   return fetchJson(`https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(tag)}?limit=40`, { signal, timeout: 15000 });

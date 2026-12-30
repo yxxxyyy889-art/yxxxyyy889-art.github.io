@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readBackup, writeBackup } from '../js/backup.js';
-import { createRecording, packTrack, trackFacts, trackGpx, unpackTrack } from '../js/tracks.js';
+import { createRecording, cutTrack, packTrack, trackDay, trackFacts, trackGpx, trackTotals, unpackTrack } from '../js/tracks.js';
 
 const START = Date.UTC(2026, 11, 28, 10);
 /** Metres east, seconds from the start. */
@@ -57,4 +57,28 @@ test('storing, facts, GPX and backup', () => {
   const back = readBackup(writeBackup({ saved: [], notes: [], route: { points: [] }, tracks: [track] })).tracks;
   assert.deepEqual(back.map(({ id, name, start, gaps }) => [id, name, start, gaps]), [['a', 'Lake & hill', START, 1]]);
   for (const bad of [null, {}, { id: 'a', start: 1, parts: 'x' }, { id: 'a', start: 1, parts: [{ path: '??', times: [1] }] }]) assert.equal(unpackTrack(bad), null);
+});
+
+test('cutting the ends keeps what is between them, over gaps too', () => {
+  const at = (x, seconds) => { const { lat, lon, time } = fix(x, seconds); return { lat, lon, time }; };
+  const track = unpackTrack(packTrack({ id: 'a', name: 'Walk', parts: [[at(0, 0), at(20, 16), at(40, 32), at(60, 48)], [at(500, 400), at(520, 416), at(540, 432)]] }));
+  const cut = cutTrack(track, 1, 5);
+  assert.deepEqual(cut.parts.map((part) => part.length), [3, 2]);
+  near(cut.metres, 60, 1);
+  assert.deepEqual([cut.start - track.start, track.end - cut.end, cut.gaps, cut.id], [16000, 16000, 1, 'a']);
+  assert.equal(cutTrack(track, 3, 4), null);
+  assert.equal(cutTrack(track, 0, 3).gaps, 0);
+  assert.equal(cutTrack(track, 0, 6).metres, track.metres);
+});
+
+test('adds up the month and the year, and says which day a track is from', () => {
+  const now = Date.UTC(2026, 11, 30, 12);
+  const track = (month, day, metres, year = 2026) => ({ start: Date.UTC(year, month, day, 10), metres });
+  const list = [track(11, 28, 5000), track(11, 2, 4000), track(5, 1, 20000), track(11, 5, 9000, 2025)];
+  assert.equal(trackTotals(list, now), 'December: 2 tracks, 9.0 km. This year: 3 tracks, 29 km.');
+  assert.equal(trackTotals(list.slice(0, 2), now), 'December: 2 tracks, 9.0 km.');
+  assert.equal(trackTotals(list.slice(1, 3), now), 'December: 1 track, 4.0 km. This year: 2 tracks, 24 km.');
+  assert.equal(trackTotals(list.slice(2), now), '');
+  assert.match(trackDay(list[0], now), /^Mon 28 Dec, \d\d:00$/);
+  assert.match(trackDay(list[3], now), /^Fri 5 Dec 2025, /);
 });

@@ -1,13 +1,13 @@
 // Security around Finland: what the news says, and the military areas on the map. News matches are found by
 // words, so they are leads to read, never confirmed alerts. That is why they stay out of the alert levels.
-import { askGdelt, fetchFinland, joinStories } from './headlines.js';
+import { askGdelt, fetchFinland, isForeign, joinStories } from './headlines.js';
 import { normalizeNews } from './media.js';
 import { askMap } from './sources.js';
 import { boxAround, distance, inFinland, store, validPoint } from './util.js';
 
 /** Topic -> words to look for in headlines, in English, Finnish and Swedish. The first match counts. */
 export const TOPICS = {
-  air: { label: 'Airspace and drones', words: /airspace|drone|droni|ilmatila|missile|ohjus|fighter jet|hävittäj|luftrum|drönar/i, weight: 3 },
+  air: { label: 'Airspace and drones', words: /airspace|drone|droni|ilmatila|missile|ohjus|ohjuks|incursion|shot down|alas ammu|ammuttiin alas|fighter jet|hävittäj|luftrum|drönar|\broboten\b/i, weight: 3 },
   signal: { label: 'GPS and communications', words: /\bgps\b|jamming|häirin|satellite navig|spoof|cyber|kyber|störning/i, weight: 2 },
   sea: { label: 'Baltic Sea and cables', words: /cable|kaapeli|pipeline|kaasuputk|shadow fleet|varjolaivast|baltic sea|itämer|östersjö|tanker/i, weight: 2 },
   border: { label: 'Border', words: /border|\braja\b|rajan|rajalla|itäraja|rajavartio|gräns/i, weight: 2 },
@@ -16,6 +16,21 @@ export const TOPICS = {
 };
 export const topicOf = (title) => Object.keys(TOPICS).find((key) => TOPICS[key].words.test(title)) || null;
 const FINLAND = /finland|finnish|finska|suom|helsin|lapland|lappi|åland|ahvenanmaa/i;
+
+const DAY = 86400000;
+const FOREIGN = 2; // what a language that is not read takes away. What very many share still comes through.
+/** How much a story matters: how many share it, whether it is about the country's security, and how fresh it is. A day takes away as much as one more person adds. */
+const effect = (story, now) => (story.shares || 1) - (isForeign(story) ? FOREIGN : 0) + (TOPICS[topicOf(story.title)]?.weight || 0) / 2 - (now - story.time) / DAY;
+/** What matters most first. */
+export const byEffect = (stories, now = Date.now()) => stories.toSorted((a, b) => effect(b, now) - effect(a, now));
+/** The one story of the last three days that matters most, or null. */
+export const topStory = (stories, now = Date.now()) => byEffect(stories.filter((story) => now - story.time < 3 * DAY), now)[0] || null;
+/** For the first screen: the best of here and the best of the country, then the next best. What matters most comes first. own, country: with `from`. */
+export function firstStories(own, country, count = 3, now = Date.now()) {
+  const [mine, wide] = [topStory(own, now) || own[0], topStory(country, now)];
+  const both = byEffect([mine, wide].filter(Boolean), now);
+  return [...both, ...byEffect([...own, ...country].filter((story) => !both.includes(story)), now)].slice(0, count);
+}
 
 /** Headlines about security, most relevant first. The same story from several papers counts once. */
 export const normalizeSecurity = (data, now) => pickSecurity(normalizeNews(data), now);
@@ -27,7 +42,7 @@ export function pickSecurity(articles, now = Date.now()) {
     if (!topic || told.has(gist)) return [];
     told.add(gist);
     const hours = Math.max(0, now - article.time) / 3600000;
-    return [{ ...article, topic, relevance: TOPICS[topic].weight + (FINLAND.test(article.title) ? 3 : 0) - hours / 24 }];
+    return [{ ...article, topic, relevance: TOPICS[topic].weight + (FINLAND.test(article.title) ? 3 : 0) - (isForeign(article) ? FOREIGN : 0) - hours / 24 }];
   }).sort((a, b) => b.relevance - a.relevance);
 }
 

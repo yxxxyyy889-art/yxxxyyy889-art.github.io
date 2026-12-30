@@ -16,18 +16,24 @@ export const wetWord = (hours) => {
   return Math.min(...temps) >= 3 ? 'rain' : 'rain or snow';
 };
 
-/** When it starts or stops raining in the coming `ahead` hours. clock(ms) names a time. Null without rain data. */
-export function rainText(hours, clock, ahead = 24) {
+/** The next rain of the coming `ahead` hours: {word, from, until, hours}, without `from` when it rains already and without `until` when no end is in sight; `word` is null when it stays dry. */
+export function rainSpell(hours, ahead = 24) {
   const list = hours.slice(0, ahead);
   if (!list.length || !list.every((hour) => Number.isFinite(hour.rain))) return null;
   const first = list.findIndex(isWet);
-  if (first < 0) return `dry for the next ${list.length} hours`;
+  if (first < 0) return { word: null, hours: list.length };
   const end = list.findIndex((_, i) => i > first && list.slice(i, i + DRY_BREAK).every((hour) => !isWet(hour)));
-  const spell = list.slice(first, end < 0 ? undefined : end);
-  const until = end < 0 ? null : clock(list[end].t);
-  const word = wetWord(spell);
-  if (first === 0) return until ? `${word} until ${until}` : `${word} for the next ${list.length} hours`;
-  return `${word} from ${clock(list[first].t)}${until ? ` to ${until}` : ''}`;
+  return { word: wetWord(list.slice(first, end < 0 ? undefined : end)), from: first === 0 ? null : list[first].t, until: end < 0 ? null : list[end].t, hours: list.length };
+}
+
+/** When it starts or stops raining in the coming `ahead` hours. clock(ms) names a time. Null without rain data. */
+export function rainText(hours, clock, ahead = 24) {
+  const spell = rainSpell(hours, ahead);
+  if (!spell) return null;
+  const { word, from, until } = spell;
+  if (!word) return `dry for the next ${spell.hours} hours`;
+  if (from === null) return until ? `${word} until ${clock(until)}` : `${word} for the next ${spell.hours} hours`;
+  return `${word} from ${clock(from)}${until ? ` to ${clock(until)}` : ''}`;
 }
 
 /** How long it is light, in words for right now. offset: ms from UTC to the local time there. duration(hours) names a length of time. */

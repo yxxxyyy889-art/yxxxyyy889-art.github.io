@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ACTIVITIES, DATA_OVERLAYS, FEATURE_WORDS, PLACE_CATEGORIES, PLACE_WORDS, SHORTCUTS, TILE_OVERLAYS } from '../js/config.js';
-import { findFeatures, findThings } from '../js/find.js';
+import { exactFirst, findFeatures, findThings, isNamed } from '../js/find.js';
 import { coordinates } from '../js/report.js';
 import { LAYOUT } from '../js/panel.js';
 import { direction } from '../js/util.js';
@@ -52,4 +52,29 @@ test('a phrase at the start of the search words is found too', () => {
   assert.equal(findFeatures('missä auto on', items).length, 1);
   assert.equal(findFeatures('auto on', items).length, 1);
   assert.equal(findFeatures('uto on', items).length, 0);
+});
+
+test('another name for a feature counts as its name', () => {
+  const [first] = findFeatures('Koti', [{ label: 'Kotipizza' }, { label: 'Take me home', aka: ['koti'] }]);
+  assert.deepEqual([first.label, first.rank], ['Take me home', 0]);
+});
+
+test('no search words are lost to a second entry with the same key', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../js/config.js', import.meta.url), 'utf8');
+  for (const name of ['FEATURE_WORDS', 'LAYER_WORDS', 'PLACE_WORDS']) {
+    const start = source.indexOf(`export const ${name} = {`);
+    const keys = [...source.slice(start, source.indexOf('};', start)).replace(/'(?:[^'\\]|\\.)*'/g, "''").matchAll(/(\w+):/g)].map(([, key]) => key);
+    assert.ok(keys.length > 1, name);
+    assert.deepEqual(keys.filter((key, i) => keys.indexOf(key) !== i), [], name);
+  }
+  assert.match(FEATURE_WORDS.saved, /vertaa alueita/);
+  assert.match(FEATURE_WORDS.daily, /koulu/);
+});
+
+test('what has exactly the name that was typed comes first, bus stops after places', () => {
+  const list = [['Nallikari Camping', 'Camp site'], ['Nallikarin kuntoilupaikka', 'Gym'], ['Nallikari', 'Bus stop, 3.3 km'], ['Nallikari', 'Beach']];
+  assert.deepEqual(exactFirst('nallikari ', list, ([name, kind]) => ({ name, kind })).map(([name, kind]) => `${name} ${kind.split(' ')[0]}`),
+    ['Nallikari Beach', 'Nallikari Bus', 'Nallikari Camping Camp', 'Nallikarin kuntoilupaikka Gym']);
+  assert.ok(isNamed('Ähtäri', 'ähtäri') && !isNamed('raatti', 'Raatti E'));
 });

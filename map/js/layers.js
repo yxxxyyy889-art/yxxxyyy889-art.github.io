@@ -1,27 +1,30 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
 import { HARM_TEXT } from './accidents.js';
+import { initials } from './log.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
 import { createCrowd } from './crowd.js';
 import { SPORTS, sportWords } from './sports.js';
 import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
-import { CONDITIONS, speedsText } from './live.js';
+import { CONDITIONS, roadsAt, speedsText } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, placeKind, placeName } from './config.js';
-import { decodeRoute, flatten } from './route.js';
+import { decodeRoute, divideAt, flatten, lineBetween, middleOf, pullStop } from './route.js';
 import { LEVELS, when } from './alerts.js';
-import { readSeasons, stateNow, stateThen } from './facts.js';
+import { hoursWords, payNow, payThen, readSeasons, stateNow, stateThen } from './facts.js';
 import { DOSE } from './safety.js';
 import { STATION_AIR } from './air.js';
 import { noticeNow } from './notices.js';
+import { boundsOf, nameOfItem } from './map-files.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { LIGHT_COLORS, LIGHT_WORDS, waitText } from './lights.js';
 import { stationText } from './rentals.js';
-import { departureTime, lateness, rideName, trackOf } from './transit.js';
+import { KIND_TEXT, zoneHeights } from './zones.js';
+import { departureTime, lateness, rideName, trackOf, walkMinutes } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
-import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
+import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatReach, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
 
 const MAX_ZOOM = 20;
 const MAPTERHORN = '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>';
@@ -173,21 +176,31 @@ const facts = (...pairs) => { const told = pairs.filter(([, value]) => value); r
 const small = (...words) => el('div', { class: 'popup-small', 'data-own': '' }, words.filter(Boolean).join(' · '));
 const number = (value, words) => Number.isFinite(value) && words(value);
 
-const goButton = ([what, label, more = '']) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what }, label);
+/** whole: what it does in full, when the label is short. */
+const goButton = ([what, label, more = '', whole]) => el('button', { type: 'button', class: `btn ${more}`, 'data-go': what, ...(whole && { 'aria-label': whole, title: whole }) }, label);
 /** The same buttons for every pin and for an empty spot. app.js handles them for whichever popup is open. */
 export function placeActions(...more) {
-  const rest = el('div', { class: 'actions', hidden: true }, [['look', 'Point the way'], ['research', 'Research here'], ['measure', 'Measure from here'], ['home', 'Set as home'], ...more].map(goButton));
+  const rest = el('div', { class: 'actions card-more', hidden: true }, [['from', 'From here', '', 'Directions from here'], ['look', 'Point to it', '', 'Point to it: an arrow over the camera'], ['research', 'Research', '', 'Research here: make this the area'], ['measure', 'Measure', '', 'Measure from here'], ['home', 'Set home', '', 'Set home: directions home start with one press'], ...more].map(goButton));
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => {
     rest.hidden = !rest.hidden;
     toggle.setAttribute('aria-expanded', String(!rest.hidden));
     toggle.dispatchEvent(new CustomEvent('popupgrown', { bubbles: true }));
   } }, 'More');
-  return [el('div', { class: 'actions' }, [['directions', 'Directions', 'main'], ['stop', 'Add as a stop', 'go-stop'], ['save', 'Save'], ['share', 'Share']].map(goButton), toggle), rest];
+  return [el('div', { class: 'card-foot', 'data-own': '' }, el('div', { class: 'actions' }, [['directions', 'Directions', 'main'], ['stop', 'Add stop', 'go-stop', 'Add stop: to the trip or the route'], ['save', 'Save'], ['share', 'Share']].map(goButton), toggle), rest)];
 }
 const popup = (...parts) => {
   const box = plain(...parts);
   box.append(...placeActions());
   return box;
+};
+
+/** The star of what somebody uses every day. */
+const keepButton = (what, isOn, toggle) => {
+  const star = el('span', { 'aria-hidden': 'true' });
+  const button = el('button', { type: 'button', class: 'link', title: 'What you keep comes first in the Traffic tab', onclick: () => { toggle(); draw(); } }, star, ` Keep ${what} first`);
+  const draw = () => { star.textContent = isOn() ? '★' : '☆'; button.setAttribute('aria-pressed', String(isOn())); };
+  draw();
+  return button;
 };
 
 export function createCameraLayer(onOpen) {
@@ -256,16 +269,16 @@ export function createLabelLayer(map, kind = '', spacing = 46) {
       const point = map.latLngToLayerPoint(item);
       if (placed.some((other) => Math.abs(other.x - point.x) < spacing && Math.abs(other.y - point.y) < spacing / 2)) continue;
       placed.push(point);
-      const icon = L.divIcon({ className: `value-label ${kind}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
+      const icon = L.divIcon({ className: `value-label ${kind}${item.old ? ' is-old' : ''}`, html: el('span', { style: `border-color:${item.color}` }, item.label), iconSize: [42, 20] });
       const known = before.get(name);
       if (!known) { shown.set(name, { item, marker: L.marker(item, { icon, title: item.title, alt: item.title }).bindPopup(item.popup) }); continue; }
       const { marker } = known;
       shown.set(name, { item, marker });
       if (known.item === item) continue;
       if (!marker.isPopupOpen()) marker.getPopup().setContent(item.popup);
-      if (known.item.label === item.label && known.item.color === item.color) continue;
+      if (known.item.label === item.label && known.item.color === item.color && !known.item.old === !item.old) continue;
       marker.setIcon(icon);
-      marker.getElement()?.setAttribute('aria-label', `${item.title}, ${item.label}`);
+      marker.getElement()?.setAttribute('aria-label', `${item.title}, ${item.label}${item.old ? ', old' : ''}`);
     }
     before.forEach(({ marker }, name) => { if (!shown.has(name)) group.removeLayer(marker); });
     shown.forEach(({ marker }) => group.addLayer(marker));
@@ -280,10 +293,11 @@ export const tempColor = (t) => TEMP_COLORS.find(([limit]) => t < limit)[1];
 const snowColor = (cm) => (cm < 1 ? '#8a93a3' : cm < 20 ? '#7dd3fc' : cm < 50 ? '#3b82f6' : '#a855f7');
 const windColor = (w) => (w < 8 ? '#4ade80' : w < 14 ? '#facc15' : w < 21 ? '#fb923c' : '#ef4444');
 
-export function stationLabels(stations, metric) {
+/** now: when given, what was measured over an hour before it is marked as old. */
+export function stationLabels(stations, metric, now = null) {
   return stations.filter((s) => Number.isFinite(s[metric])).map((s) => ({
     lat: s.lat, lon: s.lon, title: s.name,
-    label: `${Math.round(s[metric]) + 0}${STATION_METRICS[metric].unit}`,
+    label: `${Math.round(s[metric]) + 0}${STATION_METRICS[metric].unit}`, old: now != null && now - new Date(s.time) > 3600000,
     color: (metric === 'wind' ? windColor : metric === 'snow' ? snowColor : tempColor)(s[metric]),
     popup: () => stationPopup(s),
   }));
@@ -317,7 +331,8 @@ export const seaPopup = (s) => popup(s.name, lead(upper(seaWords(s)[0] || '')), 
 export const airPopup = (s) => popup(s.name, lead(`Air quality: ${STATION_AIR[s.index - 1].toLowerCase()}`), small('On the Finnish index', `measured ${formatTime(s.time)}`, 'Finnish Meteorological Institute'));
 
 /** Roads coloured by their condition now. */
-export function createRoadLayer(map) {
+/** keep: {isOn(road), toggle(road)} */
+export function createRoadLayer(map, keep) {
   const group = L.layerGroup();
   const lines = new Map();
   return {
@@ -326,8 +341,8 @@ export function createRoadLayer(map) {
       group.clearLayers();
       lines.clear();
       for (const road of roads) {
-        const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => plain(road.name, ...road.steps.map((step) => (
-          `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())}: ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? `, ${step.surface}` : ''}, road ${formatTemp(step.road)}`))));
+        const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => plain(road.name, ...(roadsAt([road], Date.now())[0]?.steps || []).map((step) => (
+          `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())}: ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? `, ${step.surface}` : ''}, road ${formatTemp(step.road)}`)), keepButton('this road', () => keep.isOn(road), () => keep.toggle(road))));
         lines.set(road.id, line);
         group.addLayer(line);
       }
@@ -445,11 +460,11 @@ export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', lead(uppe
 export const shipPopup = (s) => plain(s.name, lead(number(s.knots, (k) => (k > 0.5 ? `${k.toFixed(1)} knots` : 'At rest'))), s.destination && `To ${s.destination} (as the crew entered it)`, small(formatAgo(s.time)));
 export function eventPopup(e, when, kind, keep) {
   const box = popup(e.name, kindLine(kind, e.place), e.cancelled && lead('Cancelled', 'bad'), lead(upper(when)), e.about, e.rough && el('span', { class: 'dim' }, 'The pin shows the town, not the exact spot.'), link(e.url, 'More about it'));
-  if (!e.cancelled) box.querySelector('.actions')?.before(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: keep }, 'Add to my calendar')));
+  if (!e.cancelled) box.querySelector('.card-foot')?.before(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: keep }, 'Add to my calendar')));
   return box;
 }
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
-export const rescuePopup = (r) => popup(r.name || r.what, kindLine(r.name && r.name !== r.what && r.what), r.about, r.hours && `Open ${r.hours}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
+export const rescuePopup = (r) => popup(r.name || r.what, kindLine(r.name && r.name !== r.what && r.what), r.about, r.hours && `Open ${hoursWords(r.hours)}`, r.phone && el('a', { href: `tel:${r.phone.replace(/[^+\d;,]/g, '').split(/[;,]/)[0]}` }, r.phone.split(';')[0]), link(r.website, 'Website'), link(r.url, 'Source: OpenStreetMap'));
 
 const STROKE_AGES = [[1, '#fff06a'], [3, '#ff9d2e'], [Infinity, '#e0457b']]; // hours
 /** Strokes as dots, the newest brightest and on top. A storm has thousands, so they go on one canvas. */
@@ -494,8 +509,8 @@ export function stopPopup(stop, fetchStopDepartures, open, notices = []) {
   return popup(stop.name, kindLine([`${stop.mode[0]} stop`, stop.code].filter(Boolean).join(' ')), notices.length > 0 && el('div', { class: 'warn', lang: 'fi' }, notices.slice(0, 2).map(({ title, url }) => el('div', {}, url ? link(url, title) : title))), details);
 }
 
-/** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. */
-export function runPopup(d, fetchRun, { drawn, whole }) {
+/** Where a departure goes and when it is at each stop. `drawn(run)` is told once it is known, `whole()` shows all of the line. keep: {isOn(), toggle()} or null. later: a promise of those that leave after it, and `open(d)` shows one */
+export function runPopup(d, fetchRun, { drawn, whole, keep, later, open }) {
   const details = el('div', { class: 'run' }, d.id ? 'Loading the stops…' : 'The timetable does not tell its stops.');
   const time = (stop) => (Number.isFinite(stop.time) ? departureTime(stop) : '');
   if (d.id) fetchRun(d).then((run) => {
@@ -512,7 +527,13 @@ export function runPopup(d, fetchRun, { drawn, whole }) {
     ].filter(Boolean));
     drawn(run);
   }, (error) => { details.replaceChildren(`No stops: ${error.message}`); });
-  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`), details);
+  // Its row is there from the start, so that nothing below it moves.
+  const after = later && el('div', { class: 'popup-links later' }, el('span', { class: 'dim' }, 'Then…'));
+  later?.then((list) => after.replaceChildren(...(list.length ? [el('span', {}, 'Then'), ...list.map((one) => el('button', { type: 'button', class: 'link', 'aria-label': `The one at ${departureTime(one)}`, onclick: () => open(one) }, departureTime(one)))] : [el('span', { class: 'dim' }, 'No later one known')])),
+    () => after.replaceChildren(el('span', { class: 'dim' }, 'Later ones did not load')));
+  const box = popup(rideName(d), el('span', { class: d.cancelled || d.late > 2 ? 'error' : null }, `${departureTime(d)} from ${d.stop}${trackOf(d)}, ${lateness(d)}`),
+    Number.isFinite(d.distance) && el('span', { class: 'dim' }, `About ${walkMinutes(d)} min on foot from the centre`),
+    after, keep && keepButton('this line', keep.isOn, keep.toggle), details);
   box.dataset.name = d.stop; // the buttons are about the stop
   return box;
 }
@@ -588,20 +609,22 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 });
 
 /** here: {center, offset}: the middle of the area, and how far its clocks are ahead of UTC. */
-export function placePopup(place, { center, offset, arrival = null }) {
+export function placePopup(place, { center, offset, town, arrival = null }) {
   const local = (arrival ?? Date.now()) + offset;
   const state = arrival ? stateThen(place, local) : stateNow(place, local);
+  const pay = arrival ? payThen(place, local) : payNow(place, local);
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
   const kind = place.name && placeKind(place);
   const known = [...(place.facts || []).filter((fact) => fact !== placeName(place) && fact !== kind), seasons && !seasons.off && seasons.text].filter(Boolean);
-  const box = popup(placeName(place), kindLine(upper(`${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`)),
+  const box = popup(placeName(place), kindLine(upper(`${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre${town ? ` of ${town}` : ''}`)),
     place.warn && el('b', { class: 'warn' }, place.warn),
     place.live && lead(place.live.text, place.live.open ? 'open' : place.live.open === false ? 'warn' : ''),
     ...(place.points || []),
     state && !(place.live && place.hours === '24/7') && lead(state.text, state.open ? 'open' : state.open === false ? 'warn' : ''),
-    place.hours && place.hours !== '24/7' && `Hours: ${place.hours}`,
+    pay && lead(pay.text, pay.open ? 'open' : ''),
+    place.hours && place.hours !== '24/7' && `Hours: ${hoursWords(place.hours)}`,
     known.length > 0 && known.join(' · '), place.about,
-    el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, place.phone), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),
+    el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, `Call ${place.phone}`), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),
     place.checked && small(`Somebody checked this in ${new Date(`${place.checked}-15`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`));
   box.dataset.kind = place.category;
   return box;
@@ -649,22 +672,33 @@ export function createPlacesLayer(here) {
   };
 }
 
+export function notePin(note, options) {
+  const { label, badge: letters } = NOTE_KINDS[note.kind];
+  const title = note.text ? `${label}: ${note.text.slice(0, 80)}` : label;
+  return L.marker(note, { icon: badge(letters, note.kind === 'hazard' ? 'note pin-hazard' : 'note'), title, alt: title, zIndexOffset: 2500, ...options });
+}
 export function createNotesLayer(actions) {
   const group = L.layerGroup();
   const markers = new Map();
+  let hidden = null;
   return {
     layer: group,
+    /** The one that is being edited has a pin of its own. */
+    hide(id = null) {
+      if (markers.has(hidden)) group.addLayer(markers.get(hidden));
+      hidden = id;
+      if (markers.has(id)) group.removeLayer(markers.get(id));
+    },
     set(notes) {
       group.clearLayers();
       markers.clear();
       for (const note of notes) {
-        const { label, badge: letters } = NOTE_KINDS[note.kind];
-        const title = note.text ? `${label}: ${note.text.slice(0, 80)}` : label;
-        const marker = L.marker(note, { icon: badge(letters, note.kind === 'hazard' ? 'note pin-hazard' : 'note'), title, alt: title, zIndexOffset: 2500 });
+        const { label } = NOTE_KINDS[note.kind];
+        const marker = notePin(note);
         marker.bindPopup(() => el('div', { class: 'popup' }, el('strong', {}, label), note.text && el('div', { class: 'note-text' }, note.text),
           el('span', { class: 'dim' }, note.fromLink ? noteOwner(note) : `${noteOwner(note)}, ${formatTime(note.at)}`), el('div', { class: 'actions' }, actions(note))));
         markers.set(note.id, marker);
-        group.addLayer(marker);
+        if (note.id !== hidden) group.addLayer(marker);
       }
     },
     show: (id) => markers.get(id)?.openPopup(),
@@ -704,9 +738,9 @@ export function createTeamLayer(map) {
         const { place, name } = person;
         const icon = L.divIcon({
           className: `person${person.online && Date.now() - place.time < 120000 ? '' : ' person-old'}`, iconSize: [30, 30],
-          html: el('span', { style: `background:${personColor(person.id)}` }, [...name].slice(0, 2).join('')),
+          html: el('span', { style: `background:${personColor(person.id)}` }, initials(name)),
         });
-        const content = () => popup(name, `Here ${formatAgo(place.time)}, within ${formatDistance(Math.max(10, place.accuracy))}`, !person.online && 'Not connected now');
+        const content = () => popup(name, `Here ${formatAgo(place.time)}, within ${formatReach(Math.max(10, place.accuracy))}`, !person.online && 'Not connected now');
         // Moving a marker instead of replacing it keeps its popup open.
         const marker = markers.get(person.id);
         if (marker) marker.setLatLng(place).setIcon(icon).setPopupContent(content);
@@ -750,11 +784,13 @@ export function createAirfieldLayer() {
   };
 }
 
+export const zonePopup = (p) => popup(p.name, lead(p.official || KIND_TEXT[p.kind] ? KIND_TEXT[p.kind] : `Restriction: ${p.restriction}`, p.kind === 'forbidden' ? 'bad' : 'warn'), zoneHeights(p),
+  p.message && el('span', { class: 'dim', lang: p.official ? 'fi' : null }, p.message), small(p.official && `Traficom, ${formatDay(Date.parse(p.official))}`));
 export function createZoneLayer() {
   const layer = L.geoJSON(null, {
-    style: { color: '#ff6b6b', weight: 1.5, fillOpacity: 0.12 },
-    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => popup(p.name, `Restriction: ${p.restriction}`,
-      (p.lower || p.upper) && `From ${p.lower || 'ground'} to ${p.upper || 'no stated limit'}`, p.message)),
+    // Those that begin high up are fainter: they do not stop an ordinary flight.
+    style: ({ properties: p }) => ({ color: p.kind === 'forbidden' ? '#ef4444' : '#fb923c', weight: 1.5, fillOpacity: p.start >= 120 ? 0.03 : 0.14, dashArray: p.start > 0 ? '4 4' : null }),
+    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => zonePopup(p)),
   });
   return {
     layer,
@@ -766,19 +802,29 @@ export function createZoneLayer() {
 }
 
 /** Outlines of open imagery, plus at most one image shown on the map at a time. */
-export function createImageryLayer(map) {
+/** toggle(image) is what the button in the card of a picture does. */
+export function createImageryLayer(map, toggle) {
   const outlines = L.geoJSON(null, {
     style: ({ properties: p }) => ({ color: p.drone ? '#f0abfc' : '#a5b4fc', weight: 1.5, fillOpacity: 0.04 }),
-    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => popup(p.title, `${p.drone ? 'Drone' : p.platform || 'Unknown source'}, ${p.date}`, p.provider)),
+    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => {
+      const image = p.tiles && all.find(({ id }) => id === p.id);
+      const words = () => (shown?.id === p.id ? 'Hide from map' : 'Show on map');
+      return popup(p.title, `${p.drone ? 'Drone' : p.platform || 'Unknown source'}, ${p.date}`, p.provider,
+        image && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: ({ currentTarget }) => { toggle(image); currentTarget.textContent = words(); } }, words())));
+    }),
   });
   let shown = null;
+  let all = [];
+  let opacity = 1;
   return {
     layer: outlines,
     set(images) {
+      all = images;
       outlines.clearLayers();
       if (images.length) outlines.addData({ type: 'FeatureCollection', features: images.map(({ outline, ...properties }) => ({ type: 'Feature', geometry: outline, properties })) });
     },
     get shownId() { return shown?.id ?? null; },
+    setOpacity(value) { opacity = value; shown?.tiles.setOpacity(value); },
     toggle(image) {
       const wasShown = shown?.id === image.id;
       shown?.tiles.remove();
@@ -788,7 +834,7 @@ export function createImageryLayer(map) {
       shown = {
         id: image.id,
         tiles: L.tileLayer(image.tiles, {
-          maxZoom: MAX_ZOOM, zIndex: 3, bounds,
+          maxZoom: MAX_ZOOM, zIndex: 3, bounds, opacity,
           attribution: '&copy; <a href="https://openaerialmap.org">OpenAerialMap</a> contributors',
         }).addTo(map),
       };
@@ -800,11 +846,13 @@ export function createImageryLayer(map) {
 /** One satellite picture of the area, under routes and markers. */
 export function createSceneLayer(map) {
   let shown = null;
+  let opacity = 1;
   return {
+    setOpacity(value) { opacity = value; shown?.layer.setOpacity(value); },
     get id() { return shown?.id ?? null; },
     set(id, picture) {
       shown?.layer.remove();
-      shown = id ? { id, layer: L.imageOverlay(picture.url, picture.bounds, { pane: 'tilePane', zIndex: 3, attribution: 'Contains modified Copernicus Sentinel data' }).addTo(map) } : null;
+      shown = id ? { id, layer: L.imageOverlay(picture.url, picture.bounds, { pane: 'tilePane', zIndex: 3, opacity, attribution: 'Contains modified Copernicus Sentinel data' }).addTo(map) } : null;
     },
   };
 }
@@ -816,7 +864,12 @@ export function createAreaLayer(map, onMove) {
   const rings = [ring('#fff', 5), ring('#1f5fc4', 3, '8 6')];
   const handle = L.marker([0, 0], {
     draggable: true, zIndexOffset: 1000, title: 'Drag to move the area', alt: 'Centre of the area',
-    icon: L.divIcon({ className: 'area-handle', iconSize: [22, 22] }),
+    icon: L.divIcon({ className: 'area-handle', iconSize: [30, 30] }),
+  });
+  // It lies on top of everything. A tap is meant for what is under it.
+  handle.on('click', ({ originalEvent: { clientX, clientY } }) => {
+    const under = document.elementsFromPoint(clientX, clientY).map((one) => one.closest('.leaflet-interactive')).find((one) => one && one !== handle.getElement());
+    under?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY, view: window }));
   });
   handle.on('drag', () => rings.forEach((circle) => circle.setLatLng(handle.getLatLng())));
   handle.on('dragend', () => {
@@ -833,40 +886,109 @@ export function createAreaLayer(map, onMove) {
   };
 }
 
-const MAX_HANDLES = 80;
+/**
+ * The points of a line that is being made. A tap chooses one, and a small dot halfway along each stretch adds one there.
+ * move(index, point), add(index, point, split), pick(index), remove(index); drag(index, point, split) runs on the way.
+ * `split` is where the stretch was divided, as from divideAt(). Of add() it is null when the dot was tapped, so `point` is that.
+ */
+function createHandles(map, { name, className = '', size, zIndexOffset, move, add, pick, remove, drag }) {
+  const group = L.layerGroup().addTo(map);
+  const between = L.layerGroup().addTo(map);
+  const ROOM = 36; // px from a dot to the points beside it, so that a finger hits the right one
+  let points = [];
+  let lines = []; // the stretches between them
+  let held = false; // a finger is dragging one: it is not taken away from it
+  let grew = 0; // when a point was added: the second of two quick taps does not choose it
+  const start = () => { held = true; };
+  const drop = (done) => () => { held = false; done(); };
+  const at = (marker) => { const { lat, lng } = marker.getLatLng(); return { lat, lon: lng }; };
+  const marker = (point, title, classes, pixels, options) => L.marker(point, { icon: L.divIcon({ className: `route-handle ${className} ${classes}`, iconSize: [pixels, pixels] }), title, alt: title, ...options });
+  /** Where the dot of a stretch goes: halfway, or when that is out of sight, on the part that is in the middle of the view. */
+  function placeFor(line, view, centre) {
+    const place = (point) => map.latLngToContainerPoint(point);
+    const ends = [place(line[0]), place(line.at(-1))];
+    const fits = (spot) => view.contains(spot) && ends.every((end) => end.distanceTo(spot) >= ROOM);
+    const halfway = middleOf(line);
+    if (fits(place(halfway))) return halfway;
+    const spots = line.map(place);
+    let best = null;
+    for (let i = 0; i < spots.length - 1; i++) {
+      const [a, b] = [spots[i], spots[i + 1]];
+      const [from, to] = L.LineUtil.clipSegment(a, b, view) || [];
+      if (!from) continue;
+      const steps = Math.ceil(from.distanceTo(to) / 20) || 1;
+      for (let step = 0; step <= steps; step++) {
+        const spot = from.add(to.subtract(from).multiplyBy(step / steps));
+        const away = spot.distanceTo(centre);
+        if ((!best || away < best.away) && fits(spot)) best = { away, i, part: a.distanceTo(spot) / (a.distanceTo(b) || 1) };
+      }
+    }
+    return best && divideAt(line, best.i, best.part);
+  }
+  let dots = [];
+  function drawMiddles() {
+    if (held) return;
+    const focused = dots.findIndex((dot) => dot?.getElement() === document.activeElement);
+    between.clearLayers();
+    const size = map.getSize();
+    const view = L.bounds([12, 12], [size.x - 12, size.y - 12]);
+    dots = lines.map((line, i) => {
+      const spot = placeFor(line, view, size.divideBy(2));
+      if (!spot) return null;
+      const dot = marker(spot, `Add a point between ${i + 1} and ${i + 2}`, 'route-middle', 10, { draggable: true, zIndexOffset: zIndexOffset - 50 });
+      dot.on('click', () => add(i + 1, spot, null)).on('dragstart', start).on('drag', () => drag(i + 1, at(dot), spot)).on('dragend', drop(() => add(i + 1, at(dot), spot)));
+      between.addLayer(dot);
+      return dot;
+    });
+    dots[focused]?.getElement().focus({ preventScroll: true });
+  }
+  map.on('moveend', drawMiddles);
+  return {
+    set(next, { editable, chosen = -1 }) {
+      if (held) return;
+      if (next.length > points.length) grew = performance.now();
+      const focused = group.getLayers().findIndex((layer) => layer.getElement() === document.activeElement);
+      const added = between.getLayers().some((layer) => layer.getElement() === document.activeElement);
+      points = next;
+      lines = editable ? next.slice(1).map((stop, i) => lineBetween(next[i], stop)) : [];
+      group.clearLayers();
+      points.forEach((point, i) => {
+        const handle = marker(point, `${name} ${i + 1}${i === chosen ? ', chosen' : ''}`, i === chosen ? 'chosen' : '', size, { draggable: editable, interactive: editable, zIndexOffset });
+        handle.on('click', () => performance.now() - grew > 350 && pick(i)).on('dragstart', start).on('drag', () => drag(i, at(handle), null)).on('dragend', drop(() => move(i, at(handle))));
+        group.addLayer(handle);
+        if (editable) handle.getElement().addEventListener('keydown', (event) => { if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(i); } });
+      });
+      drawMiddles();
+      const back = added ? chosen : Math.min(focused, points.length - 1);
+      if (editable && back >= 0) group.getLayers()[back].getElement().focus({ preventScroll: true });
+    },
+  };
+}
 
-/** The planned route. Its stops can be dragged, unless there are too many of them, as in most GPX files. */
-export function createRouteLayer(map, onMove) {
+/** The planned route. */
+export function createRouteLayer(map, edit) {
   const line = L.polyline([], { color: '#ff5fa2', weight: 4, interactive: false }).addTo(map);
-  const handles = L.layerGroup().addTo(map);
+  let preview = null;
+  const handles = createHandles(map, { name: 'Route point', size: 14, zIndexOffset: 900, ...edit, drag: (...args) => preview(...args) });
   const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#ff5fa2', fillOpacity: 1, interactive: false });
   const marked = L.layerGroup().addTo(map);
   return {
-    set(stops) {
+    /** drawing: the points can be changed. Else a finger that moves the map could change the route unnoticed. */
+    set(stops, drawing = false, chosen = -1) {
       marked.clearLayers();
       line.setLatLngs(flatten(stops));
-      handles.clearLayers();
       cursor.remove();
-      const editable = stops.length <= MAX_HANDLES;
-      stops.forEach((stop, i) => {
-        if (!editable && i > 0 && i < stops.length - 1) return;
-        const handle = L.marker(stop, { draggable: editable, icon: L.divIcon({ className: 'route-handle', iconSize: [14, 14] }), title: `Route point ${i + 1}`, alt: `Route point ${i + 1}`, zIndexOffset: 900 });
-        handle.on('drag', () => {
-          const { lat, lng } = handle.getLatLng();
-          line.setLatLngs(flatten(stops.map((s, k) => (k === i ? { lat, lon: lng } : k === i + 1 ? { ...s, leg: [] } : s))));
-        });
-        handle.on('dragend', () => {
-          const { lat, lng } = handle.getLatLng();
-          onMove(i, { lat, lon: lng });
-        });
-        handles.addLayer(handle);
-      });
+      const ends = stops.length > 1 ? [stops[0], stops.at(-1)] : stops;
+      preview = (index, point, split) => line.setLatLngs(flatten(pullStop(stops, index, point, (spot) => map.getBounds().contains(spot), split).stops));
+      handles.set(drawing ? stops : ends, { editable: drawing, chosen });
     },
     /** Marks parts of the route: lines of points, in one colour. */
     mark(lines, color) {
       marked.clearLayers();
       for (const [weight, shade] of [[10, '#fff'], [6, color]]) marked.addLayer(L.polyline(lines, { color: shade, weight, interactive: false }));
     },
+    /** Being followed, it looks like the way that Directions showed. */
+    guide(on) { line.setStyle(on ? { color: '#1f6feb', weight: 5 } : { color: '#ff5fa2', weight: 4 }); },
     showPoint(point) {
       if (point) cursor.setLatLng(point).addTo(map);
       else cursor.remove();
@@ -916,6 +1038,54 @@ export function createTrackLayer(map, color) {
   };
 }
 
+/** Every recorded track or saved route at once. The lines let each other through, so where you go often is the strongest. partsOf(one) -> its lines of points */
+export function createAllLinesLayer(color, partsOf, popupOf) {
+  const layer = L.layerGroup();
+  return {
+    layer,
+    set(all) {
+      layer.clearLayers();
+      for (const one of all) {
+        const faint = { color, weight: 4, opacity: 0.45 };
+        const line = L.polyline(partsOf(one), { ...faint, interactive: false });
+        layer.addLayer(line);
+        // Wide enough for a finger. The one that was tapped stands out while its card is open.
+        layer.addLayer(L.polyline(partsOf(one), { weight: 18, opacity: 0 }).bindPopup(() => popupOf(one))
+          .on('popupopen', () => line.setStyle({ weight: 6, opacity: 1 })).on('popupclose', () => line.setStyle(faint)));
+      }
+    },
+    bounds: (all) => L.latLngBounds(all.flatMap((one) => partsOf(one).flat())),
+  };
+}
+
+/** What is in the map files somebody opened. On a canvas under the routes and pins, because a file can hold thousands of things. */
+export function createMapFileLayer(map) {
+  const layer = L.layerGroup();
+  let renderer = null;
+  const card = (item, file) => popup(nameOfItem(item), item.about, small(`From your file ${file.name}`), item.link && link(item.link, 'Link in the file'));
+  return {
+    layer,
+    set(files) {
+      if (!renderer) {
+        map.createPane('mapfiles').style.zIndex = 388;
+        renderer = L.canvas({ pane: 'mapfiles', tolerance: 8 });
+      }
+      layer.clearLayers();
+      for (const file of files) {
+        for (const item of file.items) {
+          const color = item.color || file.color;
+          const style = { renderer, pane: 'mapfiles', color, weight: item.kind === 'line' ? 4 : 2, opacity: 0.9, fillColor: color, fillOpacity: 0.2 };
+          const shape = L.geoJSON(item.geometry, { pane: 'mapfiles', style: () => (item.kind === 'point' ? {} : style), pointToLayer: (_, at) => L.circleMarker(at, { ...style, radius: file.items.length > 500 ? 5 : 7, color: '#14171d', weight: 2, fillOpacity: 1 }) });
+          shape.bindPopup(() => card(item, file));
+          layer.addLayer(shape);
+        }
+      }
+    },
+    show: (item, file) => L.popup().setLatLng(item).setContent(card(item, file)).openOn(map),
+    bounds: (files) => L.latLngBounds(files.flatMap((file) => boundsOf(file.items))),
+  };
+}
+
 /** Yourself on the way: the part of the route behind you, how accurate the position is, and which way you go. */
 export function createFollowLayer(map) {
   const done = L.polyline([], { color: '#14171d', weight: 5, opacity: 0.75, interactive: false });
@@ -938,32 +1108,29 @@ export function createFollowLayer(map) {
 }
 
 /** What is being measured: a line, its closing side and inside from three points on, and what blocks the view. */
-export function createMeasureLayer(map) {
+export function createMeasureLayer(map, edit) {
   const shape = L.polygon([], { stroke: false, fillColor: '#ffb000', fillOpacity: 0.18, interactive: false }).addTo(map);
   const outline = L.polyline([], { color: '#14171d', weight: 6, interactive: false }).addTo(map);
   const line = L.polyline([], { color: '#ffb000', weight: 3, interactive: false }).addTo(map);
   const closing = L.polyline([], { color: '#ffb000', weight: 2, dashArray: '4 6', interactive: false }).addTo(map);
-  const handles = L.layerGroup().addTo(map);
+  const mark = L.layerGroup().addTo(map);
+  let current = [];
   const drawLines = (points) => {
     [outline, line].forEach((path) => path.setLatLngs(points));
     shape.setLatLngs(points.length > 2 ? points : []);
     closing.setLatLngs(points.length > 2 ? [points.at(-1), points[0]] : []);
   };
+  const handles = createHandles(map, {
+    name: 'Measuring point', className: 'measure-handle', size: 16, zIndexOffset: 1100, ...edit,
+    drag: (index, point, split) => drawLines(split ? current.toSpliced(index, 0, point) : current.with(index, point)),
+  });
   return {
-    /** move(index, point) runs when a point has been dragged. */
-    set(points, blocked, move) {
+    set(points, blocked, chosen) {
+      current = points;
       drawLines(points);
-      handles.clearLayers();
-      points.forEach((point, i) => {
-        const handle = L.marker(point, { draggable: true, icon: L.divIcon({ className: 'route-handle measure-handle', iconSize: [16, 16] }), title: `Measuring point ${i + 1}`, alt: `Measuring point ${i + 1}`, zIndexOffset: 1100 });
-        handle.on('drag', () => drawLines(points.map((p, k) => (k === i ? handle.getLatLng() : p))));
-        handle.on('dragend', () => {
-          const { lat, lng } = handle.getLatLng();
-          move(i, { lat, lon: lng });
-        });
-        handles.addLayer(handle);
-      });
-      if (blocked) handles.addLayer(L.circleMarker(blocked, { radius: 8, color: '#fff', weight: 2, fillColor: '#d92626', fillOpacity: 1, interactive: false }));
+      handles.set(points, { editable: true, chosen });
+      mark.clearLayers();
+      if (blocked) mark.addLayer(L.circleMarker(blocked, { radius: 8, color: '#fff', weight: 2, fillColor: '#d92626', fillOpacity: 1, interactive: false }));
     },
   };
 }
@@ -986,8 +1153,10 @@ export function createTripLayer(map, popupOf) {
       offers.clearLayers();
       for (const place of places) offers.addLayer(L.marker(place, { icon: badge(PLACE_CATEGORIES[place.category].badge, 'offer'), title: placeName(place), alt: `Possible stop: ${placeName(place)}`, zIndexOffset: 2400 }).bindPopup(() => popupOf(place), { maxWidth: 290, autoPanPaddingTopLeft: [10, 60] }));
     },
-    set(trip, to, via = []) {
+    /** from: a chosen start. Where somebody is or the centre has its own mark. */
+    set(trip, to, via = [], from = null) {
       group.clearLayers();
+      if (from) group.addLayer(L.marker(from, { icon: badge('From', 'trip pin-from'), title: from.name, alt: `Start: ${from.name}`, zIndexOffset: 2450 }));
       via.filter((stop) => !stop.around).forEach((stop, i) => group.addLayer(L.marker(stop, { icon: badge(String(i + 1), 'trip'), title: stop.name, alt: `Stop ${i + 1}: ${stop.name}`, zIndexOffset: 2500 })));
       if (to) group.addLayer(L.marker(to, { icon: badge('To', 'trip'), title: to.name, alt: `Destination: ${to.name}`, zIndexOffset: 2600 }));
       for (const { hire } of trip?.legs || []) {

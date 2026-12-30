@@ -14,7 +14,8 @@ test('both servers are asked for every kind, and the outdoor query for none of t
     assert.ok(!placesSql(center, 5000).includes(`'${value}'`) && !placesQuery(center, 5000).includes(`"${value}"`), value);
   }
   // PostgreSQL takes at most 100 arguments.
-  assert.ok(/jsonb_build_object\(([^)]*)\)/.exec(sql)[1].split(', ').length <= 100);
+  const calls = [...sql.matchAll(/jsonb_build_object\(([^)]*)\)/g)].map(([, list]) => list.split(', ').length);
+  assert.ok(calls.length > 1 && calls.every((count) => count <= 100), calls.join());
 });
 
 test('rows of either server become places with what they are called', () => {
@@ -62,4 +63,36 @@ test('markets: a hall is told apart from a square, and a square is not "open all
   const found = normalizeServices(rows);
   assert.deepEqual(found.map((place) => [place.category, place.kind, place.hours]), [['market', 'Market hall', 'Mo-Fr 08:00-18:00'], ['market', 'Market place', ''], ['market', 'Market hall', ''], ['market', 'Second-hand shop', '']]);
   assert.equal(rows[1].tags.opening_hours, '24/7', 'the answer itself is left as it was');
+});
+
+test('one kind can be asked for alone', () => {
+  const town = { lat: 66.5, lon: 25.7 };
+  const sql = servicesSql(town, 10000, ['alcohol'], 200);
+  assert.ok(sql.includes("tags->>'shop' IN ('alcohol')") && !sql.includes("'pharmacy'") && sql.endsWith('place <= 200'));
+  assert.equal(servicesQuery(town, 10000, ['alcohol'], 200).match(/nwr/g).length <= 2, true);
+});
+
+test('one outdoor kind can be asked for alone', () => {
+  const town = { lat: 62.9, lon: 27.7 };
+  const sql = placesSql(town, 20000, 'swim');
+  assert.ok(sql.includes("'swimming_area'") && !sql.includes('aeroway') && !sql.includes("'peak'") && !sql.includes('UNION'));
+  const query = placesQuery(town, 20000, 'swim');
+  assert.ok(query.includes('"swimming_area"') && !query.includes('aeroway') && !query.includes('"peak"'));
+});
+
+test('from further away only the few nearest of each kind are asked for', () => {
+  const center = { lat: 60.29, lon: 24.55 };
+  assert.match(servicesSql(center, 30000, SERVICES, SERVICE_CAP, 5000), /WHERE place <= 400 AND \(away <= 5050 OR place <= 5\)$/);
+  assert.match(servicesSql(center, 5000), /WHERE place <= 400$/);
+});
+
+test('swimming halls and other indoor sports', () => {
+  const row = (tags, id) => ({ type: 'W', id, lat: 65, lon: 25.5, tags });
+  const kinds = normalizeServices([
+    { leisure: 'sports_centre', sport: 'swimming', name: 'Raatti' }, { leisure: 'sauna', name: 'Hakunilan uimahalli' }, { leisure: 'sauna' }, { leisure: 'sauna', name: 'Olosauna' },
+    { leisure: 'fitness_centre', name: 'Uimahallin kuntosali' }, { leisure: 'ice_rink', name: 'Raksilan harjoitusjäähalli' }, { leisure: 'ice_rink' }, { leisure: 'sports_centre', sport: 'climbing', name: 'Cave' }, { leisure: 'sports_hall' },
+  ].map(row)).map(({ kind }) => kind);
+  assert.deepEqual(kinds, ['Swimming hall', 'Swimming hall', 'Sauna', 'Gym', 'Ice hall', 'Ice rink', 'Climbing hall', 'Sports hall'], 'a sauna without a name is of a house');
+  assert.match(servicesSql({ lat: 65, lon: 25.5 }, 5000, ['indoor']), /tags->>'leisure' IN \('sauna'\) AND tags->>'name' IS NOT NULL/);
+  assert.match(servicesQuery({ lat: 65, lon: 25.5 }, 5000, ['indoor']), /\["leisure"~"\^\(sauna\)\$"\]\["name"\]/);
 });

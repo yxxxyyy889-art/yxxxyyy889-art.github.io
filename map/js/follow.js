@@ -1,7 +1,8 @@
 // Following a route on the move: where on it you are, what is left, and whether you have strayed.
 import { bearing } from './measure.js';
-import { turnArrow, turnText } from './directions.js';
+import { turnArrow, turnIn, turnText } from './directions.js';
 import { clockValue, limitText, nextTime, timeLimit } from './reroute.js';
+import { climbAhead, climbSoon, climbStory, climbsIn, createClimbChart } from './climbs.js';
 import { climb, formatHours, routeLength, simplifyRoute, travelHours } from './route.js';
 import { rainAlong, rainWords, createRainWatch, spotsAhead } from './rain-ahead.js';
 import { closedWords, heardFrom } from './street-works.js';
@@ -154,6 +155,7 @@ export function speakAloud(text) {
  * changed(active), say(message), newWay(kind, {place, at, behind, stop}) changes the route through carryOn(),
  * shelter() -> run() that looks for a shelter ahead, or null,
  * closed(at) -> {state, next} with what is closed ahead on a way through Oulu, or null; round() -> whether a way around can be looked for,
+ * stopped(carryOn) when somebody pressed Stop,
  * finds() -> [[label, run]] to look for on the way ahead, moved(at),
  * snapshot() and restore(it) for taking that back, ready() -> words on what works without a connection.
  */
@@ -181,7 +183,10 @@ export function createFollower({ bar, layer, hooks }) {
   let tried = 0;
   let auto = store.get('followAuto', false);
 
-  const turning = el('b', { class: 'follow-turn' });
+  const arrow = el('span', { class: 'follow-arrow' });
+  const far = el('b', { class: 'follow-far' });
+  const turnWords = el('span', { class: 'follow-words' });
+  const turning = el('div', { class: 'follow-turn', hidden: true }, arrow, far, ' ', turnWords);
   const main = el('b', { class: 'follow-main' });
   const facts = el('span', { class: 'follow-facts' });
   const timing = el('span', { class: 'follow-limit', role: 'status' });
@@ -193,11 +198,10 @@ export function createFollower({ bar, layer, hooks }) {
   const round = el('button', { type: 'button', class: 'btn main', hidden: true, onclick: () => newWay('round') }, 'Go around it');
   const dry = el('span', { class: 'dim' });
   const state = el('span', { class: 'follow-state', role: 'status' });
-  const centre = el('button', { type: 'button', class: 'btn', onclick: () => { centred = true; draw(); } }, 'Centre on me');
   const mute = el('input', { type: 'checkbox', checked: sound, onchange: () => { sound = mute.checked; store.set('followSound', sound); } });
-  const speaks = el('input', { type: 'checkbox', checked: voice, onchange: () => { voice = speaks.checked; store.set('followVoice', voice); if (voice) speak('Voice on.'); else globalThis.speechSynthesis?.cancel(); } });
+  const speaks = el('button', { type: 'button', class: 'btn', 'aria-pressed': String(voice), onclick() { voice = !voice; speaks.setAttribute('aria-pressed', String(voice)); store.set('followVoice', voice); if (voice) speak('Voice on.'); else globalThis.speechSynthesis?.cancel(); } }, 'Voice');
   const button = (label, onclick, name = 'btn') => el('button', { type: 'button', class: name, onclick }, label);
-  const back = button('Way back to the route', () => newWay('back'), 'btn main');
+  const back = button('Back to the route', () => newWay('back'), 'btn main');
   const straight = button('Straight to the end', () => newWay('end'));
   const home = button('Go back the way I came', () => newWay('home'), 'btn main');
   const itself = el('input', { type: 'checkbox', checked: auto, onchange: () => { auto = itself.checked; store.set('followAuto', auto); } });
@@ -208,18 +212,43 @@ export function createFollower({ bar, layer, hooks }) {
   const ready = el('span', { class: 'dim' });
   const early = button('Go back the way I came', () => newWay('home'));
   const finds = el('div', { class: 'follow-row', role: 'group', 'aria-label': 'Find ahead' });
-  const more = el('div', { class: 'follow-more', hidden: true },
+  const slopes = el('div', { class: 'follow-climbs', hidden: true });
+  const slopeWords = el('span', {});
+  const more = el('div', { class: 'follow-more', hidden: true }, slopes,
     el('div', { class: 'follow-row' }, goal, clockTime, sunset),
-    el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', el('label', { class: 'check' }, itself, 'Find a new way by itself')),
+    el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), el('label', { class: 'check' }, itself, 'Find a new way by itself')),
     finds, early, dry, open, ready);
   const toggle = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', onclick: () => openMore(more.hidden) }, 'More');
-  bar.append(turning, main, facts, closing, closingName, raining, timing, state, el('div', { class: 'follow-row follow-ways' }, round, shelter, back, straight, home, revert), more, el('div', { class: 'follow-row' }, centre, toggle, button('Stop', stop)));
+  bar.append(el('div', { class: 'follow-head' }, turning, state, main), facts, closing, closingName, raining, timing,
+    el('div', { class: 'follow-row follow-ways' }, round, shelter, back, straight, home, revert), more,
+    el('div', { class: 'follow-foot' }, globalThis.speechSynthesis ? speaks : '', toggle, button('Stop', () => { const at = onAt; stop(); hooks.stopped(() => start(at)); })));
 
   function openMore(open = true) {
     more.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     toggle.textContent = open ? 'Less' : 'More';
+    if (open && found) drawClimbs(hooks.route().samples);
     if (open) finds.replaceChildren('Find ahead', ...hooks.finds().map(([label, find]) => button(label, find)));
+    // It begins right under what matters now, not half scrolled away.
+    const scroller = bar.parentElement;
+    scroller.scrollTop = 0;
+    if (open) scroller.scrollTop += more.getBoundingClientRect().top - bar.firstElementChild.getBoundingClientRect().bottom;
+  }
+  let climbing = {}; // {samples, climbs, view}: worked out once for each route
+  /** The climbs of the route. Drawn only while somebody looks. */
+  function drawClimbs(samples) {
+    if (climbing.samples !== samples) climbing = { samples, climbs: samples ? climbsIn(samples) : [] };
+    slopes.hidden = !samples || arrived;
+    const ahead = samples && !arrived ? climbAhead(climbing.climbs, samples, found.at) : {};
+    if (slopes.hidden || more.hidden) return climbSoon(ahead);
+    if (!climbing.view) {
+      climbing.view = createClimbChart(samples, climbing.climbs);
+      slopes.replaceChildren(climbing.view.chart, slopeWords);
+    }
+    climbing.view.move(found.at);
+    const words = climbStory(ahead);
+    if (slopeWords.textContent !== words) slopeWords.textContent = words;
+    return climbSoon(ahead);
   }
   function setLimit() {
     const { set } = sunTimes(Date.now(), hooks.route().points[0]);
@@ -320,7 +349,8 @@ export function createFollower({ bar, layer, hooks }) {
   /** Shows the next turn, and says it once when it is close. */
   function drawTurn(turns, speed) {
     const next = !arrived && found && !found.off && turns.find((turn) => turn.at > found.at - 8);
-    turning.textContent = next ? `${turnArrow(next)} ${turnText(next)}${next.at - found.at > 15 ? ` in ${formatDistance(next.at - found.at)}` : ' now'}` : '';
+    turning.hidden = !next;
+    if (next) [arrow.textContent, far.textContent, turnWords.textContent] = [turnArrow(next), turnIn(next.at - found.at), turnText(next)];
     if (!next || said === next.at || next.at - found.at > Math.min(250, Math.max(40, speed / 3.6 * WARN_SECONDS))) return;
     said = next.at;
     speak(`${next.at - found.at > 15 ? `In ${Math.round((next.at - found.at) / 10) * 10} metres, ` : ''}${turnText(next)}`);
@@ -369,7 +399,6 @@ export function createFollower({ bar, layer, hooks }) {
 
   function draw() {
     if (!unwatch) return;
-    centre.hidden = centred || !place;
     const lost = !place || Date.now() - place.time > LOST_MS;
     const vague = place?.accuracy > MAX_ERROR && `Your position is only accurate to ${formatDistance(place.accuracy)}, waiting for a better one…`;
     bar.classList.toggle('off-route', Boolean(found?.off) && !lost);
@@ -380,7 +409,7 @@ export function createFollower({ bar, layer, hooks }) {
     ready.textContent = hooks.ready();
     early.disabled = busy || (!onAt && !behind.length);
     if (!found) {
-      turning.textContent = '';
+      turning.hidden = true;
       main.textContent = formatDistance(tracker.total);
       facts.textContent = '';
       timing.textContent = '';
@@ -396,10 +425,11 @@ export function createFollower({ bar, layer, hooks }) {
     const arrival = Date.now() + left.hours * HOUR;
     const { set } = sunTimes(Date.now(), points.at(-1));
     const next = hooks.next(found.at);
-    main.textContent = arrived ? 'You are there' : `${formatDistance(left.metres)} left`;
+    const uphill = drawClimbs(samples);
+    main.textContent = arrived ? 'You are there' : `${formatDistance(left.metres)} left, there at ${formatClock(arrival)}`;
     facts.textContent = arrived ? '' : [
-      `about ${formatHours(left.hours)}, there at ${formatClock(arrival)}${pace.known ? ' at your pace' : ''}`,
-      left.up >= 10 && `${Math.round(left.up / 10) * 10} m to climb`,
+      `about ${formatHours(left.hours)}${pace.known ? ' at your pace' : ''}`,
+      uphill || left.up >= 10 && `${Math.round(left.up / 10) * 10} m to climb`,
       Number.isFinite(set) && Date.now() < set && arrival > set && `after sunset (${formatClock(set)})`,
       next && `${next.name} in ${formatDistance(next.at - found.at)}`,
     ].filter(Boolean).join(' · ');
@@ -434,6 +464,8 @@ export function createFollower({ bar, layer, hooks }) {
       }
       // Only straying is worth an alarm, not starting from somewhere else.
       if (found.off && was && !was.off) {
+        openMore(false); // the way back is what matters now
+        bar.parentElement.scrollTop = 0;
         navigator.vibrate?.([200, 100, 200]);
         if (sound) beep();
         speak('You are off the route.');
@@ -538,6 +570,8 @@ export function createFollower({ bar, layer, hooks }) {
     },
     redraw: draw,
     /** Somebody moved the map themselves, so it stays there. */
-    letGo() { if (unwatch && centred) { centred = false; draw(); } },
+    letGo() { centred = false; },
+    get away() { return Boolean(unwatch) && !centred; },
+    recentre() { centred = true; draw(); },
   };
 }

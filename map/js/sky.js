@@ -37,13 +37,23 @@ export function withRadar(hours, steps) {
   if (!steps.length) return hours;
   return hours.map((hour) => {
     const inside = steps.filter((step) => step.t + STEP > hour.t && step.t < hour.t + HOUR);
-    if (!inside.length || steps.at(-1).t < hour.t + HOUR - STEP) return hour;
-    return { ...hour, rain: inside.reduce((sum, step) => sum + step.rate, 0) / inside.length };
+    if (!inside.length) return hour;
+    // Of an hour that they see only the beginning of, at least what falls in that.
+    if (steps.at(-1).t < hour.t + HOUR - STEP) return { ...hour, rain: Math.max(hour.rain ?? 0, inside.reduce((sum, step) => sum + step.rate, 0) * STEP / HOUR) };
+    // What is seen on the radar is no longer a matter of chance.
+    return { ...hour, rain: inside.reduce((sum, step) => sum + step.rate, 0) / inside.length, rainChance: null };
   });
 }
 
+/** Now, for the picture beside the temperature: what the radars see falling this minute, otherwise the forecast. */
+export function skyNow(hours, steps, now) {
+  const [first] = withRadar(hours, steps);
+  const step = steps.findLast((one) => one.t <= now) || (steps[0]?.t < now + STEP ? steps[0] : null);
+  return skyOf(step ? { ...first, rain: step.rate } : first);
+}
+
 const CLOUD = 'M7 18.5a4 4 0 0 1-.4-8 5.5 5.5 0 0 1 10.6-1 4.5 4.5 0 0 1-.4 9z';
-const [SUN, GREY, WATER, SNOW] = ['#f5c84c', '#a9b3c4', 'var(--mark)', '#e8eefb'];
+const [SUN, GREY, WATER, SNOW] = ['#f5c84c', '#a9b3c4', 'var(--mark)', 'var(--snow)'];
 const sun = (cx, cy, r) => [svg('circle', { cx, cy, r, fill: SUN }), svg('path', {
   d: [0, 45, 90, 135, 180, 225, 270, 315].map((turn) => { const [x, y] = [Math.cos(turn * Math.PI / 180), Math.sin(turn * Math.PI / 180)]; return `M${(cx + x * (r + 1.8)).toFixed(1)} ${(cy + y * (r + 1.8)).toFixed(1)}L${(cx + x * (r + 3.6)).toFixed(1)} ${(cy + y * (r + 3.6)).toFixed(1)}`; }).join(''),
   stroke: SUN, 'stroke-width': 1.6, 'stroke-linecap': 'round',
@@ -64,17 +74,19 @@ export function skyIcon({ kind, night, plenty, name }, size = 24) {
           : night ? [moon(4, 4, 1)] : sun(12, 12, 5)));
 }
 
-/** hours: those to show, the running one first. clock(hour) and dayName(hour) name them. */
-export function renderStrip(hours, now, clock, dayName) {
+/** hours: those to show, the running one first. clock(hour) and dayName(hour) name them. fits(hour): 'good', 'lamp' or null for the activity. chosen: the time of the hour that is read out, choose(t): one was pressed. */
+export function renderStrip(hours, now, clock, dayName, fits = () => null, { chosen, choose } = {}) {
   const cell = (hour) => {
     const sky = skyOf(hour);
     const midnight = hour.time.slice(11, 13) === '00';
-    return el('li', { class: midnight ? 'new-day' : null },
+    const fit = fits(hour);
+    return el('li', { ...(choose && { onclick: () => choose(hour.t) }), class: [midnight && 'new-day', hour.t === chosen && 'chosen', fit && `for-${fit}`].filter(Boolean).join(' ') || null },
       el('span', { class: 'when' }, hour.t <= now ? 'Now' : midnight ? dayName(hour) : clock(hour)),
       sky ? skyIcon(sky) : el('span', { class: 'sky' }, '–'),
       el('b', {}, Number.isFinite(hour.temp) ? `${wholeDegrees(hour.temp)}°` : '–'),
       el('span', { class: 'wet' }, hour.rain >= WET ? `${hour.rain.toFixed(1)} mm` : ''),
-      el('span', {}, Number.isFinite(hour.wind) ? `${wholeDegrees(hour.wind)} m/s` : '–'));
+      el('span', {}, Number.isFinite(hour.wind) ? `${wholeDegrees(hour.wind)} m/s` : '–'),
+      fit && el('span', { class: 'unseen' }, fit === 'good' ? ', good' : ', good with a lamp'));
   };
   return el('div', { class: 'strip', tabindex: '0', role: 'region', 'aria-label': `The next ${hours.length} hours` }, el('ol', {}, hours.map(cell)));
 }

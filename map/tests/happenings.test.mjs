@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { addDays, addMonths, cityCalendars, comingNear, countByDay, fromCity, geohash, isLong, monthWeeks, normalizeTickets, onDay, weekendFrom, readCalendarFile, readHappenings, ticketUrl } from '../js/happenings.js';
+import { addDays, addMonths, chosenOnes, cityCalendars, cityKind, comingNear, countByDay, fromCity, geohash, isLong, monthWeeks, normalizeTickets, onDay, weekendFrom, readCalendarFile, readHappenings, ticketUrl } from '../js/happenings.js';
 import { whenParts, whenText } from '../js/happenings-panel.js';
 import { calendarFile } from '../js/trip-plan.js';
 
@@ -99,4 +99,24 @@ test('in a list the day or the time stands in front', () => {
   assert.deepEqual(whenParts(days('2027-01-15', '2027-01-17'), time, '2027-01-16'), { top: 'Since', big: '15 Jan', rest: 'Until 17 Jan' });
   assert.deepEqual(whenParts(days('2026-12-29', '2026-12-29'), time), { top: 'Today', big: '29 Dec', rest: '' });
   assert.deepEqual(whenParts(days('2026-12-28', '2026-12-30'), time), { top: '', big: 'Now', rest: 'Until 30 Dec' });
+});
+
+test('city events are sorted by what their tags say, and an evening is what goes on after six', () => {
+  const kind = (name, topics, audience = []) => cityKind(name, [topics.map((id) => `yso:${id}`), audience.map((id) => `yso:${id}`)]);
+  assert.equal(kind('HIFK - Ässät', ['p12697', 'p965']), 'sport');
+  assert.equal(kind('Orchestra', ['p11185', 'p1808', 'p2433', 'p5590']), 'music');
+  assert.equal(kind('Premiere', ['p2625']), 'stage');
+  assert.equal(kind('Baby group', ['p316', 'p1808'], ['p20513']), 'kids');
+  assert.equal(kind('Family film', ['p1235', 'p13050']), 'kids');
+  assert.equal(kind('Exhibition', ['p5121'], ['p13050']), 'stage');
+  assert.equal(kind('Table tennis for older people', ['p916'], ['p2433']), 'city');
+  assert.equal(kind('Club with every tag', ['p1808', 'a', 'b', 'c', 'd', 'e', 'f']), 'city');
+  assert.equal(cityKind('Joulutori'), 'market');
+  assert.equal(cityKind('Something'), 'city'); // saved by an earlier version, without tags
+  const at = (from, to) => fromCity({ id: `${from}`, name: `From ${from}`, lat: 60, lon: 25, place: '', start: new Date(2027, 0, 5, from).getTime(), end: to && new Date(2027, 0, 5, to).getTime() });
+  const items = [at(9, 16), at(10, 18), at(17, 19), at(17), at(12, 21), ...list([{ name: 'All day', start: '2027-01-05' }])];
+  const chosen = (more) => chosenOnes(items, { day: '2027-01-05', until: null, kind: '', ...more }).map(({ name }) => name);
+  assert.deepEqual(chosen({ evening: true }), ['All day', 'From 12', 'From 17', 'From 17']);
+  assert.equal(chosen({}).length, 6);
+  assert.deepEqual(chosen({ kind: 'festival', evening: true }), ['All day']);
 });

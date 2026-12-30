@@ -1,5 +1,6 @@
 // "What is on the screen" as a plain link: everything is in the part of the address after #, which
 // browsers do not send to any server. app.js applies what readShare() returns.
+import { NOTE_KINDS } from './config.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { decodeRoute, encodeRoute, simplifyRoute } from './route.js';
 import { packPlan, unpackPlan } from './trip-plan.js';
@@ -49,7 +50,8 @@ export function readShare(hash) {
   const [, at, other] = (params.get('x') || '').match(/^(\d{1,2})\.([\w-]{1,80})$/) || [];
   return {
     view: validPoint(south, west) && validPoint(north, east) && south < north && west < east ? [[south, west], [north, east]] : null,
-    tab: like('o', word), section: like('s', word), hidden: params.get('h') === '1', day: like('d', /^\d{4}-\d\d-\d\d$/), name: (params.get('w') || '').trim().slice(0, 60) || null,
+    tab: like('o', word), section: like('s', word) === 'outlook' ? 'conditions' : like('s', word), // its name in links from before 2027
+    hidden: params.get('h') === '1', day: like('d', /^\d{4}-\d\d-\d\d$/), name: (params.get('w') || '').trim().slice(0, 60) || null,
     categories: params.has('k') ? params.get('k').split(',') : null, filters: (params.get('f') || '').split(',').filter(Boolean),
     camera: like('cam', /^(C\d{4,12}|CT\d{4,12}\/P\d{4,12})$/) && { preset: params.get('cam'), time: Number(like('ct', /^\d{7,9}$/) || 0) * 60000 },
     image: like('i', word), scene: like('sat', word), compare: other ? { right: other, at: Number(at) / 100 } : null,
@@ -57,4 +59,6 @@ export function readShare(hash) {
   };
 }
 
+/** What a note is called: its first line, or what kind it is. */
+export const noteName = ({ text, kind }) => text?.trim().split('\n')[0].slice(0, 60) || NOTE_KINDS[kind].label;
 export const noteOwner = (note) => (note.fromLink ? 'From the link' : note.shared ? `Team, by ${note.name}` : 'Only you');

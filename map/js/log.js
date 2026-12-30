@@ -37,8 +37,15 @@ export function cleanItem(raw, now = Date.now()) {
   const area = raw.area && validPoint(raw.area.lat, raw.area.lon) && RADII_KM.includes(raw.area.radius / 1000)
     ? { lat: raw.area.lat, lon: raw.area.lon, radius: raw.area.radius } : null;
   const body = text(raw.text);
-  return body ? { ...item, text: body, ...(area && { area }), ...(raw.help === true && { help: true }) } : null;
+  return body ? { ...item, text: body, ...(area && { area }), ...(raw.help === true && { help: true }), ...(isId(raw.ask) && { ask: raw.ask }) } : null;
 }
+
+/** Two letters for a pin. Guests have a number, and only that tells them apart. */
+export const initials = (name) => /^Guest (\d+)$/.exec(name)?.[1] || [...name].slice(0, 2).join('');
+
+const ASK_LASTS = 30 * 60000;
+/** The newest message that asks `id` where they are, or null. */
+export const lastAsk = (messages, id, now = Date.now()) => messages.findLast((item) => item.ask === id && now - item.at < ASK_LASTS) || null;
 
 export const OK_NOW = 'I am OK now';
 const HELP_LASTS = 6 * 3600000;

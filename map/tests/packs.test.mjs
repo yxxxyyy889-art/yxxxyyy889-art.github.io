@@ -67,7 +67,7 @@ test('saved paths with gaps are used once, and long steps only where paths are s
   await whole(at(0, 10), at(500, 10), 'foot');
   await whole(at(0, 10), at(500, 10), 'foot');
   assert.equal(asked, 3);
-  await assert.rejects(whole(at(0, 0), at(11000, 0), 'foot'), /more than 8 km/);
+  await assert.rejects(whole(at(0, 0), at(11000, 0), 'foot'), /over 8 km/);
   assert.ok((await find(false, true)(at(0, 0), at(11000, 0), 'foot')).length >= 2);
   await assert.rejects(partial(at(0, 2000), at(500, 2000), 'foot'), /no saved path/);
 });

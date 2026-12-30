@@ -1,6 +1,6 @@
 // The Team tab. Unlike the other tabs it is updated piece by piece: people type here while news arrives.
 import { beep } from './follow.js';
-import { MAX_TEXT, OK_NOW, tidyName } from './log.js';
+import { MAX_TEXT, OK_NOW, lastAsk, tidyName } from './log.js';
 import { isSecret } from './secret.js';
 import { routeLength } from './route.js';
 import { personColor } from './layers.js';
@@ -11,6 +11,7 @@ const hint = (...text) => el('p', { class: 'hint' }, ...text);
 const button = (text, onclick, props = {}) => el('button', { type: 'button', class: 'btn', onclick, ...props }, text);
 const linkButton = (text, onclick) => el('button', { type: 'button', class: 'link', onclick }, text);
 const QUICK = ['On my way', 'Arrived', 'Wait for me', 'All well', 'Turning back'];
+const ASK_AGAIN = 120000;
 const SHARE_FOR = [[15, '15 minutes'], [60, '1 hour'], [240, '4 hours'], [600, '10 hours']];
 
 /** The secret in an invite link, or null. */
@@ -24,7 +25,7 @@ export function createTeamPanel(app, bodies) {
   let parts = null; // the live pieces while in a team
 
   function nameField() {
-    const input = el('input', { type: 'text', maxlength: '24', value: teamwork.me.name, placeholder: 'Shown to your team', autocomplete: 'nickname' });
+    const input = el('input', { type: 'text', maxlength: '24', value: teamwork.me.name, placeholder: 'Optional, shown to your team', autocomplete: 'nickname' });
     input.addEventListener('change', () => {
       teamwork.setName(input.value);
       input.value = teamwork.me.name;
@@ -37,13 +38,9 @@ export function createTeamPanel(app, bodies) {
   function outside() {
     const { invite, kept, busy, error } = teamwork;
     const { input, label } = nameField();
+    // Without a name one is a guest with a number, and can choose a name later.
     const enter = (action) => () => {
-      if (!tidyName(input.value)) {
-        input.focus();
-        input.setAttribute('aria-invalid', 'true');
-        return;
-      }
-      teamwork.setName(input.value);
+      if (tidyName(input.value)) teamwork.setName(input.value);
       action();
     };
     const count = kept?.items?.filter((item) => !item.gone).length || 0;
@@ -64,11 +61,12 @@ export function createTeamPanel(app, bodies) {
       invite ? el('p', { class: 'verdict' }, 'You are invited to a team.') : el('p', {}, 'Research an area together: see each other on the map, and share notes, routes and messages.'),
       label,
       invite
-        ? el('div', { class: 'actions' }, button('Join the team', enter(kept?.secret === invite ? joinInvite : replacing(joinInvite)), { disabled: busy }), button('Not now', () => teamwork.declineInvite()))
+        ? el('div', { class: 'actions' }, button('Join the team', enter(kept?.secret === invite ? joinInvite : replacing(joinInvite)), { class: 'btn main', disabled: busy }), button('Not now', () => teamwork.declineInvite()))
         : [
-          el('div', { class: 'actions' }, button('Start a team', enter(replacing(() => teamwork.start())), { disabled: busy })),
+          el('div', { class: 'actions' }, button('Start a team', enter(replacing(() => teamwork.start())), { class: 'btn main', disabled: busy })),
           el('form', { class: 'inline', onsubmit: joinLink }, link, el('button', { type: 'submit', class: 'btn', disabled: busy }, 'Join')),
         ],
+      busy && hint('Connecting…'),
       problem,
       kept && !invite && [
         el('h3', {}, 'Your last team'),
@@ -84,10 +82,11 @@ export function createTeamPanel(app, bodies) {
 
   function inviteBox() {
     const code = el('div', { class: 'qr' });
-    const box = el('div', { class: 'invite', hidden: true }, code, el('p', {}, 'Scan to join, or send the link. Anyone with it can join.'),
+    const box = el('div', { class: 'invite', hidden: true },
       el('div', { class: 'actions' },
-        navigator.share && button('Share', () => navigator.share({ title: 'Join my team on the map', url: app.inviteLink() }).catch((e) => { if (e.name !== 'AbortError') app.copyInvite(); })),
-        button('Copy invite link', () => app.copyInvite())));
+        navigator.share && button('Send the invite', () => navigator.share({ title: 'Join my team on the map', url: app.inviteLink() }).catch((e) => { if (e.name !== 'AbortError') app.copyInvite(); }), { class: 'btn main' }),
+        button('Copy invite link', () => app.copyInvite(), { class: navigator.share ? 'btn' : 'btn main' })),
+      el('p', {}, 'Send the link, or let them scan this. Anyone with it can join.'), code);
     const draw = async () => {
       try {
         code.replaceChildren(await drawQr(app.inviteLink(), 'QR code of the invite link'));
@@ -108,18 +107,20 @@ export function createTeamPanel(app, bodies) {
   function inside() {
     const invite = inviteBox();
     const status = el('p', { class: 'verdict', role: 'status' });
-    const { label } = nameField();
+    const { input: name, label } = nameField();
     const lead = el('div');
-    bodies.team('', lead, el('div', { class: 'actions' }, invite.toggle, button('Leave', () => teamwork.leave())), invite.box, label);
+    const doors = el('div', { class: 'actions' }, invite.toggle, button('Leave', () => teamwork.leave()));
+    bodies.team('', lead, invite.box, label, doors);
 
     const time = el('select', { 'aria-label': 'Share for' }, SHARE_FOR.map(([minutes, text]) => el('option', { value: String(minutes), selected: minutes === 60 }, text)));
     const start = el('div', { class: 'inline' }, button('Share my location', () => teamwork.sharing.start(Number(time.value)), { class: 'btn main' }), time);
     const until = el('span', {});
     const stop = el('div', { class: 'sharing' }, until, button('Stop sharing', () => teamwork.sharing.stop()));
+    const asked = el('div', { class: 'sharing asked', hidden: true });
     const people = el('ul', { class: 'rows' });
     const everyone = el('div', { class: 'actions' }, button('Show everyone on the map', () => app.showPeople()));
     const top = el('div');
-    bodies.people('', top, start, stop, people, everyone, finePrint('Your location updates only while this page is open on your screen.'));
+    bodies.people('', top, asked, start, stop, people, everyone, finePrint('Your location updates only while this page is open on your screen.'));
 
     const list = el('ol', { class: 'chat', 'aria-live': 'polite', 'aria-label': 'Messages', tabindex: '0' });
     const text = el('textarea', { rows: '2', maxlength: String(MAX_TEXT), placeholder: 'Message', 'aria-label': 'Message', enterkeyhint: 'send' });
@@ -141,14 +142,17 @@ export function createTeamPanel(app, bodies) {
       else if (confirm('Tell everybody in the team that you need help, and where you are? This does not call 112.')) teamwork.askHelp();
     }, { class: 'btn sos' });
     bodies.messages('', list, quick, form, el('div', { class: 'actions' }, help));
-    parts = { invite, status, lead, top, start, stop, until, people, everyone, list, help, rows: new Map() };
+    parts = { invite, name, doors, asked, status, lead, top, start, stop, until, people, everyone, list, help, rows: new Map() };
     order(teamwork.team.people.size > 0);
-    invite.show(!teamwork.messages().length && !parts.together);
+    invite.show(!parts.together);
   }
 
   /** Alone, the invite comes first. Once somebody has come, it goes last: people and messages are what the tab is opened for. */
   function order(together) {
     parts.together = together;
+    // Alone, the invite is open and is what to do. Later it opens under its button.
+    parts.invite.toggle.hidden = !together;
+    if (together) parts.invite.box.before(parts.doors); else parts.name.closest('label').after(parts.doors);
     (together ? parts.top : parts.lead).append(parts.status);
     const { section } = bodies.team;
     if (together ? !section.nextElementSibling : !section.previousElementSibling) return;
@@ -161,24 +165,47 @@ export function createTeamPanel(app, bodies) {
     if (!parts) return;
     const { team } = teamwork;
     const here = 1 + [...team.people.values()].filter((person) => person.online).length;
+    const away = `The connection service does not answer now. It is tried again by itself, and ${parts.together ? 'what you share is sent then' : 'the invite works once it answers'}.`;
     const waiting = team.unreachable
       ? 'Your team is there, but the networks do not let you through. Try the same Wi-Fi or a phone hotspot.'
-      : navigator.onLine === false ? 'Offline. What you share is sent when you are back.' : 'Connecting…';
-    parts.status.textContent = team.status !== 'online' ? waiting : here > 1 ? `Connected, ${here} people here` : 'Waiting for others. Send them the invite.';
+      : navigator.onLine === false ? 'Offline. What you share is sent when you are back.' : team.serverDown ? away : 'Connecting…';
+    parts.status.textContent = team.status !== 'online' ? waiting : here > 1 ? `Connected, ${here} people here` : team.serverDown ? away : 'Waiting for others. Send them the invite.';
     // Once somebody has come, the code has done its job.
     if (here > 1 && parts.here === 1) parts.invite.show(false);
     if (here > 1 && !parts.together) order(true);
     parts.here = here;
   }
 
+  function nameMe() {
+    app.jump('team', 'team');
+    parts.name.focus();
+    parts.name.select();
+  }
+  let refused = ''; // the id of the question that was put aside
+  /** Somebody asks where this one is: the answer is one tap away, and nothing is shared without it. */
+  function ask() {
+    const item = lastAsk(teamwork.messages(), teamwork.me.id);
+    // Who has shared has answered, also after they stop.
+    if (item && teamwork.sharing.until) refused = item.id;
+    const open = item && !teamwork.isMine(item) && item.id !== refused;
+    parts.asked.hidden = !open;
+    parts.start.hidden = Boolean(open || teamwork.sharing.until);
+    if (!open || parts.asked.dataset.id === item.id) return;
+    parts.asked.dataset.id = item.id;
+    parts.asked.replaceChildren(el('span', {}, `${item.name} asks where you are.`), el('div', { class: 'actions' },
+      button('Share for 1 hour', () => teamwork.sharing.start(60), { class: 'btn main' }), button('Not now', () => { refused = item.id; people(); })));
+  }
+
   function people() {
     if (!parts) return;
     const { team, sharing, me } = teamwork;
     const everyone = [team.me, ...team.people.values()];
-    parts.start.hidden = Boolean(sharing.until);
     parts.stop.hidden = !sharing.until;
     parts.until.textContent = sharing.until ? (team.me.place ? `Sharing until ${formatClock(sharing.until)}` : 'Looking for your location…') : '';
     parts.everyone.hidden = !everyone.some((person) => person.place);
+    ask();
+    const messages = teamwork.messages();
+    const askedLately = (person) => { const item = lastAsk(messages, person.id); return item && teamwork.isMine(item) && Date.now() - item.at < ASK_AGAIN; };
     const calls = new Map(teamwork.calls().map((item) => [item.from, item]));
     parts.help.textContent = calls.has(me.id) ? 'Tell them that I am OK now' : 'I need help';
     // Somebody who looks for the way to a teammate keeps the button under the finger.
@@ -192,6 +219,8 @@ export function createTeamPanel(app, bodies) {
       const call = calls.get(person.id);
       return el('li', { class: 'who' }, el('i', { style: `background:${personColor(person.id)}` }), place ? el('button', { type: 'button', class: 'link', 'data-who': person.id, onclick: () => app.showPerson(person) }, name) : el('span', {}, name),
         el('span', { class: 'dim' }, person.online ? where : `Left ${formatAgo(person.seen)}. ${where}`),
+        mine && /^Guest \d+$/.test(person.name) && el('button', { type: 'button', class: 'btn', 'data-who': 'name', onclick: nameMe }, 'Add your name'),
+        !mine && !place && person.online && (askedLately(person) ? el('span', { class: 'dim asked-now' }, 'Asked') : el('button', { type: 'button', class: 'btn', 'data-who': `${person.id}-ask`, 'aria-label': `Ask where ${person.name} is`, onclick: () => teamwork.askPlace(person) }, 'Ask where')),
         call && el('span', { class: 'warn' }, `Asked for help at ${formatClock(call.at)}`),
         !mine && place && el('button', { type: 'button', class: 'btn', 'data-who': `${person.id}-go`, 'aria-label': `Directions to ${person.name}`, onclick: () => app.directionsTo({ ...place, name: person.name, passing: true }) }, 'Directions'));
     }));
@@ -254,7 +283,7 @@ export function createTeamPanel(app, bodies) {
       el('p', { id: 'help-text', class: 'extreme-do' }, `${call.text}.`.replace(/\.\.$/, '.')),
       el('p', {}, `Sent at ${formatClock(call.at)}${spot && teamwork.team.me.place ? `, ${formatDistance(distance(teamwork.team.me.place, spot))} from you` : ''}.`),
       el('div', { class: 'extreme-buttons' },
-        button('I am coming', done(() => { teamwork.say(`${call.name}, I am coming`); if (spot) app.directionsTo({ ...spot, passing: true }); }), { class: 'btn main' }),
+        button('I am coming', done(() => { teamwork.say(`${call.name}, I am coming`); if (spot) app.directionsTo({ ...spot, passing: true, urgent: true }); }), { class: 'btn main' }),
         spot && button('Show on the map', done(() => app.showCall(call))),
         button('Emergency: 112', done(() => app.openEmergency()), { class: 'btn call' }),
         button('I have seen this', done(() => teamwork.say(`${call.name}, I have seen your message`)))),
@@ -281,8 +310,12 @@ export function createTeamPanel(app, bodies) {
       points.length > 1 ? button(mine ? 'Share my route again' : 'Share my route', () => teamwork.putRoute(app.route)) : hint('Draw a route on the Plan tab to share it here.'));
   }
 
+  let wasIn = null;
   function mode() {
     const joined = Boolean(teamwork.team);
+    // Another view begins at its top, where it says how things are.
+    if (joined !== wasIn) document.getElementById('view-team').scrollTop = 0;
+    wasIn = joined;
     if (!joined) { bodies.team.section.parentNode.prepend(bodies.team.section); callWindow(); }
     for (const key of ['people', 'messages', 'routes']) bodies[key].section.hidden = !joined;
     parts = null;

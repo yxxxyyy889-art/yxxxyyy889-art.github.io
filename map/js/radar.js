@@ -23,6 +23,7 @@ export function createRadar(map, onChange) {
   let timer = null;
   let pictures = new Map();
   let view = null;
+  let strength = RADAR.opacity;
 
   const report = () => onChange({ time: times[index], index, playing, state: pictures.get(times[index])?.state || 'loading' });
 
@@ -50,7 +51,7 @@ export function createRadar(map, onChange) {
     const current = picture(times[index]);
     if (!group.hasLayer(current.layer)) group.addLayer(current.layer);
     // The last picture stays up until the next one has arrived, so playing does not flicker.
-    if (current.state !== 'loading') for (const entry of pictures.values()) entry.layer.setOpacity(entry === current && entry.state === 'ready' ? RADAR.opacity : 0);
+    if (current.state !== 'loading') for (const entry of pictures.values()) entry.layer.setOpacity(entry === current && entry.state === 'ready' ? strength : 0);
     report();
   }
 
@@ -86,6 +87,7 @@ export function createRadar(map, onChange) {
 
   return {
     layer: group,
+    setOpacity(value) { strength = value; show(); },
     togglePlay: () => setPlaying(!playing),
     seek(to) {
       if (playing) setPlaying(false);

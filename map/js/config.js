@@ -43,6 +43,15 @@ const WMT = (kind) => ({
 });
 
 /** Overlays that are only tiles. `group` is the heading they are listed under. */
+/** Which of the register's trails are drawn: those of the activity, or all. Together they would cover the map in ten colours. */
+export const TRAILS = {
+  all: { layers: 'lipas_kaikki_reitit', what: 'trails and tracks' },
+  skiing: { layers: 'lipas_4402_latu', what: 'ski tracks' },
+  hiking: { layers: 'lipas_4403_kavelyreitti,lipas_4404_luontopolku,lipas_4405_retkeilyreitti', what: 'walking and hiking trails' },
+  cycling: { layers: 'lipas_4412_pyorailyreitti', what: 'cycling routes' },
+};
+export const trailsFor = (activity) => (Object.hasOwn(TRAILS, activity) ? TRAILS[activity] : TRAILS.all);
+
 export const TILE_OVERLAYS = {
   hiking: { label: 'Hiking routes', group: 'Routes', ...WMT('hiking') },
   cycling: { label: 'Cycling routes', group: 'Routes', ...WMT('cycling') },
@@ -136,9 +145,12 @@ export const DATA_OVERLAYS = {
   lightning: { label: 'Lightning, last 6 h (northern Europe)', group: 'Safety' },
   radiation: { label: 'Radiation (Finland)', group: 'Safety' },
   notes: { label: 'Notes', group: 'Area' },
+  mytracks: { label: 'My recorded tracks', group: 'Area' },
+  keptroutes: { label: 'My saved routes', group: 'Area' },
+  mapfiles: { label: 'My map files', group: 'Area' },
   team: { label: 'Team: people and routes', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },
-  zones: { label: 'Imported drone zones', group: 'Drone' },
+  zones: { label: 'Drone zones (Finland, or your own file)', group: 'Drone' },
   imagery: { label: 'Open aerial imagery (Finland)', group: 'Drone' },
 };
 
@@ -151,7 +163,7 @@ export const EMERGENCY_NUMBERS = [
 ];
 
 /** Besides those of the activity. Few, so that the map can be read: the rest is a tap away. */
-export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team', 'zones', 'imagery'];
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team'];
 
 export const NOTE_KINDS = {
   note: { label: 'Note', badge: 'N' },
@@ -179,7 +191,7 @@ export const placeName = (place) => place.name || placeKind(place);
 /** For the row of kinds to swipe through on a phone. The others are short already. */
 export const SHORT_KINDS = {
   shelter: 'Shelters', fire: 'Fire spots', view: 'Views', nature: 'Nature', camp: 'Camping', swim: 'Swimming', ski: 'Winter sports', bike: 'Bike repair', model: 'Model aircraft', water: 'Water',
-  info: 'Information', food: 'Cafés', gear: 'Sports shops', health: 'Health care', market: 'Markets', school: 'Schools',
+  info: 'Information', food: 'Cafés', gear: 'Sports shops', health: 'Health care', market: 'Markets', school: 'Schools', indoor: 'Swimming halls, gyms',
 };
 export const PLACE_CATEGORIES = {
   shelter: { label: 'Shelters and huts', one: 'Shelter or hut', badge: 'Sh', match: [{ amenity: 'shelter', shelter_type: 'lean_to' }, { amenity: 'shelter', shelter_type: 'basic_hut' }, { tourism: 'wilderness_hut' }], lipas: [301, 302, 304] },
@@ -202,16 +214,22 @@ export const PLACE_CATEGORIES = {
   parking: { label: 'Parking', one: 'Parking', badge: 'P', match: [{ amenity: 'parking' }] },
   // Everyday services, fetched by services.js. service: OpenStreetMap's key -> its values and what each is called.
   grocery: { label: 'Food shops', one: 'Food shop', badge: 'Gr', match: [], service: { shop: { supermarket: 'Supermarket', convenience: 'Small food shop', kiosk: 'Kiosk', bakery: 'Bakery' } } },
-  food: { label: 'Cafés and restaurants', one: 'Café or restaurant', badge: 'Ea', match: [], service: { amenity: { cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Fast food', pub: 'Pub' } } },
+  food: { label: 'Cafés and restaurants', one: 'Café or restaurant', badge: 'Ea', match: [], service: { amenity: { cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Fast food', pub: 'Pub', bar: 'Bar' } } },
   fuel: { label: 'Fuel', one: 'Fuel station', badge: 'Fu', match: [], service: { amenity: { fuel: 'Fuel station' } } },
   charging: { label: 'EV charging', one: 'EV charging', badge: 'Ev', match: [], service: { amenity: { charging_station: 'Charging station' } } },
   sleep: { label: 'Places to stay', one: 'Place to stay', badge: 'Be', match: [], service: { tourism: { hotel: 'Hotel', hostel: 'Hostel', guest_house: 'Guest house', chalet: 'Cottage', apartment: 'Holiday flat' } } },
   market: { label: 'Markets and second-hand', one: 'Market or second-hand shop', badge: 'Ma', match: [], service: { amenity: { marketplace: 'Market place' }, shop: { second_hand: 'Second-hand shop', charity: 'Charity shop', antiques: 'Antiques', farm: 'Farm shop' } } },
   gear: { label: 'Sports and bike shops', one: 'Sports or bike shop', badge: 'Ge', match: [], service: { shop: { sports: 'Sports shop', outdoor: 'Outdoor shop', bicycle: 'Bike shop' } } },
   cash: { label: 'Cash and post', one: 'Cash or post', badge: '€', match: [], service: { amenity: { atm: 'Cash machine', bank: 'Bank', post_office: 'Post office', parcel_locker: 'Parcel locker' } } },
+  alcohol: { label: 'Alcohol shops', one: 'Alcohol shop', badge: 'Al', match: [], service: { shop: { alcohol: 'Alcohol shop' } } },
+  culture: { label: 'Museums and culture', one: 'Museum or culture', badge: 'Mu', match: [], service: { tourism: { museum: 'Museum', gallery: 'Art gallery', zoo: 'Zoo', aquarium: 'Aquarium', theme_park: 'Amusement park' }, amenity: { cinema: 'Cinema', theatre: 'Theatre', arts_centre: 'Arts centre' } } },
+  recycling: { label: 'Recycling', one: 'Recycling', badge: 'Re', match: [], service: { amenity: { recycling: 'Recycling point' } } },
   library: { label: 'Libraries', one: 'Library', badge: 'Li', match: [], service: { amenity: { library: 'Library' } } },
   school: { label: 'Schools and daycare', one: 'School or daycare', badge: 'Sc', match: [], service: { amenity: { school: 'School', kindergarten: 'Daycare' } } },
   health: { label: 'Health care and pharmacies', one: 'Health care or pharmacy', badge: 'He', match: [], service: { amenity: { pharmacy: 'Pharmacy', clinic: 'Clinic', doctors: 'Doctor', hospital: 'Hospital', dentist: 'Dentist' } } },
+  // named: only those with a name, as most saunas on the map are of a house. kinds: what js/services.js makes of a sports centre.
+  indoor: { label: 'Swimming halls and indoor sports', one: 'Indoor sports', badge: 'Gy', match: [], named: ['sauna'], kinds: ['Swimming hall', 'Ice hall', 'Climbing hall', 'Spa'],
+    service: { leisure: { fitness_centre: 'Gym', sports_centre: 'Sports centre', sports_hall: 'Sports hall', ice_rink: 'Ice rink', bowling_alley: 'Bowling alley', water_park: 'Water park', sauna: 'Sauna' } } },
   play: { label: 'Playgrounds', one: 'Playground', badge: 'Pl', match: [], service: { leisure: { playground: 'Playground' } } },
 };
 
@@ -230,13 +248,13 @@ export const PLACE_CATEGORIES = {
  * at -20 °C; many drones are made for -10 to 40 °C, with batteries warmed before a flight in the cold.
  */
 export const ACTIVITIES = {
-  general: { label: 'General outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 27], chill: true, wind: 10, gust: 17, rain: 1, snow: 1, daylight: 'lamp' } },
-  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking'], speed: 4, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 25], chill: true, wind: 12, gust: 18, rain: 1, snow: 1, daylight: 'lamp' } },
+  general: { label: 'Outdoors', places: ['shelter', 'fire', 'view', 'nature', 'swim', 'camp', 'trailhead'], overlays: [], speed: 4.5, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 27], chill: true, wind: 10, gust: 17, rain: 1, snow: 1, daylight: 'lamp' } },
+  hiking: { label: 'Hiking', places: ['shelter', 'fire', 'view', 'peak', 'nature', 'camp', 'water', 'toilet', 'trailhead'], overlays: ['hiking', 'trails'], speed: 4, ground: 'grip', limits: { temp: [-25, 30], ok: [-15, 25], chill: true, wind: 12, gust: 18, rain: 1, snow: 1, daylight: 'lamp' } },
   cycling: { label: 'Cycling', places: ['bike', 'water', 'toilet', 'view', 'shelter'], overlays: ['cycling'], speed: 16, ground: 'grip', limits: { temp: [-20, 32], ok: [-10, 27], chill: true, wind: 8, gust: 14, rain: 0.5, snow: 0.5, daylight: 'lamp' } },
   swimming: { label: 'Swimming', places: ['swim', 'toilet', 'parking'], overlays: [], limits: { temp: [15, 35], ok: [20, 32], wind: 8, gust: 14, rain: 0.5, daylight: 'preferred' } },
   skiing: { label: 'Skiing', places: ['ski', 'shelter', 'fire', 'parking'], overlays: ['slopes', 'trails'], speed: 8, ground: 'snow', limits: { temp: [-25, 5], ok: [-15, 1], chill: true, wind: 10, gust: 16, rain: 1, snow: 2 } },
   photography: { label: 'Photography', places: ['view', 'peak', 'nature', 'swim'], overlays: [], limits: { temp: [-25, 32], ok: [-15, 27], chill: true, wind: 8, gust: 14, rain: 0.3, snow: 0.5, visibility: 5000, daylight: 'preferred' } },
-  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: ['airfields'], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
+  drone: { label: 'Drone flying', places: ['model', 'view', 'nature', 'parking'], overlays: ['airfields', 'imagery'], limits: { temp: [-10, 40], ok: [0, 35], coldWhy: 'cold for batteries', wind: 8, gust: 10, wind120: 10, rain: 0, visibility: 3000, seen: true, icing: true, kp: 5, daylight: 'required' } },
   aurora: { label: 'Northern lights', places: ['view', 'shelter', 'fire', 'parking'], overlays: [], limits: { cloud: 40, aurora: true, dark: true } },
 };
 
@@ -261,7 +279,7 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
-  saved: 'compare areas neighbourhoods side by side vertaa alueita vertailu naapurustot missa asua',
+  saved: 'suosikit favourites bookmarks compare areas neighbourhoods side by side vertaa alueita vertailu naapurustot missa asua',
   daily: 'arki palvelut lahella koulu paivakoti kauppa apteekki terveysasema leikkipaikka kirjasto naapurusto walk score neighbourhood amenities school daycare pharmacy',
   residents: 'vaesto asukkaat asukasluku asukasmaara vaestotiheys postinumero tilastot tulot asunnot mokit population residents density postal code statistics income homes cottages',
   past: 'historia reitilla muinaisjaannokset reitti vanhat paikat old places along the route history ruins forts trenches on the way',
@@ -271,6 +289,10 @@ export const FEATURE_WORDS = {
   boating: 'veneily merivaroitus merivaroitukset turvalaite poiju loisto majakka navigational warnings buoy light lighthouse fairway vayla melonta kayak',
   heritage: 'historia muinaisjaannos muinaismuisto kivikausi rautakausi pronssikausi hautaroykkio kalmisto hylky linnoitus juoksuhauta tervahauta muinaislinna suojeltu rakennus archaeology ancient monument stone age ruins wreck trenches grave cave',
   reserves: 'luonnonsuojelualue kansallispuisto suojelualue eramaa national park protected nature conservation',
+  myroutes: 'omat reitit tallennetut saved my routes',
+  keptroutes: 'omat reitit tallennetut kaikki all my routes',
+  mapfiles: 'omat kartat karttatiedosto tuo avaa tiedosto kml kmz geojson gpx google my maps google earth import open file own map oma kartta',
+  mytracks: 'omat jaljet lenkit kaikki lenkit historia heatmap lampokartta missa olen kaynyt where have i been all my walks activity recorded',
   extras: 'kattavuus missa toimii saatavuus coverage available regions countries local data',
   emergency: 'sos 112 hata hatanumero help apua police ambulance myrkytys poison paivystys', hazards: 'warnings varoitukset vaara danger alert alarm storm myrsky tulva flood watch', watch: 'keep awake screen on alarm halytys valvonta vahti night',
   security: 'military armeija puolustusvoimat sotilas defence drone airspace ilmatila gps jamming hairinta border raja nato sabotage turvallisuus', military: 'armeija puolustusvoimat ampuma-alue shooting range danger area', warnings: 'varoitukset alert flood tulva storm myrsky',
@@ -278,32 +300,47 @@ export const FEATURE_WORDS = {
   power: 'sahkokatko sahko sahkon hinta porssisahko outage blackout price spot fingrid',
   lightning: 'ukkonen salama thunder storm', radiation: 'sateily stuk nuclear', quakes: 'maanjaristys seismic',
   cameras: 'kelikamerat kamera webcam weathercam', traffic: 'liikenne tiedotteet road works tietyot accidents', flow: 'nopeus jam ruuhka congestion liikennevalot traffic lights sujuvuus', roadcond: 'ajokeli keli slippery liukas ice', signs: 'muuttuvat opasteet opaste liikennemerkki nopeusrajoitus variable message speed limit tunnel tunneli suljettu slippery',
-  maintenance: 'aura aurauskalusto snowplough gritting pyoratie pyoratiet kevyen liikenteen vayla hiekoitus auraus cycleway winter maintenance', transit: 'junat laivat', charging: 'sahkoauto lataus latausasema latauspiste laturi ev charger charging station electric car tesla ionity plugit recharge', rentals: 'kaupunkipyora kaupunkipyorat sahkopotkulauta potkulauta skuutti city bike escooter dott voi lime bolt', departures: 'bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train poikkeusreitti hairio ratikka disruption detour closed stop', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa', outlook: 'forecast ennuste week viikko',
+  maintenance: 'aura aurauskalusto snowplough gritting pyoratie pyoratiet kevyen liikenteen vayla hiekoitus auraus cycleway winter maintenance', transit: 'junat laivat', charging: 'sahkoauto lataus latausasema latauspiste laturi ev charger charging station electric car tesla ionity plugit recharge', rentals: 'kaupunkipyora kaupunkipyorat sahkopotkulauta potkulauta skuutti city bike escooter dott voi lime bolt', departures: 'oma linja pysakki suosikki kept favourite my bus bussi bussit raitiovaunu metro juna aikataulu pysakki lahdot timetable bus tram train poikkeusreitti hairio ratikka disruption detour closed stop', stops: 'pysakit bussi raitiovaunu metro bus tram', trains: 'junat rail vr', ships: 'laivat boats ais vessels', conditions: 'forecast ennuste saa week viikko coming days hour by hour tunneittain paivat', 
+  settings: 'uutisten kieli news language tekstin koko fontti text font size larger light dark mode theme vaalea tumma teema kontrasti contrast bright sunlight asetukset options preferences snap gestures zoom left hand vasen',
   roadsnow: 'liikenne nyt tie tiet suljettu ajokeli keli roads closed traffic driving', now: 'saa nyt sade alkaa loppuu milloin sataa rain soon nowcast feels like tuntuu kuin weather today tanaan', sun: 'aurinko sunrise sunset auringonlasku golden hour', air: 'ilmanlaatu pollen siitepoly pollution', measured: 'temperature lampotila stations', stations: 'temperature lampotila wind tuuli snow depth lumi',
-  lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',
-  nearby: 'lahin lahimmat nearest closest', places: 'paikat laavu kota shelter fire beach swim uimaranta parking filter suodata open now auki free ilmainen maksuton wheelchair accessible esteeton pyoratuoli', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat tapahtuma kalenteri menovinkit calendar happenings events whats on concerts konsertti festivaali festival ralli rally rallicross drifting motorsport kisat markkinat tori markets fair teatteri theatre sports today weekend viikonloppu ics ticketmaster liput', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
+  lakes: 'jaa ice jarvi vesi water level vedenkorkeus', ice: 'jaa jaatilanne', sea: 'meri waves aallot aallokko aallonkorkeus merivesi uimavesi vedenlampo sea forecast tide', radar: 'sade sadetutka precipitation snow', rainDay: 'sade precipitation', grid: 'lampotila',
+  nearby: 'lahin lahimmat nearest closest', places: 'paikat filter suodata open now auki free ilmainen maksuton wheelchair accessible esteeton pyoratuoli', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat tapahtuma kalenteri menovinkit calendar happenings events whats on tonight tanaan illalla tana iltana concerts konsertti lapsille lapset children kids elokuva cinema festivaali festival ralli rally rallicross drifting motorsport kisat markkinat tori markets fair teatteri theatre sports today weekend viikonloppu ics ticketmaster liput', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
   sports: 'latu ladut latutilanne hiihto luistelu luistelukentta jaakentta tekojaa pulkkamaki uimavesi avanto talviuinti ski track groomed ice rink skating sledding winter swimming water temperature',
   garages: 'parkkihalli pysakointihalli parkkitalo vapaat paikat pysakointi parking garage car park free spaces',
-  street: 'katukuva panoramax', radio: 'music musiikki listen kuuntele yle radiokanavat paikallisradio local stations', drone: 'airfields lentokentta uas zones luonnonsuojelualue kansallispuisto sotilasalue rajavyohyke nature reserve national park military border adiz permit', flying: 'drone dji wind height altitude tuuli korkeus icing jaatyminen visibility nakyvyys cloud base pilvikorkeus lennatys', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', loops: 'round trip loop circular lenkki rengasreitti kierros suggest ehdota', tracks: 'record tallenna jalki lenkki walk history', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
-  directions: 'reittiohje ajo-ohje navigate route drive tietyot roadworks road closed tie suljettu ajokeli matkalla', along: 'reitti', tripplan: 'trip plan summary text yhteenveto print report retkisuunnitelma safety contact emergency overdue return time paluu lahtoilmoitus', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
-  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', saved: 'offline download lataa', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
+  street: 'katukuva panoramax', radio: 'music musiikki listen kuuntele yle radiokanavat paikallisradio local stations', drone: 'airfields lentokentta uas zones no-fly geozone kieltoalue lennatyskielto ilmatilavyohyke traficom luonnonsuojelualue kansallispuisto sotilasalue rajavyohyke nature reserve national park military border adiz permit', flying: 'drone dji wind height altitude tuuli korkeus icing jaatyminen visibility nakyvyys cloud base pilvikorkeus lennatys', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', loops: 'round trip loop circular lenkki rengasreitti kierros suggest ehdota', tracks: 'record tallenna jalki lenkki walk history', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
+  directions: 'reittiohje ajo-ohje navigate route drive tietyot roadworks road closed tie suljettu ajokeli matkalla', along: 'reitti', tripplan: 'trip plan summary text yhteenveto print report retkisuunnitelma safety contact emergency overdue return time paluu lahtoilmoitus', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
+  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva',
 };
+
+/** The same for map modes and layers that share their key with a section above. */
+export const LAYER_WORDS = { saved: 'offline download lataa', daily: 'nasa viirs satellite eilen satelliitti' };
 
 /** Finnish and other words for the kinds of places. */
 export const PLACE_WORDS = {
-  shelter: 'laavu kota autiotupa tupa lean-to cabin', fire: 'nuotiopaikka tulentekopaikka tulipaikka grilli grillikatos campfire bbq', view: 'näköala näkötorni lintutorni tower', peak: 'huippu mäki vuori hill summit',
-  nature: 'luonnonsuojelualue puisto kansallispuisto reserve', camp: 'leirintä telttailu tent', swim: 'uimaranta uimapaikka uinti', boat: 'veneluiska vene boat ramp', ski: 'hiihto latu laskettelu', bike: 'pyörä bicycle',
-  model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'kuntosali frisbee urheilu playground', fishing: 'kalastus kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
-  market: 'tori kauppatori kauppahalli markkinat market hall flea market farmers market second hand kirppis kirpputori kirpputorit kierratyskeskus thrift vintage used antiikki antique tilamyymala farm lahiruoka',
+  shelter: 'laavu laavut kota kodat autiotupa autiotuvat tupa lean-to cabin', fire: 'nuotiopaikka nuotiopaikat tulentekopaikka tulipaikka grilli grillikatos campfire bbq', view: 'näköala näkötorni näkötornit näköalapaikka lintutorni lintutornit tower', peak: 'huippu mäki vuori hill summit',
+  nature: 'luonnonsuojelualue puisto kansallispuisto reserve', camp: 'leirintä leirintäalue telttailu tent', swim: 'uimaranta uimarannat uimapaikka uimapaikat uinti', boat: 'veneluiska vene boat ramp', ski: 'hiihto latu laskettelu', bike: 'pyörä bicycle',
+  model: 'lennokki', water: 'juomavesi vesi lähde kaivo well', toilet: 'vessa vessat wc käymälä restroom', trailhead: 'lähtöpaikka polku', sport: 'ulkokuntosali frisbee urheilu playground', fishing: 'kalastus kalapaikka kala', info: 'opastus info', parking: 'pysäköinti parkkipaikka car park',
+  market: 'tori kauppahalli markkinat market hall flea market farmers market second hand kirppis kirpputori kirpputorit kierratyskeskus thrift vintage used antiikki antique tilamyymala farm lahiruoka',
   grocery: 'ruokakauppa kauppa supermarket market kioski leipomo grocery groceries shop store', food: 'kahvila ravintola ruoka lounas pikaruoka baari pub cafe coffee eat lunch', fuel: 'bensa bensiini diesel huoltoasema tankkaus petrol gas station', charging: 'sähköauto lataus latauspiste latausasema charger electric car',
   sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', school: 'koulu koulut päiväkoti päiväkodit tarha esikoulu lukio kindergarten nursery preschool', health: 'apteekki lääkäri terveysasema terveyskeskus sairaala hammaslääkäri doctor pharmacy hospital dentist', play: 'leikkipaikka leikkipuisto playpark', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
+  indoor: 'uimahalli uimahallit kuntosali kuntosalit gym sauna saunat kylpylä spa keilahalli keilaus bowling jäähalli kiipeily kiipeilyhalli boulder boulderointi climbing liikuntahalli liikuntakeskus urheiluhalli vesipuisto waterpark',
+  alcohol: 'alko viinakauppa viini wine liquor off-licence', culture: 'museo museot museum galleria teatteri elokuvat elokuvateatteri leffa leffateatteri kino cinema movies zoo eläintarha huvipuisto', recycling: 'kierrätys kierrätyspiste ekopiste jäteasema sortti roskat recycling waste',
 };
 
-/** Questions that an empty search box shows as examples: js/answers.js answers them. */
-export const QUESTIONS = ['Weather tomorrow', 'Next bus', 'Open shop', 'What’s on today'];
-/** What an empty search box offers: first for the activity, then for everybody. Ids as features() in app.js makes them. */
+/** Questions that the search box shows as examples, by what they are about: js/answers.js answers them. {town} becomes one further away. A second word is the source they need. */
+export const EXAMPLES = {
+  Weather: ['Weather tonight', 'Rain tomorrow morning', 'Weather this weekend', 'Wind on Saturday', ['Snow', 'happenings'], 'Northern lights'],
+  'Opening hours': ['Pharmacy open now', 'Food shop open on Sunday', 'Fuel open at night', 'Museum open on Saturday', 'Pizza open tonight', 'Swimming hall open tomorrow'],
+  'Right now': ['Next bus', ['Train to {town}', 'trains'], ['Road conditions', 'roadcond'], ['Electricity price', 'prices']],
+  'What’s on': [['What’s on tonight', 'happenings'], ['Events this weekend', 'happenings'], ['Concert', 'happenings'], ['Rally', 'happenings']],
+  'In another town': ['Weather in {town} tomorrow', 'Pharmacy in {town}', ['Events in {town}', 'happenings'], 'Hotel in {town}', 'Beach in {town}'],
+  'In Finnish': ['sää viikonloppuna', 'apteekki auki sunnuntaina', 'uimahalli auki huomenna', 'laavu huomenna', ['seuraava bussi', 'happenings'], ['konsertti huomenna', 'happenings'], 'frisbeegolf', ['sähkön hinta', 'prices']],
+};
+/** Kinds of place that an empty search box offers. */
+export const NEARBY = ['Food shop', 'Pharmacy', 'Fuel', 'Café', 'Toilet', 'Cash machine'];
+/** What an empty search box offers: for everybody, then for the activity. Ids as features() in app.js makes them. */
 export const SHORTCUTS = {
   general: ['plan/loops'], hiking: ['plan/loops', 'do/Compass'], cycling: ['plan/loops', 'layer/winds', 'roads/maintenance'], swimming: ['weather/sea', 'weather/lakes', 'places/sports'], skiing: ['places/sports', 'layer/slopes', 'layer/trails'],
   photography: ['weather/sun', 'news/images'], drone: ['drone/drone', 'drone/space'], aurora: ['drone/space', 'layer/clouds'],
-  all: ['weather/now', 'layer/radar', 'plan/directions', 'roads/departures', 'safety/rescue', 'roads/cameras'],
+  all: ['plan/directions', 'roads/departures', 'layer/radar', 'roads/cameras', 'safety/rescue'],
 };

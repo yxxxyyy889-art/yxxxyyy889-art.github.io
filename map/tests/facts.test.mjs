@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chosenDay, comingWeekday, isHoliday, isKnown, nearestOfKinds, openState, passes, readFacts, readSeasons, stateOn, stateThen, switchFilter, kindFromTags } from '../js/facts.js';
-import { placeName } from '../js/config.js';
+import { DAY_PARTS, chosenDay, comingWeekday, hoursWords, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, sortKey, sortsOf, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
+import { isHoliday, eveOf } from '../js/holidays.js';
+import { placeKind, placeName } from '../js/config.js';
 import { isTrial, roadName } from '../js/util.js';
 
 const at = (text) => Date.parse(`${text}Z`); // 2026-12-28 is a Monday
@@ -96,11 +97,13 @@ test('the hours on a coming weekday', () => {
   const flea = place('Mo-Fr 11:00-19:00; Sa-Su 10:00-19:00');
   assert.deepEqual(stateOn(flea, 5, tuesday), { open: true, text: 'Saturday 10:00–19:00' });
   assert.deepEqual(stateOn(flea, 1, tuesday), { open: true, text: 'Today 11:00–19:00' });
-  assert.deepEqual(stateOn(flea, 4, tuesday), { open: null, text: 'Friday is a public holiday: check the hours' }, 'New Year');
+  assert.deepEqual(stateOn(flea, 4, tuesday), { open: null, text: 'Friday is New Year’s Day: check the hours, usually 11:00–19:00' }, 'New Year');
   assert.deepEqual(stateOn(place('Mo-Fr 10:00-12:00,13:00-17:00'), 5, tuesday), { open: false, text: 'Saturday closed' });
   assert.equal(stateOn(place('Mo-Fr 10:00-12:00,13:00-17:00'), 2, tuesday).text, 'Tomorrow 10:00–12:00, 13:00–17:00');
   assert.equal(stateOn(place('24/7'), 5, tuesday).text, 'Saturday all day');
   assert.equal(stateOn(place(''), 5, tuesday), null);
+  assert.deepEqual(['Mo-Fr 10:00-18:15', 'Mo-Fr 10:00-20:00', '24/7'].map((hours) => stateOn(place(hours), 2, tuesday, DAY_PARTS.evening).open), [false, true, true]);
+  assert.deepEqual(['Mo-Su 08:00-24:00', '24/7', 'Mo-Su 18:00-04:00'].map((hours) => stateOn(place(hours), 2, tuesday, [23, 30, 3]).open), [false, true, true], 'at night');
   assert.equal(stateOn(place('', { seasons: 'summer' }), 5, tuesday).open, false);
 });
 
@@ -134,4 +137,101 @@ test('a place that closes soon says so', () => {
   assert.deepEqual(openState('07:00-18:00', at('17:20')), { open: true, soon: true, text: 'Closes in 40 min, 18:00' });
   assert.equal(openState('07:00-18:00', at('17:10')).soon, undefined);
   assert.equal(stateThen({ hours: '07:00-18:00', lat: 48.8, lon: 2.3 }, at('17:20')).text, 'Closes 40 min after you get there, 18:00');
+});
+
+test('toilets of one building count as one, named places never do', () => {
+  const at = (lat, more = {}) => ({ lat, lon: 25.47, category: 'toilet', kind: 'Toilet', ...more });
+  const places = [at(65.012), at(65.0121), at(65.0122), at(65.02), at(65.012, { name: 'WC Tori' }), at(65.012, { category: 'water', kind: 'Drinking water' })];
+  assert.deepEqual(apartPlaces(places).map(({ place, beside }) => [places.indexOf(place), beside]), [[0, 2], [3, 0], [4, 0], [5, 0]]);
+});
+
+test('parking that costs money at some hours only, and how long one may stay', () => {
+  const street = readFacts({ amenity: 'parking', parking: 'lane', fee: 'Mo-Fr 08:00-18:00; Sa 08:00-16:00', 'maxstay:conditional': '2 hours @ (Mo-Fr 08:00-18:00;Sa 08:00-14:00)' }, 'parking');
+  assert.deepEqual(street.facts, ['Costs money Mon–Fri 08:00–18:00, Sat 08:00–16:00', 'Along the street', 'At most 2 hours, Mon–Fri 08:00–18:00, Sat 08:00–14:00']);
+  const oulu = { ...street, lat: 65.01, lon: 25.47 };
+  const at = (...time) => Date.UTC(2026, ...time);
+  assert.deepEqual(payNow(oulu, at(11, 30, 7, 0)), { open: true, text: 'Free now, costs money from 08:00' });
+  assert.deepEqual(payNow(oulu, at(11, 30, 12, 0)), { open: null, text: 'Costs money now, free from 18:00' });
+  assert.equal(payNow(oulu, at(11, 19, 17, 0)).text, 'Free now, costs money from Mon 08:00');
+  assert.match(payNow(oulu, at(11, 25, 12, 0)).text, /^Public holiday today/);
+  assert.equal(payThen(oulu, at(11, 30, 19, 0)).text, 'Free when you get there, costs money from tomorrow 08:00');
+  assert.deepEqual([passes(oulu, new Set(['free']), at(11, 30, 19, 0)), passes(oulu, new Set(['free']), at(11, 30, 12, 0))], [true, false]);
+  assert.equal(readFacts({ fee: 'no', 'fee:conditional': 'yes @ (Mo-Fr 08:00-18:00; Sa 08:00-16:00)' }, 'parking').paid, 'Mo-Fr 08:00-18:00; Sa 08:00-16:00');
+  assert.deepEqual(readFacts({ fee: 'yes', 'fee:conditional': 'no @ (Su)' }, 'parking'), { facts: ['Costs money'] });
+  assert.deepEqual(readFacts({ fee: 'by the machine' }, 'parking'), { facts: ['Costs money'] });
+  assert.equal(payNow({ facts: ['Costs money'] }, at(11, 30)), null);
+  assert.deepEqual(readFacts({ 'parking:condition': 'disc', 'parking:condition:maxstay': '30 min', 'parking:condition:time_interval': 'Mo-Fr 08:00-18:00' }, 'parking').facts, ['At most 30 min with a parking disc, Mon–Fri 08:00–18:00']);
+  assert.deepEqual(readFacts({ maxstay: '2 hours', 'maxstay:conditional': 'none @ (Su); 1 h @ (Mo)' }, 'parking').facts, ['At most 2 hours']);
+});
+
+test('hours in words', () => {
+  assert.equal(hoursWords('Mo-Fr 08:00-17:00; Sa,Su 10:00-15:00; PH off'), 'Mon–Fri 08:00–17:00, Sat,Sun 10:00–15:00, public holidays closed');
+  assert.equal(hoursWords('Mo-Su,PH 08:00-21:00'), 'every day 08:00–21:00');
+  assert.equal(hoursWords('Jun 1-Aug 15: Mo-Su 10:00-18:00'), 'Jun 1–Aug 15: every day 10:00–18:00');
+  assert.equal(hoursWords('24/7'), '24/7');
+});
+
+test('hours with commas between the days', () => {
+  const at = (day, hour) => Date.UTC(2026, 10, day, hour, 0); // 2 November 2026 is a Monday
+  const pizza = 'Mo-Th 10:30-22:00, Fr,Sa 10:30-05:00, Su 11:00-22:00';
+  assert.deepEqual([openState(pizza, at(3, 23)).text, openState(pizza, at(6, 23)).text, openState(pizza, at(8, 4)).text], ['Closed now, opens tomorrow 10:30', 'Open now, closes tomorrow 05:00', 'Open now, closes 05:00']);
+  assert.equal(openState('Mo-Fr 10:00-18:00,Sa 10:00-14:00', at(7, 12)).text, 'Open now, closes 14:00');
+  // The second adds to the first, on the same day.
+  assert.equal(openState('Mo-Fr 08:00-12:00, Mo 14:00-18:00', at(2, 13)).text, 'Closed now, opens 14:00');
+  assert.equal(openState('Mo-Fr 08:00-12:00, Mo 14:00-18:00', at(2, 9)).text, 'Open now, closes 12:00');
+  assert.equal(openState('Mo-Fr 08:00-12:00; Mo 14:00-18:00', at(2, 9)).text, 'Closed now, opens 14:00');
+  assert.equal(openState('Mo,Tu off, We,Th 11:00-02:00', at(2, 12)).open, false);
+  assert.equal(openState('Mo,We 09:00-12:00', at(4, 10)).open, true);
+  assert.equal(hoursWords('Mo-Fr 10:00-18:00,Sa 10:00-14:00'), 'Mon–Fri 10:00–18:00, Sat 10:00–14:00');
+});
+
+test('what services say about themselves', () => {
+  assert.deepEqual(readFacts({ cuisine: 'pizza;kebab', 'diet:vegetarian': 'yes', 'diet:vegan': 'yes', 'diet:gluten_free': 'yes', takeaway: 'yes', delivery: 'no', 'payment:cash': 'no', outdoor_seating: 'patio', reservation: 'recommended' }, 'food').facts,
+    ['Pizza, kebab', 'Has vegan, gluten-free food', 'Takeaway', 'Tables outside', 'Better to book', 'No cash']);
+  assert.deepEqual(readFacts({ 'fuel:e10': 'yes', 'fuel:diesel': 'yes', 'fuel:e85': 'no', compressed_air: 'yes' }, 'fuel').facts, ['Sells 95 E10, diesel', 'Air for tyres']);
+  assert.deepEqual(readFacts({ 'payment:credit_cards': 'no', 'payment:debit_cards': 'no' }, 'food').facts, ['Cash only']);
+  assert.deepEqual(readFacts({ outdoor_seating: 'no', takeaway: 'no' }, 'food'), {});
+});
+
+test('only the filters that make a difference are offered for a kind of places', () => {
+  const now = Date.UTC(2026, 11, 30, 12, 0); // a Wednesday
+  const place = (tags) => ({ hours: tags.opening_hours, ...readFacts(tags, 'food') });
+  const places = [place({ cuisine: 'pizza', opening_hours: 'Mo-Fr 10:00-20:00' }), place({ cuisine: 'pizza;kebab', 'diet:vegan': 'yes' }), place({ cuisine: 'sushi', wheelchair: 'yes' })];
+  assert.deepEqual(usefulFilters(places, 'food', new Set(), now), ['open', 'wheelchair', 'has-pizza']);
+  assert.deepEqual(usefulFilters(places, 'food', new Set(['has-sushi']), now), ['open', 'wheelchair', 'has-pizza', 'has-sushi']); // can be turned off again
+  assert.deepEqual(usefulFilters([place({}), place({})], 'food', new Set(), now), []);
+  assert.deepEqual(usefulFilters([place({ cuisine: 'pizza' }), place({ cuisine: 'pizza' })], 'food', new Set(), now), []); // all of them
+  assert.deepEqual(places.map((one) => passes(one, new Set(['open']), now)), [true, false, false]);
+  assert.deepEqual(places.map((one) => isKnown(one, 'open')), [true, false, false]);
+  const filters = new Set(['open', 'has-pizza']);
+  switchFilter(filters, 'sun');
+  assert.deepEqual([...filters], ['has-pizza', 'sun']);
+});
+
+test('on the eve of a holiday the usual hours may not hold', () => {
+  const day = (iso) => new Date(`${iso}T00:00Z`);
+  assert.deepEqual(['2026-12-24', '2026-12-31', '2026-06-19', '2027-06-25', '2026-12-30', '2026-06-26'].map((iso) => eveOf(day(iso))), ['Christmas Eve', 'New Year’s Eve', 'Midsummer Eve', 'Midsummer Eve', null, null]);
+  const shop = { lat: 65, lon: 25.5, hours: 'Mo-Fr 09:00-21:00' };
+  const wednesday = Date.UTC(2026, 11, 30, 12);
+  assert.deepEqual(stateOn(shop, 3, wednesday), { open: true, text: 'Tomorrow 09:00–21:00, may close earlier: New Year’s Eve' });
+  assert.equal(stateOn({ ...shop, hours: '24/7' }, 3, wednesday).text, 'Tomorrow all day');
+  assert.equal(stateOn({ ...shop, hours: 'Mo-Su 18:00-02:00' }, 3, wednesday).text, 'Tomorrow 18:00–02:00');
+  assert.equal(stateOn({ ...shop, lat: 48.8, lon: 2.3 }, 3, wednesday).text, 'Tomorrow 09:00–21:00');
+  assert.equal(openState('Mo-Fr 09:00-21:00', wednesday + 86400000, isHoliday).text, 'Open now, closes 21:00. May close earlier: New Year’s Eve');
+});
+
+test('a recycling point says what it takes', () => {
+  assert.deepEqual(readFacts({ amenity: 'recycling', 'recycling:glass_bottles': 'yes', 'recycling:cans': 'yes', 'recycling:paper': 'no' }, 'recycling').facts, ['Takes glass, metal']);
+});
+
+test('what closes last is known for a part of the day', () => {
+  const at = (hours) => stateOn({ lat: 65, lon: 25.5, hours, seasons: '', facts: [] }, 2, Date.UTC(2026, 11, 8, 12), DAY_PARTS.night);
+  assert.deepEqual([at('Mo-Su 08:00-19:00').until, at('Mo-Su 08:00-23:00').until], [19 * 60, 23 * 60]);
+  assert.equal(at('Mo-Su 08:00-19:00').open, false);
+});
+
+test('the sorts within one kind of places', () => {
+  const places = ['Pharmacy', 'Dentist', 'Pharmacy', 'Café', undefined].map((kind) => ({ kind, category: 'health' }));
+  assert.deepEqual(sortsOf(places, placeKind).map(({ key, name, count }) => [key, name, count]), [['pharmacy', 'Pharmacy', 2], ['cafe', 'Café', 1], ['dentist', 'Dentist', 1], ['health-care-or-pharmacy', 'Health care or pharmacy', 1]]);
+  assert.equal(sortKey('Shelter (lean-to)'), 'shelter-lean-to');
 });

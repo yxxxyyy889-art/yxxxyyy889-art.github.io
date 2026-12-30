@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byWeight, joinStories, normalizeLinks, siteOf } from '../js/headlines.js';
+import { byEffect, firstStories, topStory } from '../js/security.js';
+import { isForeign, joinStories, languageName, languagesRead, normalizeLinks, setLanguagesRead, siteOf } from '../js/headlines.js';
 import { formatAgo } from '../js/util.js';
 
 const NOW = Date.parse('2026-12-29T06:00:00Z');
@@ -21,7 +22,7 @@ test('stories from posts: one each, with how many people shared it', () => {
   ], NOW);
   assert.deepEqual(list.map((s) => [s.title, s.shares]), [['Kaksi', 1], ['Yksi', 2]]);
   assert.equal(list[1].time, NOW - 6 * 3600000, 'as old as the first who linked to it');
-  assert.deepEqual(byWeight(list, NOW).map((s) => s.title), ['Yksi', 'Kaksi']);
+  assert.deepEqual(byEffect(list, NOW).map((s) => s.title), ['Yksi', 'Kaksi']);
 });
 
 test('the same story from both sources is told once', () => {
@@ -31,4 +32,30 @@ test('the same story from both sources is told once', () => {
 
 test('ages are told in minutes, hours or days', () => {
   assert.deepEqual([0, 5, 90, 47 * 60, 133 * 60].map((minutes) => formatAgo(Date.now() - minutes * 60000)), ['just now', '5 min ago', '2 h ago', '47 h ago', '6 days ago']);
+});
+
+test('what matters for the country is on the first screen, beside something from here', () => {
+  const story = (title, hours, shares = 1) => ({ title, time: NOW - hours * 3600000, shares });
+  const own = [story('Uusi silta avattiin', 5), story('Kauppa muuttaa', 9)];
+  const country = [story('Tähdet karttavat Suomea', 3), story('Suomi ampui alas ohjuksen', 20, 3)];
+  assert.deepEqual(firstStories(own, country, 2, NOW).map((s) => s.title), ['Suomi ampui alas ohjuksen', 'Uusi silta avattiin']);
+  assert.equal(firstStories(own, [], 3, NOW).length, 2);
+  assert.equal(firstStories([], country, 3, NOW)[0].title, 'Suomi ampui alas ohjuksen');
+  assert.equal(firstStories([story('Vanha', 100)], [story('Liian vanha', 90)], 1, NOW)[0].title, 'Vanha', 'something from here even when it is old');
+  assert.equal(topStory([story('Vanha', 80, 9)], NOW), null);
+});
+
+test('stories in a language that is read come first', () => {
+  assert.deepEqual(['it', 'fi-FI', 'xx', '', null].map(languageName), ['Italian', 'Finnish', '', '', '']);
+  const story = (title, language, hours, shares = 1) => ({ title, language, time: NOW - hours * 3600000, shares });
+  const list = [story('Putin si scusa per il missile', 'Italian', 1), story('A near-apology after the missile', 'English', 24), story('Reflexer', 'Swedish', 2)];
+  assert.equal(topStory(list, NOW).language, 'English');
+  assert.equal(topStory([story('Tutti ne parlano', 'Italian', 1, 9), ...list], NOW).shares, 9, 'what very many share comes through');
+  assert.deepEqual(list.map(isForeign), [true, false, true]);
+  assert.equal(isForeign({ language: '' }), false);
+  setLanguagesRead(languagesRead('any'));
+  assert.equal(topStory(list, NOW).language, 'Italian');
+  setLanguagesRead(languagesRead('sv', ['it-IT']));
+  assert.deepEqual(list.map(isForeign), [false, false, false]);
+  setLanguagesRead(languagesRead('fi'));
 });

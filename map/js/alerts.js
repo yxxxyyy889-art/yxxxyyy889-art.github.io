@@ -3,8 +3,8 @@
 import { plainText } from './media.js';
 import { isCovered, normalizeNorway, normalizeSweden, partsFor } from './nordic.js';
 import { decodeRoute, routeLength, sampleRoute } from './route.js';
-import { findHazards } from './safety.js';
-import { comingDay, distance, fetchJson, formatClock, formatComing, inFinland, safeUrl, store, validPoint } from './util.js';
+import { findHazards, seesLightning } from './safety.js';
+import { comingDay, compassPoint, direction, distance, fetchJson, formatClock, formatComing, formatDistance, formatTime, inFinland, safeUrl, store, validPoint } from './util.js';
 import { distanceToOutline } from './zones.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -80,6 +80,8 @@ const kindOf = (context) => ['sea-wind', 'thunder', 'traffic', 'pavement', 'fire
 
 // --- Finland: the Finnish Meteorological Institute and the Flood Centre ---------------------------------
 
+/** The two addresses of the institute's site give the same answers. The second is asked when the first is silent. */
+const MIRROR = (url) => url.replace('//www.', '//en.');
 const ALERTS = 'https://www.ilmatieteenlaitos.fi/geoserver/alert/ows?service=WFS&version=1.0.0&request=GetFeature&outputFormat=application/json&maxFeatures=3000&typeName=';
 export const FMI_WARNINGS = 'https://en.ilmatieteenlaitos.fi/warnings';
 const regionsIn = (p) => [...`${text(p.reference)} ${text(p.coverage_references)}`.matchAll(/#([\w.-]+)/g)].map(([, id]) => id);
@@ -149,8 +151,8 @@ export const normalizeDisasters = (data) => data.features.flatMap(({ geometry, p
 /** Gives the neighbours' warnings our names and levels. */
 export const named = (rows) => rows.map(({ name, ...row }) => ({ ...row, grade: row.level, level: levelOf(row.kind, row.level), title: row.kind === 'other' && name ? name : KINDS[row.kind].name }));
 const PARTS = {
-  weather: { label: 'weather warnings', url: `${ALERTS}weather_finland_active_all`, read: normalizeWeather },
-  floods: { label: 'flood warnings', url: `${ALERTS}flood_finland_active_all`, read: normalizeFloods },
+  weather: { label: 'weather warnings', url: `${ALERTS}weather_finland_active_all`, read: normalizeWeather, mirrored: true },
+  floods: { label: 'flood warnings', url: `${ALERTS}flood_finland_active_all`, read: normalizeFloods, mirrored: true },
   disasters: { label: 'disasters abroad', url: 'https://www.gdacs.org/gdacsapi/api/events/geteventlist/EVENTS4APP', read: normalizeDisasters },
   // Their servers say for how long an answer holds, and the browser follows that.
   norway: { label: 'warnings in Norway', url: 'https://api.met.no/weatherapi/metalerts/2.0/current.json?lang=en', read: (data) => named(normalizeNorway(data)) },
@@ -169,7 +171,8 @@ export async function fetchWarnings(signal, show = () => {}) {
   const all = () => ({ alerts: Object.keys(PARTS).flatMap((key) => kept[key]?.alerts || []), parts: { ...parts } });
   await Promise.all(Object.entries(PARTS).map(async ([key, part]) => {
     try {
-      const alerts = part.read(await fetchJson(part.url, { signal, fresh: true, timeout: 20000 }));
+      const ask = async (url, timeout) => part.read(await fetchJson(url, { signal, fresh: true, timeout }));
+      const alerts = await (part.mirrored ? ask(part.url, 12000).catch((error) => { if (signal?.aborted) throw error; return ask(MIRROR(part.url), 12000); }) : ask(part.url, 20000));
       parts[key] = { label: part.label, time: Date.now() };
       kept[key] = { alerts, time: Date.now() };
     } catch (error) {
@@ -240,7 +243,8 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now(), onW
     }
     return reach.get(id);
   };
-  return alerts.flatMap((given) => {
+  const turned = (given) => (given.point ? { ...given, way: direction(center, given.point) } : given);
+  return alerts.map(turned).flatMap((given) => {
     if (isOver(given, now)) return [];
     const alert = onWater && given.grade && !given.gradeWords ? { ...given, level: levelOf(given.kind, given.grade, true) } : given;
     // What concerns a saved area is shown however far it is.
@@ -373,9 +377,18 @@ export function placeText(alert, known) {
   // A route is long, so it matters where on it.
   if (saved && alert.onRoute && (alert.area || listed)) return `${saved}, ${alert.area || listed}`;
   if (saved) return saved;
-  if (alert.point) return alert.where === 'here' ? 'Here' : `${Math.round(alert.distance / 1000)} km away`;
+  // Which way it is matters as much as how far. Across a continent the direction says little.
+  if (alert.point) return alert.distance < 500 ? 'Here' : `${formatDistance(alert.distance)} ${alert.way && alert.distance < 1000000 ? `${alert.way} of here` : 'away'}`;
   return alert.area || listed || 'Finland';
 }
+/** For a fire that burns: which way the wind takes the smoke, from the forecast's hour that holds now. '' when nobody knows. */
+export function smokeText(hours, now = Date.now()) {
+  const hour = (hours || []).find((h) => h.t <= now && now < h.t + HOUR);
+  if (!hour || !Number.isFinite(hour.from) || !(hour.wind >= 1)) return '';
+  return `Wind from the ${compassPoint(hour.from)}, ${Math.round(hour.wind)} m/s: smoke moves ${compassPoint(hour.from + 180)}.`;
+}
+/** Serious enough, and here, so that what to do is seen without opening anything. */
+export const tellsWhatToDo = (alert) => Boolean(alert.here && alert.level >= 2 && adviceOn(alert));
 /** The worst level in each region over the next day, for the map: Map id -> {level, alerts}. */
 export function regionLevels(alerts, now = Date.now()) {
   const levels = new Map();
@@ -395,6 +408,20 @@ export function regionLevels(alerts, now = Date.now()) {
 export const extreme = (alerts, now = Date.now()) => alerts.filter((a) => a.level >= EXTREME && a.here && !isOver(a, now) && !(a.from > now + HOUR) && !(a.past && now - a.from > 6 * HOUR));
 
 /** The parts that could not be read now: [{label, time, error}] */
+/** Besides the official warnings: what else is looked through, and which alerts come from it. Everything that is not named here is the forecast's. */
+const CHECKS = { lightning: ['lightning'], radiation: ['radiation'], quakes: ['quake'], kp: ['solar'], traffic: ['accident', 'closed'] };
+/**
+ * Which of them were read for this place and hold nothing serious here, and which are still on their way: {quiet: [key], waiting: [key]}.
+ * What is not read here at all, or could not be, is in neither. states: key -> 'ready', 'waiting' or 'failed'. station: is radiation measured near here.
+ */
+export function quietChecks({ states, alerts, center, station }) {
+  const finland = inFinland(center);
+  const read = { forecast: true, lightning: seesLightning(center), radiation: finland && station, quakes: true, kp: true, traffic: finland };
+  const named = Object.values(CHECKS).flat();
+  const up = new Set(alerts.filter((a) => a.here && a.level > 0 && !a.official).map((a) => (named.includes(a.kind) ? Object.keys(CHECKS).find((key) => CHECKS[key].includes(a.kind)) : 'forecast')));
+  const of = (state) => Object.keys(read).filter((key) => (read[key] || (key === 'radiation' && finland && state === 'waiting')) && states[key] === state && !up.has(key));
+  return { quiet: of('ready'), waiting: of('waiting') };
+}
 export const unread = (warnings) => Object.values(warnings?.parts || {}).filter((part) => part.error);
 
 /** What the bar at the top says. */
@@ -402,8 +429,8 @@ export function headline(all, now = Date.now()) {
   const saved = sortAlerts(all.alerts.filter((a) => !a.here && a.places && a.level > 0))[0];
   return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.onTrip ? saved.title.toLowerCase() : saved.places[0], title: saved.title } : null };
 }
-/** `spot`: {country, asked, loading, error} of js/spot-warnings.js, for the countries that answer for one place only. */
-function hereAndNow({ alerts, warnings, state, center, spot = {} }, now) {
+/** `placing`: the outlines, which tell where the warnings hold, are on their way. `spot`: {country, asked, loading, error} of js/spot-warnings.js, for the countries that answer for one place only. */
+function hereAndNow({ alerts, warnings, state, center, spot = {}, placing = false }, now) {
   const covered = isCovered(center);
   const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here && !a.onTrip))[0];
@@ -411,7 +438,9 @@ function hereAndNow({ alerts, warnings, state, center, spot = {} }, now) {
   const [first, ...rest] = here;
   if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${starts(first.from, now)}`}`, more: rest.length, failed };
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
-  // Something read long ago says nothing about now.
+  // Something read long ago says nothing about now: a page that has slept over night must not say that all is calm.
+  const oldest = covered ? Math.min(...partsFor(center).map((key) => warnings?.parts[key]?.time || Infinity)) : Infinity;
+  if (now - oldest > HOUR / 2) return { level: null, text: `Checking warnings… Last read ${formatTime(oldest, now)}`, failed: false };
   if ((spot.asked && spot.loading) || !warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };
   if (!covered && !spot.country) return { level: null, text: `This page has no official warnings for this country${worst ? `. Elsewhere: ${LEVELS[worst.level].name.toLowerCase()}, ${worst.title.toLowerCase()}` : ''}`, failed: false };
   // On the Swedish border what is nearby says more than the rest of Finland.
@@ -419,7 +448,7 @@ function hereAndNow({ alerts, warnings, state, center, spot = {} }, now) {
   const elsewhere = alerts.filter((a) => !a.here && !a.onTrip && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));
   const top = Math.max(0, ...elsewhere.map((a) => a.level));
   // Without the outlines nobody can say which of the warnings hold here.
-  if (alerts.some((a) => a.unsure && (a.level > 0 || a.grade > 0))) return { level: null, text: 'There are warnings in Finland, but the map of where did not load', failed: true };
+  if (alerts.some((a) => a.unsure && (a.level > 0 || a.grade > 0))) return placing ? { level: null, text: 'Checking warnings…', failed: false } : { level: null, text: 'There are warnings in Finland, but the map of where did not load', failed: true };
   // Small official warnings are not worth the bar, but it must not say that there are none.
   const small = alerts.filter((a) => a.here && a.official && a.level === 0 && a.grade > 0);
   const what = small.length ? `Nothing serious here (${[...new Set(small.map((a) => a.title.toLowerCase()))].slice(0, 2).join(', ')})` : 'No official warnings here';

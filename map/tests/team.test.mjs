@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readBackup, writeBackup } from '../js/backup.js';
-import { OK_NOW, TeamLog, cleanItem, openCalls } from '../js/log.js';
+import { OK_NOW, TeamLog, cleanItem, initials, lastAsk, openCalls } from '../js/log.js';
 import { notesToGpx } from '../js/route.js';
 import { isSecret, newSecret, unlock } from '../js/secret.js';
 import { Team, readPerson } from '../js/team.js';
@@ -127,7 +127,7 @@ test('a team shares messages, places and goodbyes, and shuts strangers out', asy
 test('a backup comes back whole, and other files are refused', () => {
   const app = { saved: [{ name: 'Nuuksio', lat: 60.3, lon: 24.5, radius: 10000, activity: 'hiking' }], notes: [{ id: 'n', lat: 60, lon: 24, kind: 'water', text: 'spring', at: 5 }], route: { name: 'Loop', points: [{ lat: 60, lon: 24 }, { lat: 60.1, lon: 24.1 }] }, tracks: [] };
   const back = readBackup(writeBackup(app));
-  assert.deepEqual(back, { saved: app.saved, notes: app.notes, route: { name: 'Loop', points: app.route.points }, tracks: [], home: null, keptCameras: [], myRoutes: [] });
+  assert.deepEqual(back, { saved: app.saved, notes: app.notes, route: { name: 'Loop', points: app.route.points }, tracks: [], home: null, keptCameras: [], keptRides: [], keptRoads: [], layerSets: [], myRoutes: [], settings: {} });
   assert.deepEqual(readBackup(writeBackup({ ...app, keptCameras: ['C01', 5] })).keptCameras, ['C01']);
   assert.throws(() => readBackup('{}'), /not exported/);
   assert.throws(() => readBackup('nope'), /not a JSON/);
@@ -142,4 +142,56 @@ test('a call for help stands until its sender is OK, and only the newest of each
   assert.deepEqual(openCalls(list, now + 7 * 3600000), []);
   assert.equal(cleanItem(list[0]).help, true);
   assert.equal(Object.hasOwn(cleanItem({ ...list[4], help: 'yes' }), 'help'), false);
+});
+
+test('asking somebody where they are: the newest question counts, for half an hour', () => {
+  const now = Date.now();
+  const said = (id, ago, ask) => ({ id, type: 'msg', from: 'a', name: 'Anna', at: now - ago, text: 'Ben, where are you?', ...(ask && { ask }) });
+  const list = [said('1', 9000, 'ben'), said('2', 5000, 'ben'), said('3', 1000, 'cleo'), said('4', 500)];
+  assert.deepEqual([lastAsk(list, 'ben', now)?.id, lastAsk(list, 'dan', now), lastAsk(list, 'ben', now + 31 * 60000)], ['2', null, null]);
+  assert.deepEqual([cleanItem(list[0])?.ask, Object.hasOwn(cleanItem({ ...list[0], ask: { id: 'ben' } }), 'ask')], ['ben', false]);
+});
+
+test('guests are told apart by their number', () => {
+  assert.deepEqual(['Guest 40', 'Guest 93', 'Anna', 'Guest', 'Åsa'].map(initials), ['40', '93', 'An', 'Gu', 'Ås']);
+});
+
+test('a connection server that stays silent is told about, until it answers', async (context) => {
+  const { Net } = await import('../js/net.js');
+  let works = false;
+  const peers = [];
+  globalThis.Peer = class {
+    constructor() {
+      this.handlers = {};
+      peers.push(this);
+      setTimeout(() => (works ? this.handlers.open?.() : this.handlers.error?.({ type: 'network' })), 0);
+    }
+    on(name, handler) { this.handlers[name] = handler; }
+    destroy() {}
+    reconnect() {}
+  };
+  let told = 0;
+  const net = new Net('x', { opened() {}, closed() {}, frame() {}, status() { told++; } });
+  context.after(() => { net.stop(); delete globalThis.Peer; });
+  const later = (ms) => new Promise((done) => setTimeout(done, ms));
+  await later(20);
+  net.beat();
+  assert.equal(net.down, false); // it may still answer
+  net.unanswered -= 8000;
+  const before = told;
+  net.beat();
+  assert.deepEqual([net.down, told - before], [true, 1]);
+  works = true;
+  net.start();
+  await later(20);
+  assert.deepEqual([net.status, net.down], ['host', false]);
+  // A host that loses it later finds out too.
+  peers.at(-1).disconnected = true;
+  peers.at(-1).handlers.disconnected();
+  net.unanswered -= 8000;
+  net.beat();
+  assert.deepEqual([net.status, net.down], ['host', true]);
+  peers.at(-1).disconnected = false;
+  peers.at(-1).handlers.open();
+  assert.equal(net.down, false);
 });

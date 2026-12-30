@@ -4,7 +4,7 @@ import { decodeRoute } from './route.js';
 import { boxAround, distance, fetchJson } from './util.js';
 
 const API = 'https://api.transitous.org/api';
-const ROWS = 40; // enough to know when each line comes again
+const ROWS = 120; // in a busy centre 40 are gone in eight minutes, and nobody would see when a line comes again
 /** Tried in turn, in metres, until enough departures turn up: a city block, a walk, a ride. */
 const REACHES = [250, 1000, 5000, 15000];
 const ENOUGH = 3;
@@ -44,6 +44,19 @@ export async function fetchDepartures(center, radius, signal) {
     if (soon.length >= ENOUGH || reach === reaches.at(-1)) return { list, reach };
   }
 }
+/** Departures of some lines from their own stops, for those that the list around the centre lacks: {list, failed: stop ids}. */
+export async function fetchFromStops(stopIds, center, signal) {
+  const [list, failed] = [[], []];
+  for (const stopId of stopIds.slice(0, 4)) {
+    try {
+      list.push(...normalizeDepartures(await askTransit('v5/stoptimes', { stopId, n: ROWS }, signal), center));
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      failed.push(stopId);
+    }
+  }
+  return { list, failed };
+}
 /** For a line or a train that does not stop close by: {list, reach}, soonest first. Between them they cover a long walk, and a ride to a station. */
 const ride = (reach, query, keep) => async (center, signal) => ({
   list: normalizeDepartures(await askTransit('v5/stoptimes', { center: `${center.lat.toFixed(4)},${center.lon.toFixed(4)}`, radius: reach, ...query }, signal), center).filter(keep), reach,
@@ -51,6 +64,11 @@ const ride = (reach, query, keep) => async (center, signal) => ({
 export const fetchWiderRides = ride(2000, { n: 300 }, Boolean);
 export const fetchTransitTrains = ride(15000, { n: 150, mode: 'RAIL' }, (d) => d.mode === 'Train'); // the service counts metros as rail
 export const fetchStopDepartures = async (stopId, signal) => normalizeDepartures(await askTransit('v5/stoptimes', { stopId, n: 8 }, signal), null).slice(0, 6);
+/** The next ones of the same line from the same stop, asked from the stop itself: at a busy one the list of the area ends within minutes. */
+export async function fetchLater(d, signal) {
+  const list = normalizeDepartures(await askTransit('v5/stoptimes', { stopId: d.stopId, n: 80, time: new Date(d.time).toISOString() }, signal), null);
+  return laterOf({ ...d, distance: null }, list);
+}
 
 /** Two timetables often know the same stop; one copy is enough, because either gives all its departures. */
 export const normalizeStops = (list) => [...new Map(list.filter((stop) => stop.vertexType === 'TRANSIT' && stop.modes?.length)
@@ -82,14 +100,31 @@ export function groupRides(list, now = Date.now()) {
   }).sort((a, b) => a.time - b.time);
 }
 const WALK = 75; // metres in a minute
+const canCatch = (d, now) => d.time - now >= (d.distance / WALK) * 60000;
+export const walkMinutes = ({ distance: metres }) => Math.max(1, Math.ceil(metres / WALK));
+/** Each line with the next departure that somebody at the centre can still walk to, the soonest first. `before` is the one it skipped. After those the lines of which all leave too soon, as `tooSoon`. rides: from groupRides */
+export function inReach(rides, now = Date.now()) {
+  const shifted = rides.map((d) => {
+    if (canCatch(d, now)) return d;
+    const next = d.later.find((one) => canCatch(one, now));
+    return next ? { ...next, later: d.later.filter((one) => one.time > next.time), dropped: d.dropped, before: [d, ...d.later].filter((one) => !one.cancelled && one.time < next.time).at(-1) } : { ...d, tooSoon: true };
+  });
+  return shifted.sort((a, b) => Boolean(a.tooSoon) - Boolean(b.tooSoon) || a.time - b.time);
+}
+/** The lines that leave here, for choosing one: [{key, mode, line}], by kind and number. */
+export const linesOf = (list) => [...new Map(list.filter((d) => d.line).map(({ mode, line }) => [`${mode}|${line}`, { key: `${mode}|${line}`, mode, line }])).values()]
+  .sort((a, b) => a.mode.localeCompare(b.mode) || a.line.localeCompare(b.line, 'en', { numeric: true }));
 /** The first that somebody at the centre can still walk to, or else the first of all. rides: from groupRides */
 export function nextRide(rides, now = Date.now()) {
   const all = rides.flatMap((d) => [d, ...d.later]).filter((d) => !d.cancelled).sort((a, b) => a.time - b.time);
-  return all.find((d) => d.time - now >= (d.distance / WALK) * 60000) || all[0];
+  return all.find((d) => canCatch(d, now)) || all[0];
 }
 /** The next departure of each line that somebody can still walk to, the first one first. rides: from groupRides */
 export const nextRides = (rides, now = Date.now(), most = 8) => rides.map((d) => nextRide([d], now)).filter(Boolean)
-  .filter((d) => d.time - now >= (d.distance / WALK) * 60000).sort((a, b) => a.time - b.time).slice(0, most);
+  .filter((d) => canCatch(d, now)).sort((a, b) => a.time - b.time).slice(0, most);
+/** The next ones of the same line from the same stop. list: what leaves in the area */
+export const laterOf = (d, list, most = 3) => list.filter((one) => one.time > d.time && !one.cancelled && ['mode', 'line', 'to', 'stop', 'track', 'distance'].every((key) => one[key] === d[key]))
+  .sort((a, b) => a.time - b.time).slice(0, most);
 /** "now", "3 min" or, from an hour on, the time by the clock. */
 export function leavesIn(d, now = Date.now()) {
   const minutes = Math.floor((d.time - now) / 60000);

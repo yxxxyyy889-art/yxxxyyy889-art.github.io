@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACTIVITIES, BASEMAPS, DEFAULT_LAYERS } from '../js/config.js';
-import { OVERLAYS, factOf, offered, keepUsed, shortName } from '../js/switches.js';
+import { OVERLAYS, factOf, lackOf, offered, keepUsed, shortName } from '../js/switches.js';
 
 const OULU = { lat: 65.012, lon: 25.468 };
 const PARIS = { lat: 48.86, lon: 2.35 };
@@ -48,4 +48,12 @@ test('a switch tells what is there, and nothing when nobody has looked', () => {
   assert.equal(fact('stations', { metric: 'wind' }), '4 m/s');
   assert.equal(fact('stations', { metric: 'snow' }), '');
   assert.deepEqual([fact('winds', { now: { wind: 4.2 } }), fact('grid', { now: { temp: -7.6 } }), fact('places', { places: 144 }), fact('warnings', { warnings: 0 })], ['4 m/s', '-8°', '144', '0']);
+});
+
+test('a layer that is on and draws nothing says why', () => {
+  const ready = (data) => ({ state: 'ready', data });
+  const far = { lat: 65.5, lon: 25.47 };
+  const sources = { ice: ready([far]), stops: ready([]), articles: { state: 'error' }, trains: { state: 'loading' }, cameras: ready([OULU]), rescue: ready({ points: [] }), boating: ready({ warnings: [], faults: [far] }), places: ready({ places: [], airfields: [] }), military: ready([{ name: 'no point' }]) };
+  const lack = (key) => lackOf(key, sources, { center: OULU, radius: 10000 });
+  assert.deepEqual(['ice', 'stops', 'articles', 'trains', 'cameras', 'rescue', 'boating', 'airfields', 'military', 'radar'].map(lack), ['nearest 54 km', 'none here', 'did not load', '', '', 'none here', 'nearest 54 km', 'none here', '', '']);
 });

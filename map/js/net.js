@@ -9,11 +9,12 @@ const PREFIX = 'area-research-map-1-';
 const PING_MS = 2500;
 const SILENT_MS = 12000;
 const OPENING_MS = 12000;
+const DOWN_MS = 7000; // that long without an answer from the connection server is worth telling
 const PING = 'ping';
 
 /**
  * on: opened(link), closed(link), frame(link, bytes), status().
- * status: 'connecting' | 'host' | 'guest'. unreachable counts how often a host was there but no way to it.
+ * status: 'connecting' | 'host' | 'guest'. down: the connection server does not answer, so nobody new gets in. unreachable counts how often a host was there but no way to it.
  */
 export class Net {
   constructor(id, on) {
@@ -23,6 +24,8 @@ export class Net {
     this.status = 'connecting';
     this.tries = 0;
     this.unreachable = 0;
+    this.unanswered = null; // since when the server has been silent
+    this.down = false;
     this.beaten = performance.now();
     this.timer = setInterval(() => this.beat(), 500);
     this.start();
@@ -64,11 +67,13 @@ export class Net {
 
   start() {
     this.drop();
+    this.unanswered ??= performance.now();
     const peer = this.open(this.name);
     const current = () => this.peer === peer;
     peer.on('open', () => {
       if (!current()) return;
       this.tries = this.unreachable = 0;
+      this.answered();
       this.set('host');
     });
     peer.on('connection', (link) => {
@@ -76,14 +81,24 @@ export class Net {
       return link.on('open', () => current() && this.keep(peer, link));
     });
     // Off the connection server, newcomers cannot find this host. Those already here stay.
-    peer.on('disconnected', () => { if (current() && this.status === 'host') setTimeout(() => this.reconnect(peer), 1000); });
+    peer.on('disconnected', () => {
+      if (!current() || this.status !== 'host') return;
+      this.unanswered ??= performance.now();
+      setTimeout(() => this.reconnect(peer), 1000);
+    });
     peer.on('error', (error) => {
       if (!current()) return;
       if (error.type === 'unavailable-id') {
+        this.answered();
         if (this.status === 'host') this.again();
         else this.join();
       } else if (this.status !== 'host') this.again();
     });
+  }
+
+  answered() {
+    this.unanswered = null;
+    this.down = false;
   }
 
   reconnect(peer) {
@@ -142,6 +157,12 @@ export class Net {
       // What the others sent meanwhile is still in the queue.
       for (const link of this.links.keys()) this.links.set(link, now);
       this.since = now;
+      if (this.unanswered !== null) this.unanswered = now;
+    }
+    const down = this.unanswered !== null && now - this.unanswered > DOWN_MS;
+    if (down !== this.down) {
+      this.down = down;
+      this.on.status();
     }
     if (this.status === 'connecting') {
       if (!this.peer || now - this.since < OPENING_MS) return;

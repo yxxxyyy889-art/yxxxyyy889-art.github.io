@@ -56,3 +56,15 @@ test('a link opens a folded section for this visit only', () => {
   folds.turn('about');
   assert.equal(folds.isFolded('about'), true);
 });
+
+test('a lead can rest while its tab is for something else, and still opens when asked for', () => {
+  const { folds } = make();
+  folds.rest('directions', true);
+  assert.equal(folds.isFolded('directions'), true);
+  folds.open('directions');
+  assert.equal(folds.isFolded('directions'), false);
+  const other = make().folds;
+  other.rest('directions', true);
+  other.rest('directions', false);
+  assert.equal(other.isFolded('directions'), false);
+});

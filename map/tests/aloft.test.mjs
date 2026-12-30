@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flightFactors, hasAloft, isIcing, nextFlight, normalizeAloft, whyNot, withAloft } from '../js/aloft.js';
+import { factorRules, factorTurn, flightFactors, hasAloft, isIcing, nextFlight, normalizeAloft, whyNot, withAloft } from '../js/aloft.js';
 import { assessHour } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
 
@@ -23,7 +23,7 @@ test('air higher up: heights, sight and clouds by hour, and nothing past the end
 
 test('air higher up: freezing moisture and low clouds are reasons to doubt', () => {
   assert.deepEqual([[-2, 99], [0.4, 99], [-2, 80], [null, 99], [-2, null]].map(([temp, humidity]) => isIcing({ temp, humidity })), [true, false, false, false, false]);
-  assert.deepEqual(assessHour({ ...calm, icing: 60, cloudBase: 84 }, limits), { level: 1, reasons: ['icing possible at 60 m', 'clouds from 80 m up'] });
+  assert.deepEqual(assessHour({ ...calm, icing: 60, cloudBase: 84 }, limits), { level: 1, reasons: ['icing possible at 60 m', 'clouds from 80 m up'], causes: ['risk of icing', 'low clouds'] });
   assert.equal(assessHour({ ...calm, icing: null, cloudBase: 300 }, limits).level, 0);
 });
 
@@ -51,8 +51,20 @@ test('each thing that decides about flying, and the worst of them is the level o
   assert.deepEqual(of({ ...fine, icing: 120 })['Clouds, ice'], ['Ice at 120 m', 1]);
   assert.deepEqual(of({ ...fine, gust: null }).Gusts, ['Not known', null]);
   assert.deepEqual(of({ ...fine, kp: 6 }).GPS, ['Kp 6', 2]);
+  assert.equal(of({ ...fine, kp: 4.67 }).GPS[0], 'Kp 4.7', 'not rounded up to the 5 of a storm');
   for (const change of [{}, { isDay: 0 }, { isDay: 0, isLight: false }, { rain: 0.4 }, { rainChance: 80 }, { visibility: 900 }, { wind: 7 }, { gust: 12 }, { wind120: 9 }, { temp: -20 }, { temp: 38 }, { cloudBase: 60 }, { icing: 60 }, { kp: 7 }]) {
     const hour = { ...fine, ...change };
     assert.equal(Math.max(...flightFactors(hour, limits).map(({ level }) => level)), assessHour(hour, limits).level, JSON.stringify(change));
   }
+});
+
+test('each box says what its limit is, and when it turns', () => {
+  const fine = { isDay: 1, isLight: true, rain: 0, rainChance: 10, visibility: 20000, wind: 3, gust: 5, wind120: 6, temp: 12, cloudBase: 800, icing: null, levels: [], kp: 2 };
+  assert.deepEqual(Object.keys(factorRules(limits)), flightFactors(fine, limits).map(({ name }) => name), 'one for every box');
+  assert.equal(factorRules(limits).Gusts, 'Too much over 10 m/s, marginal over 8.');
+  const hours = [{ gust: 12 }, { gust: 9 }, { gust: 7 }, { gust: 9 }].map((change, i) => ({ ...fine, ...change, t: T + i * HOUR }));
+  assert.deepEqual(factorTurn(hours, hours[0], limits, 'Gusts'), { from: T + 2 * HOUR, level: 0 });
+  assert.deepEqual(factorTurn(hours, hours[2], limits, 'Gusts'), { from: T + 3 * HOUR, level: 1 });
+  assert.deepEqual(factorTurn(hours, hours[0], limits, 'Light'), { until: T + 4 * HOUR });
+  assert.deepEqual(factorTurn([hours[0], { ...hours[1], kp: null }], hours[0], limits, 'GPS'), { until: T + HOUR }, 'nothing is said past what is known');
 });

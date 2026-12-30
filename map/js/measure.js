@@ -1,5 +1,6 @@
 // Measuring on the map: distance, direction, area, and whether the ground hides one point from another.
 import { routeLength, sampleRoute } from './route.js';
+import { createSteps } from './steps.js';
 import { direction, distance, el } from './util.js';
 
 const EARTH = 6371000;
@@ -56,6 +57,8 @@ export const formatArea = (m2) => (m2 < 10000 ? `${Math.round(m2)} m²` : m2 < 1
 export function createMeasure({ layer, bar, fetchHeights, changed }) {
   let active = false;
   let points = [];
+  let chosen = -1;
+  const steps = createSteps();
   let sight = null; // {text, blocked: point}
   let request;
 
@@ -63,7 +66,7 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
 
   function draw() {
     bar.hidden = !active;
-    layer.set(points, sight?.blocked, move);
+    layer.set(points, sight?.blocked, chosen);
     if (!active) return;
     const total = routeLength(points);
     const facts = [];
@@ -72,9 +75,12 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
       facts.push(`${degrees}° from true north (${direction(points[0], points[1])})`);
     }
     if (points.length > 2) facts.push(crossesItself(points) ? 'no area, because the lines cross' : `${formatArea(areaInside(points))} inside`);
-    bar.replaceChildren(...[el('span', { 'aria-live': 'polite' }, el('b', {}, points.length > 1 ? LENGTH(total) : points.length ? 'Tap or click the next point' : 'Tap or click the map to measure'), facts.map((fact) => ` · ${fact}`), sight && el('span', { class: 'sight' }, sight.text)),
-      points.length === 2 && total > 0 && !sight && button('Can you see it?', look),
-      button('Undo', () => update(points.slice(0, -1)), !points.length), button('Done', () => set(false))].filter(Boolean));
+    const again = bar.contains(document.activeElement) && document.activeElement.textContent;
+    bar.replaceChildren(el('p', { class: 'edit-text', 'aria-live': 'polite' }, el('b', {}, points.length > 1 ? LENGTH(total) : `${matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'} ${points.length ? 'the next point' : 'the map'}`), facts.map((fact) => ` · ${fact}`), sight && el('span', { class: 'sight' }, sight.text)),
+    el('div', { class: 'edit-buttons' }, chosen >= 0 ? button(`Remove point ${chosen + 1}`, () => remove(chosen)) : points.length === 2 && total > 0 && !sight && button('Can you see it?', look),
+      button('Undo', () => { chosen = -1; update(steps.back()?.items ?? points.slice(0, -1)); }, !points.length), button('Done', () => set(false))));
+    // The keyboard stays on the button that was pressed.
+    if (again) ([...bar.querySelectorAll('button:not([disabled])')].find((one) => one.textContent === again) || bar.querySelector('button:last-child')).focus({ preventScroll: true });
   }
 
   function update(next) {
@@ -83,9 +89,16 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
     points = next;
     draw();
   }
-  function move(index, point) {
-    update(points.map((old, i) => (i === index ? point : old)));
+  /** A change made by hand, which Undo takes back. */
+  function edit(next, pick = -1) {
+    steps.keep(points);
+    chosen = pick;
+    update(next);
   }
+  function move(index, point) {
+    edit(points.map((old, i) => (i === index ? point : old)), index === chosen ? index : -1);
+  }
+  const remove = (index) => edit(points.filter((_, i) => i !== index));
 
   async function look() {
     const { signal } = request = new AbortController();
@@ -114,10 +127,15 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
   function set(on, start = []) {
     if (on === active) return;
     active = on;
+    steps.clear();
+    chosen = -1;
     update(on ? start : []);
     changed(on);
   }
-  return { set, active: () => active, add: (point) => update([...points, point]) };
+  return { set, active: () => active, add: (point) => edit([...points, point]),
+    move, remove,
+    insert: (index, { lat, lon }) => edit(points.toSpliced(index, 0, { lat, lon }), index),
+    pick(index) { chosen = index === chosen ? -1 : index; draw(); } };
 }
 
 /**

@@ -1,6 +1,6 @@
 // Going with a trip by bus or train: which part of it you are on, how many stops are left and when to get off.
 import { keepAwake } from './awake.js';
-import { turnArrow, turnText } from './directions.js';
+import { turnArrow, turnIn, turnText } from './directions.js';
 import { beep, speakAloud } from './follow.js';
 import { rainWord } from './nowcast.js';
 import { watchPosition } from './position.js';
@@ -122,14 +122,14 @@ export function problemWith(legs, step, now) {
   for (let i = index; i < legs.length; i++) {
     const leg = legs[i];
     if (!leg.ride || (i === index && phase === 'ride')) continue;
-    if (leg.cancelled) return `${nameOf(leg)} at ${clock(leg, leg.start)} is cancelled.`;
+    if (leg.cancelled) return `${nameOf(leg)} at ${clock(leg, leg.start, now)} is cancelled.`;
     if (i === index) return '';
     // When you can be at its stop: after the ride before it, or from here, and the walk between.
     const last = legs.slice(index, i).findLastIndex((one) => one.ride);
     const walk = (parts) => parts.reduce((sum, one) => sum + one.metres / PACE * 1000, 0);
     if (last < 0 && step.guessed) return ''; // how much of the walk is left is not known then
     const ready = last < 0 ? now + step.metres / PACE * 1000 + walk(legs.slice(index + 1, i)) : legs[index + last].end + walk(legs.slice(index + last + 1, i));
-    return ready > leg.start + MINUTE ? `You may miss ${nameOf(leg)} at ${clock(leg, leg.start)}.` : '';
+    return ready > leg.start + MINUTE ? `You may miss ${nameOf(leg)} at ${clock(leg, leg.start, now)}.` : '';
   }
   return '';
 }
@@ -140,7 +140,7 @@ export function closedAt({ phase, leg, next }) {
   return closed ? `${closedStopText(closed)}. ${end === 'from' ? 'Look for a notice at the stop' : 'Ask the driver'}.` : '';
 }
 const nameOf = (leg) => (leg.ride ? `${leg.mode} ${leg.line}`.trim() : leg.mode);
-const clock = (leg, time) => departureTime({ time, zone: leg.zone });
+const clock = (leg, time, now) => departureTime({ time, zone: leg.zone }, now);
 const within = (ms) => (ms < MINUTE ? 'now' : `in ${formatHours(ms / 3600000)}`);
 const stopWord = (n) => `${n} ${n === 1 ? 'stop' : 'stops'}`;
 
@@ -148,7 +148,7 @@ const stopWord = (n) => `${n} ${n === 1 ? 'stop' : 'stops'}`;
 export function stepText(step, goal, now) {
   const { phase, leg, next } = step;
   if (phase === 'done') return { title: 'You are there', facts: '' };
-  const leaves = (ride) => `${ride.from.track ? `track ${ride.from.track}, ` : ''}${clock(ride, ride.start)} (${lateness(ride)}), ${within(ride.start - now)}`;
+  const leaves = (ride) => `${ride.from.track ? `track ${ride.from.track}, ` : ''}${clock(ride, ride.start, now)} (${lateness(ride)}), ${within(ride.start - now)}`;
   if (phase === 'walk') {
     const target = next?.ride ? next.from.name : next?.hire ? next.hire.name : next ? leg.until.name || 'the next part' : goal;
     const verb = leg.hire ? `${leg.hire.name}:` : leg.mode;
@@ -158,7 +158,7 @@ export function stepText(step, goal, now) {
   const end = leg.until.name;
   return {
     title: step.off ? `Get off at the next stop: ${end}` : `${nameOf(leg)}: get off at ${end}`,
-    facts: [`${stopWord(step.stopsLeft)} left`, `there at ${clock(leg, leg.end)}, ${within(leg.end - now)}`, step.stop && !step.off && `next ${step.stop.name}`].filter(Boolean).join(' · '),
+    facts: [`${stopWord(step.stopsLeft)} left`, `there at ${clock(leg, leg.end, now)}, ${within(leg.end - now)}`, step.stop && !step.off && `next ${step.stop.name}`].filter(Boolean).join(' · '),
   };
 }
 
@@ -180,7 +180,7 @@ export function createRide({ bar, layer, hooks }) {
   let voice = store.get('followVoice', false);
 
   const button = (label, onclick, name = 'btn') => el('button', { type: 'button', class: name, onclick }, label);
-  const title = el('b', { class: 'follow-turn' });
+  const title = el('b', { class: 'ride-title' });
   const heard = el('span', { class: 'sr-only', role: 'status' }); // for screen readers, which would read out every metre of the title
   const facts = el('span', { class: 'ride-facts' });
   const turning = el('span', { class: 'ride-facts' });
@@ -192,11 +192,15 @@ export function createRide({ bar, layer, hooks }) {
     busy = false; draw();
   }, 'btn main');
   const skip = button('', () => { guide = createGuide(trip.legs, Math.min(guide.index + 1, trip.legs.length)); told = ''; draw(); });
-  const centre = button('Centre on me', () => { centred = true; draw(); });
-  const mute = el('input', { type: 'checkbox', checked: sound, onchange: () => { sound = mute.checked; store.set('followSound', sound); if (sound) beep(); } });
-  const speaks = el('input', { type: 'checkbox', checked: voice, onchange: () => { voice = speaks.checked; store.set('followVoice', voice); if (voice) speakAloud('Voice on.'); else globalThis.speechSynthesis?.cancel(); } });
-  bar.append(title, heard, facts, turning, raining, state, el('div', { class: 'follow-row' }, another, skip, centre,
-    el('label', { class: 'check' }, mute, 'Sound'), globalThis.speechSynthesis ? el('label', { class: 'check' }, speaks, 'Voice') : '', button('Stop', stop)));
+  const toggle = (label, on, change) => {
+    const made = button(label, () => { on = !on; made.setAttribute('aria-pressed', String(on)); change(on); });
+    made.setAttribute('aria-pressed', String(on));
+    return made;
+  };
+  const beeps = toggle('Sound', sound, (on) => { sound = on; store.set('followSound', on); if (on) beep(); });
+  const speaks = toggle('Voice', voice, (on) => { voice = on; store.set('followVoice', on); if (on) speakAloud('Voice on.'); else globalThis.speechSynthesis?.cancel(); });
+  bar.append(el('div', { class: 'follow-head' }, title, state), heard, facts, turning, raining, el('div', { class: 'follow-row follow-ways' }, another),
+    el('div', { class: 'follow-foot' }, skip, beeps, globalThis.speechSynthesis ? speaks : '', button('Stop', () => { const [was, at] = [trip, guide.index]; stop(); hooks.stopped(() => start(was, at)); })));
 
   const put = (node, words) => { if (node.textContent !== words) node.textContent = words; };
   const tell = (words) => { if (voice) speakAloud(words); };
@@ -221,12 +225,11 @@ export function createRide({ bar, layer, hooks }) {
     const { title: words, facts: more } = stepText(step, trip.goal, now);
     put(title, words);
     put(facts, more);
-    put(turning, step.turn ? `${turnArrow(step.turn)} ${turnText(step.turn)} in ${formatDistance(Math.max(0, step.turn.at - step.at))}` : '');
+    put(turning, step.turn ? `${turnArrow(step.turn)} ${turnText(step.turn)} ${turnIn(step.turn.at - step.at).replace(/^(?=\d)/, 'in ').toLowerCase()}` : '');
     const problem = problemWith(trip.legs, step, now) || (step.late ? `${nameOf(step.leg)} should have left by now.` : step.astray ? 'You are far from the way of this line. Is it the right one, or on a diversion?' : '');
     put(state, busy ? 'Looking for another way…' : problem || closedAt(step) || (step.phase !== 'done' && step.guessed ? 'No position now, so this goes by the timetable.' : ''));
     bar.classList.toggle('off-route', Boolean(problem) || Boolean(step.off));
     another.hidden = !problem || busy;
-    centre.hidden = centred || !place;
     skip.hidden = step.phase === 'done';
     put(skip, step.phase === 'walk' ? 'I am there' : step.phase === 'wait' ? 'On board' : 'I got off');
     // Each thing is said once: a new part, the stop to get off at, and what goes wrong.
@@ -312,6 +315,8 @@ export function createRide({ bar, layer, hooks }) {
         if (saved.legs?.length && saved.legs.at(-1).end > Date.now() - 60 * MINUTE) start(saved, index);
       } catch { store.tab.set('ride', null); }
     },
-    letGo() { if (trip && centred) { centred = false; draw(); } },
+    letGo() { centred = false; },
+    get away() { return Boolean(trip) && !centred; },
+    recentre() { centred = true; draw(); },
   };
 }

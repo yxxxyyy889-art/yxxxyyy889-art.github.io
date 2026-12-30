@@ -2,40 +2,48 @@
 import { savedPlaces } from './packs.js';
 import { FMI_WFS, PRIVATE_COFFEE, askMap, parseCoverage, readStations } from './sources.js';
 import { isCovered } from './nordic.js';
-import { boxAround, distance, fetchJson, fetchText, formatClock, formatDistance, inFinland, safeUrl, store, validPoint } from './util.js';
+import { boxAround, distance, fetchJson, fetchText, formatClock, formatDistance, inFinland, NEAR_FIRST, nearestFirst, safeUrl, store, validPoint } from './util.js';
 
 const text = (value) => (value == null ? '' : String(value));
 
 /** A place belongs to the first kind that matches its OpenStreetMap tags. */
 /** A psychiatric clinic with its own emergency service is the wrong place for somebody who is hurt. */
 const isMental = (t) => /psychiatr/.test(t['healthcare:speciality'] || '') && !/;/.test(t['healthcare:speciality']) || /ps[yi][ck]h?iat/i.test(t.name || '');
+/** Offices of the police and a factory's own fire brigade, where nobody helps a passer-by. */
+const NOT_FOR_HELP = /security intelligence|suojelupoliisi|skyddspolisen|keskusrikospoliisi|centralkriminalpolisen|bureau of investigation|asetarkastus|poliisiammattikorkeakoulu|tehdaspalokunta/i;
+const helps = (t) => ![t.name, t['name:en'], t['name:fi']].some((name) => NOT_FOR_HELP.test(name || ''));
 export const RESCUE_KINDS = {
   aed: { label: 'Defibrillators', one: 'Defibrillator', badge: 'AE', is: (t) => t.emergency === 'defibrillator' },
   urgent: { label: 'Emergency departments', one: 'Emergency department', badge: 'ED', is: (t) => t.emergency === 'emergency_ward_entrance' || (t.amenity === 'hospital' && t.emergency === 'yes' && !isMental(t)) },
   health: { label: 'Hospitals and health stations', one: 'Hospital or health station', badge: 'H', is: (t) => ['hospital', 'clinic'].includes(t.amenity) },
   pharmacy: { label: 'Pharmacies', one: 'Pharmacy', badge: 'Rx', is: (t) => t.amenity === 'pharmacy' },
   gear: { label: 'Life rings, ladders and first aid kits', one: 'Rescue equipment', badge: 'LR', is: (t) => ['life_ring', 'rescue_ladder', 'first_aid_kit'].includes(t.emergency) },
-  station: { label: 'Police, fire and rescue stations', one: 'Station', badge: 'PF', is: (t) => ['police', 'fire_station'].includes(t.amenity) || ['water_rescue', 'mountain_rescue', 'lifeguard'].includes(t.emergency) },
+  station: { label: 'Police, fire and rescue stations', one: 'Station', badge: 'PF', is: (t) => (['police', 'fire_station'].includes(t.amenity) && helps(t)) || ['water_rescue', 'mountain_rescue', 'lifeguard'].includes(t.emergency) },
   point: { label: 'Emergency phones and meeting points', one: 'Emergency point', badge: 'EP', is: (t) => ['phone', 'assembly_point', 'access_point'].includes(t.emergency) || t.highway === 'emergency_access_point' },
 };
 const EMERGENCY = ['defibrillator', 'emergency_ward_entrance', 'life_ring', 'rescue_ladder', 'first_aid_kit', 'water_rescue', 'mountain_rescue', 'lifeguard', 'phone', 'assembly_point', 'access_point'];
 const AMENITY = ['hospital', 'clinic', 'pharmacy', 'police', 'fire_station'];
 const KEYS = ['emergency', 'amenity', 'highway', 'name', 'name:fi', 'name:en', 'ref', 'opening_hours', 'phone', 'contact:phone', 'website', 'description', 'access', 'indoor', 'defibrillator:location', 'operator'];
-const CAP = 3000;
+const CAP = 400; // of each kind, the nearest
 const REUSE_MS = 12 * 3600000;
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
 
 const quoted = (list) => list.map((word) => `'${word}'`).join(',');
 export function rescueSql(center, radius) {
   const { west, south, east, north } = boxAround(center, radius);
-  return `SELECT osm_type AS type, osm_id AS id, jsonb_strip_nulls(jsonb_build_object(${KEYS.map((key) => `'${key}', tags->>'${key}'`).join(', ')})) AS tags,
-    round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat FROM postpass_pointpolygon
+  return `SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
+    SELECT osm_type AS type, osm_id AS id, jsonb_strip_nulls(jsonb_build_object(${KEYS.map((key) => `'${key}', tags->>'${key}'`).join(', ')})) AS tags,
+    round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat,
+    CASE WHEN tags->>'emergency' IN (${quoted(EMERGENCY)}) THEN tags->>'emergency' ELSE COALESCE(tags->>'amenity', 'point') END AS kind, ${nearestFirst(center)} AS away FROM postpass_pointpolygon
     WHERE (tags->>'emergency' IN (${quoted(EMERGENCY)}) OR tags->>'amenity' IN (${quoted(AMENITY)}) OR tags->>'highway' = 'emergency_access_point')
-    AND geom && ST_MakeEnvelope(${west},${south},${east},${north},4326) LIMIT ${CAP}`;
+    AND geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)) AS found) AS ranked WHERE place <= ${CAP}`;
 }
 export function rescueQuery({ lat, lon }, radius) {
-  const around = `(around:${radius},${lat.toFixed(5)},${lon.toFixed(5)})`;
-  return `[out:json][timeout:30];(nwr["emergency"~"^(${EMERGENCY.join('|')})$"]${around};nwr["amenity"~"^(${AMENITY.join('|')})$"]${around};nwr["highway"="emergency_access_point"]${around};);out center tags ${CAP};`;
+  const ask = (r) => {
+    const around = `(around:${r},${lat.toFixed(5)},${lon.toFixed(5)})`;
+    return `(nwr["emergency"~"^(${EMERGENCY.join('|')})$"]${around};nwr["amenity"~"^(${AMENITY.join('|')})$"]${around};nwr["highway"="emergency_access_point"]${around};);out center tags 3000;`;
+  };
+  return `[out:json][timeout:30];${radius > NEAR_FIRST ? ask(NEAR_FIRST) : ''}${ask(radius)}`;
 }
 
 const sentence = (word) => text(word).replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
@@ -115,6 +123,8 @@ export async function fetchLightning(center, signal) {
 
 /** Microsieverts an hour: what is usual in Finland, and when STUK's network raises an alarm by itself. */
 /** µSv/h. At `alarm` a station of STUK reports, which is far from dangerous; `avoid` and `shelter` are where people should stay in. */
+/** Metres to the farthest radiation station that still says something about a place. */
+export const NEAR_RADIATION = 100000;
 export const DOSE = { usual: [0.05, 0.3], alarm: 0.4, avoid: 10, shelter: 100 };
 export const normalizeRadiation = (xml) => readStations(xml, { DR_PT10M_avg: 'dose' }, 'Radiation station').filter((s) => Number.isFinite(s.dose));
 export const fetchRadiation = async (signal) => normalizeRadiation(await fetchText(`${FMI_WFS}stuk::observations::external-radiation::latest::multipointcoverage`, { signal }));
@@ -203,12 +213,26 @@ export function degreesMinutes({ lat, lon }) {
   };
   return `${part(lat, 'NS')}, ${part(lon, 'EW')}`;
 }
-export function helpMessage({ lat, lon, accuracy, time }, clock) {
+export function helpMessage({ lat, lon, accuracy, time }, clock, address = '') {
   const at = `${lat.toFixed(5)},${lon.toFixed(5)}`;
-  return `I need help. I am at ${at.replace(',', ', ')}${accuracy ? ` (within ${accuracy} m)` : ''}, ${clock(time)}. Map: https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=16/${at.replace(',', '/')}`;
+  return `I need help. I am at ${at.replace(',', ', ')}${accuracy ? ` (within ${accuracy} m)` : ''}, ${clock(time)}.${address ? ` Address: ${address}.` : ''} Map: https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=16/${at.replace(',', '/')}`;
 }
 /** The nearest street address or name, or an empty text. */
 export async function addressAt({ lat, lon }, signal) {
   const { address: a = {} } = await fetchJson(`https://nominatim.openstreetmap.org/reverse?${new URLSearchParams({ format: 'jsonv2', zoom: 18, lat: lat.toFixed(5), lon: lon.toFixed(5) })}`, { signal, timeout: 12000 });
   return [[a.road, a.house_number].filter(Boolean).join(' '), a.city || a.town || a.municipality || a.village].filter(Boolean).map(text).join(', ');
+}
+
+/** Where people can look for themselves when this page cannot read a source. */
+const OFFICIAL = {
+  warnings: ['the official warnings', 'https://en.ilmatieteenlaitos.fi/warnings'],
+  lightning: ['lightning on the rain map', 'https://en.ilmatieteenlaitos.fi/rainmap'],
+  radiation: ['radiation today', 'https://stuk.fi/en/radiation-today'],
+  europe: ['warnings in Europe', 'https://meteoalarm.org/'],
+};
+/** keys: the sources that could not be read -> [[what, url]], without doubles. In Finland the warnings are the institute's, elsewhere those of the whole of Europe. */
+export function officialPages(keys, center) {
+  const finland = inFinland(center);
+  const names = keys.map((key) => (['warnings', 'spot', 'away'].includes(key) ? (finland && key !== 'away' ? 'warnings' : 'europe') : key));
+  return [...new Set(names)].filter((name) => Object.hasOwn(OFFICIAL, name) && (name !== 'radiation' || finland)).map((name) => OFFICIAL[name]);
 }

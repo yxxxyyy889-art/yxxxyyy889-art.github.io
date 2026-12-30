@@ -1,6 +1,7 @@
-// Nature reserves and bird areas around a point, from the Finnish Environment Institute, and what else to know there
-// before flying a drone. Without Leaflet, so that it can be tested by itself.
-import { distance, fetchJson, nearestOnSegment } from './util.js';
+// Nature reserves and bird areas around a point, from the Finnish Environment Institute, or from OpenStreetMap abroad and
+// when the institute does not answer, and what else to know there before flying a drone. Without Leaflet, so that it can be tested by itself.
+import { askMap } from './sources.js';
+import { distance, fetchJson, inFinland, nearestOnSegment } from './util.js';
 import { insideZone } from './zones.js';
 
 const SERVER = 'https://paikkatiedot.ymparisto.fi/geoserver/inspire_ps/wfs';
@@ -31,6 +32,9 @@ export function nearestSpot(point, geometry) {
   return best;
 }
 
+/** The register has some names in capitals only: "HARAKAN SAAREN LUONNONSUOJELUALUE" -> "Harakan Saaren luonnonsuojelualue" */
+export const calmName = (name) => (name.length > 5 && name === name.toLocaleUpperCase('fi') && /\p{L}/u.test(name)
+  ? name.toLocaleLowerCase('fi').replace(/\p{L}+/gu, (word, at) => (at > 0 && /^(ja|och|luonnonsuo|suojelu|alue)/.test(word) ? word : word[0].toLocaleUpperCase('fi') + word.slice(1))) : name);
 /** answers: one per layer -> [{name, type, birds, lat, lon, distance}], the nearest first and those around the point before all */
 export function normalizeAreas(answers, center, reach) {
   const all = answers.flatMap(({ features }, i) => {
@@ -39,7 +43,7 @@ export function normalizeAreas(answers, center, reach) {
     return features.flatMap(({ geometry, properties: p }) => {
       if (!/Polygon$/.test(geometry?.type) || (p.olotila && p.olotila !== 'Voimassa')) return [];
       const spot = nearestSpot(center, geometry);
-      return spot.distance > reach ? [] : [{ name: clean(p.nimi || p.nimisuomi) || 'Unnamed', type: birds ? 'bird protection area' : reserveType(p.tyyppilyhenne, LAYERS[i]), birds, ...spot }];
+      return spot.distance > reach ? [] : [{ name: calmName(clean(p.nimi || p.nimisuomi) || 'Unnamed'), type: birds ? 'bird protection area' : reserveType(p.tyyppilyhenne, LAYERS[i]), birds, ...spot }];
     });
   });
   // One reserve is often registered in many pieces.
@@ -48,16 +52,49 @@ export function normalizeAreas(answers, center, reach) {
   return [...nearest.values()];
 }
 
-/** {areas, reach} */
+/** Reserves on OpenStreetMap, cut to a box a little wider than what is asked. Its classes above 19 are about culture and water, and 98 about whole regions. */
+export function reservesSql({ lat, lon }, reach) {
+  const dLat = (reach * 1.05) / 111000;
+  const dLon = dLat / Math.cos((lat * Math.PI) / 180);
+  const box = `ST_MakeEnvelope(${[lon - dLon, lat - dLat, lon + dLon, lat + dLat].map((n) => n.toFixed(4)).join()},4326)`;
+  return `SELECT tags->>'name' AS name, tags->>'boundary' AS boundary, tags->>'protect_class' AS class, ST_AsGeoJSON(ST_CollectionExtract(ST_Intersection(ST_SimplifyPreserveTopology(geom, 0.0002), ${box}), 3), 4) AS shape
+    FROM postpass_polygon WHERE (tags->>'leisure' = 'nature_reserve' OR tags->>'boundary' IN ('national_park', 'protected_area')) AND geom && ${box} AND ST_Intersects(geom, ${box})
+    AND coalesce(tags->>'protect_class', '1') ~ '^(1[ab]?|[2-7]|19|97)$' AND coalesce(tags->>'protection_title', '') <> 'Ulkoilualue'
+    ORDER BY ST_Distance(geom, ST_SetSRID(ST_MakePoint(${lon.toFixed(5)}, ${lat.toFixed(5)}), 4326)) LIMIT 60`;
+}
+export function normalizeMapped(rows, center, reach) {
+  const nearest = new Map();
+  for (const { name, boundary, class: grade, shape } of rows) {
+    const geometry = typeof shape === 'string' ? JSON.parse(shape) : shape;
+    if (!/Polygon$/.test(geometry?.type) || !geometry.coordinates.length) continue;
+    const spot = nearestSpot(center, geometry);
+    const one = { name: clean(name) || 'Unnamed', type: boundary === 'national_park' ? 'national park' : /^1/.test(grade || '') ? 'strict nature reserve' : 'nature reserve', birds: false, ...spot };
+    const key = `${one.name}|${one.type}`;
+    if (spot.distance <= reach && !(nearest.get(key)?.distance <= spot.distance)) nearest.set(key, one);
+  }
+  return [...nearest.values()].sort((a, b) => a.distance - b.distance);
+}
+
+/** {areas, reach, mapped}: `mapped` when they are from OpenStreetMap */
 export async function fetchReserves(center, radius, signal) {
   const reach = Math.min(radius, RESERVE_REACH);
+  const mapped = async () => ({ areas: normalizeMapped(await askMap(reservesSql(center, reach), signal), center, reach), reach, mapped: true });
+  if (!inFinland(center)) return mapped();
+  try {
+    return await fetchRegistered(center, reach, signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return mapped();
+  }
+}
+async function fetchRegistered(center, reach, signal) {
   const dLat = reach / 111000;
   const dLon = dLat / Math.cos((center.lat * Math.PI) / 180);
   const bbox = `${[center.lon - dLon, center.lat - dLat, center.lon + dLon, center.lat + dLat].map((n) => n.toFixed(4)).join()},EPSG:4326`;
   const answers = await Promise.all(LAYERS.map((layer) => fetchJson(`${SERVER}?${new URLSearchParams({
     service: 'WFS', version: '2.0.0', request: 'GetFeature', outputFormat: 'application/json', srsName: 'EPSG:4326', typeNames: `inspire_ps:PS.ProtectedSites${layer}`,
     propertyName: layer === 'SpecialProtectionArea' ? 'nimisuomi,geom' : 'nimi,tyyppilyhenne,olotila,geom', bbox,
-  })}`, { signal, timeout: 30000 })));
+  })}`, { signal, timeout: 15000 })));
   return { areas: normalizeAreas(answers, center, reach), reach };
 }
 
@@ -76,8 +113,10 @@ export function flightChecks({ center, zones = [], airfields = [], military = []
   const lines = [];
   for (const zone of zones) if (!zone.distance) lines.push(`Drone zone ${zone.name}: ${zone.restriction}`);
   for (const area of military) if (insideZone(center, area.geometry)) lines.push(`Inside a military area: ${area.name}`);
-  const airfield = airfields.map((one) => ({ ...one, away: distance(center, one) })).filter((one) => one.away <= NEAR_AIRFIELD).sort((a, b) => a.away - b.away)[0];
-  if (airfield) lines.push(`${airfield.name || airfield.kind} is only ${Math.max(0.1, airfield.away / 1000).toFixed(1)} km away`);
+  const landing = airfields.map((one) => ({ ...one, away: distance(center, one) })).filter((one) => one.away <= NEAR_AIRFIELD).sort((a, b) => a.away - b.away);
+  // Helipads often have no name on the map, those of hospitals too. One with a name says more, so it goes first.
+  const airfield = landing.find((one) => one.name || one.kind === 'Airfield') || landing[0];
+  if (airfield) lines.push(`${airfield.name || (airfield.kind === 'Airfield' ? 'An airfield' : 'A helipad')} is only ${Math.max(0.1, airfield.away / 1000).toFixed(1)} km away${landing.length > 1 ? ` (${landing.length} airfields and helipads within ${NEAR_AIRFIELD / 1000} km)` : ''}`);
   for (const one of reserves) if (!one.distance) lines.push(`Inside a ${one.type}: ${one.name}`);
   const border = easternBorder(center);
   if (border) lines.push(`The eastern border is about ${border / 1000} km away`);

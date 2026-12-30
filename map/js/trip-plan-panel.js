@@ -206,5 +206,10 @@ export function createTripPlan(app, bodies, { hint, button, companions }, { link
     const state = planState(plan);
     return [{ before: 'Planned', out: 'On the way', late: 'Late', call: 'Get help' }[state], `${theirs ? theirs.who || 'from a link' : 'you'}, back by ${planTime(plan.back)}`];
   }
-  return { renderers: { tripplan: render }, card, tick, backBy: () => (own && own.back > Date.now() ? own.back : null) };
+  /** 'home': the plan for somebody at home. 'along': the summary for those who come along. */
+  function open(which) {
+    aside.open = which === 'home';
+    along.open = which === 'along';
+  }
+  return { renderers: { tripplan: render }, open, card, tick, backBy: () => (own && own.back > Date.now() ? own.back : null) };
 }

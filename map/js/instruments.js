@@ -71,7 +71,7 @@ export function createInstruments(hooks) {
   let again = null; // the note that is measured once more
   const averageState = el('p', { class: 'way', role: 'status' });
   const averageButton = button('Average my position', () => { if (!averaging) readings = []; averaging = !averaging; moved = false; draw(); });
-  const moveNote = button('', () => { const [note, spot] = [again, average()]; dialog.close(); hooks.addFix(note, spot); }, { class: 'btn main' });
+  const moveNote = button('', () => { const [note, spot] = [again, average()]; dialog.close(); hooks.addFix(note, spot); }, { class: 'btn main', hidden: true });
   const average = () => (readings?.length >= ENOUGH ? averagePlace(readings) : null);
   /** The average when there is one. */
   const best = () => average() || place;
@@ -93,7 +93,9 @@ export function createInstruments(hooks) {
   const clearMarks = button('Clear', () => { marks = {}; draw(); });
   const markButtons = [mark('bottom', 'Mark the bottom'), mark('top', 'Mark the top')];
   // --- Signals
-  const white = el('div', { class: 'white', hidden: true }, button('Stop', () => silence()));
+  const white = el('div', { class: 'white', popover: 'manual', hidden: true }, button('Stop', () => silence()));
+  // Over everything, also from inside the panel.
+  const whiten = () => { white.hidden = false; if (white.showPopover && !white.matches(':popover-open')) white.showPopover(); };
   const signalButtons = Object.entries({ light: 'Light', sos: 'SOS light', whistle: 'Whistle' }).map(([key, label]) => button(label, () => (signal === key ? silence() : run(key)), { 'aria-pressed': 'false', 'data-signal': key }));
   const showSignal = (now) => { signal = now; signalButtons.forEach((node) => node.setAttribute('aria-pressed', String(node.dataset.signal === now))); };
   const signalState = el('p', { class: 'hint', role: 'status' });
@@ -103,7 +105,8 @@ export function createInstruments(hooks) {
       el('label', { class: 'inline-choice' }, 'Point to ', goal), about)],
     position: [main, placeState, averageState, placeButtons, facts, folded('Other coordinates and more', rest)],
     slope: [level, el('div', { class: 'readings' }, steepness, sides, el('div', { class: 'actions grid-actions' }, zeroButton),
-      el('p', { class: 'hint' }, 'Lay the phone on the slope, or on a ski or a pole that lies on it. One spot says little about the rest: the layer “Steepness” shows the whole hillside.'))],
+      el('p', { class: 'hint' }, 'Lay the phone on the slope, or on a ski or a pole that lies on it. One spot says little about the rest of the hillside.'),
+      button('Show steep slopes on the map', () => { const at = place; dialog.close(); hooks.slopes(at); }))],
     height: [el('div', { class: 'sight' }, video, el('i')), el('div', { class: 'readings' }, angle, result, el('div', { class: 'actions grid-actions' }, ...markButtons, clearMarks),
       el('div', { class: 'sizes' }, el('label', {}, 'Distance, m ', away), el('label', {}, 'Your eyes, m ', eyes)),
       folded('How to measure', el('p', { class: 'hint' }, 'Stand on level ground, aim the cross at the foot of a tree or a wall and mark it, then at its top. Without a distance it is worked out from the height of your eyes, which is good to about 30 m away.')))],
@@ -112,13 +115,12 @@ export function createInstruments(hooks) {
       folded('About the signals', el('p', { class: 'hint' }, 'SOS is three short, three long, three short. The whistle sounds six times in a minute, the distress signal of the mountains. Turn the volume up. A real whistle carries much farther.'))],
   };
   const tabs = Object.entries(TABS).map(([key, label]) => button(label, () => openTab(key), { 'data-tab': key }));
-  const body = el('div', { class: 'instrument' });
+  const body = el('div', { class: 'instrument', role: 'region', 'aria-label': 'The tool', tabindex: '0' });
   const dialog = el('dialog', { class: 'camera instruments', 'aria-labelledby': 'instruments-title' },
     el('div', { class: 'camera-head' }, el('h2', { id: 'instruments-title', tabindex: '-1', autofocus: true }, 'Tools'), button('Close', () => dialog.close())),
     body, el('div', { class: 'tool-tabs', role: 'group', 'aria-label': 'Tool' }, tabs), white);
-  document.body.append(dialog);
-  dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
-  dialog.addEventListener('close', () => {
+  dialog.addEventListener('moved', () => { if (stream) video.play().catch(() => {}); });
+  hooks.pages.add(dialog, () => {
     endMotion?.();
     endPlace?.();
     held = null;
@@ -167,6 +169,7 @@ export function createInstruments(hooks) {
     clearTimeout(steps?.timer);
     steps = null;
     white.hidden = true;
+    white.hidePopover?.();
     white.classList.remove('dark');
     sound?.close().catch(() => {});
     sound = null;
@@ -194,8 +197,8 @@ export function createInstruments(hooks) {
       const track = await startCamera();
       if (steps !== mine) return;
       const torch = track?.getCapabilities?.().torch;
-      if (!torch) { endCamera(); white.hidden = false; }
-      turn = (on) => (torch ? track.applyConstraints({ advanced: [{ torch: on }] }).catch(() => { white.hidden = false; }) : white.classList.toggle('dark', !on));
+      if (!torch) { endCamera(); whiten(); }
+      turn = (on) => (torch ? track.applyConstraints({ advanced: [{ torch: on }] }).catch(whiten) : white.classList.toggle('dark', !on));
       signalState.textContent = `${kind === 'sos' ? 'Sending SOS' : 'The light is on'}${torch ? '.' : ', with the screen. Turn its brightness up.'}`;
     }
     if (kind === 'light') return void turn(true);
@@ -298,12 +301,13 @@ export function createInstruments(hooks) {
     get open() { return dialog.open; },
     /** Must be called right after a tap, for the sensors. */
     start(key = store.get('tool', 'compass'), note = null) {
-      if (dialog.open) return;
+      if (dialog.open) { hooks.pages.show(dialog); openTab(TABS[key] ? key : 'compass'); return dialog.querySelector('h2').focus({ preventScroll: true }); }
       again = note;
       [north, refused, refusedPlace, shownAt] = [false, false, '', 0];
       endMotion = watchMotion((seen, knows) => { north = knows; view = blend(view, seen, 0.2); schedule(); }, () => { refused = true; schedule(); });
       place = hooks.position();
-      dialog.showModal();
+      hooks.pages.closeAll(); // the tools are not about what was open
+      hooks.pages.show(dialog);
       openTab(TABS[key] ? key : 'compass');
       endPlace = watchPosition({
         place(now) {

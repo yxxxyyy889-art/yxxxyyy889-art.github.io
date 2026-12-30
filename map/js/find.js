@@ -2,10 +2,10 @@
 
 const plain = (words) => String(words).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 
-/** Lower is better: whole name, start of the name, start of a word in it, start of a keyword, inside the name. */
-function rank(query, { label, words = '' }) {
+/** Lower is better: whole name or another name for it (`aka`), start of the name, start of a word in it, start of a keyword, inside the name. */
+function rank(query, { label, words = '', aka = [] }) {
   const name = plain(label);
-  if (name === query) return 0;
+  if (name === query || aka.includes(query)) return 0;
   if (name.startsWith(query)) return 1;
   const starts = (text) => text.split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(query));
   if (starts(name) || name.includes(` ${query}`)) return 2;
@@ -22,6 +22,14 @@ export function findFeatures(text, items, limit = 6) {
 }
 
 const NEAREST = /^(nearest|closest|nearby|lahin|lahimmat|lahella)\s+/;
+
+/** Whether that is the whole name of it. */
+export const isNamed = (text, name) => plain(name || '').trim() === plain(text).trim();
+/** Those with exactly that name before the others, whoever knows them; the order is kept otherwise. A bus stop has the name of what it is beside. */
+export function exactFirst(text, list, read) {
+  const orderOf = (one) => { const { name, kind } = read(one); return !isNamed(text, name) ? 2 : /^(bus|tram) stop/i.test(kind || '') ? 1 : 0; };
+  return list.map((one) => ({ one, order: orderOf(one) })).sort((a, b) => a.order - b.order).map(({ one }) => one);
+}
 
 /**
  * Things in the area whose name or kind fits, nearest first. things: [{name, kind, words, distance}].

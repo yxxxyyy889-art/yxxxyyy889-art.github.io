@@ -1,6 +1,7 @@
 // Ties state, sources, map layers and the panel together.
-import { createBackButton, createWayBack } from './back.js';
+import { createBackButton } from './back.js';
 import { createCard } from './card.js';
+import { createReveal } from './reveal.js';
 import { fetchReserves } from './reserves.js';
 import { HARM_TEXT, fetchAccidents, ofAccidents, fetchRouteAccidents } from './accidents.js';
 import { fetchPeople } from './people.js';
@@ -13,33 +14,45 @@ import { fetchCityCameras, fetchGarages, hasOulu } from './oulu.js';
 import { closedAhead, fetchStreetWorks, goAround, isClosed, shutWays, worksOnWay } from './street-works.js';
 import { SPORTS, fetchSports, hasSports, isOn } from './sports.js';
 import { fetchFacilities } from './facilities.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, QUESTIONS, SHORTCUTS, placeKind, placeName } from './config.js';
-import { fetchAir, fetchSea } from './air.js';
+import { locationProblem } from './position.js';
+import { createRetries, isPartial, lost } from './retry.js';
+import { findTowns, loadTowns, townAt, townNamed } from './towns.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LAYER_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
+import { fetchAir, fetchSea, fetchSeaForecast } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
-import { openRoute, packRoute, withRoute } from './saved-routes.js';
+import { changeTo, cleanSets, createLayerSets, isShown, readySets, withSet } from './layer-sets.js';
+import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
-import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { createMapFileLayer, zonePopup, notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { fetchFinland, languagesRead, setLanguagesRead } from './headlines.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
-import { createSheet } from './sheet.js';
+import { createGestures, isSecond } from './gestures.js';
+import { createSteps } from './steps.js';
+import { createTextPinch } from './pinch.js';
+import { SETTINGS, createSettings } from './settings.js';
+import { HALF, TABS, createSheet } from './sheet.js';
 import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
-import { addressAt, doseIsOld, RESCUE_KINDS, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue } from './safety.js';
-import { FILTERS, passes, switchFilter } from './facts.js';
+import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
+import { FILTERS, passes, payThen, sortKey, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { SERVICES, fetchServices, isService } from './services.js';
+import { addressFirst, fetchNamed, fetchSpot, nameAsker, nearOrWorld } from './names.js';
+import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
+import { canKeep, cleanIds, cleanRides, rideKey, ridesHere, toggleRide } from './kept.js';
 import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
-import { createAnswers } from './answers.js';
-import { findFeatures, findThings } from './find.js';
+import { createAnswers, examplesFor, questionsNow, wordsFor } from './answers.js';
+import { exactFirst, findFeatures, findThings, isNamed } from './find.js';
+import { REACH, evidence, neededFor, unmeasured } from './evidence.js';
 import { fetchIce, fetchLevels } from './lakes.js';
-import { fetchDepartures, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
+import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops, fetchLater, laterOf } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
 import { tripFromOpenStop } from './open-stop.js';
 import { fetchBusNotices, hasClosedStop, noticesAlong, noticesAtStop, noticesOfRide } from './transit-notices.js';
@@ -49,9 +62,9 @@ import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineO
 import { fetchTrainRides } from './trains.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
-import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { KINDS, REACHES, addDays, addMonths, chosenOnes, comingNear, dayStart, fromCity, isLong, monthStart, normalizeTickets, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
 import { keepClear } from './crowd.js';
-import { createSwitches, factOf, keepUsed, shortName } from './switches.js';
+import { lackOf, createSwitches, factOf, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
 import { fetchRadio, listenButton } from './radio.js';
@@ -60,6 +73,7 @@ import { clearStoredMaps, startOffline } from './offline.js';
 import { LAYOUT, NEED_ROUTE, createPanel, sectionsOnMap } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
+import { cleanStrengths, createStrengths } from './strengths.js';
 import { addFix, createMeasure } from './measure.js';
 import { createPinKeys } from './pins.js';
 import { createCompare, unlikeDate } from './compare.js';
@@ -71,29 +85,30 @@ import { MAX_GROUND, SURFACES, forecastSpots, readGround } from './journey.js';
 import { LOOP_COLORS, createLoopFinder } from './loops.js';
 import { createRide } from './ride.js';
 import { TRAVEL, fetchTrips, joinTrips, turnsOnRoute } from './directions.js';
-import { createInstruments } from './instruments.js';
 import { paintSavedTile } from './saved-map.js';
-import { createLook } from './look.js';
-import { createModel } from './model.js';
 import { readHeights } from './terrain.js';
 import { createFollower, routeUntil } from './follow.js';
 import { measureSides } from './side-trips.js';
 import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
-import { createRecorder, trackGpx } from './tracks.js';
+import { createRecorder, trackDay, trackFacts, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
-import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
+import { climb, flatten, mergeStops, notesToGpx, parseGpx, pullStop, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
-import { readShare, writeShare } from './share.js';
+import { noteName, readShare, writeShare } from './share.js';
+import { createPages } from './pages.js';
 import { createShareDialog } from './share-dialog.js';
-import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
+import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchOutdoorIn, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
 import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
-import { calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
-import { parseZones } from './zones.js';
+import { boxAround, calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
+import { parseZones, readOfficial } from './zones.js';
+import { countItems, dropFile, freeColor, isMapFile, itemsAround, keepFile, keepList, openFiles, readMapFile } from './map-files.js';
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_MS = 5 * 60 * 1000;
+const LATE_MS = 8000;
+let lastRefresh = Date.now();
 const GRIDS = ['grid', 'winds'];
 
 // --- State: the address first, then what was used last, then defaults -----------------------------
@@ -112,6 +127,10 @@ function readState() {
   if (!store.get('calm', false)) {
     store.set('calm', true);
     if (!hash.has('l') || hash.get('l') === saved.l) layers.splice(0, Infinity, ...layers.filter((key) => key !== 'places'));
+  }
+  if (!store.get('zonesOff', false)) {
+    store.set('zonesOff', true);
+    if ((!hash.has('l') || hash.get('l') === saved.l) && !store.get('zones', null)) layers.splice(0, Infinity, ...layers.filter((key) => key !== 'zones'));
   }
   return {
     center: area,
@@ -138,7 +157,7 @@ async function addCityCameras() {
   draw.cameras(source.data);
   panel.renderSource('cameras');
 }
-const NATIONAL = { cameras: fetchAllCameras, observations: fetchObservations, imagery: fetchImagery, kp: fetchKp, warnings: fetchWarnings };
+const NATIONAL = { cameras: fetchAllCameras, observations: fetchObservations, kp: fetchKp, warnings: fetchWarnings };
 const LOCAL = {
   forecast: (signal) => fetchForecast(app.center, signal),
   stations: (signal) => fetchStations(inSight, app.center, signal),
@@ -151,17 +170,21 @@ const SECOND = 1000;
  * `wide` sources cover all of Finland, so a new area does not need a new request.
  * `alerts` sources can hold something urgent, so they are always read, after everything that is on the screen.
  */
+/** Whether an alert that somebody may open now is explained by this source. */
+const forAlerts = (key) => (tabOpen('safety') || watch.on) && neededFor(app.watching.alerts).has(key);
 const ON_DEMAND = {
   nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
+  imagery: { tab: 'drone', wide: true, fetch: fetchImagery },
+  zones: { tab: 'drone', wide: true, wanted: () => app.activity === 'drone', fetch: async () => readOfficial(await fetchJson(new URL('../data/zones.json', import.meta.url).href), new Date().toISOString().slice(0, 10)) },
   changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
-  departures: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchDepartures(app.center, app.radius, signal) },
+  departures: { tab: 'roads', every: 60 * SECOND, fetch: readDepartures },
   widerRides: { every: 60 * SECOND, fetch: (signal) => fetchWiderRides(app.center, signal) },
   trainRides: { every: 60 * SECOND, wanted: () => tabOpen('roads') && panel.isOpen('departures') && inFinland(app.center), fetch: (signal) => fetchTrainRides(app.center, signal) },
   rentals: { tab: 'roads', every: 180 * SECOND, fetch: (signal) => fetchRentals(app.center, app.radius, signal) },
   stops: { fetch: (signal) => fetchStops(app.center, app.radius, signal) },
   flow: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchFlow(inSight, signal) },
-  roadcond: { tab: 'roads', every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
+  roadcond: { tab: 'roads', wanted: () => inFinland(app.center) && (tabOpen('area') || forAlerts('roadcond')), every: 300 * SECOND, fetch: (signal) => fetchRoads(app.center, app.radius, signal) },
   lights: { tab: 'roads', every: 120 * SECOND, wanted: () => app.layers.has('flow'), fetch: (signal) => fetchLights(app.center, signal) },
   signs: { tab: 'roads', every: 120 * SECOND, wide: true, fetch: fetchSigns },
   garages: { tab: 'roads', every: 120 * SECOND, fetch: (signal) => fetchGarages(app.center, signal) },
@@ -172,8 +195,9 @@ const ON_DEMAND = {
   ships: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchShips(app.center, app.radius, signal) },
   air: { tab: 'weather', every: 1800 * SECOND, fetch: (signal) => fetchAir(app.center, signal) },
   sea: { tab: 'weather', every: 1800 * SECOND, wide: true, fetch: fetchSea },
+  seaAhead: { tab: 'weather', every: 3600 * SECOND, fetch: (signal) => fetchSeaForecast(app.center, signal) },
   ice: { tab: 'weather', wide: true, fetch: fetchIce },
-  levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
+  levels: { tab: 'weather', wanted: () => forAlerts('levels'), fetch: (signal) => fetchLevels(app.center, Math.max(app.radius, REACH), signal) },
   rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },
   spot: { alerts: true, every: 300 * SECOND, fetch: (signal) => fetchSpotWarnings(app.center, signal) },
   away: { alerts: true, every: 300 * SECOND, wide: true, fetch: (signal) => fetchAway(awayPlan = plansAway(app.center, otherPlaces()), signal) },
@@ -184,21 +208,24 @@ const ON_DEMAND = {
   security: { tab: 'safety', every: 1800 * SECOND, wide: true, fetch: (signal, show) => fetchSecurity(signal, show) },
   protected: { tab: 'drone', fetch: (signal) => fetchReserves(app.center, app.radius, signal) },
   military: { tab: 'safety', wanted: () => tabOpen('drone'), fetch: (signal) => fetchMilitary(app.center, app.radius, signal) },
-  charging: { wanted: () => inFinland(app.center) && (app.categories.has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
-  services: { wanted: () => (tabOpen('area') && panel.isOpen('daily')) || [...app.categories].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
+  charging: { wanted: () => inFinland(app.center) && (app.kinds().has('charging') || panel.isOpen('charging') && tabOpen('places')), every: 120 * SECOND, fetch: (signal) => fetchCharging(app.center, app.radius, signal) },
+  services: { wanted: () => (tabOpen('area') && panel.isOpen('daily')) || [...app.kinds()].some((key) => isService(key) && !(key === 'charging' && app.officialCharging())), fetch: (signal) => fetchServices(app.center, app.radius, signal) },
   residents: { tab: 'area', fetch: (signal) => fetchPeople(app.center, app.radius, signal) },
   accidents: { tab: 'roads', fetch: (signal) => fetchAccidents(app.center, app.radius, signal) },
   heritage: { tab: 'places', fetch: (signal) => fetchHeritage(app.center, app.radius, signal) },
   sports: { tab: 'places', every: 900 * SECOND, wanted: () => tabOpen('area') && ['skiing', 'swimming'].includes(app.activity), fetch: (signal) => (hasSports(app.center) ? fetchSports : fetchFacilities)(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
-  happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: async (signal) => readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal })) },
+  finland: { every: 900 * SECOND, wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: fetchFinland },
+  happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: readEventList },
   // The days that were read before stay, so that the month keeps their numbers.
   events: { tab: 'news', fetch: async (signal) => {
-    const before = app.sources.events.data?.items || [];
-    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day, app.calendar.until);
+    const { items: before = [], days = [] } = app.sources.events.data || {};
+    const [first, until] = askedDays || [app.calendar.day, app.calendar.until];
+    askedDays = null;
+    const found = await fetchEvents(app.center, app.radius, signal, first, until);
     const ids = new Set(found.items.map(({ id }) => id));
-    return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))] };
+    return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))], days: [...new Set([...days, ...daysFrom(first, until)])] };
   } },
   tickets: { tab: 'news', fetch: fetchTickets },
   radio: { tab: 'news', fetch: (signal) => fetchRadio(app.center, signal) },
@@ -207,7 +234,14 @@ const ON_DEMAND = {
   street: { tab: 'news', fetch: (signal) => fetchStreet(app.center, app.radius, signal) },
 };
 
-// Read before the first saveState(), which rewrites the address.
+// Read before the first saveState(), which rewrites the address and these.
+const lastArea = store.get('state', {});
+/** What this area was called on the last visit. The place that the page starts with has its own name. */
+function nameBefore() {
+  const isAt = (place) => place && distance(place, app.center) < 100;
+  if (typeof lastArea.n === 'string' && isAt(parseCoordinates(lastArea.c || ''))) return lastArea.n.slice(0, 60);
+  return isAt(DEFAULT_AREA) ? DEFAULT_AREA.name : null;
+}
 const shared = readShare(location.hash);
 const sharedLink = location.hash.slice(1);
 const invitedTo = secretFrom(location.hash);
@@ -215,24 +249,62 @@ const invitedTo = secretFrom(location.hash);
 if (!location.hash && !store.get('state', null) && !store.get('welcome', null)) store.set('welcome', 'open');
 const savedZones = store.get('zones', null);
 function storedRoute() {
-  const { points = [], name = null, stops, guide = null } = store.get('route', null) || {};
-  return { points, name, guide, stops: toStops(points, stops) };
+  const { points = [], name = null, stops, guide = null, from = null } = store.get('route', null) || {};
+  return { points, name, guide, from, stops: toStops(points, stops) };
 }
 let placeList = { all: [] };
+/** The departures around the centre, and those of kept lines that are not among them, from their own stops. */
+async function readDepartures(signal) {
+  const { center } = app;
+  const found = await fetchDepartures(center, app.radius, signal);
+  const known = new Set(found.list.map(rideKey));
+  const missing = ridesHere(app.keptRides, center).filter((one) => !known.has(rideKey(one)));
+  return missing.length ? { ...found, mine: await fetchFromStops([...new Set(missing.map(({ stopId }) => stopId))], center, signal) } : found;
+}
+
+let placesWereOn = false; // were the places on the map before somebody looked for one kind
 const app = {
   ...readState(),
   sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL, ...ON_DEMAND }).map((key) => [key, { state: 'idle', data: null, error: null }])),
-  zones: savedZones?.zones || [],
+  ownZones: savedZones?.zones || [], // from a file somebody opened
+  /** Those of the file, and the official ones of Finland unless the file has them. */
+  get zones() {
+    const official = inFinland(app.center) && !app.ownZones.some(({ geometry }) => { const [lon, lat] = geometry.coordinates.flat(geometry.type === 'Polygon' ? 1 : 2)[0]; return inFinland({ lat, lon }); });
+    return official ? [...app.ownZones, ...(app.sources.zones.data || [])] : app.ownZones;
+  },
+  showZone(zone) {
+    if (!app.layers.has('zones')) setLayer('zones', true);
+    app.showHere('zone', zone);
+  },
   zoneFile: savedZones?.file || null,
   zoneError: null,
   get shownImage() { return imagery.shownId; },
   saved: store.get('saved', []),
   keptCameras: store.get('keptCameras', []), // their numbers, the newest first
+  keptRides: cleanRides(store.get('keptRides', [])), // lines from their stops
+  layerSets: cleanSets(store.get('layerSets', [])),
+  keptRoads: cleanIds(store.get('keptRoads', [])), // ids of forecast sections
+  keepRide(ride) {
+    app.keptRides = toggleRide(app.keptRides, ride);
+    if (!store.set('keptRides', app.keptRides)) flash('This browser does not allow saving.');
+    // One from a stop further away is not in the list yet.
+    const { list = [], mine } = app.sources.departures.data || {};
+    if (app.keptRides.length && ![...list, ...(mine?.list || [])].some((d) => rideKey(d) === rideKey(ride))) app.load('departures');
+    panel.render('roadsnow', 'departures');
+    // Where the kept ones stand.
+    document.querySelector('.next-rides')?.scrollTo({ left: 0 });
+  },
+  keepRoad({ id }) {
+    app.keptRoads = app.keptRoads.includes(id) ? app.keptRoads.filter((other) => other !== id) : [id, ...app.keptRoads];
+    if (!store.set('keptRoads', app.keptRoads)) flash('This browser does not allow saving.');
+    panel.render('glance', 'roadsnow', 'roadcond');
+  },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
-  happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  weatherIn, placesIn, kindHere, eventsIn, goToWeather, goToSection, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
+  mapFiles: [], mapFileError: null,
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
   mmlKey: store.get('mmlKey', ''),
   linkNotes: shared.notes, receivedPlan: shared.plan, receivedLink: shared.plan && sharedLink,
@@ -240,10 +312,13 @@ const app = {
   posts: noPosts(),
   loadPosts,
   placeName: null,
+  /** Whether newer data has had its time to come since the last refresh. */
+  isLate: () => Date.now() - lastRefresh > LATE_MS || navigator.onLine === false,
   follow: store.get('follow', true),
   route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
   /** On a first visit: 'open' asks where, 'what' asks what for, 'done' for good. */
   welcomeStep: store.get('welcome', null),
+  isNew: false, // in the first visit, until an activity is chosen
   welcome(step) {
     app.welcomeStep = step;
     store.set('welcome', step);
@@ -253,14 +328,14 @@ const app = {
   chooseActivity: setActivity,
   /** The area around the visitor. Says in a word when that did not work, or tells `failed` why. */
   async locate(failed = flash) {
-    try { setArea(await whereAmI({ enableHighAccuracy: false })); } catch { failed('Your location is not available. Allow it in the browser, or choose a place.'); }
+    try { setArea(await whereAmI({ enableHighAccuracy: false })); } catch (error) { failed(`${error.message} You can also search for a place.`); }
   },
   openEmergency() {
     emergency.open();
     if (app.sources.rescue.state === 'idle') load('rescue');
   },
   startCompare, get comparing() { return compare.active; }, stopCompare: () => compare.set(null),
-  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], weather: '' },
+  watching: { all: [], alerts: [], known: null, head: { level: null, text: 'Checking warnings…', failed: false }, checked: null, covered: true, unread: [], official: [], weather: '' },
   accidentKind: '',
   chooseAccidents(kind) {
     app.accidentKind = kind;
@@ -277,11 +352,11 @@ const app = {
   toggleLayer: (key) => setLayer(key, !app.layers.has(key)),
   showRoad(road) {
     setLayer('roadcond', true);
-    showMapOnPhone();
+    seeMap();
     roads.show(road.id);
   },
   showLight(light) {
-    showMapOnPhone(true);
+    seeMap();
     if (app.layers.has('flow')) lights.show(light.id);
     else lights.alone(light);
   },
@@ -291,8 +366,10 @@ const app = {
     const layer = { stops, rentals, signs, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military }[key];
     if (!app.layers.has(key) || !layer.show(item.id)) layer.alone(item, map);
   },
+  /** The same for one that is not among those of the area. */
+  showAway(key, item) { focus(item, false); ({ events })[key].alone(item, map); },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
-  saveArea, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
+  saveArea, savedHere, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
   loadJourney, showSurface,
   setRouteStart(start) { app.route.start = start; panel.render('onway', 'summary', 'tripplan'); },
   planLink: (plan) => shareLink({ plan }), planChanged: () => panel.render('glance'),
@@ -305,7 +382,7 @@ const app = {
     const places = [app.teamwork.team.me, ...app.teamwork.team.people.values()].filter((person) => person.place).map(({ place }) => [place.lat, place.lon]);
     if (!places.length) return;
     setLayer('team', true);
-    showMapOnPhone();
+    seeMap();
     map.fitBounds(L.latLngBounds(places), { padding: [50, 50], maxZoom: 15 });
   },
   /** Where a teammate called for help. */
@@ -322,7 +399,7 @@ const app = {
   },
   showLine(points) {
     setLayer('team', true);
-    showMapOnPhone();
+    seeMap();
     map.fitBounds(L.latLngBounds(points), { padding: [30, 30] });
   },
   saving: null,
@@ -366,7 +443,7 @@ const app = {
     chooseBasemap('saved');
     setLayer('curves', true);
     saveState();
-    showMapOnPhone();
+    seeMap();
     flash('This is the saved map. Other map modes are under Layers.');
   },
   async removePack(pack) {
@@ -381,7 +458,7 @@ const app = {
     flash('Deleted what you had viewed. Your saved areas, notes, route and tracks are still here.');
   },
   fitRoute() {
-    showMapOnPhone();
+    seeMap();
     routeLayer.fit();
   },
   async copySummary(text) {
@@ -400,13 +477,14 @@ const app = {
     cameraViewer.open(camera, preset, time, list || (here.some(({ id }) => id === camera.id) ? here : within(all, camera, 50000)));
   },
   toggleScene, keepLinkNotes, openReport: (only) => report.open(only),
-  jump(tab, key) {
+  /** find(section) -> what in it to show, when that is not its top. */
+  jump(tab, key, find) {
     if (NEED_ROUTE.includes(key) && app.route.points.length < 2) {
       flash('Draw a route or open a GPX file first.');
       return app.jump(tab, 'route');
     }
     openTab(tab);
-    holdSection(tab, key);
+    holdSection(tab, key, find);
   },
   async copyText(text, done = 'Copied.') {
     try { await navigator.clipboard.writeText(text); flash(done); } catch { prompt('Copy this', text); }
@@ -416,8 +494,10 @@ const app = {
     const box = L.popup();
     let way = null;
     const run = {
+      later: laterRides(kind, item), open: (d) => app.showHere('departure', { ...d, distance: item.distance }),
       drawn(found) { if (!box.isOpen()) return; way = found; runLayer.set(way); box.update(); },
       // All of the line leaves no room for the list, so a short word at its end takes over.
+      keep: canKeep(item) ? { isOn: () => app.keptRides.some((one) => rideKey(one) === rideKey(item)), toggle: () => app.keepRide(item) } : null,
       whole() {
         map.closePopup(box);
         runLayer.set(way);
@@ -425,15 +505,21 @@ const app = {
         L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
       },
     };
-    const contents = { cameras: () => el('div', { class: 'popup' }, el('strong', {}, item.name), el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(item) }, 'See the pictures'))), accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
+    const contents = { zone: () => zonePopup(item), cameras: () => el('div', { class: 'popup' }, el('strong', {}, item.name), el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(item) }, 'See the pictures'))), accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
     focus(item);
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
     if (kind === 'traffic') outlineNotice(item, box, map);
   },
-  /** A place without a pin: outside the area, or while places are not on the map. */
-  showBeyond(place) {
+  /** A place without a pin: outside the area, or while places are not on the map. there: the centre, name and clock of another town. */
+  showBeyond(place, there = { center: app.center, offset: app.localOffset() }) {
     focus(place);
-    L.popup().setLatLng(place).setContent(placePopup(place, { center: app.center, offset: app.localOffset() })).openOn(map);
+    L.popup().setLatLng(place).setContent(placePopup(place, there)).openOn(map);
+  },
+  isTab: (name) => tabOpen(name),
+  /** What is measured near here for an alert. */
+  nearHere(alert) {
+    const read = (key) => (app.sources[key].state === 'ready' ? app.sources[key].data : null);
+    return unmeasured(alert, (key) => app.sources[key].state === 'error' && !app.sources[key].data) || evidence(alert, { center: app.center, stations: ['stations', 'observations'].flatMap((key) => app.sources[key].data || []), levels: read('levels'), roads: read('roadcond') });
   },
   toggleImage(image) {
     imagery.toggle(image);
@@ -455,8 +541,7 @@ const app = {
   /** In Finland the operators' own list stands in for OpenStreetMap's charging stations, unless it fails. */
   officialCharging: () => inFinland(app.center) && app.sources.charging.state !== 'error',
   toggleCharging() {
-    toggleCategory('charging');
-    if (app.categories.has('charging')) setLayer('places', true);
+    app.lookFor('charging');
     panel.render('charging');
   },
   woken: () => wake(),
@@ -467,33 +552,78 @@ const app = {
     placesChanged();
     panel.render('charging');
   },
+  kind: null, // the one kind of place that somebody looks for now, instead of all chosen ones
+  kinds: () => (app.kind ? new Set([app.kind]) : app.categories),
+  /** Only this kind, in the list and on the map. The same once more, or null, brings back what was there before. */
+  lookFor(key) {
+    if (!app.kind) placesWereOn = app.layers.has('places');
+    app.kind = key === app.kind ? null : key;
+    app.sort = null;
+    // What another kind had on offer would leave nothing of this one.
+    for (const filter of [...app.filters]) if (FILTERS[filter].offer && FILTERS[filter].offer !== app.kind) app.filters.delete(filter);
+    if (app.layers.has('places') !== (app.kind ? true : placesWereOn)) setLayer('places', Boolean(app.kind) || placesWereOn);
+    saveState();
+    placesChanged();
+  },
   /** Is a place of the chosen kinds, and not taken away by a filter? */
-  isWanted: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
+  isChosen: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
+  /** The same for the kinds that show now. */
+  isWanted: (place) => app.kinds().has(place.category) && (!app.sort || sortKey(placeKind(place)) === app.sort) && passes(place, app.filters, Date.now() + app.localOffset()),
   toggleFilter(key) {
-    if (!key) app.filters.clear();
+    if (!key) { app.filters.clear(); app.sort = null; }
     else switchFilter(app.filters, key);
     placesChanged();
   },
-  /** One kind of everyday service, on the map and in the list. */
-  showServices(key) {
-    if (!app.categories.has(key)) toggleCategory(key);
-    setLayer('places', true);
-    panel.listKind(key);
-    app.jump('places', 'places');
+  /** Only one sort within the kind that shows, such as pharmacies: see sortKey(). null: all of them. */
+  chooseSort(key) {
+    app.sort = app.kind && key || null;
+    placesChanged();
+  },
+  /** The same, with only what is open on a weekday, 0 = Monday. */
+  showOpenOn(key, weekday, only) {
+    const filter = Object.keys(FILTERS).find((one) => FILTERS[one].weekday === weekday);
+    if (!app.filters.has(filter)) app.toggleFilter(filter);
+    app.showServices(key, only);
+  },
+  /** One kind of everyday service, on the map and in the list. only: {sort: 'Pharmacy', filter: 'has-pizza'}, both optional. */
+  showServices(key, { sort = null, filter = null } = {}) {
+    if (app.kind !== key) app.lookFor(key);
+    app.chooseSort(sort && sortKey(sort));
+    if (filter && FILTERS[filter] && !app.filters.has(filter)) app.toggleFilter(filter);
+    app.openTab('places');
+    $('view-places').scrollTop = 0;
   },
   showPlace(place) {
-    if (!app.layers.has('places')) return app.showBeyond(place); // only this one, not all of them
+    if (!app.layers.has('places') || !app.allPlaces().some(({ id }) => id === place.id)) return app.showBeyond(place); // only this one, not all of them
     // Whoever asks for a place gets it, also when its kind is off or a filter hides it.
-    if (!app.categories.has(place.category)) toggleCategory(place.category);
+    if (app.kind && app.kind !== place.category) app.lookFor(null);
+    if (!app.kinds().has(place.category)) toggleCategory(place.category);
     if (!app.isWanted(place)) { app.toggleFilter(null); flash('The filters were cleared to show this place.'); }
     setLayer('places', true);
-    showMapOnPhone(true);
+    seeMap();
     places.show(place.id);
   },
 };
-app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
-app.categories = new Set(shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key)) || ACTIVITIES[app.activity].places);
+const sharedKinds = shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key));
+if (sharedKinds?.length === 1) {
+  [app.kind] = sharedKinds;
+  placesWereOn = app.layers.has('places');
+  app.layers.add('places');
+}
+app.sort = (app.kind && shared.filters.find((key) => /^is-[a-z0-9-]+$/.test(key))?.slice(3)) || null;
+app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key) && (!FILTERS[key].offer || FILTERS[key].offer === app.kind)));
+app.categories = new Set(app.kind || !sharedKinds ? ACTIVITIES[app.activity].places : sharedKinds);
+const pages = createPages({
+  home: () => (inSheet() ? $('panel') : null),
+  changed() {
+    if (pages.inPage) { setLayerMenu(false); setMoreMenu(false); }
+    document.body.classList.toggle('page-open', pages.inPage);
+    backChanged();
+  },
+});
 const cameraViewer = createCameraViewer({
+  pages,
+  opened: () => map.closePopup(),
   share: () => openShare(),
   measured: (camera) => measuredAt(camera, app.sources.stations.data || []),
   short: (camera) => shortReading(camera, app.sources.stations.data || []),
@@ -506,6 +636,7 @@ const cameraViewer = createCameraViewer({
   showOnMap: (camera) => app.showHere('cameras', camera),
 });
 const openShare = createShareDialog({
+  pages,
   others: [['Printable report', () => report.open()], ['Trip plan for somebody at home', () => app.jump('plan', 'tripplan')], ['Invite to a team', () => app.openTab('team')]],
   makeLink: shareLink, inTeam: () => Boolean(app.teamwork.team),
   offer: () => ({ route: app.route.points.length > 1 ? routeLength(app.route.points) : 0, notes: notesInView().length }),
@@ -545,9 +676,12 @@ app.teamwork.invited(invitedTo);
 
 function saveState() {
   const state = {
-    c: `${app.center.lat.toFixed(4)},${app.center.lon.toFixed(4)}`, r: app.radius / 1000, a: app.activity, b: app.base, m: app.metric, l: [...app.layers].join(','),
+    c: `${app.center.lat.toFixed(4)},${app.center.lon.toFixed(4)}`, r: app.radius / 1000, a: app.activity, b: app.base, m: app.metric,
+    // Places that show only because somebody looks for one kind are not all wanted next time.
+    l: [...app.layers].filter((key) => key !== 'places' || !app.kind || placesWereOn).join(','),
   };
-  store.set('state', state);
+  // The name is for the next visit: the list of towns that would tell it comes late.
+  store.set('state', { ...state, n: app.placeName });
   history.replaceState(null, '', `#${Object.entries(state).map(([k, v]) => `${k}=${v}`).join('&')}`);
 }
 
@@ -555,7 +689,25 @@ function saveState() {
 
 // Going to a pin by keyboard must not move the map under it.
 L.Marker.mergeOptions({ autoPanOnFocus: false });
-const map = L.map('map', { zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
+// The map may stand between two zoom levels, and there redraw() would ask for pictures that do not exist.
+const { _clampZoom: clampZoom } = L.GridLayer.prototype;
+L.GridLayer.include({ _clampZoom(zoom) { return clampZoom.call(this, Math.round(zoom)); } });
+const MIN_ROOM = 30;
+const map = L.map('map', { tapHold: false, zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
+// What is fitted with some room around it, such as a route, also stays clear of the round buttons at the side.
+const fitBounds = map.fitBounds.bind(map);
+map.fitBounds = (bounds, { padding, ...options } = {}) => {
+  if (!padding || padding[0] < MIN_ROOM) return fitBounds(bounds, { ...options, ...(padding && { padding }) });
+  const [whole, tools] = [map.getContainer(), document.querySelector('.map-tools')].map((box) => box.getBoundingClientRect());
+  const [x, y] = padding;
+  const side = { left: x, right: x, top: y };
+  if (tools.width > tools.height) side.top = Math.max(y, tools.bottom - whole.top + 10); // they are in a row on a low map
+  else if (tools.width) {
+    const isLeft = tools.left - whole.left < whole.width / 2;
+    side[isLeft ? 'left' : 'right'] = Math.max(x, (isLeft ? tools.right - whole.left : whole.right - tools.left) + 10);
+  }
+  return fitBounds(bounds, { ...options, paddingTopLeft: [side.left, side.top], paddingBottomRight: [side.right, y] });
+};
 // The scale stacks above the credits, which can be several lines high on a phone.
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -581,7 +733,7 @@ const grid = createLabelLayer(map, '', 76);
 const places = createPlacesLayer(() => ({ center: app.center, offset: app.localOffset() }));
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
-const imagery = createImageryLayer(map);
+const imagery = createImageryLayer(map, (image) => app.toggleImage(image));
 const notesLayer = createNotesLayer(noteActions);
 const teamLayer = createTeamLayer(map);
 const radar = createRadar(map, ({ time, index, playing, state }) => {
@@ -590,14 +742,26 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
   $('radar-play').textContent = playing ? 'Pause' : 'Play';
   $('radar-label').textContent = `${formatClock(time)}, ${state === 'error' ? 'no image' : `${ago} min ago`}`;
 });
-const routeLayer = createRouteLayer(map, (index, point) => moveStop(index, point));
+const routeLayer = createRouteLayer(map, {
+  move: (index, point) => moveStop(index, point),
+  add: (index, point, split) => insertStop(index, point, split),
+  remove: (index) => removeStop(index),
+  pick(index) { chosenStop = app.route.stops[index] === chosenStop ? null : app.route.stops[index]; drawRoute(); },
+});
+let chosenStop = null; // the point of the route that has been tapped while drawing
 const sceneLayer = createSceneLayer(map);
 const flow = createLabelLayer(map, 'speed');
 const lights = createLightLayer(map);
 const ice = createLabelLayer(map, 'ice', 56);
-const roads = createRoadLayer(map);
+const roads = createRoadLayer(map, { isOn: ({ id }) => app.keptRoads.includes(id), toggle: (road) => app.keepRoad(road) });
 const paths = createPathLayer();
 const maintenance = createMovingLayer('machine', 'M', (m) => m.tasks || 'Maintenance', maintenancePopup);
+/** What the list of the area knows is enough where it reaches far. */
+function laterRides(kind, ride) {
+  if (kind !== 'departure') return undefined;
+  const known = laterOf(ride, app.sources.departures.data?.list || []);
+  return known.length > 1 || !ride.stopId ? Promise.resolve(known) : fetchLater(ride);
+}
 const stops = createMovingLayer('stop', (s) => s.mode[1], (s) => `${s.mode[0]} stop: ${s.name}`, (s) => stopPopup(s, fetchStopDepartures, (d) => app.showHere('departure', d), noticesAtStop(app.sources.changes.data, s)), true);
 stops.layer.options.attribution = '<a href="https://transitous.org/sources/">Transitous</a>';
 const runLayer = createRunLayer(map);
@@ -634,8 +798,24 @@ const warnings = createWarningLayer(map);
 const military = createMilitaryLayer(map);
 const area = createAreaLayer(map, (center) => setArea(center));
 
+const TRACK_COLOR = '#7b3ff2';
+const ROUTE_COLOR = '#d6237a'; // darker than the open route, which lies on top
+const ownCard = (name, facts, label, open) => el('div', { class: 'popup' }, el('strong', {}, name), el('div', {}, facts),
+  el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => { map.closePopup(); open(); } }, label)));
+/** Your own lines, all at once: layer key -> the section with the button for it, the list, and how it is drawn. */
+const OWN_LINES = {
+  mytracks: { section: 'tracks', list: () => app.recorder?.list || [], ...createAllLinesLayer(TRACK_COLOR, (track) => track.parts,
+    (track) => ownCard(track.name, `${trackDay(track)}: ${trackFacts(track)}`, 'Open this track', () => app.openTrack(track))) },
+  keptroutes: { section: 'myroutes', list: () => app.myRoutes, ...createAllLinesLayer(ROUTE_COLOR, (route) => [route.points],
+    (route) => ownCard(route.name, formatDistance(route.metres), 'Open this route', () => app.openMyRoute(route))) },
+  mapfiles: { section: 'mapfiles', list: () => app.mapFiles.filter((file) => !file.hidden), ...createMapFileLayer(map) },
+};
+/** After a change to a list. */
+function drawOwn(key) {
+  if (app.layers.has(key)) OWN_LINES[key].set(OWN_LINES[key].list());
+}
 const overlayLayers = {
-  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
+  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, mytracks: OWN_LINES.mytracks.layer, keptroutes: OWN_LINES.keptroutes.layer, mapfiles: OWN_LINES.mapfiles.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
   ice: ice.layer, flow: L.layerGroup([lights.layer, flow.layer]), roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, signs: signs.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
@@ -658,7 +838,6 @@ const compare = createCompare({
       if (Object.hasOwn(BASEMAPS, key)) {
         clearScene();
         chooseBasemap(key);
-        panel.render('images', 'newsnow');
       } else toggleScene(app.sources.scenes.data.find((scene) => scene.id === key));
     },
     async picture(key) {
@@ -670,10 +849,17 @@ const compare = createCompare({
       return scenePicture(scene);
     },
     basemap: (key, pane) => createBasemap(key || app.base, app.mmlKey, pane),
-    changed: () => { wake(); panel.render('images', 'newsnow'); },
+    changed: () => { wake(); setScene(app.scene); },
   },
 });
 let basemap = null;
+let mapLost = false; // not one picture of it has come
+function redrawMap() { basemap.redraw(); }
+/** When everything else is missing too, another map mode would not help. */
+function tellMap() {
+  const { label, needsKey } = BASEMAPS[app.base];
+  setNotice('basemap', document.body.classList.contains('is-lost') || navigator.onLine === false ? null : `The “${label}” map is not loading here. ${needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`);
+}
 function setBasemap(key) {
   if (BASEMAPS[key].saved && !packs().length) return setNotice('basemap', 'No area is saved yet. Save one on the Area tab, under “Offline use”.');
   const missing = Boolean(BASEMAPS[key].needsKey && !app.mmlKey);
@@ -687,11 +873,17 @@ function setBasemap(key) {
   // One missing tile is normal; a map mode that draws nothing at all needs explaining.
   let drawn = false;
   let failed = 0;
-  basemap.on('tileload', () => { drawn = true; setNotice('basemap', null); });
+  mapLost = false;
+  basemap.on('tileload', () => {
+    drawn = true;
+    setNotice('basemap', null);
+    if (mapLost) { mapLost = false; retries.answered('basemap'); }
+  });
   basemap.on('tileerror', () => {
     if (++failed < 4 || drawn || app.base !== key) return;
     if (!navigator.onLine && packAt({ lat: map.getCenter().lat, lon: map.getCenter().lng })) { chooseBasemap('saved'); return; }
-    setNotice('basemap', `The “${BASEMAPS[key].label}” map is not loading here. ${BASEMAPS[key].needsKey ? 'Check your key under Layers, or try' : 'Try'} another map mode.`);
+    mapLost = true;
+    tellMap();
   });
   compare.refresh();
   return setNotice('basemap', null);
@@ -707,11 +899,30 @@ function chooseBasemap(key) {
 function tellReach(key) {
   if (!hasLayer(key, app.center, app.radius)) flash(`${{ ...DATA_OVERLAYS, ...TILE_OVERLAYS }[key].label.replace(/ \(.*\)$/, '')}: known only ${whereLayer(key)}, not in this area.${['radar', 'rainDay'].includes(key) ? ' Try “Rain radar, worldwide”.' : ''}`);
 }
+const lackHere = (key) => ($('layer-menu').hidden ? '' : lackOf(key, app.sources, app));
+/** The same in the long list of layers, for those that are on. */
+function tellLacks() {
+  for (const box of $('overlays').querySelectorAll('input[id^="layer-"]')) {
+    const key = box.id.slice('layer-'.length);
+    const lack = box.checked ? lackHere(key) : '';
+    const name = box.nextElementSibling;
+    if ((name.querySelector('.fact')?.textContent || '') === lack) continue;
+    name.querySelector('.fact')?.remove();
+    if (lack) name.append(el('span', { class: 'fact' }, lack));
+  }
+}
 let hiddenLayers = []; // those that "Hide all" turned off
 const updateSwitches = createSwitches($('switches'), {
-  layers: () => app.layers, used: () => store.get('switches', []), center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
-  drawn(any, hidden) { $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again'; $('layers-none').disabled = !any && !hidden; },
+  layers: () => app.layers, used: () => store.get('switches', []), isEmpty: (key) => Boolean(OWN_LINES[key]) && !OWN_LINES[key].list().length, center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
+  drawn(any, hidden) {
+    $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again';
+    $('layers-none').disabled = !any && !hidden;
+    tellLacks();
+    updateSets();
+    updateStrengths();
+  },
   isBusy: (key) => app.sources[key]?.state === 'loading',
+  lack: (key) => lackHere(key),
   // Only while somebody can read it.
   fact: (key) => ($('layer-menu').hidden ? '' : factOf(key, app.sources, {
     center: app.center, radius: app.radius, metric: app.metric, now: panel.weatherNow(),
@@ -726,6 +937,54 @@ const updateSwitches = createSwitches($('switches'), {
     if (on) tellReach(key);
   },
 });
+let beforeSet = null; // what a set took the place of: {layers, base}
+const updateSets = createLayerSets($('sets'), $('set-tools'), {
+  layers: () => app.layers, base: () => app.base, center: () => app.center, radius: () => app.radius, own: () => app.layerSets, choose: chooseSet,
+  keep(name) {
+    const sets = withSet(app.layerSets, { name, layers: [...app.layers], base: app.base });
+    if (!sets) { flash('There is room for 12 sets. Delete one first.'); return false; }
+    keepSets(sets);
+    return true;
+  },
+  remove(set) {
+    const before = app.layerSets;
+    keepSets(before.filter((other) => other !== set));
+    undoable(`Deleted “${set.name}”.`, () => keepSets(before));
+  },
+});
+function keepSets(sets) {
+  app.layerSets = sets;
+  if (!store.set('layerSets', sets)) flash('This browser does not allow saving.');
+  updateSwitches();
+}
+/** Just these layers, with their map mode. Pressed again: back to what was there before. */
+function chooseSet(set) {
+  const again = isShown(set, app.layers, app.base);
+  const next = again ? beforeSet || { layers: [] } : set;
+  beforeSet = again ? null : { layers: [...app.layers], base: app.base };
+  hiddenLayers = [];
+  if (next.base && next.base !== app.base) { setBasemap(next.base); offerBases(); }
+  const { off, on } = changeTo({ layers: next.layers.filter((key) => overlayLayers[key]) }, app.layers);
+  off.forEach((key) => setLayer(key, false));
+  on.forEach((key) => setLayer(key, true));
+  updateSwitches();
+}
+const strengths = cleanStrengths(store.get('strengths', {}));
+function showStrength(key, strength) {
+  const layer = { radar, scene: sceneLayer, image: imagery }[key] || overlayLayers[key];
+  if (layer.setOpacity) layer.setOpacity(strength);
+  else layer.eachLayer((one) => one.setOpacity(strength)); // the fires of several days
+}
+for (const [key, strength] of Object.entries(strengths)) showStrength(key, strength);
+const updateStrengths = createStrengths($('strengths'), {
+  shown: () => [...app.layers, ...(sceneLayer.id ? ['scene'] : []), ...(imagery.shownId ? ['image'] : [])],
+  own: () => strengths,
+  set(key, strength, done) {
+    strengths[key] = strength;
+    showStrength(key, strength);
+    if (done) store.set('strengths', cleanStrengths(strengths));
+  },
+});
 /** An empty map, or what was on it before. */
 function hideLayers() {
   const hide = app.layers.size > 0;
@@ -737,11 +996,14 @@ function hideLayers() {
 /** Fades the layers that have nothing here. */
 function markLayers() {
   for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
+  for (const key of Object.keys(OWN_LINES)) if ($(`layer-${key}`)) $(`layer-${key}`).parentElement.hidden = !OWN_LINES[key].list().length;
   updateSwitches();
   offerBases();
 }
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
+  if (key === 'trails') drawTrails();
+  if (OWN_LINES[key]) { drawOwn(key); panel.render(OWN_LINES[key].section); }
   if (on) overlayLayers[key].addTo(map);
   else overlayLayers[key].remove();
   const box = $(`layer-${key}`);
@@ -794,8 +1056,6 @@ function watchTerrain(layer) {
 }
 
 const POPUP_TOP = 8;
-L.Popup.prototype.options.autoPanPaddingTopLeft = [8, POPUP_TOP];
-L.Popup.prototype.options.autoPanPaddingBottomRight = [60, 8]; // beside the buttons on the map
 /** Popups grow upwards. Move the map when the top of one went over the edge. */
 function showWhole() {
   if (card.open) return card.settle();
@@ -815,22 +1075,27 @@ function keepReading(redraw) {
 }
 
 function focus(point, animate = undefined) {
-  showMapOnPhone(true);
+  seeMap();
   map.setView(point, Math.max(map.getZoom(), 14), { animate });
 }
 
 const spotName = ({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-/** The address, the height and what is mapped close by. Only when asked, for the address service is not for every tap. */
-async function describeSpot(point, box) {
-  const near = within(app.allPlaces(), point, 400).slice(0, 4);
-  const address = el('div', {}, 'Looking for the address…');
-  const height = el('div', {});
-  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${placeName(place)} ${formatDistance(place.distance)}`))));
+let spotStop = null;
+/** The address or what it lies in, the height and what is mapped close by. Every line is there from the start, so that nothing moves when the answers come. */
+async function describeSpot(point, box, title) {
+  spotStop?.abort();
+  const { signal } = spotStop = new AbortController();
+  const near = within(app.allPlaces(), point, 400).slice(0, 3);
+  const inside = el('div', { class: 'popup-kind' }, 'Looking what is here…');
+  const height = el('span', {});
+  box.append(inside, el('div', { class: 'popup-small' }, spotName(point), height), ...(inFinland(point) ? [el('div', { class: 'popup-small' }, coordinates(point).match(/\((.*)\)/)[1])] : []), ...(near.length ? [el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${placeName(place)} ${formatDistance(place.distance)}`)))] : []));
   await Promise.all([
-    addressAt(point).then((found) => { address.textContent = found || 'No address here'; }, () => { address.textContent = 'The address could not be found out'; }),
-    fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `${Math.round(metres)} m above sea level`; }, () => {}),
+    fetchSpot(point, AbortSignal.any([signal, AbortSignal.timeout(10000)])).catch((error) => { if (signal.aborted) throw error; return addressAt(point, signal).then((name) => ({ name: name || '', inside: '' })); }).then(({ name, inside: words }) => {
+      if (name) box.dataset.name = title.textContent = name;
+      inside.textContent = words && words !== name ? `In ${words}` : name ? 'Chosen spot' : 'No address close by';
+    }, () => { if (!signal.aborted) inside.textContent = 'The address did not load'; }),
+    fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `, ${Math.round(metres)} m above sea level`; }, () => {}),
   ]);
-  showWhole();
 }
 
 const NOTE_FOR = { shelter: 'camp', camp: 'camp', water: 'water', view: 'photo' };
@@ -849,22 +1114,38 @@ async function sharePlace(place, kind) {
   app.copyText(`${text}\n${url}`, 'Copied: the place, its coordinates and a link.');
 }
 
+let lastClick = null;
 map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
+  // Two quick taps at one spot are one point.
+  const { x, y } = event.containerPoint;
+  const time = performance.now();
+  const twice = isSecond(lastClick, time, x, y);
+  lastClick = { time, x, y };
+  if (twice && (measure.active() || app.route.drawing)) return null;
   if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return addStop({ lat, lon: lng });
-  if (card.dismissed) return null;
-  const point = { lat, lon: lng };
-  const found = el('div', { class: 'popup-found', 'aria-live': 'polite' });
-  const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
-  const box = L.popup().setLatLng(event.latlng);
-  box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
-    ...placeActions(...(app.route.points.length ? [] : [['start', 'Start a route here']]), ...(app.teamwork.team ? [['team', 'Point here for the team']] : []))));
-  return box.openOn(map);
+  // A tap on the empty map only closes what is open, unless it is set to open the spot.
+  return settings.get('spot') === 'tap' ? openSpot(event) : null;
 });
+/** Held down, or with the right button: what is at that spot. */
+map.on('contextmenu', openSpot);
+function openSpot(event) {
+  if (measure.active() || app.route.drawing) return null;
+  const { lat, lng } = event.latlng.wrap();
+  const point = { lat, lon: lng };
+  const title = el('strong', {}, 'Chosen spot');
+  const content = el('div', { class: 'popup', 'data-spot': '', 'data-name': spotName(point), 'aria-live': 'polite' }, title);
+  describeSpot(point, content, title);
+  const box = L.popup().setLatLng(event.latlng);
+  content.append(...placeActions(...(app.route.points.length ? [] : [['start', 'Draw route', '', 'Draw route from here']]), ...(app.teamwork.team ? [['team', 'Show team', '', 'Show team this spot']] : [])));
+  box.setContent(content);
+  return box.openOn(map);
+}
 
 // --- Loading ------------------------------------------------------------------------------------
 
+let datesFor = null; // the area whose satellite pictures are awaited for a comparison
 const draw = {
   cameras: (data) => cameras.set(data),
   traffic: (data) => traffic.set(data),
@@ -874,6 +1155,7 @@ const draw = {
   services: () => drawPlaces(),
   charging: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
+  zones: () => zones.set(app.zones),
   flow: (data) => flow.set(flowLabels(data)),
   lights: (data) => lights.set(data || []),
   ice: (data) => ice.set(iceLabels(data)),
@@ -895,12 +1177,15 @@ const draw = {
   radiation: (data) => radiation.set(radiationLabels(data)),
   military: (data) => military.set(data),
   warnings: () => nameRegions(),
-  scenes: () => compare.refresh(),
+  scenes() {
+    compare.refresh();
+    if (datesFor === app.center) { datesFor = null; startCompare(true); }
+  },
   events: () => drawHappenings(), happenings: () => drawHappenings(), tickets: () => drawHappenings(),
   street: (data) => street.set(data),
 };
 // FMI's stations come first: there are fewer of them, so they would otherwise be crowded out.
-const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric));
+const drawStations = () => stations.set(stationLabels(['observations', 'stations'].flatMap((key) => app.sources[key].data || []), app.metric, app.isLate() ? Date.now() : null));
 const drawPlaces = () => {
   const data = app.sources.places.data;
   places.set(app.allPlaces().filter(app.isWanted));
@@ -922,11 +1207,99 @@ const loadLocalSoon = debounce(() => {
   Object.keys(LOCAL).forEach((key) => load(key));
   settled = true;
   wake();
+  // After what is on the screen has had its turn.
+  if (!app.placeName) readTowns();
+  setTimeout(() => { for (const get of parts.splice(0)) get().catch(() => { /* Tried again when somebody asks for it. */ }); }, 4000);
 }, 500);
 let settled = false;
 /** The sources that the question in the search box needs. */
 let asked = new Set();
+let askedDays = null; // [first, until]: days of the city's events that a question is about
 let answerAgain = () => {};
+let towns = [];
+const townsMeant = new Set(); // what the question that is in the search box asks of which town
+const askedTowns = new Map(); // what of which town -> {town, state, data, time}
+/** What read(town) gives for the town somebody asks about in the search box, or null when no town has that name. */
+function inTown(what, text, read, again = false) {
+  const town = townNamed(towns, text);
+  if (!town) return null;
+  const key = `${what}/${town.name}`;
+  townsMeant.add(key);
+  const kept = askedTowns.get(key);
+  if (kept && !again && (kept.state !== 'ready' || Date.now() - kept.time < 900000)) return kept;
+  const entry = { town, state: 'loading', data: null, time: Date.now() };
+  askedTowns.set(key, entry);
+  // "Ii" may become "Iisalmi": asked only once the typing has stopped there.
+  setTimeout(async () => {
+    if (!townsMeant.has(key)) { askedTowns.delete(key); return; }
+    const late = setTimeout(() => { entry.slow = true; if (townsMeant.has(key)) answerAgain(); }, 8000);
+    try {
+      Object.assign(entry, { data: await read(town), state: 'ready' });
+    } catch (error) {
+      console.error('Another town did not answer', key, error);
+      entry.state = 'error';
+    }
+    clearTimeout(late);
+    if (townsMeant.has(key)) answerAgain();
+  }, again ? 0 : 400);
+  return entry;
+}
+function weatherIn(text, again) { return inTown('weather', text, fetchForecast, again); }
+/** Places of one kind there, with the clock of the town: {places, offset, reach, partial}. Outdoors people go further. */
+function placesIn(kind, text, again) {
+  return inTown(kind, text, async (town) => {
+    const reach = isService(kind) ? TOWN_REACH : 2 * TOWN_REACH;
+    const [found, offset] = await Promise.all([isService(kind) ? fetchKindIn(kind, town).then((places) => ({ places })) : fetchOutdoorIn(kind, town, reach), inFinland(town) ? finnishOffset() : fetchForecast(town).then((data) => data.offset, () => app.localOffset())]);
+    return { ...found, offset, reach };
+  }, again);
+}
+/** What is on there: {items, unread: why nothing is known, partial: a list did not load}. first, until: days, or null for the coming ones. */
+function eventsIn(text, first, until, again) {
+  return inTown(`events/${first}/${until}`, text, async (town) => {
+    const listed = inFinland(town);
+    if (!listed && !app.ticketKey) return { items: [], unread: 'Outside Finland only with your own Ticketmaster key, in the News tab' };
+    const [list, city, sold] = await Promise.all([
+      listed && (app.sources.happenings.data || readEventList()),
+      hasSource('events', town, 0) && fetchEvents(town, 5000, undefined, first, until).catch(() => null),
+      app.ticketKey && ticketsAround(town, 50000, first ? dayStart(first) : Date.now(), first ? dayStart(addDays(until || first, 1)) : Date.now() + 60 * 86400000).catch(() => null),
+    ]);
+    return { items: comingNear([...(list?.items || []), ...(sold?.items || []), ...(city?.items || []).map(fromCity)], town, 50000), partial: city === null || sold === null };
+  }, again);
+}
+/** One kind of place, while the whole list is still on its way or from further away than it reaches: null until it is there, false when it did not load. */
+const firstKinds = new Map();
+function kindHere(kind, radius = app.radius) {
+  const key = [kind, app.center.lat, app.center.lon, radius].join();
+  if (!firstKinds.has(key)) {
+    if (firstKinds.size > 9) firstKinds.clear();
+    firstKinds.set(key, null);
+    const keep = (places) => { firstKinds.set(key, places); if (radius > app.radius || !app.sources.services.data) answerAgain(); };
+    (isService(kind) ? fetchKindHere(kind, app.center, radius) : fetchOutdoorIn(kind, app.center, radius).then(({ places }) => places)).then(keep, () => { keep(false); setTimeout(() => firstKinds.delete(key), 60000); });
+  }
+  return firstKinds.get(key);
+}
+function goToServices(town, kind, weekday = null, only = undefined) {
+  setArea(town, app.radius, town.name);
+  if (weekday === null) app.showServices(kind, only);
+  else app.showOpenOn(kind, weekday, only);
+}
+function goToSection(town, tab, section) {
+  if (town) setArea(town, app.radius, town.name);
+  app.jump(tab, section);
+}
+function goToWeather(town) { goToSection(town, 'weather', 'now'); }
+/** Read when somebody goes to a search box, so that it knows the names by the time they are typed. */
+const readTowns = () => { if (!towns.length) loadTowns().then(knowTowns, () => { /* The search on the web still finds them. */ }); };
+function knowTowns(list) {
+  towns = list;
+  answerAgain();
+  if (app.placeName) return;
+  // Chosen on the map or from coordinates: it gets the name of the town it is in.
+  app.placeName = townAt(towns, app.center);
+  store.set('state', { ...store.get('state', {}), n: app.placeName });
+  nameGrip();
+  if (!panel.bodies.saved.section.contains(document.activeElement)) panel.render('saved');
+}
 
 const tabOpen = (name) => !$(`view-${name}`).hidden && !document.body.classList.contains('panel-hidden');
 /** Loads what somebody is looking at and is not there yet, or has become old. */
@@ -936,24 +1309,52 @@ function wake() {
     if (!alerts && !wanted?.() && !app.layers.has(key) && !(tab && tabOpen(tab) && hasSource(key, app.center, app.radius)) && !waiting[key] && !(asked.has(key) && $('results').childElementCount) && !report.wants(key) && !(key === 'scenes' && compare.active)) continue;
     const { state, time } = app.sources[key];
     if (state === 'idle') load(key);
+    else if (state === 'error' || isPartial(app.sources[key])) askAgain(key);
     else if (every && state === 'ready' && Date.now() - time >= every) load(key, { quiet: true });
   }
+  [...Object.keys(NATIONAL), ...Object.keys(LOCAL)].forEach((key) => { if (app.sources[key].state === 'error' || isPartial(app.sources[key])) askAgain(key); });
+  if (mapLost && retries.due('basemap', Date.now())) redrawMap();
   wakeJourney();
 }
+/** What failed is asked for again by itself, without a word unless it works. */
+const retries = createRetries();
+function askAgain(key) {
+  if (navigator.onLine !== false && retries.due(key, Date.now(), app.sources[key].status)) load(key, { quiet: true });
+}
+/** Somebody pressed "Try now", or the connection is back. */
+function askAllAgain() {
+  lost(app.sources).failed.forEach((key) => { if (app.sources[key].status !== 429) load(key, { quiet: true }); });
+  if (mapLost) redrawMap();
+}
+/** One sentence when most of it is missing, instead of the same words in every row. */
+const tellLost = debounce(() => {
+  const { most } = lost(app.sources);
+  document.body.classList.toggle('is-lost', most);
+  setNotice('lost', most && navigator.onLine !== false ? ['Most of the data did not load: a poor connection, or services that are down. It is tried again by itself. ', el('button', { type: 'button', class: 'link', onclick: () => { flash('Trying again…'); askAllAgain(); } }, 'Try now')] : null);
+  if (mapLost) tellMap();
+}, 400);
+const SLOW_MS = 10000; // from then on “Loading…” says that it takes long
 async function load(key, { quiet = false } = {}) {
   requests[key]?.abort();
   const request = requests[key] = new AbortController();
   const source = app.sources[key];
   source.savedAt = source.oldFrom = null;
   if (!quiet) {
-    Object.assign(source, { state: 'loading', error: null });
+    Object.assign(source, { state: 'loading', error: null, slow: false });
     panel.renderSource(key);
     updateSwitches();
+    setTimeout(() => {
+      if (requests[key] !== request || source.state !== 'loading') return;
+      source.slow = true;
+      panel.renderSource(key);
+    }, SLOW_MS);
   }
   try {
     const show = (data) => {
       if (request.signal.aborted) return;
-      Object.assign(source, { state: 'ready', data, error: null, failing: false, time: Date.now(), read: Date.now() });
+      Object.assign(source, { state: 'ready', data, error: null, status: null, failing: false, time: Date.now(), read: Date.now() });
+      if (!isPartial(source)) retries.answered(key);
+      tellLost();
       keepReading(() => draw[key]?.(data));
       if (ALERT_SOURCES.includes(key)) updateAlerts();
     };
@@ -963,11 +1364,15 @@ async function load(key, { quiet = false } = {}) {
     if (request.signal.aborted) return;
     console.error(`Loading ${key} failed`, error);
     // A failed background refresh keeps what is on screen; every reading carries its own time.
+    source.status = error.status ?? null;
+    tellLost();
     if (quiet && source.state === 'ready') {
       Object.assign(source, { time: Date.now(), failing: true });
       if (ALERT_SOURCES.includes(key)) updateAlerts();
       return;
     }
+    // Tried again without a word, and still nothing: what is on the screen says so already.
+    if (quiet && source.state === 'error') { source.error = error.message; return; }
     Object.assign(source, { state: 'error', error: error.message });
     if (ALERT_SOURCES.includes(key)) updateAlerts();
     if (key === 'scenes') compare.refresh();
@@ -1032,20 +1437,24 @@ const updateAlerts = debounce(() => {
   const away = data('away');
   // A new route or saved area may lead somewhere that has not been asked about.
   if (awayPlan && app.sources.away.state !== 'loading' && plansAway(app.center, places).key !== awayPlan.key) load('away', { quiet: true });
-  const spot = { ...data('spot'), whole: Boolean(away?.germany), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state), error: app.sources.spot.state === 'error' };
+  const spot = { ...data('spot'), whole: Boolean(away?.germany), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state) || Date.now() - app.sources.spot.read > 1800 * SECOND, error: app.sources.spot.state === 'error' || (app.sources.spot.failing && Date.now() - app.sources.spot.read > 1800 * SECOND) };
   const covered = isCovered(app.center) || Boolean(spot.country);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
   const stopping = driveAlerts(app.trip?.drive?.view, isDriving()).map((alert) => ({ ...alert, act: { label: 'Find a way around', run: () => app.goAround(alert.notice) } }));
   // One that is on the way need not be told about twice.
   const onWay = new Set(stopping.map((alert) => `traffic|${alert.notice.id}`));
-  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...joinSpot(spot.alerts, away?.alerts), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...joinSpot(spot.alerts, away?.alerts), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'))
+    .map((alert) => (alert.kind === 'fire' && alert.point && alert.here ? { ...alert, smoke: smokeText(data('forecast')?.hours) } : alert));
   const alerts = joinAlerts(all);
-  const missed = [...(away?.failed || []).map((name) => `warnings in ${name}`), ...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter((key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []))).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
+  const isUnread = (key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []));
+  const states = Object.fromEntries(ALERT_SOURCES.map((key) => [key, isUnread(key) ? 'failed' : app.sources[key].state === 'ready' ? 'ready' : 'waiting']));
+  const checks = quietChecks({ states, alerts, center: app.center, station: (data('radiation') || []).some((one) => distance(one, app.center) <= NEAR_RADIATION) });
+  const missed = [...(away?.failed || []).map((name) => `warnings in ${name}`), ...unreadParts(official).map((part) => `${part.label}${part.time ? ` (last read ${formatTime(part.time)})` : ''}`), ...ALERT_SOURCES.filter(isUnread).map((key) => `${ALERT_NAMES[key]}${app.sources[key].savedAt ? ` (saved ${formatTime(app.sources[key].savedAt)})` : ''}`)];
   const times = spot.country ? [app.sources.spot.time] : partsFor(app.center).map((key) => official?.parts[key]?.time);
   const now = data('forecast')?.now;
   app.watching = {
-    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, checked: times.every(Boolean) ? Math.min(...times) : null,
-    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot }),
+    ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, official: officialPages([...(away?.failed?.length ? ['away'] : []), ...(unreadParts(official).length ? ['warnings'] : []), ...ALERT_SOURCES.filter(isUnread)], app.center), quiet: checks.quiet.map((key) => ALERT_NAMES[key]), waiting: checks.waiting.map((key) => ALERT_NAMES[key]), checked: times.every(Boolean) ? Math.min(...times) : null,
+    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot, placing: Boolean(naming) }),
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
@@ -1075,12 +1484,12 @@ function checkAlerts() {
 const FINLAND = [[59.4, 19.1], [70.1, 31.6]];
 function showFinland() {
   setLayer('warnings', true);
-  showMapOnPhone();
+  seeMap();
   map.fitBounds(FINLAND);
 }
 function showAlert(alert) {
   setLayer('warnings', true);
-  showMapOnPhone();
+  seeMap();
   if (alert.point) return map.setView(alert.point, Math.max(6, Math.min(map.getZoom(), 9)));
   const points = [alert.outline, ...alert.regions.map((id) => known?.get(id)?.geometry)].flatMap((shape) => shape?.coordinates.flat(2) || []).map(([lon, lat]) => [lat, lon]);
   map.fitBounds(points.length ? points : FINLAND);
@@ -1103,6 +1512,7 @@ const watch = createWatch({
   raised: (alerts) => flash(`New: ${alerts.slice(0, 3).map((a) => `${LEVELS[a.level].name}, ${a.title}, ${when(a)}`).join('. ')}`),
   show: showAlert,
   jump: (...to) => app.jump(...to),
+  near: (alert) => app.nearHere(alert),
   emergency: () => app.openEmergency(),
 });
 
@@ -1110,11 +1520,12 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   if (!validPoint(center.lat, center.lon)) return;
   if (app.loops.state !== 'idle') app.clearLoops();
   app.center = { lat: center.lat, lon: center.lon };
-  wayBack.moved();
   app.radius = radius;
-  app.placeName = name;
+  app.placeName = name || townAt(towns, app.center);
   $('radius').value = String(radius / 1000);
   $('area-point').textContent = `${center.lat.toFixed(4)}, ${center.lon.toFixed(4)}`;
+  $('area-hint').hidden = false;
+  $('ghost')?.remove();
   area.set(app.center, radius);
   area.fit(options);
   offerSpot();
@@ -1145,7 +1556,7 @@ function setArea(center, radius = app.radius, name = null, options = {}) {
   panel.render();
   markLayers();
   // However the place was chosen, the first question is answered.
-  if (started && app.welcomeStep === 'open') app.welcome('what');
+  if (started && app.welcomeStep === 'open') { app.isNew = true; app.welcome('done'); }
 }
 let started = false;
 
@@ -1182,13 +1593,19 @@ function keepSaved() {
   panel.render('saved');
   updateAlerts();
 }
+/** The saved area that is on the screen, if there is one. */
+function savedHere() { return app.saved.find((area) => area.radius === app.radius && distance(area, app.center) < 50); }
 function saveArea(name) {
-  app.saved.push({ name: name || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}`, ...app.center, radius: app.radius, activity: app.activity });
+  const old = savedHere();
+  if (old) Object.assign(old, { name: name || old.name, activity: app.activity });
+  else app.saved.push({ name: name || app.placeName || `${app.center.lat.toFixed(3)}, ${app.center.lon.toFixed(3)}`, ...app.center, radius: app.radius, activity: app.activity });
   keepSaved();
+  return old;
 }
 function deleteSaved(index) {
-  app.saved.splice(index, 1);
+  const [area] = app.saved.splice(index, 1);
   keepSaved();
+  undoable(`Deleted ${area.name}.`, () => { app.saved.splice(index, 0, area); keepSaved(); });
 }
 async function compareSaved() {
   app.comparison = { state: 'loading', forecasts: [] };
@@ -1231,9 +1648,7 @@ function happeningsNear() {
 }
 /** The pins are what the list shows. */
 function drawHappenings() {
-  const { day, until, kind } = app.calendar;
-  const wanted = happeningsNear().filter((item) => item.lat !== undefined && (!kind || item.kind === kind));
-  events.set(day ? onDay(wanted, day, until) : wanted);
+  events.set(chosenOnes(happeningsNear().filter((item) => item.lat !== undefined), app.calendar));
 }
 /** The next one worth a trip, in the coming two weeks, for the overview. */
 function nextHappening() {
@@ -1243,7 +1658,7 @@ function nextHappening() {
 /** change: {month, day, until, kind, reach}. Asks again only where the answer depends on it. */
 function chooseCalendar(change) {
   const before = { ...app.calendar };
-  Object.assign(app.calendar, 'day' in change && { until: null }, change);
+  Object.assign(app.calendar, 'day' in change && { until: null, evening: false }, change);
   if (change.reach) store.set('reach', change.reach);
   const { day, until, month, reach } = app.calendar;
   if ((day !== before.day || until !== before.until) && hasSource('events', app.center, app.radius)) load('events');
@@ -1251,11 +1666,30 @@ function chooseCalendar(change) {
   drawHappenings();
   panel.render('events');
 }
+/** The days that one answer of the city's list covers: three from today when none is chosen. */
+function daysFrom(first, until) {
+  const today = calendarDayKey(Date.now());
+  if (!first) return [today, addDays(today, 1), addDays(today, 2)];
+  return until && until !== first ? [first, until] : [first];
+}
+/** Are the city's events of these days here? If not, they are asked for. For the search box, which leaves the calendar as it is. */
+function hasDays(first, until) {
+  const { data, state } = app.sources.events;
+  if (!hasSource('events', app.center, app.radius) || state === 'error' || (data && daysFrom(first, until).every((day) => data.days?.includes(day)))) return true;
+  if (data && state !== 'loading') { askedDays = [first, until]; load('events'); }
+  return false;
+}
+async function readEventList(signal) {
+  return readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal }));
+}
 /** The month on the screen and the one after it, or nothing without a key. */
 async function fetchTickets(signal) {
   if (!app.ticketKey) return { items: [], total: 0 };
   const { month } = app.calendar;
-  return normalizeTickets(await fetchJson(ticketUrl(app.ticketKey, app.center, reachMetres(), Math.max(Date.now(), monthStart(month)), monthStart(addMonths(month, 2))), { signal }));
+  return ticketsAround(app.center, reachMetres(), monthStart(month), monthStart(addMonths(month, 2)), signal);
+}
+async function ticketsAround(center, metres, from, to, signal) {
+  return normalizeTickets(await fetchJson(ticketUrl(app.ticketKey, center, metres, Math.max(Date.now(), from), to), { signal }));
 }
 function setTicketKey(key) {
   app.ticketKey = key.trim();
@@ -1264,9 +1698,8 @@ function setTicketKey(key) {
 }
 function showHappening(item) {
   if (!app.happeningsNear().some(({ id }) => id === item.id)) return;
-  const { day, until, kind } = app.calendar;
   // Found by a search, it may be hidden by what is chosen in the calendar.
-  if ((kind && kind !== item.kind) || (day && (item.first > (until || day) || item.last < day))) chooseCalendar({ day: null, kind: '' });
+  if (!chosenOnes([item], app.calendar).length) chooseCalendar({ day: null, kind: '' });
   app.showMoving('events', item);
 }
 function keepHappening(item) {
@@ -1309,7 +1742,7 @@ function keepNotes() {
 
 /** A form on the map, for a new note at a point or for an existing one. */
 function editNote(note) {
-  showMapOnPhone();
+  seeMap();
   setLayer('notes', true);
   map.closePopup();
   const inTeam = Boolean(app.teamwork.team);
@@ -1317,16 +1750,27 @@ function editNote(note) {
   const text = el('textarea', { rows: '3', maxlength: String(MAX_TEXT), placeholder: 'What is here?', 'aria-label': 'Note' });
   text.value = note.text || '';
   const share = el('input', { type: 'checkbox', checked: note.id ? note.shared : inTeam });
-  const box = L.popup({ closeButton: false, minWidth: 230, closeOnClick: false, autoClose: false }).setLatLng(note);
+  let at = { lat: note.lat, lon: note.lon };
+  const box = L.popup({ closeButton: false, minWidth: 230, closeOnClick: false, autoClose: false, offset: [0, -6] }).setLatLng(at);
+  const pin = notePin({ ...note, kind: note.kind || 'note' }, { draggable: true, autoPan: true }).addTo(map);
+  pin.on('drag', () => {
+    const { lat, lng } = pin.getLatLng();
+    at = { lat, lon: lng };
+    box.setLatLng(at);
+    card.mark(at);
+  }).on('dragend', () => card.settle());
+  notesLayer.hide(note.id);
+  box.on('remove', () => { pin.remove(); notesLayer.hide(null); });
   const save = (event) => {
     event.preventDefault();
     box.remove();
-    putNote({ id: note.id, lat: note.lat, lon: note.lon, kind: kind.value, text: text.value, fixes: note.fixes }, inTeam && share.checked, note.shared);
+    putNote({ id: note.id, ...at, kind: kind.value, text: text.value, fixes: at.lat === note.lat && at.lon === note.lon ? note.fixes : undefined }, inTeam && share.checked, note.shared);
   };
-  box.setContent(el('form', { class: 'note-form', onsubmit: save }, kind, text, inTeam && el('label', { class: 'check' }, share, 'Share with the team'),
+  box.setContent(el('form', { class: 'note-form', onsubmit: save }, kind, text, el('p', { class: 'dim' }, 'Drag the pin to move it.'), inTeam && el('label', { class: 'check' }, share, 'Share with the team'),
     el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'btn' }, 'Save'), act('Cancel', () => box.remove()))));
   box.openOn(map);
-  text.focus();
+  // The keyboard would cover the pin, which may be what somebody came to move.
+  if (!note.id || !matchMedia('(pointer: coarse)').matches) text.focus();
 }
 
 function putNote(note, shared, wasShared = false) {
@@ -1353,7 +1797,7 @@ function keepLinkNotes() {
   keepNotes();
 }
 function noteActions(note) {
-  const go = act('Directions', () => { map.closePopup(); app.directionsTo({ id: 'chosen', kind: 'place', lat: note.lat, lon: note.lon, name: note.text.split('\n')[0].slice(0, 60) || NOTE_KINDS[note.kind].label }); });
+  const go = act('Directions', () => { map.closePopup(); app.directionsTo({ id: 'chosen', kind: 'place', lat: note.lat, lon: note.lon, name: noteName(note) }); });
   if (note.fromLink) {
     const drop = () => { map.closePopup(); app.linkNotes = app.linkNotes.filter((other) => other.id !== note.id); };
     return [go, act('Keep', () => { drop(); putNote({ ...note, id: null }, false); }), act('Hide', () => { drop(); notesChanged(); })];
@@ -1362,7 +1806,12 @@ function noteActions(note) {
     go, act('Edit', () => editNote(note)),
     note.fixes && !note.fromLink && act('Measure again', () => { map.closePopup(); instruments.start('position', note); }),
     note.shared && act('Keep a copy', () => { map.closePopup(); putNote({ ...note, id: null }, false); flash('Copied to your own notes.'); }),
-    act('Delete', () => { if (confirm(note.shared ? 'Delete this note for the whole team?' : 'Delete this note?')) { map.closePopup(); dropNote(note); } }),
+    act('Delete', () => {
+      if (note.shared && !confirm('Delete this note for the whole team?')) return;
+      map.closePopup();
+      dropNote(note);
+      if (!note.shared) undoable(`Deleted ${noteName(note)}.`, () => { app.notes = [...app.notes, note]; keepNotes(); });
+    }),
   ].filter(Boolean);
 }
 function showNote(note) {
@@ -1380,7 +1829,7 @@ function exportNotes() {
   download('Notes.gpx', 'application/gpx+xml', notesToGpx(app.allNotes().map((note) => ({ ...note, title: NOTE_KINDS[note.kind].label }))));
 }
 function exportData() {
-  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, tracks: recorder.list, myRoutes: app.myRoutes }));
+  download(`area-map-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', writeBackup({ ...app, settings: settings.own, tracks: recorder.list, myRoutes: app.myRoutes }));
 }
 /** Adds to what is here; nothing is overwritten, except notes that are newer in the file. */
 async function importData(file) {
@@ -1393,9 +1842,15 @@ async function importData(file) {
     const notes = data.notes.filter((note) => !app.notes.some((other) => other.id === note.id && other.at >= note.at));
     app.saved.push(...areas);
     keepSaved();
+    settings.take(data.settings);
     if (data.home && !app.home) { app.home = data.home; store.set('home', app.home); }
     app.keptCameras = [...new Set([...app.keptCameras, ...data.keptCameras])];
     store.set('keptCameras', app.keptCameras);
+    for (const ride of data.keptRides) if (!app.keptRides.some((one) => rideKey(one) === rideKey(ride))) app.keptRides = [...app.keptRides, ride];
+    keepSets(data.layerSets.reduce((sets, set) => withSet(sets, set) || sets, app.layerSets));
+    app.keptRoads = [...new Set([...app.keptRoads, ...data.keptRoads])];
+    store.set('keptRides', app.keptRides);
+    store.set('keptRoads', app.keptRoads);
     app.notes = [...app.notes.filter((note) => !notes.some((other) => other.id === note.id)), ...notes];
     keepNotes();
     const lines = data.myRoutes.filter((route) => !app.myRoutes.some((other) => other.path === route.path));
@@ -1439,6 +1894,8 @@ function gotMessage(item) {
   if (teamTabOpen() || Date.now() - item.at > 120000) return;
   setUnread(unread + 1);
   if (item.help) return; // It has its own window.
+  const { me, sharing } = app.teamwork;
+  if (item.ask === me.id && !sharing.until) return flash([`${item.name} asks where you are. `, el('button', { type: 'button', class: 'btn', onclick: () => { sharing.start(60); flash('Your team sees where you are for 1 hour.'); } }, 'Share for 1 hour')]);
   flash(`${item.name}: ${item.text.slice(0, 140)}`);
 }
 
@@ -1459,7 +1916,6 @@ async function copyInvite() {
   }
 }
 function takeRoute(points, name) {
-  if (app.route.points.length && !confirm('This replaces your own route. Continue?')) return;
   keepRoute();
   setRoute(points, name || null);
   app.fitRoute();
@@ -1477,11 +1933,15 @@ function creditPaths(on) {
 
 function drawRoute() {
   const { points, drawing } = app.route;
-  routeLayer.set(app.route.stops);
+  const chosen = drawing ? app.route.stops.indexOf(chosenStop) : -1;
+  routeLayer.set(app.route.stops, drawing, chosen);
+  $('draw-remove').hidden = chosen < 0;
+  $('draw-remove').textContent = `Remove point ${chosen + 1}`;
+  $('draw-follow').parentElement.hidden = chosen >= 0;
   $('draw-bar').hidden = !drawing;
-  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Tap or click the map to add points';
+  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : `${matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'} ${points.length ? 'the next point' : 'the map'}`;
   $('draw-state').textContent = seeking.size ? 'Finding the path…' : app.route.straight || '';
-  $('draw-undo').disabled = !points.length;
+  $('draw-undo').disabled = !points.length && !steps.size;
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
   creditPaths(app.route.stops.some(({ leg }) => leg?.length));
@@ -1493,14 +1953,29 @@ function drawRoute() {
 const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points, indexes), name, keep);
 
 /** guide: what the trip knows that the route was made of: {turns, speed, mode, named: stops with names, changed: on the way}. */
-function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
+/**
+ * Of a file with hundreds of points, some can be grasped: fewer with a finger, which would hit them when it moves the map.
+ * The line stays as it is, and between them more can be added.
+ */
+const inReach = (stops) => (stops.length > 80 ? mergeStops(stops, matchMedia('(pointer: coarse)').matches ? 15 : 40) : stops);
+const storeRoute = () => {
+  const { points, name, stops, guide, from } = app.route;
+  store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide, from } : null);
+};
+const steps = createSteps(); // for Undo, until another route takes this one's place
+function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null, mine = false) {
+  if (!mine) {
+    steps.clear();
+    app.route.from = null;
+  }
+  if (app.route.drawing && !mine) stops = inReach(stops);
   const points = flatten(stops);
   clearAhead();
   Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' } });
   drawAccidents();
   drawHeritage();
   Object.values(journeyRequests).forEach((request) => request.abort());
-  if (keep) store.set('route', points.length ? { points, name, stops: stopIndexes(stops), guide } : null);
+  if (keep) storeRoute();
   drawRoute();
   elevationRequest?.abort();
   if (points.length > 1) { loadElevationSoon(); wakeSoon(); }
@@ -1524,7 +1999,7 @@ async function followPath(stop) {
   try {
     leg = await pathBetween(start, stop, app.activity === 'cycling' ? 'bike' : 'foot');
   } catch (error) {
-    problem = `Straight line: ${error.message}.`;
+    problem = `Straight line: ${error.message}`;
   }
   seeking.delete(stop);
   // Somebody may have moved, undone or replaced this step in the meantime.
@@ -1536,18 +2011,43 @@ async function followPath(stop) {
   }
   // The stop objects stay the same, because other searches still look for them.
   stop.leg = leg;
-  setStops([...app.route.stops], app.route.name, true, app.route.straight);
+  setStops([...app.route.stops], app.route.name, true, app.route.straight, null, true);
+}
+/** A change made by hand. */
+function editStops(next) {
+  steps.keep(app.route.stops, { seeking: [...seeking], guide: app.route.guide });
+  setStops(next, app.route.name, true, null, null, true);
 }
 function addStop(point) {
   const stop = { ...point };
-  setStops([...app.route.stops, stop]);
+  editStops([...app.route.stops, stop]);
   followPath(stop);
 }
+const inView = (point) => map.getBounds().contains(point);
 function moveStop(index, point) {
-  const moved = { ...point };
+  const { stops, moved, next } = pullStop(app.route.stops, index, point, inView);
+  if (app.route.stops[index] === chosenStop) chosenStop = moved;
+  editStops(stops);
+  [moved, next].filter(Boolean).forEach(followPath);
+}
+/** A point between two others. Only tapped, not pulled out of the line (`split`), it divides the way that is there. */
+function insertStop(index, point, split) {
+  const old = app.route.stops[index];
+  if (split) {
+    const { stops, moved, next } = pullStop(app.route.stops, index, point, inView, split);
+    chosenStop = moved;
+    editStops(stops);
+    return [moved, next].forEach(followPath);
+  }
+  const { lat, lon, before, after } = point;
+  const stop = chosenStop = { lat, lon, leg: before };
+  const next = { ...old, leg: after };
+  editStops([...app.route.stops.slice(0, index), stop, next, ...app.route.stops.slice(index + 1)]);
+  return seeking.has(old) && [stop, next].forEach(followPath);
+}
+function removeStop(index) {
   const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
-  setStops(app.route.stops.map((stop, i) => (i === index ? moved : i === index + 1 ? next : stop)));
-  followPath(moved);
+  editStops([...app.route.stops.slice(0, index), ...(next ? [next] : []), ...app.route.stops.slice(index + 2)]);
   if (next) followPath(next);
 }
 
@@ -1636,7 +2136,7 @@ function showSurface(key) {
   const { ground } = app.route;
   ground.shown = key;
   routeLayer.mark(key ? ground.data.pieces[key] : [], key ? SURFACES[key].color : '');
-  if (key) { showMapOnPhone(); routeLayer.fit(); }
+  if (key) { seeMap(); routeLayer.fit(); }
   panel.render('underfoot');
 }
 const loadElevationSoon = debounce(() => loadElevation(), 900);
@@ -1648,7 +2148,7 @@ const follower = createFollower({
   hooks: {
     route: () => ({ points: app.route.points, samples: app.route.elevation.samples, speed: app.route.guide?.speed || ACTIVITIES[app.activity].speed || DEFAULT_SPEED, turns: turnsNow(), named: app.route.guide?.named || [] }),
     next: (at) => [...(app.route.guide?.named || []), ...panel.placesOnRoute()].filter((item) => item.at > at + 30).sort((a, b) => a.at - b.at)[0] || null,
-    newWay, backBy: () => panel.tripPlan.backBy(),
+    stopped, newWay, backBy: () => panel.tripPlan.backBy(),
     snapshot: () => ({ stops: app.route.stops, name: app.route.name, guide: app.route.guide }),
     restore: ({ stops, name, guide }) => setStops(stops, name, true, null, guide),
     finds: () => ON_THE_WAY[pathMode()].kinds.slice(0, 5).map((kind) => [SHORT[kind], () => findOnRoute(kind)]),
@@ -1670,10 +2170,12 @@ const follower = createFollower({
       offerSpot();
       if (on) ride.stop();
       document.body.classList.toggle('following', on);
+      tellLocate();
+      routeLayer.guide(on);
       if (on) {
         measure.set(false);
         if (app.route.drawing) setDrawing(false);
-        showMapOnPhone();
+        wholeMap();
         readyOffline();
       } else trailRequest?.abort();
       panel.render('route');
@@ -1694,6 +2196,7 @@ const ride = createRide({
   hooks: {
     changed(on, trip) {
       document.body.classList.toggle('following', on);
+      tellLocate();
       offerSpot();
       panel.render('directions');
       if (!on) return;
@@ -1703,8 +2206,9 @@ const ride = createRide({
       if (app.route.drawing) setDrawing(false);
       // After a reload the trip itself is not planned again.
       if (!app.trip.to) tripLayer.set(trip, trip.to, []);
-      showMapOnPhone();
+      wholeMap();
     },
+    stopped,
     async another() {
       const { to } = ride.trip;
       again = true;
@@ -1726,14 +2230,16 @@ function turnsNow() {
   return turnCache.turns;
 }
 /** Keeps the route for "Bring back", and the one kept before it. */
-function remember({ points, stops, name, guide = null }) {
+function remember({ points, stops, name, guide = null, from = null }) {
   const { before: _, ...earlier } = app.routeBefore || {};
-  app.routeBefore = { points, stops: stopIndexes(stops), name, guide, before: earlier.points ? earlier : null };
+  app.routeBefore = { points, stops: stopIndexes(stops), name, guide, from, before: earlier.points ? earlier : null };
   store.set('routeBefore', app.routeBefore);
 }
 function keepMyRoutes(list) {
   app.myRoutes = list;
   store.set('myRoutes', list.map(packRoute));
+  drawOwn('keptroutes');
+  markLayers();
   panel.render('route', 'myroutes');
 }
 /** Keeps your own route when another takes its place. A planned trip is easy to ask for again. */
@@ -1859,7 +2365,7 @@ let opened = null; // the popup on the map
 const whereAmI = (options) => new Promise((resolve, reject) => {
   if (!navigator.geolocation) return reject(new Error('This browser cannot tell where you are.'));
   navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lon: coords.longitude }),
-    () => reject(new Error('Your location is not available. Allow it in the browser, or start from the centre of the area.')), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
+    (error) => reject(Object.assign(new Error(locationProblem(error)), { blocked: error.code === 1 })), { timeout: 15000, maximumAge: 30000, enableHighAccuracy: true, ...options });
 });
 function clearAhead() {
   if (!app.ahead) return;
@@ -1869,8 +2375,8 @@ function clearAhead() {
   document.body.classList.remove('has-finds');
 }
 Object.assign(app, {
-  /** {to, mode, from: 'me' | 'center', when, start, state, list, picked, error, saved, found} */
-  trip: { to: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle', list: [], picked: 0, beside: nothingBeside() },
+  /** {to, mode, from: 'me' | 'center' | 'place', origin: that place, when, start, state, list, picked, error, saved, found} */
+  trip: { to: null, origin: null, via: [], mode: 'foot', from: store.get('tripFrom', 'me'), access: store.get('tripAccess', 'walk'), when: null, state: 'idle', list: [], picked: 0, beside: nothingBeside() },
   routeBefore: store.get('routeBefore', null),
   directionsTo(place) {
     app.jump('plan', 'directions');
@@ -1882,7 +2388,7 @@ Object.assign(app, {
     // Where a teammate was stays out of what this browser remembers.
     if (place.name && place.name !== 'Home' && !place.passing) store.set('targets', app.targets = [{ lat: place.lat, lon: place.lon, name: place.name }, ...app.targets.filter(({ name }) => name !== place.name)].slice(0, 5));
     const away = distance(app.center, place);
-    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
+    app.planTrip({ to: { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot', ...(place.urgent ? { urgent: true } : {}) }, via: [], adding: false, ...(app.trip.to ? {} : { mode: app.activity === 'cycling' ? 'bike' : away > 15000 ? 'car' : 'foot' }) });
   },
   /** Where the directions went last. Only in this browser. */
   targets: store.get('targets', []).filter((place) => validPoint(place?.lat, place?.lon)),
@@ -1891,11 +2397,14 @@ Object.assign(app, {
   targetsLike(text) {
     const mine = [...app.saved.map((place) => ({ ...place, kind: 'Saved area' })), ...app.targets.map((place) => ({ ...place, kind: 'Lately' }))].map(({ lat, lon, name, kind }) => ({ name, kind, where: { lat, lon }, distance: distance(app.center, { lat, lon }) }));
     const seen = new Set();
-    return findThings(text, [...mine, ...thingsHere().filter(({ name, where }) => name && where)], 12).filter(({ name }) => !seen.has(name) && seen.add(name)).slice(0, 5)
+    readTowns();
+    const near = findThings(text, [...mine, ...thingsHere().filter(({ name, where }) => name && where)], 12).filter(({ name }) => !seen.has(name) && seen.add(name))
       .map(({ name, kind, where, distance: away }) => ({ place: { lat: where.lat, lon: where.lon, name }, about: `${kind}, ${formatDistance(away)}` }));
+    const far = findTowns(towns, text, 2).filter(({ name, exact, weight }) => (exact || (weight >= 2 && near.length < 5) || !near.length) && !seen.has(name)).map((town) => ({ place: { lat: town.lat, lon: town.lon, name: town.name }, about: `${town.about}, ${formatDistance(distance(app.center, town))}`, exact: town.exact }));
+    return [...far.filter(({ exact }) => exact), ...near.slice(0, 5), ...far.filter(({ exact }) => !exact)];
   },
   /** From the search field: the destination, or a stop when one is being added. */
-  chooseTarget(place) { if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
+  chooseTarget(place) { if (app.trip.adding === 'start') app.directionsFrom(place); else if (app.trip.adding) app.addVia(place); else app.directionsTo(place); },
   addVia(place) {
     if (app.trip.via.length >= MAX_VIA) return flash(`At most ${MAX_VIA} stops.`);
     // One that was found on the way goes where the way passes it, any other after the stops there already are.
@@ -1903,10 +2412,27 @@ Object.assign(app, {
     app.jump('plan', 'directions');
     app.planTrip({ via: app.trip.via.toSpliced(offered ? offered.part : app.trip.via.length, 0, { lat: place.lat, lon: place.lon, name: place.name || 'Chosen spot' }), adding: false });
   },
-  /** Opens the search for a stop, when there is a trip to add it to. */
+  /** Another start than where somebody is. For this trip only: the next one starts from them again. */
+  directionsFrom({ lat, lon, name }) {
+    app.jump('plan', 'directions');
+    const changes = { from: 'place', origin: { lat, lon, name: name || 'Chosen spot' }, adding: false };
+    if (app.trip.to) return app.planTrip(changes);
+    Object.assign(app.trip, changes, { asked: null, found: null });
+    tripLayer.set(null, null, [], app.trip.origin);
+    panel.render('directions');
+    $('trip-to').focus({ preventScroll: true });
+  },
+  /** The way back: the start and the end change places, and the stops come in the other order. */
+  swapTrip() {
+    const { to, onFoot, via, from, origin, start } = app.trip;
+    const goal = onFoot?.to || to;
+    const back = from === 'place' ? origin : from === 'center' ? { ...app.center, name: app.placeName || 'The centre' } : { lat: start.lat, lon: start.lon, name: 'My location', me: true };
+    app.planTrip({ to: back, via: via.filter((stop) => !stop.around).toReversed(), adding: false, ...(goal.me ? { from: 'me', origin: null } : { from: 'place', origin: { lat: goal.lat, lon: goal.lon, name: goal.name } }) });
+  },
+  /** Opens the search for a stop, when there is a trip to add it to. on: 'start' for another start. */
   addingStop(on = true) {
     parkRequest?.abort();
-    Object.assign(app.trip, { adding: on, found: null, onWay: null, parking: null });
+    Object.assign(app.trip, { adding: on, asked: null, found: null, onWay: null, parking: null });
     tripLayer.offer([]);
     panel.render('directions');
     if (on) $('trip-to').focus({ preventScroll: true });
@@ -2003,7 +2529,7 @@ Object.assign(app, {
   },
   showStop(place) {
     follower.letGo();
-    showMapOnPhone();
+    seeMap();
     tripLayer.show(place);
   },
   /** Looks for parking near the end of the drive. app.trip.parking: {state, list, rough, partial, all, error}. */
@@ -2017,8 +2543,10 @@ Object.assign(app, {
     tripLayer.offer([]);
     panel.render('directions');
     try {
-      Object.assign(parking, { state: 'ready', ...await findParking(trip.onFoot?.to || trip.to, app.allPlaces(), signal) });
+      const found = await findParking(trip.onFoot?.to || trip.to, app.allPlaces(), signal);
       if (signal.aborted) return;
+      const arrival = trip.list?.[trip.picked]?.end;
+      Object.assign(parking, { state: 'ready', ...found, list: found.list.map((place) => ({ ...place, arrival, cost: arrival && payThen(place, arrival + app.localOffset())?.open ? 'free' : place.cost })) });
       tripLayer.offer(parking.list);
       if (parking.list.length) tripLayer.around(trip.onFoot?.to || trip.to, bestParking(parking.list));
     } catch (error) {
@@ -2071,7 +2599,7 @@ Object.assign(app, {
   },
   goHome() {
     app.jump('plan', 'directions');
-    if (!app.home) { app.directionsTo(null); return flash('Set your home first: press the button when you are there, or tap it on the map.'); }
+    if (!app.home) { app.directionsTo(null); return flash('Set your home first: press “My home is here” when you are there, or hold your finger on it on the map and choose More.'); }
     app.planTrip({ to: { ...app.home, home: true }, via: [], adding: false, from: 'me', when: null, mode: store.get('homeMode', 'transit') });
   },
   /** Where the car was left: {lat, lon, name, time}. Only in this browser. */
@@ -2095,15 +2623,24 @@ Object.assign(app, {
     app.planTrip({ mode: 'foot', from: 'me' });
   },
   sortVia: () => app.planTrip({ via: bestOrder(app.trip.start || app.center, app.trip.via, app.trip.to) }),
-  async findTarget(text) {
+  /** What is called so around here comes first, the world only when there is nothing or it is asked for. */
+  async findTarget(text, everywhere = false) {
     const spot = parseCoordinates(text);
     if (spot) return app.chooseTarget({ ...spot, name: text });
-    Object.assign(app.trip, { found: null, state: 'loading', list: [] });
+    const [town] = findTowns(towns, text, 1);
+    if (town?.exact) return app.chooseTarget({ lat: town.lat, lon: town.lon, name: town.name });
+    Object.assign(app.trip, { asked: text, found: null, state: 'loading', list: [] });
     panel.render('directions');
     try {
-      const found = await searchPlace(text, app.center);
-      Object.assign(app.trip, found.length ? { found, state: 'idle' } : { state: 'error', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
+      const named = everywhere ? Promise.resolve([]) : fetchNamed(text, app.center).then((list) => list.map(({ lat, lon, name, kind }) => ({ lat, lon, name, about: kind })));
+      const { list: found, near: isNear, error } = await nearOrWorld(named, async () => (app.trip.asked === text ? addressFirst(text, await searchPlace(text, app.center)) : []));
+      if (error) throw error;
+      if (app.trip.asked !== text) return; // something else was asked, chosen or cleared since
+      // An address that is there once needs no choice.
+      if (isNear && found.length === 1 && found[0].about === 'Address') return app.chooseTarget(found[0]);
+      Object.assign(app.trip, found.length ? { found, wider: isNear ? text : '', state: 'idle' } : { state: 'none', error: 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' });
     } catch (error) {
+      if (app.trip.asked !== text) return;
       Object.assign(app.trip, { state: 'error', error: `The search did not work: ${error.message}.` });
     }
     panel.render('directions');
@@ -2127,17 +2664,25 @@ Object.assign(app, {
     else if (app.trip.onFoot && changes.mode && changes.mode !== 'car') changes = { ...changes, to: app.trip.onFoot.to, onFoot: null };
     if (changes.to || changes.mode) { parkRequest?.abort(); app.trip.parking = null; }
     if (!changes.via && (changes.to || changes.from || changes.mode)) changes = { ...changes, via: app.trip.via.filter((stop) => !stop.around) };
-    const trip = Object.assign(app.trip, changes, { found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
+    // Asked again for each new place: it may have been allowed meanwhile.
+    if (changes.to && !changes.from && app.trip.blocked) changes = { ...changes, from: 'me' };
+    if (changes.from) app.trip.blocked = false;
+    const trip = Object.assign(app.trip, changes, { asked: null, found: null, state: 'loading', error: null, list: [], picked: 0, saved: false, start: null, onWay: null, drive: null, around: null, changes: null });
     driveRequest?.abort();
-    store.set('tripFrom', trip.from);
+    if (trip.from !== 'place' && !trip.blocked) store.set('tripFrom', trip.from);
     store.set('tripAccess', trip.access);
     app.newBeside();
-    tripLayer.set(null, trip.to, trip.via);
+    tripLayer.set(null, trip.to, trip.via, trip.from === 'place' ? trip.origin : null);
     document.body.classList.toggle('has-trip', Boolean(trip.to));
     panel.render('directions');
     if (!trip.to) { trip.state = 'idle'; return panel.render('directions'); }
     try {
-      trip.start = trip.from === 'me' ? await whereAmI() : { ...app.center };
+      trip.start = trip.from === 'me' ? await whereAmI().catch((error) => {
+        // Seeing a way from the centre is better than an error, unless the trip only makes sense from here.
+        if (signal.aborted || !error.blocked || again || trip.to.home || trip.to.urgent || trip.to === app.car || distance(app.center, trip.to) < 100) throw error;
+        Object.assign(trip, { from: 'center', blocked: true });
+        return { ...app.center };
+      }) : { ...(trip.from === 'place' ? trip.origin : app.center) };
       if (signal.aborted) return;
       trip.known = trip.from;
       panel.render('directions');
@@ -2300,7 +2845,7 @@ Object.assign(app, {
     app.trip.picked = index;
     app.newBeside();
     app.checkWorks(app.trip.list[index]);
-    tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via);
+    tripLayer.set(app.trip.list[index], app.trip.to, app.trip.via, app.trip.from === 'place' ? app.trip.origin : null);
     creditPaths(true);
     app.checkDrive();
     updateAlerts();
@@ -2367,7 +2912,7 @@ Object.assign(app, {
     focus(notice);
     L.popup().setLatLng(notice).setContent(noticePopup(notice)).openOn(map);
   },
-  fitTrip() { showMapOnPhone(); tripLayer.fit(); },
+  fitTrip() { seeMap(); tripLayer.fit(); },
   clearTrip() {
     ride.stop();
     tripRequest?.abort();
@@ -2376,7 +2921,7 @@ Object.assign(app, {
     document.body.classList.remove('has-trip');
     tripLayer.offer([]);
     parkRequest?.abort();
-    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, via: [], adding: false, found: null, state: 'idle', list: [], error: null });
+    Object.assign(app.trip, { onWay: null, parking: null, onFoot: null, drive: null, to: null, from: store.get('tripFrom', 'me'), origin: null, via: [], adding: false, asked: null, found: null, state: 'idle', list: [], error: null });
     tripLayer.set(null);
     app.newBeside();
     panel.render('directions');
@@ -2404,21 +2949,52 @@ Object.assign(app, {
     const { points, stops } = app.route;
     const route = openRoute(packRoute({ name: name || `${app.placeName || 'Route'}, ${formatDistance(routeLength(points))}`, points, stops: stopIndexes(stops) }));
     app.route.name = route.name;
-    store.set('route', { points, name: route.name, stops: stopIndexes(stops), guide: app.route.guide });
+    app.route.from = route.path;
+    storeRoute();
     keepMyRoutes(withRoute(app.myRoutes, route));
     flash(`Saved as “${route.name}”. It is under Saved routes in the Plan tab.`);
+  },
+  freeName: (name) => freeName(name, app.myRoutes),
+  /** The saved route that the one on the map was made of by changing it, or undefined. */
+  changedRoute() { return app.route.from && !app.keptRoute() ? app.myRoutes.find((one) => one.path === app.route.from) : undefined; },
+  saveChanges() {
+    const old = app.changedRoute();
+    const { points, stops } = app.route;
+    const route = openRoute(packRoute({ name: old.name, points, stops: stopIndexes(stops) }));
+    remember({ ...old, stops: toStops(old.points, old.stops) });
+    app.route.name = old.name;
+    app.route.from = route.path;
+    storeRoute();
+    keepMyRoutes(replaceRoute(app.myRoutes, old.path, route));
+    flash(`The changes to “${old.name}” are saved.`);
   },
   openMyRoute(route) {
     if (route !== app.keptRoute()) { if (!app.keptRoute()) keepRoute(); setStops(toStops(route.points, route.stops), route.name); }
     app.jump('plan', 'route');
     routeLayer.fit();
   },
-  deleteMyRoute(route) { keepMyRoutes(app.myRoutes.filter((one) => one !== route)); },
+  renameMyRoute(name) {
+    const old = app.keptRoute();
+    if (!old || !name || name === old.name) return panel.render('route');
+    const others = app.myRoutes.filter((one) => one !== old);
+    const route = { ...old, name: freeName(name.slice(0, 60), others) };
+    app.route.name = route.name;
+    storeRoute();
+    return keepMyRoutes(app.myRoutes.map((one) => (one === old ? route : one)));
+  },
+  deleteMyRoute(route) {
+    const index = app.myRoutes.indexOf(route);
+    keepMyRoutes(app.myRoutes.filter((one) => one !== route));
+    undoable(`Deleted ${route.name}.`, () => keepMyRoutes(app.myRoutes.toSpliced(index, 0, route)));
+  },
   restoreRoute() {
-    const { points, stops, name, guide = null, before = null } = app.routeBefore;
+    const { points, stops, name, guide = null, from = null, before = null } = app.routeBefore;
     app.routeBefore = before;
     store.set('routeBefore', before);
     setStops(toStops(points, stops), name, true, null, guide);
+    app.route.from = from;
+    storeRoute();
+    panel.render('route');
     routeLayer.fit();
   },
   look(thing = null, from = null) {
@@ -2441,7 +3017,22 @@ function thingsAround() {
     ...(app.sources.lightning.data || []).filter((stroke) => Date.now() - stroke.time < 3600000).slice(0, 20).map((stroke, i) => ({ kind: 'alert', id: `stroke|${i}|${stroke.time}`, name: 'Lightning', note: `Struck ${formatClock(stroke.time)}`, lat: stroke.lat, lon: stroke.lon, urgent: true })),
   ];
 }
-const look = createLook({
+/**
+ * A part that opens in a window of its own, read once the page has settled, or at once for whoever asks for it before that.
+ * Once it is read, start() works within the tap itself, which phones from Apple require before they let a page use the sensors.
+ */
+const parts = [];
+function later(read, create) {
+  let part = null;
+  let reading = null;
+  const get = () => (reading ??= read().then((module) => (part = create(module)), (error) => { reading = null; throw error; }));
+  parts.push(get);
+  return {
+    refresh: () => part?.refresh(),
+    start: (...from) => (part ? part.start(...from) : get().then(() => part.start(...from), () => flash('This did not load. Check the connection and try again.'))),
+  };
+}
+const look = later(() => import('./look.js'), ({ createLook }) => createLook({
   things: thingsAround,
   route: () => app.route.points,
   area: () => ({ center: app.center, radius: app.radius }),
@@ -2450,9 +3041,10 @@ const look = createLook({
   ground: (points) => readHeights(points),
   directions: (thing) => app.directionsTo(thing),
   show: (thing) => focus(thing),
-});
+}));
 
-const instruments = createInstruments({
+const instruments = later(() => import('./instruments.js'), ({ createInstruments }) => createInstruments({
+  pages,
   area: () => ({ center: app.center, name: app.placeName }),
   position: () => follower.place,
   targets: () => [
@@ -2463,10 +3055,17 @@ const instruments = createInstruments({
     ...thingsAround().filter((thing) => thing.kind === 'note' || thing.kind === 'person'),
   ].filter(Boolean),
   heights: (points) => fetchElevations(points),
+  /** The slopes around where one stands, or on the map as it is. */
+  slopes(at) {
+    if (at) map.setView(at, Math.max(map.getZoom(), 14));
+    else if (map.getZoom() < 12) map.setZoom(12);
+    setLayer('steep', true);
+    seeMap();
+  },
   async copy(text) {
     try { await navigator.clipboard.writeText(text); flash('Copied.'); } catch { prompt('Copy this', text); }
   },
-  note({ lat, lon, fixes }) { showMapOnPhone(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon, fixes }); },
+  note({ lat, lon, fixes }) { seeMap(); map.setView([lat, lon], Math.max(map.getZoom(), 15)); editNote({ lat, lon, fixes }); },
   addFix(note, place) {
     const next = { ...note, ...addFix(note, place) };
     putNote(next, note.shared, note.shared);
@@ -2474,8 +3073,8 @@ const instruments = createInstruments({
   },
   look: (target, from) => app.look(target && { ...target, kind: 'place' }, from),
   emergency: () => app.openEmergency(),
-});
-const model = createModel({
+}));
+const model = later(() => import('./model.js'), ({ createModel }) => createModel({
   area: () => ({ center: app.center, radius: app.radius, name: app.placeName }),
   base: () => app.base,
   bases: () => Object.keys(BASEMAPS).filter(usable),
@@ -2486,7 +3085,7 @@ const model = createModel({
   things: () => [...thingsAround(), ...(follower.place ? [{ ...follower.place, id: 'me', kind: 'person', name: 'You' }] : [])],
   directions: (thing) => app.directionsTo(thing),
   show: (thing) => focus(thing),
-});
+}));
 Object.assign(app, { openTools: (key) => instruments.start(key), openModel: (options) => model.start(options) });
 
 // --- Round trips ----------------------------------------------------------------------------------
@@ -2540,7 +3139,6 @@ Object.assign(app, {
     loopLayer.highlight(index);
   },
   takeLoop(index) {
-    if (app.route.points.length > 1 && !confirm('Replace your route with this round trip?')) return;
     const { points, stops } = app.loops.list[index];
     app.clearLoops();
     keepRoute();
@@ -2551,21 +3149,22 @@ Object.assign(app, {
 
 // --- Recorded tracks ------------------------------------------------------------------------------
 
-const TRACK_COLOR = '#7b3ff2';
 const walkedLayer = createTrackLayer(map, TRACK_COLOR);
 const shownLayer = createTrackLayer(map, TRACK_COLOR);
 const meLayer = createFollowLayer(map);
 let keepInView = true;
 let lastPlace = null;
 const recordButton = el('button', { type: 'button', class: 'btn', onclick: () => app.record('start') }, 'Record track');
-$('follow-bar').lastChild.before(recordButton);
-const backToMe = el('button', { type: 'button', class: 'btn', hidden: true, onclick: () => { keepInView = true; backToMe.hidden = true; if (lastPlace) meLayer.show(lastPlace); } }, 'Centre on me');
+$('follow-bar').querySelector('.follow-climbs').after(recordButton);
+/** The one that moves the map with you now, if any. */
+const guiding = () => [follower, ride].find((one) => one.active) || (recorder.active ? recorder : null);
 
 const recorder = createRecorder({
   bar: $('track-bar'),
   hooks: {
     title: () => app.route.name && follower.active ? app.route.name : app.placeName || `${ACTIVITIES[app.activity].label} track`,
     draw: walkedLayer.set,
+    stored: () => { drawOwn('mytracks'); markLayers(); },
     /** While a route is followed, that shows you on the map already. */
     moved(place) {
       const first = !lastPlace;
@@ -2577,24 +3176,34 @@ const recorder = createRecorder({
     },
     changed(track) {
       recordButton.hidden = recorder.active;
+      tellLocate();
       if (!recorder.active) { meLayer.clear(); lastPlace = null; }
       if (track) app.showTrack(track);
-      else panel.render('tracks');
+      else panel.render('tracks', 'route');
     },
     say: flash,
   },
 });
-map.on('dragstart', () => { keepInView = false; backToMe.hidden = follower.active; });
-$('track-bar').lastChild.before(backToMe);
+map.on('dragstart', () => { keepInView = false; tellLocate(); });
+Object.assign(recorder, {
+  recentre() { keepInView = true; if (lastPlace) meLayer.show(lastPlace); },
+});
+/** While something follows you, the button for your location brings the map back to you, and is lit when the map is elsewhere. */
+function tellLocate() {
+  const on = guiding();
+  const button = $('locate');
+  button.classList.toggle('away', Boolean(on) && (on === recorder ? !keepInView : on.away));
+  button.ariaLabel = button.title = on ? 'Centre on me' : 'My location';
+}
 
 Object.assign(app, {
   recorder,
   track: null,
   record(how) {
     keepInView = true;
-    backToMe.hidden = true;
+    tellLocate();
     recorder[how]();
-    if (recorder.active) showMapOnPhone();
+    if (recorder.active) wholeMap();
   },
   async showTrack(track) {
     app.track = track;
@@ -2614,23 +3223,87 @@ Object.assign(app, {
     }
     panel.render('tracks');
   },
+  /** From the map or the search: in the list, which can be long. */
+  openTrack(track) {
+    if (app.track !== track) app.showTrack(track);
+    app.jump('plan', 'tracks', (section) => section.querySelector('.track-details')?.closest('li'));
+  },
   exportTrack: (track) => download(`${track.name} ${new Date(track.start).toISOString().slice(0, 10)}.gpx`, 'application/gpx+xml', trackGpx(track)),
   trackToRoute(track) {
-    if (app.route.points.length > 1 && !confirm('Replace your route with this track?')) return;
     app.showTrack(null);
     keepRoute();
     setRoute(simplifyRoute(track.parts.flat(), 500).map(({ lat, lon }) => ({ lat, lon })), track.name);
     app.jump('plan', 'route');
   },
+  renameTrack(track, name) {
+    if (!name || name === track.name) return;
+    const next = { ...track, name: name.slice(0, 80) };
+    if (!recorder.replace(track, next)) return void flash('This browser does not allow saving.');
+    app.track = next;
+  },
+  addMapFiles,
+  /** What the shown files have in this area, nearest first. */
+  itemsHere() {
+    const files = OWN_LINES.mapfiles.list();
+    const key = [app.center.lat, app.center.lon, app.radius, ...files.map(({ id }) => id)].join();
+    if (itemsNear.key !== key) itemsNear = { key, list: itemsAround(files, app.center, app.radius) };
+    return itemsNear.list;
+  },
+  showMapFile(file) {
+    if (file.hidden) app.hideMapFile(file, false);
+    setLayer('mapfiles', true);
+    seeMap();
+    map.fitBounds(OWN_LINES.mapfiles.bounds([file]), { padding: [30, 30], maxZoom: 16 });
+  },
+  showMapItem({ item, file }) {
+    setLayer('mapfiles', true);
+    focus(item, false);
+    OWN_LINES.mapfiles.show(item, file);
+  },
+  hideMapFile(file, hidden) {
+    file.hidden = hidden;
+    keepMapFiles(app.mapFiles);
+    if (!hidden) setLayer('mapfiles', true);
+  },
+  removeMapFile(file) {
+    const index = app.mapFiles.indexOf(file);
+    keepMapFiles(app.mapFiles.filter((one) => one !== file));
+    dropFile(file);
+    undoable(`Deleted ${file.name}.`, () => { keepFile(file); keepMapFiles(app.mapFiles.toSpliced(index, 0, file)); });
+  },
+  /** key: of OWN_LINES. All of them on the map, moved to where they are, or off it again. */
+  showAll(key) {
+    const on = !app.layers.has(key);
+    if (on && key === 'mytracks') app.showTrack(null);
+    setLayer(key, on);
+    if (!on) return;
+    seeMap();
+    map.fitBounds(OWN_LINES[key].bounds(OWN_LINES[key].list()), { padding: [30, 30], maxZoom: 15 });
+  },
+  /** Shows what would be left of a track, or all of it. */
+  previewCut(track, left) { shownLayer.set((left || track).parts); },
+  cutTrack(track, left) {
+    if (!recorder.replace(track, left)) return void flash('This browser does not allow saving.');
+    app.showTrack(left);
+    undoable(`Cut to ${formatDistance(left.metres)}.`, () => {
+      const now = recorder.list.find((one) => one.id === track.id);
+      if (now && recorder.replace(now, { ...track, name: now.name })) app.showTrack(recorder.list.find((one) => one.id === track.id));
+    });
+  },
   deleteTrack(track) {
-    if (!confirm(`Delete the track “${track.name}”? This cannot be undone.`)) return;
     recorder.remove(track);
     app.showTrack(null);
+    undoable(`Deleted ${track.name}.`, () => { recorder.take([track]); app.showTrack(track); });
   },
 });
 
 const measure = createMeasure({
-  layer: createMeasureLayer(map),
+  layer: createMeasureLayer(map, {
+    move: (index, point) => measure.move(index, point),
+    add: (index, point) => measure.insert(index, point),
+    remove: (index) => measure.remove(index),
+    pick: (index) => measure.pick(index),
+  }),
   bar: $('measure-bar'),
   fetchHeights: fetchElevations,
   changed(on) {
@@ -2640,28 +3313,52 @@ const measure = createMeasure({
     if (on) {
       app.route.drawing = false;
       setLayerMenu(false);
-      showMapOnPhone();
+      wholeMap();
     }
     drawRoute();
   },
 });
 
-/** After moving the map well away from the area: a button for researching what is in view instead. */
+/** The button for researching what is in view instead. It is always there, and dim when that would change nothing. */
 function offerSpot() {
   const middle = map.getCenter().wrap();
-  $('look-here').hidden = Boolean(card.open) || map.getZoom() < 8 || map.distance(middle, app.center) < app.radius || app.route.drawing || measure.active() || follower.active || ride.active;
+  $('look-here').setAttribute('aria-disabled', String(map.getZoom() < 8 || map.distance(middle, app.center) < app.radius / 4));
 }
 
+let atStart = null; // the route when changing it began, for Cancel
+/** Leaves the route as it was. What was drawn can be brought back. */
+function cancelDrawing() {
+  const { from, ...was } = atStart;
+  const drawn = steps.size > 0 && app.route.points.length > 1;
+  if (drawn) remember(app.route);
+  setDrawing(false);
+  if (!steps.size) return;
+  setStops(was.stops, was.name, true, null, was.guide);
+  app.route.from = from;
+  storeRoute();
+  panel.render('route');
+  if (drawn) flash(`${was.stops.length > 1 ? 'The route is as it was.' : 'The drawing is gone.'} “Bring back the route I had” in the Plan tab returns what you drew.`);
+}
 function setDrawing(on) {
   if (on) measure.set(false);
   app.route.drawing = on;
   map.closePopup();
   offerSpot();
-  if (on) showMapOnPhone();
+  if (on) {
+    wholeMap();
+    const { stops, name, guide } = app.route;
+    app.route.from = app.keptRoute()?.path || app.route.from;
+    atStart = { stops, name, guide, from: app.route.from };
+    app.route.stops = inReach(stops);
+  }
   drawRoute();
 }
+/** Takes back the last change. Of a route that was there before, its last point. */
 function undoPoint() {
-  setStops(app.route.stops.slice(0, -1));
+  const last = steps.back();
+  setStops(last ? last.items : app.route.stops.slice(0, -1), app.route.name, true, null, last?.more.guide, true);
+  // A path that was still being looked for then is looked for again.
+  last?.more.seeking.filter((stop) => app.route.stops.includes(stop) && !stop.leg?.length && !seeking.has(stop)).forEach(followPath);
 }
 /** Research the smallest circle that holds the whole route. */
 function areaToRoute() {
@@ -2718,33 +3415,76 @@ async function scenePicture(scene, signal) {
 function clearScene() {
   sceneRequest?.abort();
   sceneLayer.set(null);
-  app.scene = { id: null, loading: null, error: null };
+  setScene({});
 }
-async function toggleScene(scene) {
-  const wasShown = app.scene.id === scene.id;
-  clearScene();
-  if (!wasShown) {
-    const { signal } = sceneRequest = new AbortController();
-    app.scene.loading = scene.id;
-    panel.render('images', 'newsnow');
-    try {
-      const picture = await scenePicture(scene, signal);
-      if (signal.aborted) return;
-      sceneLayer.set(scene.id, picture);
-      app.scene = { id: scene.id, loading: null, error: null };
-    } catch (error) {
-      if (signal.aborted) return;
-      console.error('Showing the satellite picture failed', error);
-      app.scene = { id: null, loading: null, error: error.message };
-    }
-  }
+let sceneAsked = null; // the picture asked for last
+/** Says how it stands with the satellite picture: in the lists, and in a line along the bottom where nobody can miss it. */
+function setScene({ id = null, loading = null, error = null }) {
+  app.scene = { id, loading, error };
   panel.render('images', 'newsnow');
+  const bar = $('scene-bar');
+  bar.hidden = !(id || loading || error) || Boolean(app.comparing);
+  if (bar.hidden) return;
+  const name = `Satellite picture, ${sceneDate(sceneAsked)}`;
+  const button = (text, onclick) => el('button', { type: 'button', class: 'btn', onclick }, text);
+  const text = el('span', { class: 'scene-text', role: 'status' }, el('b', {}, name), el('span', { class: 'dim' }, error ? `Could not show it: ${error}.` : loading ? (id ? 'Getting sharper…' : 'Loading onto the map…') : `On the map, ${sceneAsked.cloud} % cloud`));
+  const actions = [error && button('Try again', () => showScene(sceneAsked)),
+    !loading && !error && (app.sources.scenes.data || []).length > 1 && button('Compare dates', () => startCompare(true)),
+    button(loading ? 'Cancel' : error ? 'Close' : 'Remove', clearScene)];
+  const focused = bar.contains(document.activeElement);
+  bar.replaceChildren(...[text, ...actions].filter(Boolean));
+  bar.classList.toggle('busy', Boolean(loading));
+  if (focused) bar.querySelector('button:last-child').focus({ preventScroll: true });
+}
+function toggleScene(scene) {
+  if (app.scene.id === scene.id || app.scene.loading === scene.id) clearScene();
+  else return showScene(scene);
+}
+/** A rough picture first, which takes a second or two, and then the sharp one in its place. */
+async function showScene(scene) {
+  clearScene();
+  const { signal } = sceneRequest = new AbortController();
+  const { center, radius } = app;
+  sceneAsked = scene;
+  setScene({ loading: scene.id });
+  seeMap();
+  const box = boxAround(center, radius);
+  const bounds = [[box.south, box.west], [box.north, box.east]];
+  if (!map.getBounds().intersects(bounds)) map.fitBounds(bounds);
+  let rough = null;
+  const forget = () => { if (rough) URL.revokeObjectURL(rough.url); rough = null; };
+  try {
+    if (!scenePictures.has(scene.id)) {
+      rough = await drawScene(scene, center, radius, signal, true);
+      if (signal.aborted) return forget();
+      sceneLayer.set(scene.id, rough);
+      setScene({ id: scene.id, loading: scene.id });
+    }
+    const picture = await scenePicture(scene, signal);
+    if (signal.aborted) return forget();
+    sceneLayer.set(scene.id, picture);
+    forget();
+    setScene({ id: scene.id });
+  } catch (error) {
+    forget();
+    if (signal.aborted) return;
+    console.error('Showing the satellite picture failed', error);
+    sceneLayer.set(null);
+    // Every failed request inside the library is told as one of these.
+    setScene({ error: /fetch|Request failed|Aggregate/i.test(`${error.name} ${error.message}`) ? 'could not reach the server' : error.message });
+  }
   compare.refresh();
 }
 
 /** Starts with what differs from the map now: satellite or the plain map, or a picture from another season. */
 function startCompare(dates = false) {
-  const scenes = app.sources.scenes.data || [];
+  const { state, data } = app.sources.scenes;
+  const scenes = data || [];
+  if (dates && state !== 'ready') {
+    datesFor = app.center;
+    if (state === 'error') load('scenes');
+    return app.jump('news', 'scenes');
+  }
   if (dates && scenes.length < 2) return flash('There is only one clear picture of this area, so nothing to compare it with.');
   if (dates) {
     const first = scenes.find(({ id }) => id === app.scene.id) || scenes[0];
@@ -2752,7 +3492,7 @@ function startCompare(dates = false) {
     compare.set(unlikeDate(scenes, first).id);
   } else compare.set(app.base === 'satellite' ? 'osm' : 'satellite');
   setLayerMenu(false);
-  return showMapOnPhone();
+  return wholeMap();
 }
 
 // --- Public posts: only when asked for ----------------------------------------------------------------
@@ -2786,7 +3526,7 @@ function shareLink({ route = true, notes = false, brief = false, plan = null } =
   }
   const extras = writeShare({
     view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
-    day: panel.day, name: app.placeName, categories: usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters],
+    day: panel.day, name: app.placeName, categories: app.kind ? [app.kind] : usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters, ...(app.sort ? [`is-${app.sort}`] : [])],
     camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, compare: compare.link, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
   });
   // A saved area is only in this browser.
@@ -2838,7 +3578,7 @@ function showShared(key) {
 }
 
 /** Keeps a section in sight while the ones above it fill up, until somebody takes over. */
-function holdSection(tab, key) {
+function holdSection(tab, key, find) {
   const section = panel.bodies[key]?.section;
   const view = $(`view-${tab}`);
   if (!section || !view.contains(section)) return;
@@ -2848,7 +3588,7 @@ function holdSection(tab, key) {
     return;
   }
   panel.unfold(key);
-  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
+  const watcher = new ResizeObserver(() => { view.scrollTop += (find?.(section) || section).getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
   const stop = () => watcher.disconnect();
   watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, stop, { once: true, capture: true, passive: true }));
@@ -2857,13 +3597,55 @@ function holdSection(tab, key) {
 
 // --- Drone zones ----------------------------------------------------------------------------------
 
+let itemsNear = {};
+function keepMapFiles(files) {
+  app.mapFiles = files;
+  keepList(files);
+  drawOwn('mapfiles');
+  markLayers();
+  panel.render('mapfiles');
+}
+/** Opens map files, one after the other. What is wrong with some of them stays in the section. */
+async function addMapFiles(files) {
+  const wrong = [];
+  for (const file of files) {
+    try { await addMapFile(file); } catch (error) { wrong.push(`${file.name} could not be opened: ${error.message}.`); }
+  }
+  app.mapFileError = wrong.join(' ') || null;
+  panel.render('mapfiles');
+  if (wrong.length) app.jump('plan', 'mapfiles');
+}
+/** Shows a file and keeps it. One with the same name takes the place of the earlier one. */
+async function addMapFile(file) {
+  const { name, items, left } = await readMapFile(file);
+  const before = app.mapFiles.find((one) => one.name === name);
+  const added = { id: before?.id || Date.now().toString(36), name, items, left, time: Date.now(), hidden: false, color: before?.color || freeColor(app.mapFiles) };
+  const kept = await keepFile(added);
+  itemsNear = {};
+  keepMapFiles(before ? app.mapFiles.map((one) => (one === before ? added : one)) : [...app.mapFiles, added]);
+  app.showMapFile(added);
+  // The list says the rest, where it can be seen.
+  if (!kept) flash(`${name} is on the map, but this browser could not keep it. Open it again next time.`);
+  else if (!tabOpen('plan')) flash(`${name}: ${countItems(items)}.`);
+}
+// On a computer a file can be dropped on the page.
+addEventListener('dragover', (event) => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); });
+addEventListener('drop', async (event) => {
+  const files = [...(event.dataTransfer?.files || [])];
+  if (!files.length) return;
+  event.preventDefault();
+  const known = files.filter(({ name }) => isMapFile(name));
+  if (!known.length) return void flash('Only map files can be dropped here: KML, KMZ, GeoJSON or GPX.');
+  await addMapFiles(known);
+});
+
 async function importZones(file) {
   try {
     const parsed = parseZones(JSON.parse(await file.text()));
-    app.zones = parsed;
+    app.ownZones = parsed;
     app.zoneFile = { name: file.name, time: Date.now() };
     app.zoneError = store.set('zones', { zones: parsed, file: app.zoneFile }) ? null : 'The zones are shown now, but the file is too big for this browser to remember. Import it again next time.';
-    zones.set(parsed);
+    zones.set(app.zones);
     setLayer('zones', true);
   } catch (error) {
     app.zoneError = `Could not import ${file.name}: ${error instanceof SyntaxError ? 'it is not a JSON file' : error.message}.`;
@@ -2872,9 +3654,9 @@ async function importZones(file) {
 }
 
 function clearZones() {
-  Object.assign(app, { zones: [], zoneFile: null, zoneError: null });
+  Object.assign(app, { ownZones: [], zoneFile: null, zoneError: null });
   store.set('zones', null);
-  zones.set([]);
+  zones.set(app.zones);
   panel.render('drone', 'flying');
 }
 
@@ -2883,13 +3665,21 @@ function clearZones() {
 const notices = {};
 function setNotice(key, message) {
   notices[key] = message;
-  $('notice').replaceChildren(...Object.values(notices).filter(Boolean).map((text) => el('p', {}, text)));
+  $('notice').replaceChildren(...Object.values(notices).filter(Boolean).map((said) => el('p', {}, ...[said].flat())));
 }
 let flashTimer;
+/** What can be taken back is done at once, without a question first. */
+function undoable(said, undo) {
+  flash([`${said} `, el('button', { type: 'button', class: 'btn', onclick() { setNotice('flash', null); undo(); } }, 'Undo')]);
+}
+/** Stop is easy to hit on the move, so it can be taken back. */
+function stopped(carryOn) {
+  flash(['Stopped. ', el('button', { type: 'button', class: 'btn', onclick() { setNotice('flash', null); carryOn(); } }, 'Carry on')]);
+}
 function flash(message) {
   clearTimeout(flashTimer);
   setNotice('flash', message);
-  flashTimer = setTimeout(() => setNotice('flash', null), 5000);
+  flashTimer = setTimeout(() => setNotice('flash', null), Array.isArray(message) ? 9000 : Math.max(5000, message.length * 70));
 }
 
 function toggleCategory(key) {
@@ -2902,17 +3692,25 @@ function placesChanged() {
   panel.render('places', 'glance', 'along');
 }
 
+/** The trails of the activity, not of all. */
+function drawTrails() {
+  const { layers } = trailsFor(app.activity);
+  if (overlayLayers.trails.wmsParams.layers !== layers) overlayLayers.trails.setParams({ layers }, !app.layers.has('trails'));
+}
 function setActivity(key) {
   const before = ACTIVITIES[app.activity].overlays;
   app.activity = key;
+  app.isNew = false;
   $('activity').value = key;
+  if (app.kind) app.lookFor(null);
   app.categories = new Set(ACTIVITIES[key].places);
   before.forEach((overlay) => setLayer(overlay, false));
+  drawTrails();
   ACTIVITIES[key].overlays.forEach((overlay) => setLayer(overlay, true));
   saveState();
   wake();
   drawPlaces();
-  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'lakes', 'sea', 'drone', 'flying', 'space', 'route', 'loops', 'onway', 'along', 'summary');
+  panel.render('glance', 'saved', 'conditions', 'places', 'lakes', 'sea', 'drone', 'flying', 'space', 'route', 'loops', 'onway', 'along', 'summary');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);
@@ -2923,20 +3721,25 @@ function features() {
   const flip = (key, label) => {
     const on = !app.layers.has(key);
     setLayer(key, on);
-    if (on) showMapOnPhone();
+    if (on) seeMap();
     flash(`${label}: ${on ? 'on' : 'off'}.`);
     if (on) tellReach(key);
   };
-  const named = (key, label, where, run, more) => ({ label, where, run, words: FEATURE_WORDS[key], ...more });
+  const named = (key, label, where, run, more) => ({ label, where, run, words: (more?.isLayer && LAYER_WORDS[key]) || FEATURE_WORDS[key], ...more });
   const all = [
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
+    ...app.myRoutes.map((route) => ({ label: route.name, where: `Saved route, ${formatDistance(route.metres)}`, run: () => app.openMyRoute(route) })),
+    ...recorder.list.map((track) => ({ label: track.name, where: `Recorded ${trackDay(track)}`, run: () => app.openTrack(track) })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
-    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
-    ...SERVICES.map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: 'Services', run: () => app.showServices(key) })),
+    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).filter(([key]) => !OWN_LINES[key] || OWN_LINES[key].list().length).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key), isLayer: true })),
+    ...Object.keys(PLACE_CATEGORIES).map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: isService(key) ? 'Services' : undefined, run: () => app.showServices(key) })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
-    ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
+    ...[...readySets(app.center, app.radius), ...app.layerSets].map((set) => named('sets', `${set.name} layers`, 'Set of layers', () => { if (!isShown(set, app.layers, app.base)) chooseSet(set); seeMap(); }, { isLayer: true })),
+    ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); }, { isLayer: true })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
     { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },
+    { label: 'Save this area', where: 'Area tab', aka: ['save'], words: 'tallenna alue bookmark favourite favorite suosikki kirjanmerkki', run: () => saveHere() },
+    { label: 'How strongly layers show', where: 'Layers', words: 'opacity transparency see-through transparent lapinakyvyys lapikuultava peittavyys', run() { setLayerMenu(true); if ($('strengths').hidden) flash('Turn on a picture layer first, such as rain, clouds or steep slopes.'); else requestAnimationFrame(() => { $('strengths').scrollIntoView({ block: 'center' }); $('strengths').querySelector('input').focus({ preventScroll: true }); }); } },
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print naapurusto asuminen neighbourhood report', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },
@@ -2945,10 +3748,12 @@ function features() {
     { label: 'Find a stop on the way', where: 'Plan tab', words: 'matkan varrella pysähdys välipysähdys tauko fuel food charging break detour along the way', run: () => { if (app.trip.to) { app.jump('plan', 'directions'); app.addingStop(); } else if (app.route.points.length > 1) app.jump('plan', 'along'); else { app.directionsTo(null); flash('First choose where you are going, or draw a route.'); } } },
     { label: app.car ? 'Back to the car' : 'Remember where the car is', where: 'Plan tab', words: 'missa auto on parkissa pysakointi parkkipaikka parked car find my car', run: () => { if (app.car) app.backToCar(); else { app.directionsTo(null); app.carIsHere(); } } },
     { label: 'Parking at the destination', where: 'Plan tab', words: 'pysakointi parkkipaikka parkki parkkihalli park the car', run: () => { if (!app.trip.to) { app.directionsTo(null); return flash('First choose where you are going.'); } app.jump('plan', 'directions'); if (app.trip.mode === 'car' && app.trip.state === 'ready') app.findParking(); else flash('Choose Drive first.'); } },
-    { label: 'Take me home', where: 'Plan tab', words: 'koti kotiin kotimatka vie minut home way home last bus viimeinen bussi juna illan viimeinen', run: () => app.goHome() },
+    { label: 'Take me home', where: 'Plan tab', aka: ['koti', 'kotiin', 'home'], words: 'koti kotiin kotimatka vie minut home way home last bus viimeinen bussi juna illan viimeinen', run: () => app.goHome() },
     { label: 'Guide me on a bus or train trip', where: 'Plan tab', words: 'get off alert milloin jaan pois pysakki bussi juna opastus halytys follow transit trip', run: () => { app.directionsTo(null); if (app.trip.mode === 'transit' && app.trip.list?.length) app.goAlong(); else flash('Choose where to go and Bus or train, then press Guide me.'); } },
     { label: 'Directions', where: 'Plan tab', words: 'reittiohjeet ajo-ohjeet navigointi miten paasen route way to walk drive bus train', run: () => app.directionsTo(null) },
     { label: 'Look around', where: 'Camera', words: 'ar vr xr augmented reality kamera camera kompassi compass suunta ymparisto panorama', run: () => app.look() },
+    { label: document.documentElement.classList.contains('light') ? 'Dark colours' : 'Light colours', where: 'Reading in bright light', words: 'vaalea tumma teema dark light mode theme bright sunlight aurinko', run: () => settings.set('colours', document.documentElement.classList.contains('light') ? 'dark' : 'light') },
+    { label: 'Full screen', where: 'Tools', words: 'fullscreen koko näyttö kokoruutu maximize', run: () => { if (!fullScreen.toggle()) setMoreMenu(true); } },
     { label: '3D view', where: 'Layers', words: '3d kolmiulotteinen vr ar xr virtual augmented reality terrain model maasto maastomalli mountains shadows sun varjot aurinko fly flyover', run: () => app.openModel() },
     { label: 'Compass', where: 'Tools', words: 'kompassi suunta ilmansuunta pohjoinen north heading bearing', run: () => app.openTools('compass') },
     { label: 'GPS position and height', where: 'Tools', words: 'gps sijainti koordinaatit coordinates altitude elevation korkeus nopeus speed accuracy tarkkuus', run: () => app.openTools('position') },
@@ -2957,11 +3762,22 @@ function features() {
     { label: 'Flashlight, SOS and whistle', where: 'Tools', words: 'taskulamppu valo torch light signal morse pilli hata sos', run: () => app.openTools('signal') },
     { label: 'My location', where: 'Map', words: 'sijainti gps', run: () => $('locate').click() },
     { label: 'Draw route', where: 'Map', words: 'reitti', run: () => setDrawing(true) },
+    { label: 'Compare areas', where: 'Area tab', words: 'vertaa alueita vertailu muuttaminen asuminen moving where to live side by side places people',
+      run() {
+        app.jump('area', 'saved');
+        if (areasToCompare().length > 1) return compareLife();
+        return flash('Save this area, move to another one, and compare them here.');
+      } },
+    { label: 'Compare two dates', where: 'Satellite pictures', words: 'vertaa satelliittikuvia satellite before after ennen jalkeen season change', run: () => startCompare(true) },
+    { label: 'Trip plan for somebody at home', where: 'Plan tab', words: 'matkasuunnitelma kotiin jaava turvallisuus safety when to call for help back by lahetys send', run: () => { app.jump('plan', 'tripplan'); panel.tripPlan.open('home'); } },
+    { label: 'Trip summary for those coming along', where: 'Plan tab', words: 'yhteenveto kavereille friends companions send summary', run: () => { app.jump('plan', 'tripplan'); panel.tripPlan.open('along'); } },
     { label: compare.active ? 'Stop comparing' : 'Compare two maps', where: 'Map', words: 'compare swipe before after split vertaa vertailu ennen jalkeen', run: () => (compare.active ? compare.set(null) : startCompare()) },
     { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
   ];
+  const notes = app.allNotes().map((note) => ({ label: noteName(note), words: `note ${NOTE_KINDS[note.kind].label} ${note.text}`, run: () => app.showNote(note),
+    where: `${note.text ? NOTE_KINDS[note.kind].label : 'Yours'}, ${formatDistance(distance(app.center, note))} ${direction(app.center, note)}` }));
   // The ones written out above are all things to do.
-  return all.map((item) => (item.id || !item.words || item.where === 'Map mode' ? item : { ...item, id: `do/${item.label}`, group: item.where === 'Tools' ? 'Tools' : 'Do' }));
+  return notes.concat(all.map((item) => (item.id || !item.words || item.where === 'Map mode' ? item : { ...item, id: `do/${item.label}`, group: item.where === 'Tools' ? 'Tools' : 'Do' })));
 }
 
 /** What of the area can be found by name or kind, with what has been loaded so far. */
@@ -2969,10 +3785,10 @@ function thingsHere() {
   const { rescue: help, cameras: roads, articles } = app.sources;
   const of = (items, more) => within(items || [], app.center, app.radius).map((item) => ({ distance: item.distance, where: item, ...more(item) }));
   return [
-    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
+    ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: wordsFor(p), run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
     ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', words: c.name.replace(/^Road (\d+).*/, 'vt$1 kt$1 st$1 tie $1 road camera kelikamera'), run: () => app.openCamera(c) })),
-    ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
+    ...app.itemsHere().filter(({ name }) => name).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: one.file.name, words: '', run: () => app.showMapItem(one) })),
     ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
     ...happeningsNear().filter((one) => one.lat !== undefined).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: KINDS[one.kind].one, words: `${KINDS[one.kind].label} ${whenText(one)}`, run: () => showHappening(one) })),
   ];
@@ -2987,13 +3803,19 @@ function openTab(name, showPanel = true) {
     $(tab.getAttribute('aria-controls')).hidden = !active;
   }
   store.tab.set('tab', name);
-  if (showPanel) setPanel(true);
+  if (inSheet()) { setLayerMenu(false); setMoreMenu(false); }
+  if (showPanel) pages.closeAll();
+  if (card.open && showPanel) map.closePopup(); // it is where the list belongs
+  if (showPanel) { setPanel(true); roomFor('panel'); }
   if (name === 'area') panel.render('offline');
+  panel.gather(name);
   wake();
   if (teamTabOpen()) setUnread(0);
 }
 
 function setMoreMenu(open) {
+  if (open) placeMenus();
+  else if ($('more-menu').contains(document.activeElement)) $('more').focus({ preventScroll: true });
   $('more-menu').hidden = !open;
   $('more').setAttribute('aria-expanded', String(open));
   if (open) { setLayerMenu(false); $('directions').focus({ preventScroll: true }); }
@@ -3011,7 +3833,7 @@ function setLayerMenu(open) {
   // Closing it hides what has the focus, which then goes back to the button.
   if (!open && $('layer-menu').contains(document.activeElement)) $('layers').focus({ preventScroll: true });
   $('layer-menu').hidden = !open;
-  if (open) { updateSwitches(); offerBases(); }
+  if (open) { placeMenus(); updateSwitches(); offerBases(); }
   $('layers').setAttribute('aria-expanded', String(open));
   // On a phone it covers everything, so whoever uses a keyboard or a screen reader has to be taken along.
   if (open) $('layers-close').focus({ preventScroll: true });
@@ -3086,18 +3908,20 @@ function buildControls() {
 
   $('layers').addEventListener('click', () => setLayerMenu($('layer-menu').hidden));
   $('more').addEventListener('click', () => setMoreMenu($('more-menu').hidden));
-  $('more-menu').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.zoom-row')) setMoreMenu(false); }, true);
+  $('more-menu').addEventListener('click', (event) => { if (event.target.closest('button') && !event.target.closest('.zoom-row, #full-screen')) setMoreMenu(false); }, true);
   $('zoom-in').addEventListener('click', () => map.zoomIn());
   $('zoom-out').addEventListener('click', () => map.zoomOut());
   // A tap on the map beside an open menu closes the menu, and does nothing else.
   $('map').parentElement.addEventListener('click', (event) => {
-    if (!$('map').contains(event.target) || ($('layer-menu').hidden && $('more-menu').hidden)) return;
+    if (!$('map').contains(event.target) || inSheet() || ($('layer-menu').hidden && $('more-menu').hidden)) return;
     event.stopPropagation();
     setLayerMenu(false);
     setMoreMenu(false);
   }, true);
   $('compare-start').addEventListener('click', () => startCompare());
   $('layers-none').addEventListener('click', hideLayers);
+  $('settings').addEventListener('click', () => app.jump('area', 'settings'));
+  $('more-close').addEventListener('click', () => { setMoreMenu(false); $('more').focus(); });
   $('layers-close').addEventListener('click', () => { setLayerMenu(false); $('layers').focus(); });
   $('draw').addEventListener('click', () => {
     if (!app.route.drawing) openTab('plan', false);
@@ -3107,21 +3931,30 @@ function buildControls() {
   $('draw-follow').checked = app.follow;
   $('draw-follow').addEventListener('change', () => { app.follow = $('draw-follow').checked; store.set('follow', app.follow); });
   $('draw-undo').addEventListener('click', undoPoint);
+  $('draw-cancel').addEventListener('click', () => { cancelDrawing(); openTab('plan'); });
+  $('draw-remove').addEventListener('click', () => removeStop(app.route.stops.indexOf(chosenStop)));
   $('draw-done').addEventListener('click', () => {
     setDrawing(false);
     openTab('plan');
   });
-  createSheet({
+  sheet = createSheet({
     main: document.querySelector('main'), panel: $('panel'), grip: $('grip'), handles: [$('grip'), document.querySelector('.tab-row')], active: onPhone,
-    state: sheetState, set: setSheet, back: () => (wayBack.name ? goBack() : setSheet('half')), grow: () => map.invalidateSize({ pan: false }),
+    state: sheetState, manner: () => settings.get('sheet'), chosen: () => sheetShare, set: setSheet, back: () => setSheet('half', { keep: true }), grow: () => map.invalidateSize({ pan: false }),
+    over(px) { card.lift(px); lowMap(px); }, bars: barsHeight,
   });
   nameGrip();
   $('sheet-map').addEventListener('click', () => { setSheet('map'); $(onPhone.matches ? 'grip' : 'panel-toggle').focus({ preventScroll: true }); });
   $('panel-toggle').addEventListener('click', () => setPanel(document.body.classList.contains('panel-hidden')));
-  $('locate').addEventListener('click', () => app.locate());
+  $('locate').addEventListener('click', () => {
+    const on = guiding();
+    if (!on) return app.locate();
+    on.recentre();
+    tellLocate();
+  });
   $('look-here').addEventListener('click', () => {
+    if ($('look-here').getAttribute('aria-disabled') === 'true') return flash(map.getZoom() < 8 ? 'Zoom in first.' : 'This is the area already. Move the map to another place first.');
     const { lat, lng } = map.getCenter().wrap();
-    setArea({ lat, lon: lng });
+    return setArea({ lat, lon: lng });
   });
   $('skip').addEventListener('click', (event) => {
     event.preventDefault();
@@ -3132,12 +3965,13 @@ function buildControls() {
   $('sos').addEventListener('click', app.openEmergency);
   $('directions').addEventListener('click', () => app.directionsTo(null));
   $('model').addEventListener('click', () => app.openModel());
+  fullScreen.offer();
   $('tools').addEventListener('click', () => app.openTools());
   // The buttons in the popup of whatever is open on the map.
   map.on('popupopen', ({ popup }) => { opened = popup; popup.getElement().classList.remove('leaving'); backChanged(); });
   // Its box stays for a moment while it fades.
   map.on('popupclose', ({ popup }) => { popup.getElement()?.classList.add('leaving'); backChanged(); });
-  map.getContainer().addEventListener('popupgrown', showWhole);
+  document.addEventListener('popupgrown', showWhole);
   document.addEventListener('click', ({ target }) => {
     const go = target.closest?.('[data-go]')?.dataset.go;
     if (!go || !opened) return;
@@ -3148,13 +3982,14 @@ function buildControls() {
     if (go === 'share') return sharePlace(thing, content.dataset.kind);
     map.closePopup();
     if (go === 'look') app.look(thing);
-    else if (go === 'save') editNote({ ...point, kind: NOTE_FOR[content.dataset.kind], text: thing.name === spotName(point) ? '' : thing.name });
+    else if (go === 'save') editNote({ ...point, kind: NOTE_FOR[content.dataset.kind], text: 'spot' in content.dataset ? '' : thing.name });
     else if (go === 'home') app.setHome(point);
     else if (go === 'research') setArea(point);
     else if (go === 'measure') measure.set(true, [point]);
     else if (go === 'team') app.teamwork.point(point);
     else if (go === 'start') { setDrawing(true); setRoute([point]); }
     else if (go === 'directions') app.directionsTo(thing);
+    else if (go === 'from') app.directionsFrom(thing);
     else if (app.ahead?.list.some((one) => distance(one, point) < 1)) app.addAhead({ ...app.ahead.list.find((one) => distance(one, point) < 1), name: thing.name });
     else if (app.trip.to) app.addVia(thing);
     else follower.newWay('stop', { stop: { lat, lon: lng, name: thing.name } });
@@ -3165,11 +4000,21 @@ function buildControls() {
   const results = $('results');
   const line = (label, where, onclick) => el('button', { type: 'button', onclick }, el('span', {}, label), where && el('span', { class: 'dim' }, where));
   const choose = (place) => {
+    map.closePopup(); // it was about the place before
     results.replaceChildren();
     $('query').value = '';
     if (place.name) store.set('recent', [{ lat: place.lat, lon: place.lon, name: place.name }, ...store.get('recent', []).filter((other) => other.name !== place.name)].slice(0, 5));
     setArea(place, app.radius, place.name?.split(',')[0]);
   };
+  let goesThere = false; // the list was opened to change the area
+  /** A place in the area, or one with that name around it, shows its card. Everything else moves the area there. */
+  const see = (place, away = distance(place, app.center) > app.radius) => {
+    if (goesThere || away) return choose(place);
+    results.replaceChildren();
+    $('query').value = '';
+    app.showPlace({ id: '', category: '', facts: [], hours: '', ...place, name: place.title || place.name, kind: place.kind || (place.about || 'place').split(',')[0].replace(/^./, (c) => c.toUpperCase()) });
+  };
+  const namesFor = nameAsker(() => answerAgain());
   const run = (item) => {
     results.replaceChildren();
     $('query').value = '';
@@ -3178,58 +4023,96 @@ function buildControls() {
   };
   const chips = (title, items) => items.length > 0 && el('div', { class: 'result-group' }, el('h3', {}, title), el('div', { class: 'chips' }, items.map((item) => el('button', { type: 'button', class: 'chip', 'aria-pressed': item.on === undefined ? null : String(item.on), onclick: () => run(item) }, item.label))));
   const show = (...lines) => results.replaceChildren(...lines.flat().filter(Boolean));
+  const townLine = (town) => line(town.name, `${town.about}, ${formatDistance(distance(app.center, town))}`, () => choose(town));
   const say = (text) => el('p', { role: 'status' }, text);
 
   /** One tap to the areas somebody keeps, and to keep this one. */
   function myPlaces() {
     const isHere = (place) => distance(place, app.center) < 100;
-    const mine = [app.home && { label: 'Home', run: () => setArea(app.home, app.radius, 'Home') }, ...app.saved.slice(0, 6).map((saved) => ({ label: saved.name, run: () => openSaved(saved) }))].filter(Boolean);
+    const mine = [app.home && { label: 'Take me home', run: () => app.goHome() }, app.home && { label: 'Area around home', run: () => setArea(app.home, app.radius, 'Home') }, ...app.saved.slice(0, 6).map((saved) => ({ label: saved.name, run: () => openSaved(saved) }))].filter(Boolean);
     if (app.saved.some(isHere)) return mine;
     return [...mine, { label: 'Save this area',
-      run() {
-        if (app.placeName) { saveArea(app.placeName); return flash(`Saved as “${app.placeName}”. It is here in the search box and under Saved areas.`); }
-        app.jump('area', 'saved');
-        return document.getElementById('save-name')?.focus();
-      } }];
+      run: saveHere }];
   }
+  const recentPlaces = () => store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
+  /** Only somewhere to go. Typing searches as usual. */
+  $('area-name').addEventListener('click', () => {
+    $('query').value = '';
+    $('query').focus();
+    goesThere = true;
+    show(chips('My places', [{ label: 'Where I am', run: () => app.locate() }, ...myPlaces()]), chips('Cities', START_CITIES.map((city) => ({ label: city.name, run: () => app.startAt(city) }))), recentPlaces(), say('Or type a place, an address or coordinates.'));
+  });
   /** Everything the page does, by tab. Layers and map modes have their own menu. */
   function browse() {
     const groups = Object.groupBy(features().filter((item) => item.group), (item) => item.group);
     const { Do, Tools, ...sections } = groups;
-    show(chips('Do', Do), chips('Tools', Tools), Object.entries(sections).map(([name, items]) => chips(name, items)), line('Layers and map modes', 'Layers', () => { show(); setLayerMenu(true); showMapOnPhone(); }));
+    show(chips('Do', Do), chips('Tools', Tools), Object.entries(sections).map(([name, items]) => chips(name, items)), line('Layers and map modes', 'Layers', () => { show(); setLayerMenu(true); seeMap(); }));
     results.scrollTop = 0;
     results.querySelector('button').focus();
+  }
+
+  const isKnownHere = (id) => { const [tab, key] = id.split('/'); return tab === 'layer' ? hasLayer(key, app.center, app.radius) : hasSection(key, app.center, app.radius); };
+  const asks = (list) => list.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
+  /** The question whose answer is in the list. It is kept once the list closes, for another time. */
+  let lastAsked = null;
+  function keepAsked() {
+    const text = lastAsked;
+    lastAsked = null;
+    if (!text || NEARBY.includes(text)) return;
+    const same = (other) => other.toLowerCase() === text.toLowerCase();
+    store.set('asked', [text, ...store.get('asked', []).filter((other) => !same(other))].slice(0, 3));
+  }
+  function moreQuestions() {
+    $('query').focus();
+    show(Object.entries(examplesFor(app.center, app.radius)).map(([title, list]) => chips(title, asks(list))), store.get('asked', []).length > 0 && line('Forget what I asked', 'Asked lately', () => { store.set('asked', []); suggest(); $('query').focus(); }));
+    results.scrollTop = 0;
   }
 
   /** While somebody types: what the page does and what is in the area. When the box is empty: what they used, shortcuts and where they went. */
   const suggest = () => {
     const query = $('query').value.trim();
+    if (!query) keepAsked();
+    // Somebody new came to type a place: nothing else is in the way.
+    if (!query && app.welcomeStep === 'open') return show();
     if (!query) {
       const all = features();
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
       const used = store.get('used', []);
-      const been = store.get('recent', []).filter((place) => validPoint(place.lat, place.lon)).map((place) => line(String(place.name), 'Recent', () => choose(place)));
-      const examples = QUESTIONS.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
-      return show(chips('My places', myPlaces()), chips('Used lately', pick(used)), chips('Ask', examples), chips('Shortcuts', pick([...SHORTCUTS[app.activity], ...SHORTCUTS.all].filter((id) => !used.includes(id)).slice(0, 7))), been, line('Everything this page does', 'Browse', browse));
+      const before = store.get('asked', []);
+      const now = questionsNow(app.center, app.radius, Date.now() + app.localOffset()).filter((text) => !before.includes(text)).slice(0, before.length ? 2 : 4);
+      return show(chips('My places', myPlaces()), chips('Nearby', asks(NEARBY)), chips('Ask', [...asks([...before, ...now]), { label: 'More questions…', run: moreQuestions }]), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].map((id) => (id === 'layer/radar' && !isKnownHere(id) ? 'layer/rainWorld' : id)).filter((id) => !used.includes(id) && isKnownHere(id)).slice(0, 7))), recentPlaces(), line('Everything this page does', 'Browse', browse));
     }
+    readTowns();
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
+    townsMeant.clear();
     const answered = answers(query);
+    lastAsked = answered?.rows.some(({ stay }) => !stay) ? query : null;
     asked = new Set(answered?.needs);
     if (asked.size) wake();
     const shown = new Set(answered?.places?.map((place) => place.id));
     const direct = (answered?.rows || []).map(({ title, text, note, open, stay, run: go }) => el('button', { type: 'button', class: 'answer', onclick: () => { if (!stay) return run({ run: go }); go(); $('query').focus(); suggest(); } },
       el('span', { class: 'dim' }, title), el('b', {}, text), note && el('span', { class: open ? 'open' : open === false ? 'warn' : 'dim' }, note)));
-    const found = findFeatures(query, features()).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
-    const things = findThings(query, thingsHere()).filter((thing) => !shown.has(thing.where.id)).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing))]);
-    const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
+    // "All 31 in the Places tab" has the rest of that kind, and the way there.
+    const whole = answered?.rows.find(({ all }) => all)?.all;
+    const found = findFeatures(query, features()).filter((item) => !whole || item.id !== `places/${whole}`).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
+    const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id) && !(whole && thing.where.category === whole))
+      // Several toilets of one building are one answer.
+      .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)), thing.where, thing]);
+    const byName = answered ? [] : (namesFor(query, app.center).list || []).filter((place) => !things.some(([, , at, { name }]) => distance(at, place) < 60 && !(isNamed(query, place.name) && !isNamed(query, name))))
+      .map((place) => [false, line(place.name, `${place.kind}, ${formatDistance(place.distance)}`, () => see(place, false)), null, place]);
+    const townsNamed = findTowns(towns, query, answered ? 1 : 3).filter((town) => town.exact || !answered);
+    // A small one far away is less likely than what is around here.
+    const placeOf = (town) => (town.exact ? 0 : town.weight >= 2 ? 1 : 2);
+    const townsWhere = (order) => townsNamed.filter((town) => placeOf(town) === order).map(townLine);
+    const thingsWhere = (inside) => (inside ? things.filter(([is]) => is) : exactFirst(query, [...things.filter(([is]) => !is), ...byName], ([, , , thing]) => thing)).map(([, node]) => node);
     // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
     // with the word in the middle of another.
-    return show(direct, found.filter(([rank]) => rank < 3).map(([, node]) => node), thingsWhere(false), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
+    return show(direct, townsWhere(0), found.filter(([rank]) => rank < 3).map(([, node]) => node), townsWhere(1), thingsWhere(false), townsWhere(2).slice(0, 2), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
   };
   /** New data for the question that is still in the box. Not while somebody is choosing from the list, or it would move under them. */
   answerAgain = () => { if (results.childElementCount && document.activeElement === $('query')) suggest(); };
   $('query').addEventListener('input', suggest);
-  $('query').addEventListener('focus', suggest);
+  $('query').addEventListener('focus', () => { suggest(); readTowns(); });
   // The box keeps the focus after a choice, so the next tap in it is no new focus.
   $('query').addEventListener('click', () => { if (!results.childElementCount) suggest(); });
   $('search').addEventListener('keydown', (event) => {
@@ -3247,24 +4130,37 @@ function buildControls() {
     if (point) return choose(point);
     // The answer is there already: Enter only puts the keyboard of a phone away.
     if (answers(query)) { suggest(); if (matchMedia('(pointer: coarse)').matches) $('query').blur(); return; }
-    await searchEverywhere(query);
+    const [town] = findTowns(towns, query, 1);
+    if (town?.exact) return choose(town);
+    // Something around here has that name: the list of them is the answer.
+    const asked = namesFor(query, app.center);
+    if (asked.list?.length > 1) { suggest(); putKeyboardAway(); return; }
+    await searchFor(query, asked.done);
   });
-  async function searchEverywhere(query) {
+  const putKeyboardAway = () => { if (matchMedia('(pointer: coarse)').matches) $('query').blur(); };
+  const searchEverywhere = (query) => searchFor(query, Promise.resolve([]));
+  /** near: what has that name around here, when that counts. */
+  async function searchFor(query, near) {
     show(say('Searching…'));
-    try {
-      const found = await searchPlace(query, app.center);
-      if (found.length) results.replaceChildren(...found.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => choose(place))));
-      else show(say('Nothing found. Try another name, or coordinates such as 60.17, 24.94.'));
-    } catch (error) {
-      show(say(`The search did not work: ${error.message}.`));
-    }
+    const left = () => $('query').value.trim() !== query || !results.childElementCount; // something else was typed, or the list was closed
+    const found = await nearOrWorld(near, async () => (left() ? [] : addressFirst(query, await searchPlace(query, app.center))));
+    if (left()) return;
+    // One answer needs no choice.
+    if (found.list.length === 1) { see(found.list[0], found.near ? false : undefined); putKeyboardAway(); }
+    else if (found.near) { suggest(); putKeyboardAway(); }
+    else if (found.list.length) results.replaceChildren(...found.list.map((place) => line(place.title || place.name, [place.about, formatDistance(distance(app.center, place))].filter(Boolean).join(', '), () => see(place))));
+    else show(say(!found.error ? 'Nothing found. Try another name, or coordinates such as 60.17, 24.94.' : navigator.onLine === false ? 'No connection. Only what this page has read before can be found.' : `The search did not work: ${found.error.message}.`), found.error && line('Try again', '', () => searchFor(query, near)));
   }
+  new MutationObserver(() => { if (!results.childElementCount) { keepAsked(); goesThere = false; } }).observe(results, { childList: true });
   $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
   // By its path: a button in the results may have been replaced by what it did.
-  document.addEventListener('click', (event) => { if (!event.composedPath().includes($('search'))) results.replaceChildren(); });
+  document.addEventListener('click', (event) => { if (![$('search'), $('area-name')].some((one) => event.composedPath().includes(one))) results.replaceChildren(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
+      // The browser would empty the box as well, which would open the list again.
+      if (event.target === $('query') && results.childElementCount) event.preventDefault();
       report.close();
+      if ($('layer-menu').hidden && $('more-menu').hidden) pages.close();
       results.replaceChildren();
       setLayerMenu(false);
       if (!$('more-menu').hidden) { setMoreMenu(false); $('more').focus(); }
@@ -3278,49 +4174,122 @@ function buildControls() {
   });
 }
 
-/** From the bar: the worst alert of here, opened, and on a phone nothing else on the screen. */
+/** Under its own name where it has one. Otherwise somebody has to give it one. */
+async function saveHere() {
+  if (!app.placeName) await loadTowns().then(knowTowns, () => { /* It gets its coordinates as the name. */ });
+  const old = saveArea();
+  const { name } = savedHere();
+  flash(old ? `Already saved as “${name}”. The name can be changed under Saved areas.` : `Saved as “${name}”. It is in the search box and under Saved areas.`);
+}
+
+/** From the bar: the worst alert of here, opened, and in the panel. */
 function openAlertsNow() {
   const worst = app.watching.alerts.find((a) => a.here && a.level >= 1);
   if (worst) app.openAlerts.add(worst.id);
   app.jump('safety', 'hazards');
   panel.render('hazards');
-  if (onPhone.matches) setSheet('full');
   $('view-safety').scrollTop = 0;
 }
 
 /** The panel: 'half' beside the map, 'map' without it, and on a phone 'full' over the map. */
 const sheetState = () => (document.body.classList.contains('panel-hidden') ? 'map' : document.body.classList.contains('panel-full') ? 'full' : 'half');
 const GRIP = { map: 'Show the panel', half: 'Make the panel taller', full: 'Make the panel lower' };
-/** While the panel is away the grip leads back to the list that brought up the map, or tells the weather. */
+/** While the panel is away its strip tells where this is and the weather. */
 function nameGrip(state = sheetState()) {
-  $('grip-text').replaceChildren(...(wayBack.name ? [el('b', { class: 'way-back' }, `Back to ${wayBack.name}`)]
-    : [el('b', {}, app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area')), ` ${app.watching.weather || ''}`]));
-  $('grip').setAttribute('aria-label', state !== 'map' ? GRIP[state] : wayBack.name ? $('grip-text').textContent : `${$('grip-text').textContent}. ${GRIP.map}`);
-}
-const wayBack = createWayBack($('panel'), {
-  map, state: sheetState,
-  sectionOf(element) {
-    const section = element.closest('.view section');
-    const tab = element.closest('.view').id.slice(5);
-    const [key, title] = LAYOUT[tab].find(([name]) => panel.bodies[name].section === section) || [];
-    return { section, name: key && title && title !== 'Now' ? title : tabs.find((one) => one.dataset.tab === tab).textContent };
-  },
-});
-/** To the list, and the map to where it was. */
-function goBack() {
-  map.closePopup();
-  setSheet(wayBack.state);
+  const name = app.placeName || (distance(app.center, DEFAULT_AREA) < 100 ? DEFAULT_AREA.name : 'Chosen area');
+  if ($('area-name').textContent !== name) {
+    $('area-name').textContent = name;
+    $('area-name').setAttribute('aria-label', `${name}. Choose another place`);
+  }
+  $('grip-text').replaceChildren(el('b', {}, name), ` ${app.watching.weather || ''}`);
+  $('grip').setAttribute('aria-label', state !== 'map' ? GRIP[state] : `${$('grip-text').textContent}. ${GRIP.map}`);
 }
 const backChanged = createBackButton(() => {
   if (!$('layer-menu').hidden) return () => setLayerMenu(false);
   if (!$('more-menu').hidden) return () => setMoreMenu(false);
-  if (!onPhone.matches) return null;
-  if (wayBack.name) return goBack;
+  if (!anyPhone.matches) return null;
+  if (pages.inPage) return () => pages.close();
   if (document.querySelector('.leaflet-popup:not(.leaving)')) return () => map.closePopup();
   return sheetState() === 'full' ? () => setSheet('half') : null;
 }, matchMedia('(pointer: coarse)').matches ? globalThis.CloseWatcher : null);
-function setSheet(state, { still = false } = {}) {
-  lowered = null;
+let sheet = null; // only its stop() is needed here
+let sheetShare = store.get('sheet', HALF);
+if (!(sheetShare > 0 && sheetShare < 1)) sheetShare = HALF;
+const LEAST_MAP = 150; // px of the map in which something can be shown
+const CARD_ROOM = 130; // px below the tabs that a card needs to be read there
+const mapWrap = document.querySelector('.map-wrap');
+function shareSheet(share) {
+  sheetShare = share;
+  document.body.style.setProperty('--sheet', `${(share * 100).toFixed(2)}%`);
+}
+shareSheet(sheetShare);
+/** covered: px of it under the panel while that is pulled. */
+const lowMap = (covered = 0) => document.body.classList.toggle('map-low', onPhone.matches && mapWrap.clientHeight - covered < 230);
+new ResizeObserver(() => { if (!document.body.classList.contains('sheet-pulled')) lowMap(); }).observe(mapWrap);
+/** Is there a panel with enough room for what opens in it: a tapped pin, the layers, the tools. */
+const inSheet = () => (sideways.matches && sheetState() !== 'map') || onPhone.matches && (sheetState() === 'full' || (sheetState() === 'half' && sheetShare * mapWrap.parentElement.clientHeight >= TABS + CARD_ROOM + barsHeight()));
+// The rain timeline, legends, radio and what is being drawn, measured or followed: along the bottom of the panel, so that nothing lies on the map.
+// Only beside a panel that is put away on a wide screen they have no other place.
+const dock = $('dock');
+const settings = createSettings((key) => {
+  if (key !== 'size') map.closePopup();
+  applySettings();
+  panel.render('settings', ...(key === 'news' || !key ? ['news', 'newsnow', 'glance'] : []));
+});
+app.settings = settings;
+const phoneLight = matchMedia('(prefers-color-scheme: light)');
+phoneLight.addEventListener('change', () => applyLooks());
+/** Text size and colours. The same is done in the head of index.html, before anything is drawn. */
+function applyLooks() {
+  const root = document.documentElement;
+  const colours = settings.get('colours');
+  root.classList.toggle('light', colours === 'light' || (colours === 'phone' && phoneLight.matches));
+  root.dataset.size = settings.get('size');
+  document.querySelector('[name="theme-color"]').content = root.classList.contains('light') ? '#ffffff' : '#101216';
+}
+function applySettings() {
+  applyLooks();
+  setLanguagesRead(languagesRead(settings.get('news'), navigator.languages || []));
+  placeDock();
+  const touch = matchMedia('(pointer: coarse)').matches;
+  map.options.zoomSnap = touch && settings.get('zoom') === 'exact' ? 0 : 1;
+  const left = settings.get('hand') === 'left';
+  document.body.classList.toggle('left-hand', left);
+  // Beside the buttons on the map.
+  Object.assign(L.Popup.prototype.options, { autoPanPaddingTopLeft: [left ? 66 : 8, POPUP_TOP], autoPanPaddingBottomRight: [left ? 8 : 66, 8] });
+  keepScale();
+  document.body.classList.toggle('with-zoom', settings.get('zoomButtons') === 'on');
+}
+function keepScale() { document.documentElement.classList.toggle('page-zoom', settings.get('pinch') === 'page' || window.visualViewport?.scale > 1.01); }
+const barsHeight = () => (dock.parentElement === $('panel') ? dock.offsetHeight : 0);
+new ResizeObserver(() => document.body.style.setProperty('--bars', `${barsHeight()}px`)).observe(dock);
+function placeDock() {
+  const home = settings.get('bars') === 'map' || (!onPhone.matches && sheetState() === 'map') ? mapWrap : $('panel');
+  if (dock.parentElement !== home) home.append(dock, $('notice'));
+}
+const menuPlaces = ['layer-menu', 'more-menu'].map((id) => { const mark = document.createComment(id); $(id).before(mark); return [$(id), mark]; });
+/** The menus open in the panel, at the height it has. Without room there they are boxes over the map. */
+function placeMenus() {
+  for (const [menu, mark] of menuPlaces) {
+    if (inSheet() === (menu.parentElement === $('panel'))) continue;
+    if (inSheet()) $('panel').append(menu);
+    else mark.after(menu);
+  }
+}
+/** The height of the panel is the user's own. It changes by itself only when what was asked for could not be seen at all.
+ * Makes room in the panel, or on the map, when it was put too low or too high for what is opened now. */
+function roomFor(what) {
+  if (!onPhone.matches || sheetState() !== 'half') return;
+  const whole = mapWrap.parentElement.clientHeight;
+  const height = sheetShare * whole;
+  const inTabs = height - TABS - barsHeight(); // what is left for the list
+  const wanted = what === 'panel' ? height + (inTabs < 40 ? CARD_ROOM - inTabs : 0) : Math.min(height, whole - LEAST_MAP);
+  if (wanted !== height) setSheet('half', { share: wanted / whole, keep: true, still: true });
+}
+/** still: the map must not move. keep: the card on the map stays open above the panel. share: how much of the height it takes, when put there by hand. */
+function setSheet(state, { still = false, keep = false, share } = {}) {
+  sheet?.stop();
+  if (share) { shareSheet(share); store.set('sheet', share); }
   const before = sheetState();
   document.body.classList.toggle('panel-hidden', state === 'map');
   document.body.classList.toggle('panel-full', state === 'full');
@@ -3328,12 +4297,13 @@ function setSheet(state, { still = false } = {}) {
   $('panel-toggle').setAttribute('aria-expanded', String(state !== 'map'));
   $('panel-toggle').textContent = state === 'map' ? 'Show panel' : 'Hide panel';
   // Behind a full sheet nobody sees the map.
+  placeDock();
+  card.place();
+  placeMenus();
   if (state !== 'full') map.invalidateSize({ pan: !still });
   if (state === before) return;
   if (before === 'map') {
-    if (card.open) map.closePopup();
-    const last = wayBack.arrive();
-    if (last?.view) map.setView(...last.view, { animate: false });
+    if (card.open && !keep) map.closePopup();
     nameGrip(state);
     wake();
   }
@@ -3341,29 +4311,67 @@ function setSheet(state, { still = false } = {}) {
   if (teamTabOpen()) setUnread(0);
 }
 const setPanel = (open) => { if (open === (sheetState() === 'map')) setSheet(open ? 'half' : 'map'); };
+/** Without the browser's own bars. iPhones allow it only for videos, and there the page has to be on the home screen instead. */
+const fullScreen = {
+  on: () => Boolean(document.fullscreenElement || document.webkitFullscreenElement),
+  /** False when the browser has no such thing; the menu then says what to do. */
+  toggle() {
+    const page = document.documentElement;
+    const enter = page.requestFullscreen || page.webkitRequestFullscreen;
+    if (!enter) { $('full-hint').hidden = false; return false; }
+    if (this.on()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else Promise.resolve(enter.call(page, { navigationUI: 'hide' })).catch(() => flash('The browser did not allow full screen.'));
+    return true;
+  },
+  offer() {
+    const button = $('full-screen');
+    // Opened from the home screen of an iPhone it fills the screen already.
+    button.hidden = !document.documentElement.requestFullscreen && !document.documentElement.webkitRequestFullscreen && Boolean(navigator.standalone);
+    $('full-hint').textContent = 'This browser cannot do it for a page. Choose Share and “Add to Home Screen”, then open the map from there: it fills the screen.';
+    button.addEventListener('click', () => { if (this.toggle()) setMoreMenu(false); });
+    for (const name of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(name, () => {
+      button.setAttribute('aria-pressed', String(this.on()));
+      button.textContent = this.on() ? 'Leave full screen' : 'Full screen';
+    });
+  },
+};
 /** The panel is a sheet over the map: upright phones. On its side it stands beside the map. As in style.css. */
 const onPhone = matchMedia('(max-width: 559.98px), (max-width: 760px) and (min-height: 480.02px)');
-function showMapOnPhone(keepView = false) {
-  lowered = null;
-  if (!onPhone.matches || sheetState() === 'map') return;
-  wayBack.leave(keepView);
-  setPanel(false);
+const SIDEWAYS = '(min-width: 560px) and (max-width: 960px) and (max-height: 480px)';
+const sideways = matchMedia(SIDEWAYS);
+const anyPhone = matchMedia(`${onPhone.media}, ${SIDEWAYS}`);
+/** Something is shown on the map next: enough of it has to be in sight. The panel moves only if it covers too much. */
+function seeMap() {
+  if (!onPhone.matches) return;
+  if (sheetState() === 'full') setSheet('half', { keep: true });
+  roomFor('map');
 }
-onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); });
-let lowered = null; // how high the panel was before a card took its place
+/** For drawing, measuring, comparing and following. */
+function wholeMap() {
+  if (onPhone.matches && settings.get('modes') === 'map') setSheet('map');
+  else seeMap();
+}
+onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet('half'); placeDock(); placeMenus(); pages.settle(); });
+sideways.addEventListener('change', placeMenus);
+applySettings();
+createReveal(document);
+createTextPinch(document, {
+  size: () => (settings.get('pinch') === 'text' ? settings.get('size') : null),
+  set(size) { settings.set('size', size); flash(`Text size: ${SETTINGS.size.options[size].toLowerCase()}`); },
+  except: '#map, #dock, .look, .model, .camera-lens, .xr-overlay, #compare-bar',
+});
+// A page that is enlarged after all, by the browser itself, can be made small again.
+window.visualViewport?.addEventListener('resize', () => keepScale());
+createGestures(map, () => settings.get('gestures') === 'on' && !app.route.drawing && !measure.active(), openSpot, () => app.route.drawing || measure.active());
+/** Where the tabs end: what opens in the panel begins there. */
+const tabRow = document.querySelector('.tab-row');
+new ResizeObserver(() => document.body.style.setProperty('--tabs', `${tabRow.offsetTop + tabRow.offsetHeight}px`)).observe(tabRow);
 const card = createCard(map, {
-  active: onPhone,
-  shown() {
-    offerSpot();
-    const height = sheetState();
-    if (height === 'map') return;
-    setSheet('map', { still: true });
-    lowered = height;
-  },
-  gone() {
-    if (lowered) setSheet(lowered, { still: true });
-    offerSpot();
-  },
+  active: { get matches() { return anyPhone.matches && settings.get('pins') === 'panel'; }, addEventListener: (...rest) => anyPhone.addEventListener(...rest) }, panel: $('panel'),
+  // Once it is in the panel it stays there, however low that is pulled.
+  room: () => inSheet() || (sheetState() === 'half' && $('panel').classList.contains('has-card')),
+  shown() { setLayerMenu(false); setMoreMenu(false); pages.closeAll(); backChanged(); },
+  gone() { backChanged(); },
 });
 
 // --- Start ----------------------------------------------------------------------------------------
@@ -3381,7 +4389,7 @@ notesLayer.set(app.allNotes());
 teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
 // Not animated: the animation would end after, and undo, the view that a link asks for below.
-setArea(app.center, app.radius, shared.name, { animate: false });
+setArea(app.center, app.radius, shared.name || nameBefore(), { animate: false });
 if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
 panel.welcome();
 started = true;
@@ -3395,14 +4403,15 @@ if (shared.route.length) {
   setRoute(shared.route, null, !own);
   if (own) flash('This is the route from the link. Your own route comes back when you reload, unless you change this one.');
 } else {
-  setStops(app.route.stops, app.route.name, true, null, app.route.guide);
+  setStops(app.route.stops, app.route.name, true, null, app.route.guide, true);
 }
 follower.resume();
 ride.resume();
 // From the icon on the home screen.
 if (/(^|&)go=home(&|$)/.test(sharedLink)) app.goHome();
 recorder.resume();
-panel.render('tracks', 'loops', 'myroutes');
+panel.render('tracks', 'loops', 'myroutes', 'mapfiles');
+openFiles().then((files) => { if (!files.length) return; app.mapFiles = [...files, ...app.mapFiles]; drawOwn('mapfiles'); markLayers(); panel.render('mapfiles'); });
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));
@@ -3419,6 +4428,8 @@ if (app.linkNotes.length) {
 }
 app.teamwork.resume();
 startOffline((text) => setNotice('offline', text));
+window.addEventListener('offline', () => tellLost());
+window.addEventListener('online', () => { retries.hurry(Date.now()); tellLost(); if (settled) askAllAgain(); });
 
 // A picture that its server does not give leaves words instead of an empty frame.
 document.addEventListener('error', ({ target }) => {
@@ -3429,12 +4440,20 @@ window.addEventListener('hashchange', () => location.reload());
 window.addEventListener('pagehide', () => app.teamwork.closing());
 window.addEventListener('pageshow', (event) => { if (event.persisted && app.teamwork.team) location.reload(); });
 
-let lastRefresh = Date.now();
 function refresh() {
   if (!document.hidden) radar.refresh();
   if (document.hidden || Date.now() - lastRefresh < REFRESH_MS) return;
+  const slept = Date.now() - lastRefresh > 3600 * SECOND;
   lastRefresh = Date.now();
+  // "Today" may have become yesterday, in every section and heading.
+  if (slept) {
+    Object.keys(app.sources).filter((key) => app.sources[key].state === 'ready').forEach((key) => panel.renderSource(key));
+  }
   ['warnings', 'stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
+  // What was calm before the page slept is not known to be so now.
+  updateAlerts();
+  // On a slow connection, what is still old by then says so.
+  setTimeout(() => { nowDrawn = 0; redrawNow(); }, LATE_MS + 200);
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
   if (app.layers.has('rainWorld')) overlayLayers.rainWorld.reload();
   if (app.allPlaces().length) placesChanged(); // what is open changes with the clock
@@ -3445,7 +4464,9 @@ let nowDrawn = Date.now();
 function redrawNow() {
   if (document.hidden || Date.now() - nowDrawn < 60 * SECOND) return;
   nowDrawn = Date.now();
-  for (const key of ['glance', 'now', 'roadsnow', 'departures']) if (!panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
+  if (app.isLate()) drawStations();
+  // The departures keep the focus where it is: minutes that stand still after a tap would be wrong.
+  for (const key of ['glance', 'now', 'roadsnow', 'departures']) if (['roadsnow', 'departures'].includes(key) || !panel.bodies[key].section.contains(document.activeElement)) panel.render(key);
 }
 setInterval(redrawNow, 10000);
 setInterval(() => panel.tripPlan.tick(), 20000);

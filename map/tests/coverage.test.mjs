@@ -52,5 +52,5 @@ test('the regions agree with what each source asks for', () => {
 });
 
 test('titles that say little by themselves get plainer words', () => {
-  assert.equal(missingText([['now', 'Now'], ['measured', 'Measured nearby'], ['sea', 'Sea']], PARIS, 5000), 'Known only in Finland: weather stations, sea level, waves and water temperature.');
+  assert.equal(missingText([['now', 'Now'], ['measured', 'Measured nearby'], ['sea', 'Sea']], PARIS, 5000), 'Known only in Finland: weather stations. Only on the Nordic coasts: sea level, waves and water temperature.');
 });
