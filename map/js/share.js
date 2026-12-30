@@ -1,5 +1,6 @@
 // "What is on the screen" as a plain link: everything is in the part of the address after #, which
 // browsers do not send to any server. app.js applies what readShare() returns.
+import { NOTE_KINDS } from './config.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { decodeRoute, encodeRoute, simplifyRoute } from './route.js';
 import { packPlan, unpackPlan } from './trip-plan.js';
@@ -57,4 +58,6 @@ export function readShare(hash) {
   };
 }
 
+/** What a note is called: its first line, or what kind it is. */
+export const noteName = ({ text, kind }) => text?.trim().split('\n')[0].slice(0, 60) || NOTE_KINDS[kind].label;
 export const noteOwner = (note) => (note.fromLink ? 'From the link' : note.shared ? `Team, by ${note.name}` : 'Only you');

@@ -22,7 +22,7 @@ import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
-import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { notePin, assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
@@ -89,7 +89,7 @@ import { createRecorder, trackDay, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, mergeStops, notesToGpx, parseGpx, pullStop, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
-import { readShare, writeShare } from './share.js';
+import { noteName, readShare, writeShare } from './share.js';
 import { createPages } from './pages.js';
 import { createShareDialog } from './share-dialog.js';
 import { askMap, fetchAllPlaces, fetchCameras, fetchElevations, fetchForecast, fetchImagery, fetchKp, fetchLipas, fetchObservations, fetchPlaces, fetchStations, fetchTemperatures, fetchTraffic, fetchWays, fetchWaysBeside, searchPlace, fetchGround, fetchGridHeights } from './sources.js';
@@ -1355,9 +1355,9 @@ function saveArea(name) {
   return old;
 }
 function deleteSaved(index) {
-  if (!confirm(`Delete the saved area “${app.saved[index].name}”?`)) return;
-  app.saved.splice(index, 1);
+  const [area] = app.saved.splice(index, 1);
   keepSaved();
+  undoable(`Deleted ${area.name}.`, () => { app.saved.splice(index, 0, area); keepSaved(); });
 }
 async function compareSaved() {
   app.comparison = { state: 'loading', forecasts: [] };
@@ -1486,16 +1486,27 @@ function editNote(note) {
   const text = el('textarea', { rows: '3', maxlength: String(MAX_TEXT), placeholder: 'What is here?', 'aria-label': 'Note' });
   text.value = note.text || '';
   const share = el('input', { type: 'checkbox', checked: note.id ? note.shared : inTeam });
-  const box = L.popup({ closeButton: false, minWidth: 230, closeOnClick: false, autoClose: false }).setLatLng(note);
+  let at = { lat: note.lat, lon: note.lon };
+  const box = L.popup({ closeButton: false, minWidth: 230, closeOnClick: false, autoClose: false, offset: [0, -6] }).setLatLng(at);
+  const pin = notePin({ ...note, kind: note.kind || 'note' }, { draggable: true, autoPan: true }).addTo(map);
+  pin.on('drag', () => {
+    const { lat, lng } = pin.getLatLng();
+    at = { lat, lon: lng };
+    box.setLatLng(at);
+    card.mark(at);
+  }).on('dragend', () => card.settle());
+  notesLayer.hide(note.id);
+  box.on('remove', () => { pin.remove(); notesLayer.hide(null); });
   const save = (event) => {
     event.preventDefault();
     box.remove();
-    putNote({ id: note.id, lat: note.lat, lon: note.lon, kind: kind.value, text: text.value, fixes: note.fixes }, inTeam && share.checked, note.shared);
+    putNote({ id: note.id, ...at, kind: kind.value, text: text.value, fixes: at.lat === note.lat && at.lon === note.lon ? note.fixes : undefined }, inTeam && share.checked, note.shared);
   };
-  box.setContent(el('form', { class: 'note-form', onsubmit: save }, kind, text, inTeam && el('label', { class: 'check' }, share, 'Share with the team'),
+  box.setContent(el('form', { class: 'note-form', onsubmit: save }, kind, text, el('p', { class: 'dim' }, 'Drag the pin to move it.'), inTeam && el('label', { class: 'check' }, share, 'Share with the team'),
     el('div', { class: 'actions' }, el('button', { type: 'submit', class: 'btn' }, 'Save'), act('Cancel', () => box.remove()))));
   box.openOn(map);
-  text.focus();
+  // The keyboard would cover the pin, which may be what somebody came to move.
+  if (!note.id || !matchMedia('(pointer: coarse)').matches) text.focus();
 }
 
 function putNote(note, shared, wasShared = false) {
@@ -1522,7 +1533,7 @@ function keepLinkNotes() {
   keepNotes();
 }
 function noteActions(note) {
-  const go = act('Directions', () => { map.closePopup(); app.directionsTo({ id: 'chosen', kind: 'place', lat: note.lat, lon: note.lon, name: note.text.split('\n')[0].slice(0, 60) || NOTE_KINDS[note.kind].label }); });
+  const go = act('Directions', () => { map.closePopup(); app.directionsTo({ id: 'chosen', kind: 'place', lat: note.lat, lon: note.lon, name: noteName(note) }); });
   if (note.fromLink) {
     const drop = () => { map.closePopup(); app.linkNotes = app.linkNotes.filter((other) => other.id !== note.id); };
     return [go, act('Keep', () => { drop(); putNote({ ...note, id: null }, false); }), act('Hide', () => { drop(); notesChanged(); })];
@@ -1531,7 +1542,12 @@ function noteActions(note) {
     go, act('Edit', () => editNote(note)),
     note.fixes && !note.fromLink && act('Measure again', () => { map.closePopup(); instruments.start('position', note); }),
     note.shared && act('Keep a copy', () => { map.closePopup(); putNote({ ...note, id: null }, false); flash('Copied to your own notes.'); }),
-    act('Delete', () => { if (confirm(note.shared ? 'Delete this note for the whole team?' : 'Delete this note?')) { map.closePopup(); dropNote(note); } }),
+    act('Delete', () => {
+      if (note.shared && !confirm('Delete this note for the whole team?')) return;
+      map.closePopup();
+      dropNote(note);
+      if (!note.shared) undoable(`Deleted ${noteName(note)}.`, () => { app.notes = [...app.notes, note]; keepNotes(); });
+    }),
   ].filter(Boolean);
 }
 function showNote(note) {
@@ -2665,7 +2681,11 @@ Object.assign(app, {
     storeRoute();
     return keepMyRoutes(app.myRoutes.map((one) => (one === old ? route : one)));
   },
-  deleteMyRoute(route) { if (confirm(`Delete the saved route “${route.name}”?`)) keepMyRoutes(app.myRoutes.filter((one) => one !== route)); },
+  deleteMyRoute(route) {
+    const index = app.myRoutes.indexOf(route);
+    keepMyRoutes(app.myRoutes.filter((one) => one !== route));
+    undoable(`Deleted ${route.name}.`, () => keepMyRoutes(app.myRoutes.toSpliced(index, 0, route)));
+  },
   restoreRoute() {
     const { points, stops, name, guide = null, from = null, before = null } = app.routeBefore;
     app.routeBefore = before;
@@ -2913,16 +2933,15 @@ Object.assign(app, {
   cutTrack(track, left) {
     if (!recorder.replace(track, left)) return void flash('This browser does not allow saving.');
     app.showTrack(left);
-    flash([`Cut to ${formatDistance(left.metres)}. `, el('button', { type: 'button', class: 'btn', onclick() {
-      setNotice('flash', null);
+    undoable(`Cut to ${formatDistance(left.metres)}.`, () => {
       const now = recorder.list.find((one) => one.id === track.id);
       if (now && recorder.replace(now, { ...track, name: now.name })) app.showTrack(recorder.list.find((one) => one.id === track.id));
-    } }, 'Undo')]);
+    });
   },
   deleteTrack(track) {
-    if (!confirm(`Delete the track “${track.name}”? This cannot be undone.`)) return;
     recorder.remove(track);
     app.showTrack(null);
+    undoable(`Deleted ${track.name}.`, () => { recorder.take([track]); app.showTrack(track); });
   },
 });
 
@@ -3255,6 +3274,10 @@ function setNotice(key, message) {
   $('notice').replaceChildren(...Object.values(notices).filter(Boolean).map((said) => el('p', {}, ...[said].flat())));
 }
 let flashTimer;
+/** What can be taken back is done at once, without a question first. */
+function undoable(said, undo) {
+  flash([`${said} `, el('button', { type: 'button', class: 'btn', onclick() { setNotice('flash', null); undo(); } }, 'Undo')]);
+}
 /** Stop is easy to hit on the move, so it can be taken back. */
 function stopped(carryOn) {
   flash(['Stopped. ', el('button', { type: 'button', class: 'btn', onclick() { setNotice('flash', null); carryOn(); } }, 'Carry on')]);
@@ -3355,8 +3378,10 @@ function features() {
     { label: compare.active ? 'Stop comparing' : 'Compare two maps', where: 'Map', words: 'compare swipe before after split vertaa vertailu ennen jalkeen', run: () => (compare.active ? compare.set(null) : startCompare()) },
     { label: 'Measure', where: 'Map', words: 'mittaa etäisyys pinta-ala distance area bearing compass suunta line of sight näkyvyys viewshed', run: () => measure.set(true) },
   ];
+  const notes = app.allNotes().map((note) => ({ label: noteName(note), words: `note ${NOTE_KINDS[note.kind].label} ${note.text}`, run: () => app.showNote(note),
+    where: `${note.text ? NOTE_KINDS[note.kind].label : 'Yours'}, ${formatDistance(distance(app.center, note))} ${direction(app.center, note)}` }));
   // The ones written out above are all things to do.
-  return all.map((item) => (item.id || !item.words || item.where === 'Map mode' ? item : { ...item, id: `do/${item.label}`, group: item.where === 'Tools' ? 'Tools' : 'Do' }));
+  return notes.concat(all.map((item) => (item.id || !item.words || item.where === 'Map mode' ? item : { ...item, id: `do/${item.label}`, group: item.where === 'Tools' ? 'Tools' : 'Do' })));
 }
 
 /** What of the area can be found by name or kind, with what has been loaded so far. */
@@ -3367,7 +3392,6 @@ function thingsHere() {
     ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: PLACE_WORDS[p.category], run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
     ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', words: c.name.replace(/^Road (\d+).*/, 'vt$1 kt$1 st$1 tie $1 road camera kelikamera'), run: () => app.openCamera(c) })),
-    ...of(app.allNotes(), (n) => ({ name: n.text?.slice(0, 60), kind: NOTE_KINDS[n.kind].label, run: () => app.showNote(n) })),
     ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
     ...happeningsNear().filter((one) => one.lat !== undefined).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: KINDS[one.kind].one, words: `${KINDS[one.kind].label} ${whenText(one)}`, run: () => showHappening(one) })),
   ];

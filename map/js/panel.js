@@ -35,7 +35,7 @@ import { renderHours } from './hour-chart.js';
 import { closuresText, drivingText, pathsText, roadsInShort, sortNotices } from './roads-now.js';
 import { isFresh, hoursAfter, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
-import { noteOwner } from './share.js';
+import { noteName, noteOwner } from './share.js';
 import { cutTrack, trackDay, trackFacts, trackTotals, trackWhen } from './tracks.js';
 import { nearFirst, shapeOf } from './saved-routes.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
@@ -516,11 +516,14 @@ export function createPanel(app) {
   }
 
   function notes() {
-    const list = app.allNotes().map((note) => ({ ...note, distance: distance(app.center, note) })).sort((a, b) => b.at - a.at);
+    const all = app.allNotes().map((note) => ({ ...note, away: distance(app.center, note) }));
+    const [near, far] = [all.filter(({ away }) => away <= app.radius), all.filter(({ away }) => away > app.radius)];
+    const list = [...near.sort((a, b) => b.at - a.at), ...far.sort((a, b) => a.away - b.away)];
+    const facts = (note) => [note.text && NOTE_KINDS[note.kind].label, `${formatDistance(note.away)} ${direction(app.center, note)}`, (note.shared || note.fromLink || app.teamwork.team) && noteOwner(note), !note.fromLink && formatTime(note.at)].filter(Boolean).join(', ');
     bodies.notes(list.length ? String(list.length) : app.linkNotes.length ? '' : none('none yet', 'yet'),
-      list.length > 0 && el('ul', { class: 'rows' }, list.map((note) => el('li', {},
-        linkButton(note.text ? `${NOTE_KINDS[note.kind].label}: ${note.text.slice(0, 120)}` : NOTE_KINDS[note.kind].label, () => app.showNote(note)),
-        el('span', { class: 'dim' }, `${noteOwner(note)}${note.fromLink ? '' : `, ${formatTime(note.at)}`}, ${formatDistance(note.distance)} from the centre`)))),
+      list.length > 0 && shortList('notes', list, (note) => el('li', { class: 'pinned' },
+        el('span', { class: `pin pin-note${note.kind === 'hazard' ? ' pin-hazard' : ''}`, 'aria-hidden': 'true' }, NOTE_KINDS[note.kind].badge),
+        linkButton(noteName(note), () => app.showNote(note)), el('span', { class: 'dim' }, facts(note)))),
       !list.length && hint('Hold the map, or right-click it, and choose “Save”.'),
       finePrint('Notes stay in this browser unless you share them with a team.'),
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));

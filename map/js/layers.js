@@ -661,22 +661,33 @@ export function createPlacesLayer(here) {
   };
 }
 
+export function notePin(note, options) {
+  const { label, badge: letters } = NOTE_KINDS[note.kind];
+  const title = note.text ? `${label}: ${note.text.slice(0, 80)}` : label;
+  return L.marker(note, { icon: badge(letters, note.kind === 'hazard' ? 'note pin-hazard' : 'note'), title, alt: title, zIndexOffset: 2500, ...options });
+}
 export function createNotesLayer(actions) {
   const group = L.layerGroup();
   const markers = new Map();
+  let hidden = null;
   return {
     layer: group,
+    /** The one that is being edited has a pin of its own. */
+    hide(id = null) {
+      if (markers.has(hidden)) group.addLayer(markers.get(hidden));
+      hidden = id;
+      if (markers.has(id)) group.removeLayer(markers.get(id));
+    },
     set(notes) {
       group.clearLayers();
       markers.clear();
       for (const note of notes) {
-        const { label, badge: letters } = NOTE_KINDS[note.kind];
-        const title = note.text ? `${label}: ${note.text.slice(0, 80)}` : label;
-        const marker = L.marker(note, { icon: badge(letters, note.kind === 'hazard' ? 'note pin-hazard' : 'note'), title, alt: title, zIndexOffset: 2500 });
+        const { label } = NOTE_KINDS[note.kind];
+        const marker = notePin(note);
         marker.bindPopup(() => el('div', { class: 'popup' }, el('strong', {}, label), note.text && el('div', { class: 'note-text' }, note.text),
           el('span', { class: 'dim' }, note.fromLink ? noteOwner(note) : `${noteOwner(note)}, ${formatTime(note.at)}`), el('div', { class: 'actions' }, actions(note))));
         markers.set(note.id, marker);
-        group.addLayer(marker);
+        if (note.id !== hidden) group.addLayer(marker);
       }
     },
     show: (id) => markers.get(id)?.openPopup(),

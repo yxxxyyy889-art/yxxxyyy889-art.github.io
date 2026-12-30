@@ -87,7 +87,9 @@ export function createCard(map, { active, panel, room, shown, gone }) {
   });
   return {
     get open() { return active.matches ? open : null; },
-    settle() { if (open) settle(open); },
+    settle() { if (open && active.matches) settle(open); },
+    /** The ring around the spot, while that is being moved. */
+    mark(spot) { ring.setLatLng(spot); },
     /** The panel has another height now. */
     place,
     /** The panel is being pulled over the map: the spot, and a card on the map, go up ahead of it. */
