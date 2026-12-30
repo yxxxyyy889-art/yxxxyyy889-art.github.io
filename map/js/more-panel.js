@@ -22,7 +22,7 @@ import { isSlow, CONDITIONS, roadsAt, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, isMuch, poorRoads, poorTimes, sortNotices, speedText } from './roads-now.js';
-import { byWeight } from './headlines.js';
+import { byEffect, firstStories } from './security.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
@@ -607,30 +607,36 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   /** What the region and the whole country write, without what is told already: {near, wide}. */
   const furtherNews = ({ articles = [], region, finland }) => {
     const told = new Set(articles.map((a) => a.url));
-    const fresh = (list) => byWeight((list || []).filter((a) => !told.has(a.url)));
+    const fresh = (list) => byEffect((list || []).filter((a) => !told.has(a.url)));
     const nearby = fresh(region?.articles);
     nearby.forEach((a) => told.add(a.url));
     return { near: nearby, wide: fresh(finland) };
   };
 
+  /** The day of a picture, with the year when it is another one. */
+  const dayTaken = (time) => {
+    const date = new Date(time);
+    return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC', year: date.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric' }) : String(time);
+  };
   /** The first screen of the News tab: a few headlines, what is on next and the latest pictures. Everything else is folded below. */
   function newsnow() {
     const { news: stories, scenes, nature, street } = app.sources;
     const { place, articles: found = [], region, finland, waiting, error, linksError } = stories.data || {};
     const { near: nearby, wide } = furtherNews(stories.data || {});
-    const top = [...found.slice(0, 3), ...nearby.map((a) => ({ ...a, from: region.name })), ...wide.map((a) => ({ ...a, from: 'elsewhere in Finland' }))].slice(0, 3);
+    const from = (list, name) => list.map((a) => ({ ...a, from: name }));
+    const own = found.length ? from(found, place.name) : from(nearby, region?.name);
+    const top = firstStories(own, [...(found.length ? from(nearby, region?.name) : []), ...from(wide, 'Finland')]);
     const more = (words, section) => el('button', { type: 'button', class: 'link', onclick: () => app.jump('news', section) }, words);
     const quiet = stories.state === 'loading' || stories.state === 'idle' || waiting ? 'Looking for news…' : stories.state === 'error' || (error && linksError) ? 'The news did not load.' : `Nothing found about ${place?.name || 'this area'} this week.`;
     const coming = app.happeningsNear().filter((item) => !item.cancelled).slice(0, 8);
     const lists = ['happenings', 'events'].map((key) => app.sources[key].state);
-    const thisYear = new Date().getUTCFullYear();
-    const day = (time) => { const date = new Date(time); return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC', year: date.getUTCFullYear() === thisYear ? undefined : 'numeric' }) : String(time); };
+    const day = dayTaken;
     const species = (nature.data || []).filter((n, i, all) => all.findIndex((other) => other.name === n.name) === i);
     const pictures = [...(scenes.data || []).slice(0, 2).map((s) => ({ src: s.picture, title: `Satellite, ${day(s.time)}`, detail: app.scene.loading === s.id ? 'Loading…' : app.scene.id === s.id ? 'On the map' : `${s.cloud} % cloud`, run: () => app.toggleScene(s) })),
       ...species.slice(0, 5).map((n) => ({ src: n.picture, title: n.name, detail: `Seen ${day(n.date)}`, href: n.url, credit: n.credit })),
       ...(street.data || []).slice(0, 3).map((s) => ({ src: s.picture, title: 'Street photo', detail: day(s.date), credit: s.credit, run: () => app.showMoving('street', s) }))];
     redraw('newsnow', () => bodies.newsnow('', el('div', { class: 'brief latest' },
-      el('ul', { class: `headlines${top.length === 0 && quiet.startsWith('Looking') ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.from].filter(Boolean).join(', ')))),
+      el('ul', { class: `headlines${top.length === 0 && quiet.startsWith('Looking') ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.from, a.site, Number.isFinite(a.time) && formatAgo(a.time)].filter(Boolean).join(', ')))),
         el('li', {}, found.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
       el('div', { class: 'next-rides next-events', role: 'group', 'aria-label': 'What’s on next' }, coming.map((item) => {
         const { top: over, big, rest } = whenParts(item);
@@ -645,14 +651,16 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const story = (a) => row(el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), [a.site, Number.isFinite(a.time) && formatAgo(a.time), a.language && a.language !== 'English' && a.language, a.shares > 1 && `shared by ${a.shares}`].filter(Boolean).join(', '));
     const { near: nearby, wide } = furtherNews(app.sources.news.data);
     const again = button('Try again', () => app.load('news'));
-    return bodies.news(place.name,
+    const newest = Math.max(...[...found, ...nearby, ...wide].map((a) => a.time).filter(Number.isFinite));
+    return bodies.news(newest > 0 ? `newest ${formatAgo(newest)}` : waiting ? '' : 'none found',
+      found.length > 0 && el('h3', {}, place.name),
       waiting && hint('Looking for more news…'),
       error && linksError ? el('p', {}, `The news did not load: ${error}. `, again)
         : (error || linksError) && el('p', { class: 'hint' }, 'One of the two news sources did not answer, so some stories may be missing. ', again),
       found.length > 0 && list('news', found, story, 5),
       !found.length && !error && !linksError && !waiting && hint(`Nothing found about ${place.name} in the last seven days.`),
       nearby.length > 0 && [el('h3', {}, `In ${region.name}`), list('news', nearby, story, 5, 'region')],
-      wide.length > 0 && [el('h3', {}, 'In Finland, the most shared first'), list('news', wide, story, 5, 'finland')],
+      wide.length > 0 && [el('h3', {}, 'In Finland, what matters most first'), list('news', wide, story, 5, 'finland')],
       el('p', { class: 'links' }, 'Search in: ', newsLinks(place).map(([name, url]) => outside(url, name))),
       finePrint('From a search of news sites (GDELT) and from links to known news sites in public Mastodon posts. The map does not check them.'));
   }
@@ -706,9 +714,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       hint('Choose one to put it on the map (a few MB).'),
       finePrint('Satellite pictures show 10 m per pixel at best, and clouds may still cover your area. Copernicus Sentinel-2, brightened.'),
       el('h3', {}, 'Street photos'), street.length > 0 && el('div', { class: 'actions' }, onMap('street')),
-      pending('street') || (street.length ? shortList('images', street, (s) => el('button', { type: 'button', class: 'thumb', title: s.credit, onclick: () => app.showMoving('street', s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }), el('span', {}, s.date), el('span', { class: 'dim' }, s.credit)), { limit: 2, kind: 'thumbs', id: 'street' }) : hint('No open street photos here.')),
+      pending('street') || (street.length ? shortList('images', street, (s) => el('button', { type: 'button', class: 'thumb', title: s.credit, onclick: () => app.showMoving('street', s) }, el('img', { src: s.picture, alt: '', loading: 'lazy' }), el('span', {}, dayTaken(s.date)), el('span', { class: 'dim' }, s.credit)), { limit: 2, kind: 'thumbs', id: 'street' }) : hint('No open street photos here.')),
       street.length > 0 && finePrint('Street photos are from Panoramax, where anybody can add photos.'),
-      el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? shortList('images', nature, (n) => picture(n.picture, n.name, `${n.date}${n.vague ? ', rough place' : ''}`, n.url, n.credit), { limit: 2, kind: 'thumbs', id: 'nature' }) : hint('No openly licensed sightings here.')),
+      el('h3', {}, 'Nature seen here'), waitNature || (nature.length ? shortList('images', nature, (n) => picture(n.picture, n.name, `${dayTaken(n.date)}${n.vague ? ', rough place' : ''}`, n.url, n.credit), { limit: 2, kind: 'thumbs', id: 'nature' }) : hint('No openly licensed sightings here.')),
       nature.length > 0 && finePrint('Nature pictures are from iNaturalist. Open a picture to see who took it and its licence.'));
   }
 

@@ -24,6 +24,7 @@ import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { notePin, assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { fetchFinland } from './headlines.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createGestures, isSecond } from './gestures.js';
@@ -202,6 +203,7 @@ const ON_DEMAND = {
   sports: { tab: 'places', every: 900 * SECOND, wanted: () => tabOpen('area') && ['skiing', 'swimming'].includes(app.activity), fetch: (signal) => (hasSports(app.center) ? fetchSports : fetchFacilities)(app.center, app.radius, signal) },
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
+  finland: { every: 900 * SECOND, wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: fetchFinland },
   happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: async (signal) => readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal })) },
   // The days that were read before stay, so that the month keeps their numbers.
   events: { tab: 'news', fetch: async (signal) => {

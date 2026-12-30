@@ -43,7 +43,8 @@ import { SETTINGS } from './settings.js';
 import { AIRFIELD_RADIUS, PLACE_CAP, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
-import { compassPoint, direction, distance, el, formatDay, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
+import { topStory } from './security.js';
+import { compassPoint, direction, distance, el, formatDay, formatClock, formatAgo, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -475,6 +476,13 @@ export function createPanel(app) {
       if (said?.level > 0) row.classList.add('brief-good', `is-${said.level}`);
       return row;
     };
+    /** The one story that matters most for the country, and where it is from. */
+    const newsLine = () => {
+      const row = whole(from(app.sources.finland, 'News', (stories) => topStory(stories)?.title, 'news'));
+      const top = app.sources.finland.state === 'ready' && topStory(app.sources.finland.data);
+      if (row && top) row.firstChild.textContent = `News, ${top.site}, ${formatAgo(top.time)}`;
+      return row;
+    };
     /** The nearest cameras open at once: their pictures say more than any line. */
     const cameraLinks = () => {
       const all = near(roads.data || []);
@@ -521,6 +529,7 @@ export function createPanel(app) {
         (observations.state === 'ready' || (observations.state === 'loading' && snowMonth)) && from(observations, 'Snow', snowText, 'weather', 'measured'),
         (isFlying || app.activity === 'aurora') && from(kp, 'Kp index', kpText, 'drone', 'space'),
         isFlying && from(found, 'Airfields', airfieldText, 'drone', 'drone'),
+        inFinland(app.center) && newsLine(),
         inFinland(app.center) && whole(from(app.sources.happenings, 'What’s on', () => app.nextHappening(), 'news', 'events')),
         nearest(),
         roads.state === 'error' ? line('Cameras', 'did not load', 'roads', 'cameras') : roads.state === 'loading' && inFinland(app.center) ? swipe('Cameras', [el('span', { class: 'dim' }, 'loading…')]) : cameraLinks()),
@@ -1460,7 +1469,7 @@ export function createPanel(app) {
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
-    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'conditions', 'conditions', 'space', 'summary', 'onway'],
+    finland: ['glance'], nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'conditions', 'conditions', 'space', 'summary', 'onway'],
     protected: ['drone'], places: ['glance', 'nearby', 'places', 'drone', 'along'], services: ['glance', 'nearby', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];

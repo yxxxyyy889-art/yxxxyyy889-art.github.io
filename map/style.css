@@ -252,6 +252,9 @@ h3 { margin: 10px 0 4px; font-size: calc(12px * var(--size, 1)); }
 #sections-area .brief-fact { flex: 1 1 calc(50% - 5px); min-width: 0; width: auto; display: block; overflow-wrap: anywhere; }
 #sections-area .brief-fact.wide { flex-basis: 100%; }
 #sections-area .brief-fact > span { display: block; }
+/* A headline has room for two lines from the start. */
+#sections-area .brief-fact[data-pick="News"] { min-height: calc(68px * var(--size, 1)); }
+#sections-area .brief-fact[data-pick="News"] > span:last-child { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 /* The same places, empty, until the page has started. */
 .empty-row { opacity: .45; overflow: hidden; pointer-events: none; }
 .headlines.waiting { min-height: 150px; }

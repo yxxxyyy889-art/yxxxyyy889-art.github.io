@@ -55,9 +55,6 @@ export function joinStories(...lists) {
   }).sort((a, b) => b.time - a.time);
 }
 
-/** What matters most first: many who share it, and not old. A day takes away as much as one more person adds. */
-export const byWeight = (stories, now = Date.now()) => stories.toSorted((a, b) => ((b.shares || 1) - (now - b.time) / DAY) - ((a.shares || 1) - (now - a.time) / DAY));
-
 async function tagged(tag, signal) {
   return fetchJson(`https://mastodon.social/api/v1/timelines/tag/${encodeURIComponent(tag)}?limit=40`, { signal, timeout: 15000 });
 }

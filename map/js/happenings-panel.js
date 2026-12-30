@@ -127,7 +127,8 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
     const dayName = (key) => at(key).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
     // What is on its way arrives while somebody is choosing.
     const { pick, day: picked } = (bodies.events.body.contains(document.activeElement) && document.activeElement.dataset) || {};
-    bodies.events(week && !day ? `${week} in 7 days` : '',
+    const [next] = wanted.filter((item) => !item.cancelled);
+    bodies.events(day ? '' : week ? `${week} in 7 days` : next ? 'none this week' : settled ? 'nothing listed' : '',
       quickDays(calendarDayKey(Date.now())),
       el('details', { class: 'fold-out picker', open: picking, ontoggle: (event) => { picking = event.target.open; } }, el('summary', {}, `Calendar, distance, kind: ${[REACHES[reach][0], kind && KINDS[kind].label].filter(Boolean).join(', ').toLowerCase()}`),
       month(wanted),
