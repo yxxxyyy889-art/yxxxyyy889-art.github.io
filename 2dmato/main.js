@@ -13,6 +13,7 @@ import { encode, decode, kept, keep } from './level.js'
 import { Room, tidy, valid } from './net.js'
 import { Mirror, welcome, news as changes, take, feed, rest, joined, EVERY, PRESS } from './sync.js'
 import { qr, qrPath } from './qr.js'
+import { Tv } from './tv.js'
 
 const $ = id => document.getElementById(id)
 const make = (tag, more = {}, ...inside) => { const el = Object.assign(document.createElement(tag), more); el.append(...inside); return el }
@@ -182,8 +183,7 @@ async function start() {
   if (room) game.log = []
   for (const l of links) l.send(welcome(game, game.worms.indexOf(l.worm)))
   enter(game.worms.slice(0, mates.length), crew)
-  // A TV shows the bars of the browser otherwise. It may well say no.
-  if (tv && !document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => { })
+  box.full(true)
 }
 
 // On screen, for whoever plays here. crew: their seats, if there are several.
@@ -204,7 +204,7 @@ function enter(worms, crew = []) {
     fit()
   } else arrange([solo])
   panes.forEach((p, k) => { p.view.zoom = settings.zoom; p.view.resize(); p.begin(game, worms[k], k ? panes[0] : null) })
-  guard()
+  box.hold()
   roster()
   runs.clear()
   top = 0
@@ -416,7 +416,7 @@ function seated() {
 function openCouch(pad) {
   if (room && !room.host) return
   note('')
-  guard()
+  box.hold()
   couch.show(!!me)
   if (pad !== undefined && !me) couch.join(pad)
 }
@@ -433,14 +433,16 @@ function missing() {
   $('lost').textContent = `${list.map(p => `Player ${p.seat.slot + 1}`).join(' and ')} lost the gamepad. Press any button on the one to go on with.`
   if (state === 'pause') $('resume').disabled = !!list.length
 }
-const panel = () => ['couch', 'together', 'editor', 'paused', 'menu'].map($).find(el => !el.hidden)
+const panel = () => ['setup', 'couch', 'together', 'editor', 'paused', 'menu'].map($).find(el => !el.hidden)
 
 const padded = {
   press(index, b) {
     unlock()
     touch(false)
     document.body.classList.add('padded')
-    if ($('note').textContent === HOLD) note('')
+    box.hold()
+    box.press(b)
+    if (box.open) return
     // Any free one takes the place of one that is gone.
     const alone = lost()[0]
     if (alone && !couch.of(index)) { alone.seat.pad = index; missing(); return alone.news('Here again') }
@@ -467,7 +469,7 @@ const padded = {
     }
   },
   way(index, x, y) {
-    if (state === 'play') return
+    if (state === 'play' || box.open) return
     if (couch.open) couch.way(index, x, y)
     else wander(panel(), x, y)
   },
@@ -481,22 +483,19 @@ const padded = {
     if (couch.open) couch.draw()
   }
 }
-const HOLD = 'Playing with a controller? Hold ☰ and pick “Use game controls”.'
 // The gamepad that is pressing a button of a menu right now.
 let asking
 
-// B on an Xbox can also mean back. That must not end a round.
-let guarded = false
-function guard() {
-  if (!tv || guarded) return
-  guarded = true
-  history.pushState(null, '')
-}
-addEventListener('popstate', () => {
-  if (!guarded) return
-  guarded = false
-  if (me || couch.open) guard()
+// What an Xbox needs on top.
+const box = new Tv($('setup'), {
+  round: () => !!me || couch.open,
+  playing: () => state === 'play',
+  lost() { if (state === 'play') show('pause') },
+  // Without a cursor there is nothing else to say where one is.
+  done() { if (!couch.open) $(state === 'pause' ? 'resume' : 'start').focus({ preventScroll: true }) },
+  leaving: () => note('Press B once more to leave the game')
 })
+
 addEventListener('keydown', e => { if (couch.open && !e.ctrlKey && !e.metaKey && !e.altKey) couch.key(e) })
 
 // ---- the loop
@@ -512,6 +511,7 @@ function steer() {
       Object.assign(worm.in, { x: pad?.x ?? 0, y: pad?.y ?? 0, fire: !!pad?.fire, hop: false, aim: p.aim })
     } else {
       const at = p.view.where(worm.x, worm.y), box = p.el.screen.getBoundingClientRect()
+      if (tv && pads.last !== null) input.mouse = null
       input.read(worm.in, { x: at.x + box.left, y: at.y + box.top }, split() ? null : pads.lean(pads.last))
     }
   }
@@ -524,6 +524,7 @@ function frame(now) {
   let passed = Math.min(100, now - last)
   last = now
   pads.poll(padded, now)
+  if (box.open) box.tick(pads.list)
   // With others in the room it goes on behind the menu.
   if (state !== 'pause' || others()) {
     // A 60 Hz screen is never quite on time. One step a frame looks calmer.
@@ -941,7 +942,7 @@ function join(code) {
   $('together').hidden = true
   note('')
   // So that a reload comes back here.
-  history.replaceState(null, '', '#' + code)
+  history.replaceState(history.state, '', '#' + code)
   room = new Room(code, {
     state: text => { if (me) news(text); party(null, text) },
     join() { silent = performance.now(); away = false; introduce() },
@@ -969,7 +970,7 @@ function leave(text = '') {
   const guest = room && !room.host
   room?.close()
   room = null
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search)
+  if (location.hash) history.replaceState(history.state, '', location.pathname + location.search)
   if (guest || !me) { demo(); show('menu') }
   party(null)
   asked = 0
@@ -1030,7 +1031,7 @@ async function arrive() {
   const hash = location.hash.slice(1)
   if (!hash) return
   if (hash.startsWith('map=')) {
-    history.replaceState(null, '', location.pathname + location.search)
+    history.replaceState(history.state, '', location.pathname + location.search)
     try {
       const level = await decode(hash.slice(4)), list = kept(), data = hash.slice(4), old = list.find(l => l.data === data)
       const id = old?.id ?? Math.random().toString(36).slice(2, 10)
@@ -1049,7 +1050,6 @@ arsenal()
 apply()
 demo()
 seated()
-// Without a cursor there is nothing else to say where one is.
-if (tv) { note(HOLD); $('start').focus({ preventScroll: true }) }
+box.show()
 arrive()
 requestAnimationFrame(frame)

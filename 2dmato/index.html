@@ -116,12 +116,27 @@
       <ol id="table"></ol>
       <p id="streak"></p>
       <div id="kitSpot" hidden></div>
+      <p class="way"><b>Left stick</b> walk <b>Right stick</b> aim <b>RT</b> shoot <b>A</b> jump <b>LT</b> rope <b>X Y</b> weapon <b>☰</b> pause</p>
       <button id="resume" class="main">Continue</button>
       <div class="row">
         <button id="again">New round</button>
         <button id="arms" aria-expanded="false" aria-controls="kitSpot">Weapons</button>
         <button id="quit">Menu</button>
       </div>
+    </div>
+  </div>
+
+  <div id="setup" class="panel" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+      <header><h2 id="setupTitle">Set up the controller</h2></header>
+      <ol>
+        <li id="setupFull"><p>Click this with the pointer</p><button id="setupFullButton" class="main">Full screen</button></li>
+        <li id="setupMode"><p><b>Hold ☰</b> on the controller until a menu opens, and pick <b>Use game controls</b>. Until then it is only a mouse: the right stick zooms and B leaves the game. A controller that does not show up below needs the same.</p></li>
+        <li><p>Press <b>A</b>. If the game hears it, this closes.</p></li>
+      </ol>
+      <ul id="setupPads" aria-label="Controllers"></ul>
+      <p class="way"><b>Left stick</b> walk <b>Right stick</b> aim <b>RT</b> shoot <b>A</b> jump <b>LT</b> rope <b>X Y</b> weapon <b>☰</b> pause</p>
+      <footer><small id="setupAbout"></small><button id="setupSkip">Skip, I use a mouse</button></footer>
     </div>
   </div>
 
