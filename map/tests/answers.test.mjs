@@ -55,3 +55,13 @@ test('food and fuel by what a place has', () => {
   assert.equal(readQuestion('pizza hut', 3), null); // a name
   assert.equal(readQuestion('kahvila', 3).offer, undefined);
 });
+
+test('events by kind, day, evening and weekend, in Finnish and English', () => {
+  for (const [text, expected] of [
+    ['konsertti tänään', { day: 0, kind: 'music' }], ['concert saturday', { day: 4, kind: 'music' }], ['konsertit viikonloppuna', { day: null, weekend: true, kind: 'music' }], ['events tonight', { day: 0, evening: true }],
+    ['mitä tehdä tänään', { day: 0 }], ['things to do this weekend', { day: null, weekend: true }], ['ralli', { day: null, kind: 'motor' }], ['friday evening', { day: 3, evening: true }], ['lapsille viikonl', { day: null, weekend: true, kind: 'kids' }],
+    ['markkinat lauantaina', { day: 4, kind: 'market' }], ['urheilua huomenna', { day: 1, kind: 'sport' }], ['tapahtumat', { day: null }],
+  ]) assert.deepEqual(ask(text), { topic: 'events', ...expected }, text);
+  // Places by those names, and questions about something else.
+  for (const text of ['markkinat', 'kirppis', 'lapset', 'urheilu', 'today', 'do', 'sää viikonloppuna', 'konsertti Tampere']) assert.notEqual(ask(text)?.topic, 'events', text);
+});

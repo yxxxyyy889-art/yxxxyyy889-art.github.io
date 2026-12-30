@@ -22,6 +22,17 @@ const TOPICS = wordsOf({
   roads: 'roads ajokeli keli slippery liukasta',
 });
 const MODES = wordsOf({ Bus: 'bus buses bussi bussit bussilla linjaauto', Train: 'train trains juna junat junalla', Tram: 'tram trams ratikka raitiovaunu', Metro: 'metro subway', Any: 'departures lahdot' });
+/** Kinds of event, see KINDS in js/happenings.js. */
+const EVENT_KINDS = wordsOf({
+  music: 'concert concerts gig gigs konsertti konsertit konsertteja keikka keikat keikkoja', festival: 'festival festivals festivaali festivaalit festivaaleja festari festarit',
+  stage: 'theatre theater teatteri teatteria exhibition exhibitions nayttely nayttelyt', sport: 'match matches game games ottelu ottelut otteluita matsi matsit sports urheilu urheilua',
+  motor: 'rally rallies ralli rallit rallia ralleja rallicross jokkis drifting motorsport moottoriurheilu', market: 'market markets markkinat markkinoita joulumarkkinat tori kirppis kirpputori fair', kids: 'lapsille lapset lasten children kids',
+});
+// Alone these ask for a place just as well.
+const BROAD = new Set('sports urheilu urheilua lapset lasten children kids fair'.split(' '));
+const EVENT_ASKS = new Set('event things do tehda tekemista menoa menot happening going'.split(' '));
+const EVENING = new Set('tonight evening illalla iltana ilta'.split(' '));
+const WEEKENDS = ['weekend', 'viikonloppuna', 'viikonloppu'];
 // Words that only hold a question together.
 const FILLER = new Set('the is it will a at for in on of to what when how much now nyt here taalla nearest closest lahin next seuraava milloin mika mita onko tuleeko paljonko price prices hinta hinnat lights there be going linja line'.split(' '));
 const OPEN = new Set(['open', 'auki', 'avoinna']);
@@ -59,15 +70,38 @@ function serviceOf(words) {
   return { category, kind };
 }
 
+/** "konsertti tänään", "events tonight", "what to do this weekend", or null when a word has nothing to do with events. */
+function readEvents(all, today, last) {
+  let [day, kind, asked] = [null, null, false];
+  const more = {};
+  for (const [i, word] of all.entries()) {
+    const said = dayOf(word, today, i === last && i > 0);
+    if (said !== null) day = said;
+    else if (WEEKENDS.some((name) => name === word || (i === last && i > 0 && word.length > 3 && name.startsWith(word)))) more.weekend = true;
+    else if (EVENING.has(word)) more.evening = true;
+    else if (!kind && EVENT_KINDS.has(word)) kind = word;
+    else if (TOPICS.get(word) === 'events' || (EVENT_ASKS.has(word) && all.length > 1)) asked = true;
+    else if (!FILLER.has(word) && !['this', 'tana', 'near', 'me'].includes(word)) return null;
+  }
+  const when = day !== null || more.weekend || more.evening;
+  if (!(asked || kind || more.weekend || more.evening)) return null;
+  // "market" and "theatre" are places too, and without a day those are more likely meant.
+  if (kind && !when && !asked && (BROAD.has(kind) || serviceOf([kind]))) return null;
+  if (kind) more.kind = EVENT_KINDS.get(kind);
+  return { topic: 'events', day: day ?? (more.evening && !more.weekend ? 0 : null), ...more };
+}
+
 /**
  * What somebody wants to know, or null when it is no such question.
- * {topic, day} day: days from today, or null · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
+ * {topic, day} day: days from today, or null · events also with weekend, evening, kind · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
  */
 export function readQuestion(text, today = new Date().getDay()) {
   if (/^what.?s on\b/i.test(text.trim())) text = text.replace(/^\s*what.?s on/i, 'events');
   const all = split(text);
   if (!all.length || all.length > 7) return null;
   const last = /\s$/.test(text) ? -1 : all.length - 1;
+  const events = readEvents(all, today, last);
+  if (events) return events;
   let [day, topic, mode, open] = [null, null, null, false];
   const rest = [];
   all.forEach((word, i) => {
@@ -119,7 +153,7 @@ const SHOWN = 3;
 const SOURCES = { weather: ['forecast'], rain: ['forecast'], wind: ['forecast'], sun: [], price: ['prices'], aurora: ['kp'], alerts: [], events: ['happenings'], roads: ['roadcond'], place: ['services'] };
 
 /**
- * facts: what the panel can say, topic -> (day) -> {title, text, run}, or null when it knows nothing here.
+ * facts: what the panel can say, topic -> (day) -> {title, text, run}, or null when it knows nothing here. events takes the question and gives rows, eventDays whether what they need is here.
  * Gives answer(text) -> {rows: [{title, text, note, open, run, stay: the list stays open}], needs: sources to load, places: shown} or null.
  */
 export function createAnswers(app, facts) {
@@ -159,14 +193,16 @@ export function createAnswers(app, facts) {
   }
 
   function ask(question) {
-    const needs = question.from ? [question.from] : SOURCES[question.topic];
+    let needs = question.from ? [question.from] : SOURCES[question.topic];
     if (!needs.every((key) => hasSource(key, app.center, app.radius))) return null;
+    // The cities' own events and the user's Ticketmaster come along where there are any. The answer does without them when they fail.
+    if (question.topic === 'events') needs = [...needs, ...[hasSource('events', app.center, app.radius) && 'events', app.ticketKey && 'tickets'].filter((key) => key && app.sources[key].state !== 'error')];
     const waiting = needs.filter((key) => !app.sources[key].data);
-    if (waiting.length) {
+    if (waiting.length || (question.topic === 'events' && !facts.eventDays(question))) {
       const failed = waiting.some((key) => app.sources[key].state === 'error');
       return { needs, rows: [{ title: 'Answer', text: failed ? 'This did not load. Try again' : 'Looking…', stay: true, run: () => { if (failed) waiting.forEach((key) => app.load(key)); } }] };
     }
-    const rows = question.topic === 'ride' ? rides(question) : question.topic === 'place' ? placesFor(question) : [facts[question.topic](question.day)].filter(Boolean);
+    const rows = question.topic === 'ride' ? rides(question) : question.topic === 'place' ? placesFor(question) : question.topic === 'events' ? facts.events(question) : [facts[question.topic](question.day)].filter(Boolean);
     if (rows && !Array.isArray(rows)) return rows; // asked further away
     return rows?.length ? { needs, rows, places: rows.map((row) => row.place).filter(Boolean) } : null;
   }

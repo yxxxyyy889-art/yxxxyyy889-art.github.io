@@ -208,10 +208,12 @@ const ON_DEMAND = {
   happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: async (signal) => readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal })) },
   // The days that were read before stay, so that the month keeps their numbers.
   events: { tab: 'news', fetch: async (signal) => {
-    const before = app.sources.events.data?.items || [];
-    const found = await fetchEvents(app.center, app.radius, signal, app.calendar.day, app.calendar.until);
+    const { items: before = [], days = [] } = app.sources.events.data || {};
+    const [first, until] = askedDays || [app.calendar.day, app.calendar.until];
+    askedDays = null;
+    const found = await fetchEvents(app.center, app.radius, signal, first, until);
     const ids = new Set(found.items.map(({ id }) => id));
-    return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))] };
+    return { ...found, items: [...found.items, ...before.filter(({ id }) => !ids.has(id))], days: [...new Set([...days, ...daysFrom(first, until)])] };
   } },
   tickets: { tab: 'news', fetch: fetchTickets },
   radio: { tab: 'news', fetch: (signal) => fetchRadio(app.center, signal) },
@@ -277,7 +279,7 @@ const app = {
   },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
-  happeningsNear, nextHappening, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
@@ -1069,6 +1071,7 @@ const loadLocalSoon = debounce(() => {
 let settled = false;
 /** The sources that the question in the search box needs. */
 let asked = new Set();
+let askedDays = null; // [first, until]: days of the city's events that a question is about
 let answerAgain = () => {};
 let towns = [];
 /** Read when somebody goes to a search box, so that it knows the names by the time they are typed. */
@@ -1441,6 +1444,19 @@ function chooseCalendar(change) {
   if (app.ticketKey && (month !== before.month || reach !== before.reach)) load('tickets');
   drawHappenings();
   panel.render('events');
+}
+/** The days that one answer of the city's list covers: three from today when none is chosen. */
+function daysFrom(first, until) {
+  const today = calendarDayKey(Date.now());
+  if (!first) return [today, addDays(today, 1), addDays(today, 2)];
+  return until && until !== first ? [first, until] : [first];
+}
+/** Are the city's events of these days here? If not, they are asked for. For the search box, which leaves the calendar as it is. */
+function hasDays(first, until) {
+  const { data, state } = app.sources.events;
+  if (!hasSource('events', app.center, app.radius) || state === 'error' || (data && daysFrom(first, until).every((day) => data.days?.includes(day)))) return true;
+  if (data && state !== 'loading') { askedDays = [first, until]; load('events'); }
+  return false;
 }
 /** The month on the screen and the one after it, or nothing without a key. */
 async function fetchTickets(signal) {

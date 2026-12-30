@@ -14,7 +14,8 @@ import { FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, 
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, wetWord } from './brief.js';
-import { addDays, isOver, onDay } from './happenings.js';
+import { KINDS, addDays, chosenOnes, cityCalendars, isOver, weekendFrom } from './happenings.js';
+import { whenText } from './happenings-panel.js';
 import { ahead, cents, cheapest, span } from './power.js';
 import { departureTime, lateness, rideName, trackOf } from './transit.js';
 import { createJourneySections } from './journey-panel.js';
@@ -339,6 +340,7 @@ export function createPanel(app) {
   const inWords = (() => {
     const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
     const at = (ms) => clock(localText(ms, app.localOffset()));
+    const eventSpan = (day, weekend) => (weekend ? weekendFrom(today()) : { day: day === null ? null : addDays(today(), day), until: null });
     /** From the hours of one day, or that the forecast does not reach it. */
     const ofDay = (title, day, section, read) => {
       const hours = hoursLeft(allHours()).filter((hour) => hour.time.startsWith(addDays(today(), day)));
@@ -382,11 +384,24 @@ export function createPanel(app) {
       },
       aurora: () => { const text = kpText(app.sources.kp.data); return text ? { title: 'Solar activity (Kp)', text, run: () => app.jump('drone', 'space') } : null; },
       alerts: () => { const { level, text, more } = app.watching.head; return { title: level == null ? 'Alerts' : `Alerts: ${ALERT_LEVELS[level].name}`, text: `${text}${more > 0 ? ` and ${more} more` : ''}`, run: () => app.jump('safety', 'hazards') }; },
-      events: (day) => {
-        const run = () => app.jump('news', 'events');
-        if (day === null) return { title: 'What’s on', text: app.nextHappening() || 'Nothing known within 50 km in two weeks', run };
-        const list = onDay(app.happeningsNear(), addDays(today(), day)).filter((item) => !item.cancelled && !isOver(item));
-        return { title: `What’s on ${name(day)}`, text: list.length ? `${list[0].name}${list.length > 1 ? `, and ${list.length - 1} more` : ''}` : 'Nothing known near here', run };
+      eventDays({ day, weekend }) { const span = eventSpan(day, weekend); return app.hasDays(span.day, span.until); },
+      /** The first few, then the way to all of them. */
+      events: ({ day, weekend, evening = false, kind = '' }) => {
+        const first = eventSpan(day, weekend);
+        const chosen = { ...first, evening, kind };
+        const near = app.happeningsNear().filter((item) => !item.cancelled && !isOver(item));
+        const list = chosenOnes(near, chosen);
+        const what = `${kind ? KINDS[kind].label : 'What’s on'}${weekend ? ' this weekend' : day === null ? '' : evening && day === 0 ? ' tonight' : ` ${name(day)}`}${evening && (weekend || day > 0) ? ' evening' : ''}`;
+        const all = () => { app.chooseCalendar({ ...chosen, month: (first.day || today()).slice(0, 7) }); app.jump('news', 'events'); };
+        const one = (item, over) => ({
+          title: over || [KINDS[item.kind].one, item.distance !== null && !(item.rough && item.distance < 10000) && `${formatDistance(item.distance)} ${direction(app.center, item)}`].filter(Boolean).join(', '),
+          text: item.name, note: whenText(item), place: item, run: item.lat === undefined ? all : () => app.showHappening(item),
+        });
+        const [nearest] = cityCalendars(app.center);
+        const city = nearest && { title: `The city’s own calendar, ${nearest.name}`, text: 'Look there too, it has more', run: () => window.open(nearest.url, '_blank', 'noopener') };
+        if (list.length) return [...list.slice(0, 3).map((item) => one(item)), list.length < 3 && city, { title: what, text: list.length > 3 ? `All ${list.length} in the News tab` : 'More in the News tab', run: all }].filter(Boolean);
+        const next = first.day && near.find((item) => item.first > (first.until || first.day) && (!kind || item.kind === kind));
+        return [{ title: what, text: `Nothing listed ${{ area: 'in this area', near: 'within 50 km', far: 'within 100 km' }[app.calendar.reach] || ''}`.trim(), run: all }, next && one(next, 'The next one'), city].filter(Boolean);
       },
       roads: () => { const said = drivingText(app.sources.roadcond.data, at, Date.now(), app.keptRoads); return said && { title: 'Road conditions', text: said.text, run: () => app.jump('roads', 'roadcond') }; },
       // Where somebody wants to get off matters more than where the train ends.
