@@ -59,7 +59,7 @@ export function flightFactors(hour, limits) {
   const clouds = hour.icing != null ? `Ice at ${hour.icing} m` : hour.cloudBase != null ? `From ${Math.round(hour.cloudBase / 10) * 10} m` : hour.levels ? 'None low' : '';
   return [
     ['Light', hour.isDay ? 'Daylight' : hour.isLight ? 'Twilight' : 'Dark', { daylight }],
-    ['Rain or snow', hour.rain > 0 ? unit(hour.rain, 1, 'mm') : Number.isFinite(hour.rainChance) ? `${hour.rainChance} %` : unit(hour.rain, 1, 'mm'), { rain }],
+    ['Rain or snow', hour.rain > 0 ? (hour.rain < 0.05 ? 'A little' : unit(hour.rain, 1, 'mm')) : Number.isFinite(hour.rainChance) ? `${hour.rainChance} %` : unit(hour.rain, 1, 'mm'), { rain }],
     ['Visibility', Number.isFinite(hour.visibility) ? `${(Math.min(hour.visibility, 50000) / 1000).toFixed(hour.visibility < 10000 ? 1 : 0)} km` : '', { visibility, seen }],
     ['Wind, ground', unit(hour.wind, 0, 'm/s'), { wind }],
     ['Gusts', unit(hour.gust, 0, 'm/s'), { gust }],

@@ -1,6 +1,6 @@
 // Renders the panel's tabs. Reads the app's data and calls back into its actions; keeps no data itself.
 import { easternBorder, flightChecks } from './reserves.js';
-import { EVERYWHERE, extrasHere, hasLayer, hasSection, hasSource, missingText } from './coverage.js';
+import { EVERYWHERE, extrasHere, hasLayer, hasSection, missingText } from './coverage.js';
 import { hasOulu } from './oulu.js';
 import { sumPaths } from './upkeep.js';
 import { inSeason } from './facilities.js';
@@ -1027,9 +1027,24 @@ export function createPanel(app) {
   /** The same in one line under the verdict on the weather. */
   function flightRules() {
     const [first, ...others] = placeChecks();
-    const open = linkButton('Before you fly', () => app.jump('drone', 'drone'));
-    return first ? el('p', { class: 'fly-rules' }, el('strong', { class: 'warn' }, first), others.length > 0 && `, and ${plural(others.length, 'other thing')} to check`, '. ', open)
-      : el('p', { class: 'fly-rules' }, 'That is only the weather. For the rules here, see ', open, '.');
+    const { places: osm, protected: guarded, military } = app.sources;
+    const stateOf = ({ state }) => (state === 'ready' || state === 'error' ? state : 'loading');
+    const looked = [
+      ['places', 'airfields', 'airfield within 5 km', osm.state !== 'ready' ? stateOf(osm) : osm.data.airfields ? 'ready' : osm.data.waiting ? 'loading' : 'error'],
+      ['military', 'military areas', 'military area', stateOf(military)],
+      ['protected', 'nature reserves', 'nature reserve', stateOf(guarded)],
+    ];
+    const those = (state) => looked.filter((one) => one[3] === state);
+    const names = (list) => list.map((one) => one[1]).join(', ');
+    const [read, lost, waiting] = ['ready', 'error', 'loading'].map(those);
+    const clear = read.map((one) => `no ${one[2]}`).join(', ').replace(/, ([^,]+)$/, ' and $1');
+    const official = inFinland(app.center) ? outside('https://www.droneinfo.fi/', 'Droneinfo') : 'the official map of the country';
+    // A check that failed must not look like one that found nothing.
+    return el('div', { class: 'fly-rules' },
+      first ? el('p', {}, el('strong', { class: 'warn' }, first), others.length > 0 && `, and ${plural(others.length, 'other thing')} to check`, '. ') : clear && el('p', {}, `On the map there is ${clear} here.`),
+      lost.length > 0 && el('p', { class: 'error' }, `Not read: ${names(lost)}. `, button('Try again', () => lost.forEach(([key]) => app.load(key)))),
+      waiting.length > 0 && el('p', { class: 'dim' }, `Still reading: ${names(waiting)}…`),
+      el('p', {}, app.zones.length ? 'Check ' : 'Flight zones are only on ', official, app.zones.length ? ' before you fly. ' : '. ', linkButton('More to check', () => app.jump('drone', 'drone'))));
   }
 
   function drone() {
@@ -1052,12 +1067,13 @@ export function createPanel(app) {
       wait || unknown || (airfields.length
         ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.name && a.kind, a.code, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')))
         : hint('None mapped in OpenStreetMap.')),
-      hasSource('protected', app.center) && [
+      [
         el('h3', {}, 'Nature reserves'),
         pending('protected') || (reserves.length
-          ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? formatDistance(one.distance) : 'around the centre'}`), { limit: 4, id: 'nature' }),
-            hint('Many reserves allow flying if it disturbs nobody. Some have rules of their own, and strict nature reserves are mostly closed. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.')]
+          ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!guarded.data.mapped && !app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? formatDistance(one.distance) : 'around the centre'}`), { limit: 4, id: 'nature' }),
+            hint(inFinland(app.center) ? 'Many reserves allow flying if it disturbs nobody. Some have rules of their own, and strict nature reserves are mostly closed. ' : 'Many reserves ban drones or have rules of their own. Look them up before you go. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', inFinland(app.center) && [outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.'])]
           : hint(`None within ${formatDistance(guarded.data.reach)}.`)),
+        guarded.data?.mapped && hint(inFinland(app.center) ? 'The register of the Finnish Environment Institute did not answer, so these are from OpenStreetMap. Bird protection areas and some reserves are missing. ' : 'From OpenStreetMap, which does not have them all. ', inFinland(app.center) && button('Try again', () => app.load('protected'))),
       ],
       el('h3', {}, 'Military areas'),
       pending('military') || (military.data.length

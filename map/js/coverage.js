@@ -33,7 +33,7 @@ const SECTIONS = {
 /** Layers that are not named like their section. */
 const LAYERS = { stations: 'stations', ice: 'stations', trains: 'finland', ships: 'baltic', paths: 'oulu', radar: 'finland', rainDay: 'finland', reserves: 'finland', chart: 'finland', trails: 'finland' };
 /** Sources that only their section shows. */
-const SOURCES = { lights: 'oulu', events: 'events', happenings: 'finland', protected: 'finland', paths: 'oulu', trains: 'baltic', ships: 'baltic', levels: 'stations', ice: 'stations', prices: 'finland' };
+const SOURCES = { lights: 'oulu', events: 'events', happenings: 'finland', paths: 'oulu', trains: 'baltic', ships: 'baltic', levels: 'stations', ice: 'stations', prices: 'finland' };
 
 const regionOf = (key, kind) => REGIONS[(kind && kind[key]) || SECTIONS[key]];
 export const hasSection = (key, center, radius = 0) => regionOf(key)?.covers(center, radius) ?? true;

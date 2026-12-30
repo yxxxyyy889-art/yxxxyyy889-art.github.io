@@ -50,7 +50,7 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const strip = () => bodies.flying.body.querySelector('.fly-hours');
     const swiped = strip()?.scrollLeft;
     bodies.flying(`${LEVELS[assessHour(hours[0], limits).level].toLowerCase()} now`,
-      el('p', { class: `verdict fly-verdict fit-${level}` }, `${LEVELS[level]} for flying ${isNow ? 'now' : clock(hour.t)}`),
+      el('p', { class: `verdict fly-verdict fit-${level}` }, `${LEVELS[level]} ${level > 1 ? '' : 'weather '}for flying ${isNow ? 'now' : clock(hour.t)}`),
       level > 0 && el('p', { class: 'fly-why' }, `${whyNot(reasons)}.`),
       next ? better && next.from !== hour.t && el('p', { class: 'flight-next' }, `Longest ${next.level ? 'marginal' : 'good'} time within ${Math.round(hours.length / 24)} days: `, linkButton(`${clock(next.from)} to ${clock(next.to, next.from)}`, () => pick(next.from)))
         : el('p', {}, `Poor all through the next ${hours.length} hours.`),

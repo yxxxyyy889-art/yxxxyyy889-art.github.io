@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { easternBorder, flightChecks, nearestSpot, normalizeAreas, reserveType } from '../js/reserves.js';
+import { easternBorder, flightChecks, nearestSpot, normalizeAreas, normalizeMapped, reserveType, reservesSql } from '../js/reserves.js';
 
 const HERE = { lat: 60.3, lon: 24.5 };
 const square = (lat, lon, size = 0.01) => ({ type: 'MultiPolygon', coordinates: [[[[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]]]] });
@@ -46,4 +46,12 @@ test('no two sources of the app have the same name', async () => {
   const names = ['NATIONAL = \\{ (.*?) \\};', 'LOCAL = \\{\\n([\\s\\S]*?)\\n\\};', 'ON_DEMAND = \\{\\n([\\s\\S]*?)\\n\\};'].flatMap((block, i) => [...new RegExp(`const ${block}`).exec(app)[1].matchAll(i ? /^ {2}(\w+)(?::|\()/gm : /(\w+): /g)].map(([, name]) => name));
   assert.ok(names.length > 35, `only ${names.length} found`);
   assert.deepEqual(names.filter((name, i) => names.indexOf(name) !== i), []);
+});
+
+test('reserves from OpenStreetMap, for when the register does not answer', () => {
+  const row = (name, lat, more) => ({ name, boundary: 'protected_area', class: null, shape: JSON.stringify(square(lat, 24.5)), ...more });
+  const areas = normalizeMapped([row('Korpi', 60.33), row('Korpi', 60.32), row('Puisto', 60.295, { boundary: 'national_park' }), row('Aarni', 60.31, { class: '1a' }), row('Kaukana', 61), row(null, 60.34), { name: 'Tyhjä', shape: '{"type":"MultiPolygon","coordinates":[]}' }], HERE, 5000);
+  assert.deepEqual(areas.map(({ name, type }) => [name, type]), [['Puisto', 'national park'], ['Aarni', 'strict nature reserve'], ['Korpi', 'nature reserve'], ['Unnamed', 'nature reserve']]);
+  assert.deepEqual([areas[0].distance, Math.round(areas[2].distance / 100)], [0, 22], 'the nearest of several pieces');
+  assert.match(reservesSql(HERE, 5000), /MakeEnvelope\(24\.4045,60\.2527,24\.5955,60\.3473,4326\)/);
 });

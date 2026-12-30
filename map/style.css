@@ -345,6 +345,7 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .fly-why { margin: 0 0 4px; font-weight: 600; }
 .flight-next { margin: 0 0 4px; }
 .fly-rules { margin: 0 0 8px; }
+.fly-rules p { margin: 0 0 4px; }
 .factors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 0 0 8px; padding: 0; list-style: none; }
 .factors li { position: relative; display: grid; gap: 2px; padding: 6px 8px; background: var(--field-bg); border: 1px solid var(--border-inner); font-size: calc(11px * var(--size, 1)); }
 .factors b { font-size: calc(13px * var(--size, 1)); }
