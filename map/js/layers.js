@@ -183,7 +183,7 @@ export function placeActions(...more) {
     toggle.setAttribute('aria-expanded', String(!rest.hidden));
     toggle.dispatchEvent(new CustomEvent('popupgrown', { bubbles: true }));
   } }, 'More');
-  return [el('div', { class: 'actions' }, [['directions', 'Directions', 'main'], ['stop', 'Add as a stop', 'go-stop'], ['save', 'Save'], ['share', 'Share']].map(goButton), toggle), rest];
+  return [el('div', { class: 'card-foot', 'data-own': '' }, el('div', { class: 'actions' }, [['directions', 'Directions', 'main'], ['stop', 'Add as a stop', 'go-stop'], ['save', 'Save'], ['share', 'Share']].map(goButton), toggle), rest)];
 }
 const popup = (...parts) => {
   const box = plain(...parts);
@@ -457,7 +457,7 @@ export const maintenancePopup = (m) => plain(m.tasks || 'Maintenance', lead(uppe
 export const shipPopup = (s) => plain(s.name, lead(number(s.knots, (k) => (k > 0.5 ? `${k.toFixed(1)} knots` : 'At rest'))), s.destination && `To ${s.destination} (as the crew entered it)`, small(formatAgo(s.time)));
 export function eventPopup(e, when, kind, keep) {
   const box = popup(e.name, kindLine(kind, e.place), e.cancelled && lead('Cancelled', 'bad'), lead(upper(when)), e.about, e.rough && el('span', { class: 'dim' }, 'The pin shows the town, not the exact spot.'), link(e.url, 'More about it'));
-  if (!e.cancelled) box.querySelector('.actions')?.before(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: keep }, 'Add to my calendar')));
+  if (!e.cancelled) box.querySelector('.card-foot')?.before(el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: keep }, 'Add to my calendar')));
   return box;
 }
 export const streetPopup = (s) => el('div', { class: 'popup' }, el('strong', {}, 'Street photo'), el('img', { src: s.picture, alt: '', class: 'popup-image' }), el('div', {}, s.date), el('div', {}, s.credit), link(s.large, 'Larger picture'));
@@ -615,7 +615,7 @@ export function placePopup(place, { center, offset, town, arrival = null }) {
     pay && lead(pay.text, pay.open ? 'open' : ''),
     place.hours && place.hours !== '24/7' && `Hours: ${hoursWords(place.hours)}`,
     known.length > 0 && known.join(' · '), place.about,
-    el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, place.phone), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),
+    el('span', { class: 'popup-links' }, place.phone && el('a', { href: `tel:${place.phone.replace(/[^+\d]/g, '')}` }, `Call ${place.phone}`), link(place.website, 'Website'), link(place.url, 'OpenStreetMap'), place.lipas && link(`https://www.lipas.fi/liikuntapaikat/${place.lipasId}`, 'LIPAS register')),
     place.checked && small(`Somebody checked this in ${new Date(`${place.checked}-15`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}`));
   box.dataset.kind = place.category;
   return box;

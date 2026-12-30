@@ -21,7 +21,8 @@ function listAround(node) {
 export function createReveal(root) {
   root.addEventListener('click', ({ target }) => {
     const pressed = target.closest?.('button[aria-expanded="false"], details:not([open]) > summary');
-    const list = pressed && listAround(pressed);
+    // The buttons of a card open upwards, where they stay in sight.
+    const list = pressed && !pressed.closest('.card-foot') && listAround(pressed);
     if (!list) return;
     const { top, bottom } = pressed.getBoundingClientRect();
     const [height, scrolled] = [list.scrollHeight, list.scrollTop];

@@ -696,7 +696,15 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .leaflet-card-pane .leaflet-popup-content-wrapper { padding: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0; box-shadow: none; }
 .leaflet-card-pane .leaflet-popup-content { box-sizing: border-box; width: auto !important; max-height: min(44dvh, var(--card-room, 44dvh)); margin: 0; padding: 14px 16px; overflow-y: auto; overscroll-behavior: contain; white-space: normal !important; font-size: calc(14px * var(--size, 1)); }
 .leaflet-card-pane :is(.popup, .run, .departures, .note-form), .leaflet-card-pane .popup > div:has(> .run, > .departures) { width: 100%; }
-.leaflet-card-pane .popup > .actions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); width: 100%; }
+.leaflet-card-pane .popup { display: flex; flex-direction: column; align-items: flex-start; }
+/* The buttons are at the bottom edge of every card, however much there is to read above them. "More" opens upwards, so none of them moves. */
+.leaflet-card-pane, .leaflet-card-pane .leaflet-popup-content { overflow-anchor: none; }
+.leaflet-card-pane .card-foot { position: sticky; bottom: 0; display: flex; flex-direction: column-reverse; gap: 5px; align-self: stretch; margin: auto -16px 0; padding: 8px 16px 12px; background: var(--box-bg); border-top: 1px solid var(--border-inner); }
+.leaflet-card-pane .card-foot .actions { margin: 0; }
+#panel > .leaflet-card-pane { container-type: size; }
+#panel > .leaflet-card-pane .popup:has(> .card-foot) { min-height: calc(100cqh - 14px); }
+.leaflet-card-pane .leaflet-popup-content:has(> .popup > .card-foot, > div > .card-foot) { padding-bottom: 0; }
+.leaflet-card-pane .popup .actions:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); width: 100%; }
 .leaflet-card-pane .run-stops { max-height: 136px; }
 .leaflet-card-pane .leaflet-popup-close-button { top: 3px; right: 3px; }
 .popup { display: grid; gap: 3px; justify-items: start; }
@@ -712,11 +720,12 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .popup-small { font-size: calc(11.5px * var(--size, 1)); }
 .popup .plain-list { margin: 0; padding-left: 16px; }
 .popup .actions { gap: 5px; margin: 5px 0 0; }
-.popup:has(> .actions) { min-width: 248px; }
+.popup:has(> .card-foot) { min-width: 248px; }
+.card-foot { justify-self: stretch; }
 .popup .warn, .rows .warn, p.warn { color: var(--marginal); }
 .popup .open, .rows .open { color: var(--good); }
 .popup { min-width: min(200px, 60vw); }
-.popup-links { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.popup-links { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
 .popup-found { display: grid; gap: 3px; }
 .popup-found:empty { display: none; }
 .leaflet-container .leaflet-control-attribution { background: var(--veil); color: var(--text-muted); font-size: 10px; }
@@ -1332,7 +1341,7 @@ section.is-none { display: none; }
   .filter-chips select { min-height: 38px; font-size: 16px; }
   .show-all { min-height: 40px; }
   .popup-links { gap: 0 16px; }
-  .popup-links .link { min-height: 36px; }
+  .popup-links :is(a, .link) { display: inline-flex; align-items: center; min-height: 36px; }
   .popup .btn { min-height: 40px; }
   :is(.leaflet-container, .leaflet-card-pane) a.leaflet-popup-close-button { width: 40px; height: 40px; font-size: 22px; line-height: 40px; }
   .popup > :first-child { padding-right: 22px; }
