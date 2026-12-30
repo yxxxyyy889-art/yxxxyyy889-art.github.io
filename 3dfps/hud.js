@@ -16,18 +16,18 @@ export class Hud {
     last.clear()
     $('feed').replaceChildren(); $('harm').replaceChildren(); $('slots').replaceChildren()
     this.harms = []
-    this.plan ??= this.draw(f.map)
+    if (this.planOf !== f.map) { this.planOf = f.map; this.plan = this.draw(f.map) }
     this.slotsOf = ''
   }
 
   // The map from above, once: lower floors dark, higher ones light.
   draw(map) {
-    const s = 5, x1 = -60, z1 = -32, c = el('canvas')
-    c.width = 120 * s; c.height = 66 * s
+    const s = 5, x1 = -map.long - 2, z1 = -map.wide - 2, c = el('canvas'), low = map.levels[0]
+    c.width = -2 * x1 * s; c.height = -2 * z1 * s
     const g = c.getContext('2d')
-    for (const b of map.solids.filter(b => b.m && b.y2 < 12 && b.y2 > -5).sort((p, q) => p.y2 - q.y2)) {
+    for (const b of map.solids.filter(b => b.m && b.y2 < 12 && b.y2 > low - .6).sort((p, q) => p.y2 - q.y2)) {
       const flat = b.y2 - b.y1 < .6, h = b.y2
-      g.fillStyle = b.step ? '#8b9da0' : flat ? h < -1 ? '#26363d' : h < 1 ? '#41555c' : h < 5 ? '#5d747b' : '#7b9198' : '#1b262b'
+      g.fillStyle = b.step ? '#8b9da0' : flat || b.ground ? h < -1 ? '#26363d' : h < 1 ? '#41555c' : h < 5 ? '#5d747b' : '#7b9198' : '#1b262b'
       if (!flat && h - b.y1 > 2 && h > 3.4 && h < 3.7) g.fillStyle = '#12191d'
       g.fillRect((b.x1 - x1) * s, (b.z1 - z1) * s, Math.max(1.5, (b.x2 - b.x1) * s), Math.max(1.5, (b.z2 - b.z1) * s))
     }
@@ -46,6 +46,7 @@ export class Hud {
     g.translate(r, r); g.rotate(look.yaw); g.scale(k, k); g.translate(-p.x, -p.z)
     g.drawImage(plan, x1, z1, plan.width / s, plan.height / s)
     g.restore()
+    if (f.mode === 'hold') { const m = f.map.middle; g.save(); g.beginPath(); g.arc(r, r, r, 0, 7); g.clip(); g.translate(r, r); g.rotate(look.yaw); g.scale(k, k); g.translate(-p.x, -p.z); g.fillStyle = (f.holds === 1 || f.holds === 2 ? TEAMS[f.holds].color : '#ffd54a') + '38'; g.strokeStyle = g.fillStyle.slice(0, 7); g.lineWidth = 2 / k; g.fillRect(-m.x, -m.z, m.x * 2, m.z * 2); g.strokeRect(-m.x, -m.z, m.x * 2, m.z * 2); g.restore() }
     const dot = (q, color, always) => {
       let x = q.x - p.x, z = q.z - p.z
       const l = Math.hypot(x, z)
@@ -58,7 +59,7 @@ export class Hud {
       if (Math.abs(up) > 2.4) { const o = up > 0 ? -1 : 1; g.moveTo(sx - w, sy - o * w * .7); g.lineTo(sx + w, sy - o * w * .7); g.lineTo(sx, sy + o * w); g.closePath() } else g.arc(sx, sy, w, 0, 7)
       g.fill(); g.stroke()
     }
-    for (const k of f.packs) dot(k, '#b8e06a')
+    for (const k of f.packs) if (!k.away) dot(k, k.big ? '#ffb84d' : '#b8e06a')
     for (const q of f.soldiers) if (q !== p && q.alive) {
       if (!f.foes(p, q)) dot(q, TEAMS[q.team].color, true)
       else if (f.time - q.shotAt < 1.6) dot(q, '#ff4a35', false)
@@ -68,7 +69,7 @@ export class Hud {
 
   frame(f, input, dt) {
     const p = f.me, w = f.gun(p), g = p.guns[p.held]
-    put('hp', Math.ceil(p.hp), v => { $('life').querySelector('b').textContent = v; $('life').querySelector('i').style.transform = `scaleX(${v / 100})`; $('life').classList.toggle('low', v < 35); $('life').setAttribute('aria-valuenow', v) })
+    put('hp', Math.ceil(p.hp), v => { $('life').querySelector('b').textContent = v; $('life').querySelector('i').style.transform = `scaleX(${Math.min(1, v / 100)})`; $('life').classList.toggle('low', v < 35); $('life').classList.toggle('more', v > 100); $('life').setAttribute('aria-valuenow', v) })
     put('blood', p.alive ? clamp((55 - p.hp) / 70, 0, .7).toFixed(2) : '.75', v => { $('blood').style.opacity = v })
     const line = $('ammo').querySelector('p')
     put('mag', w.melee ? '' : g?.mag, v => { line.firstChild.textContent = v; line.classList.toggle('low', !w.melee && v <= w.mag * .25) })
@@ -98,7 +99,7 @@ export class Hud {
   score(f) {
     const p = f.me, left = f.limit ? Math.max(0, Math.ceil(f.limit - f.time)) : 0, clock = `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`
     let key, make
-    if (f.rules.teams) { key = `${f.score}|${clock}`; make = () => { const t = i => el('b', `t${i}${p.team === i ? ' mine' : ''}`, f.score[i]); return [t(1), el('span', '', `${clock} · to ${f.goal}`), t(2)] } }
+    if (f.rules.teams) { key = `${f.score}|${clock}|${f.holds}`; make = () => { const t = i => el('b', `t${i}${p.team === i ? ' mine' : ''}${f.holds === i ? ' holds' : ''}`, f.score[i]); return [t(1), el('span', '', `${clock} · to ${f.goal}`), t(2)] } }
     else {
       const l = ranking(f), at = l.indexOf(p) + 1, race = f.mode === 'race', best = l[0] === p ? l[1] : l[0]
       key = `${at}|${p.frags}|${best?.frags}|${p.rank}|${best?.rank}|${clock}`
@@ -134,8 +135,8 @@ export class Hud {
   }
   fell(f, e) {
     const a = f.find(e.by), b = f.find(e.p), li = el('li', a === f.me || b === f.me ? 'me' : ''), name = q => { const s = el('span', '', q?.name ?? '?'); s.style.color = f.rules.teams ? TEAMS[q?.team || 0].color : q === f.me ? '#ffd27a' : '#fff'; return s }
-    const how = el('i', e.head ? 'head' : '', e.w === 'sea' ? 'went overboard' : e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name + (e.head ? ' · head' : ''))
-    li.append(...e.w === 'sea' ? [name(b), how] : a === b ? [name(b), el('i', '', 'own grenade')] : [name(a), how, name(b)])
+    const how = el('i', e.head ? 'head' : '', e.w === 'sea' ? 'went overboard' : e.w === 'fall' ? 'fell' : e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name + (e.head ? ' · head' : ''))
+    li.append(...e.w === 'sea' || e.w === 'fall' ? [name(b), how] : a === b ? [name(b), el('i', '', 'own grenade')] : [name(a), how, name(b)])
     $('feed').append(li)
     while ($('feed').children.length > 4) $('feed').firstChild.remove()
     setTimeout(() => li.classList.add('old'), 4500); setTimeout(() => li.remove(), 5000)

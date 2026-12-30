@@ -2,19 +2,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../sim.js'
+import { STEP } from '../shared.js'
 import { Mirror, welcome, state, told, heard, carry, infoOf } from '../sync.js'
+import { arena } from './arena.mjs'
 import { WEAPONS } from '../weapons.js'
 
 const still = { x: 0, z: 0, yaw: 0, pitch: 0 }
-const pair = (mode = 'ffa') => {
-  const g = new Game({ mode })
+const pair = (mode = 'ffa', map = arena()) => {
+  const g = new Game({ map, mode })
   g.me = g.add({ name: 'Host', kit: ['mako', 'stub'] })
   const p = g.add({ ...infoOf({ name: 'Guest', kit: ['ridge', 'stub'] }), bot: false })
   p.link = {}; p.carry = carry
   for (const q of g.soldiers) q.back = 0
   g.step(still)
   g.events.length = 0
-  const m = new Mirror(JSON.parse(welcome(g, p.id)), t => heard(g, p, JSON.parse(t)), t => heard(g, p, JSON.parse(t)))
+  const m = new Mirror(JSON.parse(welcome(g, p.id)), t => heard(g, p, JSON.parse(t)), t => heard(g, p, JSON.parse(t)), arena())
   const pass = (want = still, n = 1) => {
     for (let i = 0; i < n; i++) {
       g.step(still)
@@ -38,9 +40,9 @@ test('a guest is in at once, where the host put them', () => {
 
 test('the host follows a guest that walks', () => {
   const { g, p, m, pass } = pair()
-  g.place(p, -24, 0, -8.5, 0); m.place(m.me, -24, 0, -8.5, 0)
+  g.place(p, 0, 0, 2.5, 0); m.place(m.me, 0, 0, 2.5, 0)
   pass({ ...still, x: 1 }, 40)
-  assert.ok(m.me.x > -22.6)
+  assert.ok(m.me.x > 1.4)
   pass(still, 40)
   assert.ok(Math.hypot(m.me.x - p.x, m.me.z - p.z) < .1)
 })
@@ -48,8 +50,8 @@ test('the host follows a guest that walks', () => {
 test('a guest hits the host, the host falls, and both know the count', () => {
   const { g, p, m, pass } = pair()
   g.goal = m.goal = 1
-  g.place(g.me, -24, 0, -13, Math.PI); g.me.safe = 0
-  g.place(p, -24, 0, -8.5, 0); m.place(m.me, -24, 0, -8.5, 0)
+  g.place(g.me, 0, 0, -2, Math.PI); g.me.safe = 0
+  g.place(p, 0, 0, 2.5, 0); m.place(m.me, 0, 0, 2.5, 0)
   pass(still, 60)
   g.me.safe = p.safe = m.me.safe = 0
   pass({ ...still, pitch: -.06, fire: true }, 90)
@@ -71,4 +73,30 @@ test('what makes no sense is left aside', () => {
   assert.ok(p.shots <= 8)
   assert.equal(infoOf({ name: '<b>x</b>', kit: ['nope'], team: 7 }).name, 'bxb')
   assert.ok(WEAPONS[infoOf({ kit: 5 }).kit[0]])
+})
+
+test('a guest knows the place, who holds the middle, and which crates are gone', () => {
+  const map = arena(); map.supplies = [[0, 0, 0]]
+  const { g, p, m, pass } = pair('hold', map), w = JSON.parse(welcome(g, p.id))
+  assert.deepEqual([w.site, w.seed], ['rig', 0])
+  assert.equal(m.packs.length, 1)
+  assert.equal(m.packs[0].big, 1)
+  g.place(g.me, 15, 0, 0, 0)
+  g.place(p, 0, 0, 0, 0); m.place(m.me, 0, 0, 0, 0)
+  pass(still, 130)
+  assert.equal(m.holds, p.team)
+  assert.ok(m.score[p.team] >= 1)
+  assert.deepEqual(m.score, g.score)
+  assert.equal(m.me.hp, 150)
+  assert.ok(!m.packs.some(k => !k.away))
+  pass(still, 30 / STEP)
+  assert.equal(m.holds, g.holds)
+})
+
+test('a guest that lands hard is hurt on both sides', () => {
+  const { g, p, m, pass } = pair()
+  g.place(p, 0, 8, 5, 0); m.place(m.me, 0, 8, 5, 0); m.me.ground = false; p.safe = m.me.safe = 0
+  pass(still, 90)
+  assert.ok(p.hp < 95 && p.hp > 10, `${p.hp}`)
+  assert.ok(Math.abs(m.me.hp - p.hp) < 2)
 })

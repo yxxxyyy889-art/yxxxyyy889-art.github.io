@@ -109,8 +109,8 @@ export class Input {
       if (this.set.aim === 'hold') this.aims = down
       else if (down) this.aims = !this.aims
       if (down) { this.runs = false; this.pulls = .22 }
-    } else if (b === 'low') { if (down) { this.lows = !this.lows; this.runs = false } }
-    else if (b === 'jump') { if (down) { if (this.lows) this.lows = false; else this.once.jump = true } this.held.jump = down }
+    } else if (b === 'low') { if (down) { this.lows = !this.lows; this.runs = false; this.lowAt = performance.now() } }
+    else if (b === 'jump') { if (down) { const up = !this.lows || this.slides; this.lows = false; if (up) this.once.jump = true } this.held.jump = down }
     else if (down) this.once[b] = true
     this.show()
     if (down && this.set.buzz) navigator.vibrate?.(8)
@@ -234,7 +234,7 @@ export class Input {
     const x = dead(p.axes[2]), y = dead(p.axes[3]), k = dt * 3.6 * this.set.sens * this.fine() * this.slow
     if (x || y) { this.turn(-x * Math.abs(x) * k, -y * Math.abs(y) * k * .7); this.moved = performance.now() }
     if (hit(0)) this.once.jump = true
-    if (hit(1)) this.lows = !this.lows
+    if (hit(1)) { this.lows = !this.lows; this.lowAt = performance.now() }
     if (hit(2)) this.once.load = true
     if (hit(3)) this.once.swap = true
     if (hit(4)) this.once.nade = true
@@ -305,6 +305,7 @@ export class Input {
     if (this.set.sights && this.touch && thumb && !w.scope && !w.melee && w.pellets === 1) aim = true
     // Shoots by itself when someone is in the sights.
     if (this.set.shooting === 'auto' && this.touch && this.onTarget && (!w.scope || p.aim > .9) && (w.auto || Math.floor(performance.now() / 90) % 2)) fire = true
+    this.slides = p.slide > 0
     const run = this.runs || s.runs || this.set.sprint && s.y > .93 && Math.abs(s.x) < .5 || down('ShiftLeft', 'ShiftRight') || this.pad.y > .95 && this.set.sprint
     const want = {
       x, z, yaw: this.yaw, pitch: this.pitch, jump: !!o.jump || !!this.held.jump && p.climbs || down('Space') && p.climbs, low: this.lows || !!down('KeyC', 'ControlLeft'),
@@ -312,7 +313,7 @@ export class Input {
     }
     if (want.swap === 'swap') want.swap = p.held === 0 ? Math.min(1, p.guns.length - 1) : 0
     if (want.swap !== undefined || !p.alive) { this.aims = false; this.show() }
-    if (this.lows && run && z > .9) { this.lows = false; this.show() }
+    if (this.lows && run && z > .9 && !(p.slide > 0) && performance.now() - (this.lowAt || 0) > 350) { this.lows = false; this.show() }
     this.once = {}
     return want
   }

@@ -1,19 +1,24 @@
 // What one sees. Takes a Field and draws it, and changes nothing in it.
-import { Scene, PerspectiveCamera, WebGLRenderer, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, ACESFilmicToneMapping, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending } from './lib/three.js'
+import { Scene, PerspectiveCamera, WebGLRenderer, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, ACESFilmicToneMapping, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
 import { World, eye } from './physics.js'
-import { shapes, print } from './mesh.js'
-import { materials, helipad, sign, label, blob } from './textures.js'
+import { shapes } from './mesh.js'
+import { Light, ROW } from './light.js'
+import { mood } from './mood.js'
+import { materials, sign, label, blob } from './textures.js'
 import { Soldier, gunMesh, gunShape, armShape } from './models.js'
 import { Fx } from './fx.js'
-import { clamp, lerp, ahead, TEAMS, turn, yawTo } from './shared.js'
+import { dice, clamp, lerp, ahead, TEAMS, turn, yawTo } from './shared.js'
 
-const SUN = new Vector3(-.62, .6, .5).normalize(), HAZE = '#b7cdd6'
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }`
 const SKY = `
-vec3 sky(vec3 d) { float h = max(d.y, 0.); vec3 c = mix(vec3(.60, .74, .80), vec3(.13, .34, .60), pow(h, .52)); float s = max(dot(d, sun), 0.);
-  c += vec3(1., .72, .42) * (pow(s, 6.) * .16 + pow(s, 60.) * .3); return c; }`
+uniform vec3 sun, skyLow, skyTop, glow;
+vec3 sky(vec3 d) { float h = max(d.y, 0.); vec3 c = mix(skyLow, skyTop, pow(h, .52)); float s = max(dot(d, sun), 0.);
+  c += glow * (pow(s, 6.) * .16 + pow(s, 60.) * .3); return c; }`
+// How much each surface shines: how strong, how sharp.
+const SHINE = { deck: [.35, 40], plate: [.55, 46], grate: [.6, 30], panel: [.3, 34], corr: [.3, 26], paint: [.5, 60], steel: [.8, 50], rust: [.12, 12], dark: [.9, 90], vent: [.4, 30], hazard: [.4, 40], concrete: [.1, 14], snow: [.16, 10], screen: [.9, 90], scrap: [.35, 20], crate: [.08, 12], planks: [.1, 14] }
+const WET = { deck: 1, plate: .8, concrete: .8, dirt: .9, gravel: .5, planks: .5, grate: .3 }
 
 export class View {
   constructor(canvas) {
@@ -26,7 +31,7 @@ export class View {
     r.shadowMap.autoUpdate = false
     r.autoClear = false
     this.scene = new Scene()
-    this.scene.fog = new Fog(HAZE, 60, 420)
+    this.scene.fog = new Fog('#ffffff', 60, 420)
     this.camera = new PerspectiveCamera(75, 1, .05, 1400)
     this.own = new Scene()
     this.ownCamera = new PerspectiveCamera(54, 1, .01, 8)
@@ -45,51 +50,28 @@ export class View {
     this.time = 0
   }
 
-  async load(map) {
-    const world = this.world = new World(map), all = shapes(map, world), scene = this.scene
-    this.map = map
-    const texture = materials()
-    let light = null
-    try {
-      const r = await fetch(new URL('./oilrig.light', import.meta.url))
-      if (r.ok) light = new Uint8Array(await r.arrayBuffer())
-      if (light && new DataView(light.buffer).getInt32(0) !== print(all)) { console.warn('oilrig.light is from another map, run tools/bake.mjs'); light = null }
-    } catch { }
-    let at = 4
-    this.solid = new Group()
-    for (const k of Object.keys(all).sort()) {
-      const s = all[k], g = new BufferGeometry(), bake = new Uint8Array(s.n * 2)
-      if (light) bake.set(light.subarray(at, at + s.n * 2)); else for (let i = 0; i < s.n; i++) { bake[i * 2] = 170; bake[i * 2 + 1] = 20 }
-      at += s.n * 2
-      g.setAttribute('position', new BufferAttribute(new Float32Array(s.pos), 3))
-      g.setAttribute('normal', new BufferAttribute(new Float32Array(s.nor), 3))
-      g.setAttribute('uv', new BufferAttribute(new Float32Array(s.uv), 2))
-      g.setAttribute('color', new BufferAttribute(new Float32Array(s.col), 3))
-      g.setAttribute('bake', new BufferAttribute(bake, 2, true))
-      g.setIndex(s.idx)
-      const m = new Mesh(g, this.surface(k, texture[k]?.[0]))
-      m.castShadow = m.receiveShadow = k !== 'glow'
-      this.solid.add(m)
-    }
-    scene.add(this.solid)
-
-    const sun = new DirectionalLight('#ffe4c0', 3.5), t = sun.shadow
-    sun.position.copy(SUN).multiplyScalar(120)
-    sun.castShadow = true
-    const size = Math.min(this.renderer.capabilities.maxTextureSize, matchMedia('(pointer: coarse)').matches ? 2048 : 4096)
+  // What stays the same for all maps.
+  setup() {
+    const scene = this.scene
+    this.texture = materials()
+    this.light = new Light(this.renderer)
+    const v = x => ({ value: x })
+    this.air = { sun: v(new Vector3(0, 1, 0)), skyLow: v(new Color()), skyTop: v(new Color()), glow: v(new Color()), haze: v(new Color()), wet: v(0), lamps: v(1), lit: v(null), has: v(0), t: v(0), over: v(null), box: v(new Vector3(1, 1, 0)), cloud: v(.5) }
+    this.sun = new DirectionalLight('#ffffff', 3)
+    this.sun.castShadow = true
+    const t = this.sun.shadow, size = Math.min(this.renderer.capabilities.maxTextureSize, matchMedia('(pointer: coarse)').matches ? 2048 : 4096)
     t.mapSize.set(size, size)
-    Object.assign(t.camera, { left: -64, right: 64, top: 46, bottom: -46, near: 10, far: 240 })
     t.bias = -.0006
     t.normalBias = .06
-    scene.add(sun, sun.target, new HemisphereLight('#c9dcea', '#7f8784', 3.3))
-    this.renderer.shadowMap.needsUpdate = true
-
-    this.own.add(this.ownSun = new DirectionalLight('#ffe2b8', 2.6), new HemisphereLight('#c5dcea', '#6b6f6a', 2.2))
+    this.dome_ = new HemisphereLight('#ffffff', '#888888', 3)
+    scene.add(this.sun, this.sun.target, this.dome_)
+    this.own.add(this.ownSun = new DirectionalLight('#ffe2b8', 2.6), this.ownDome = new HemisphereLight('#c5dcea', '#6b6f6a', 2.2))
     this.ownSun.position.set(-.5, 1, .6)
     this.skin = new MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: .012 })
+    this.surfaces = {}
     this.heavens()
     this.sea()
-    this.details(map)
+    this.falling()
     this.fx = new Fx(scene)
     this.blob = new MeshBasicMaterial({ map: blob(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
     this.hands = new Group()
@@ -98,6 +80,88 @@ export class View {
     this.dot.renderOrder = 9
     this.flashOwn = new Sprite(new SpriteMaterial({ map: this.glowMap(), blending: AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }))
     this.flashOwn.visible = false
+    this.halo = new SpriteMaterial({ map: this.softMap(), blending: AdditiveBlending, depthWrite: false, transparent: true, color: '#ffe2ae', opacity: .32, fog: false })
+  }
+
+  // Puts up another map. Can be done again and again.
+  async load(map) {
+    if (this.map === map) return this.loading
+    if (!this.skin) this.setup()
+    this.map = map
+    return this.loading = this.raise(map)
+  }
+  async raise(map) {
+    const world = this.world = map.world ??= new World(map), all = shapes(map, world), scene = this.scene, air = this.air
+    if (this.stage) { scene.remove(this.stage); this.stage.traverse(m => { m.geometry?.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose() } }) }
+    this.baked?.target.dispose(); this.baked?.high.dispose(); this.baked?.roof.dispose()
+    this.baked = null
+    air.lit.value = air.over.value = null
+    air.has.value = 0
+    this.fx.clear()
+    const keys = Object.keys(all).sort(), group = this.solid = new Group(), stage = this.stage = new Group()
+    let at = 0
+    for (const k of keys) {
+      const s = all[k], g = new BufferGeometry()
+      g.setAttribute('position', new BufferAttribute(new Float32Array(s.pos), 3))
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(s.nor), 3))
+      g.setAttribute('uv', new BufferAttribute(new Float32Array(s.uv), 2))
+      g.setAttribute('color', new BufferAttribute(new Float32Array(s.col), 3))
+      // Its place in the texture with the light.
+      const id = new Float32Array(s.n); for (let i = 0; i < s.n; i++) id[i] = at + i
+      g.setAttribute('id', new BufferAttribute(id, 1))
+      at += s.n
+      g.setIndex(s.idx)
+      const m = new Mesh(g, this.surfaces[k] ??= this.surface(k, ...this.texture[k] || []))
+      m.name = k
+      m.castShadow = m.receiveShadow = k !== 'glow'
+      group.add(m)
+    }
+    stage.add(group)
+    scene.add(stage)
+    this.weather(map)
+    this.details(map)
+    this.sheet.position.y = map.sea
+    const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
+    if (!mine) return
+    this.baked = mine
+    air.lit.value = mine.texture; air.has.value = 1; air.over.value = mine.roof; air.box.value.set(map.long + 8, map.wide + 8, 1)
+    this.renderer.shadowMap.needsUpdate = true
+  }
+
+  weather(map) {
+    const m = this.mood = mood(map), a = this.air, s = this.sun
+    a.sun.value.set(...m.sun).normalize()
+    a.skyLow.value.setRGB(...m.low); a.skyTop.value.setRGB(...m.top); a.haze.value.set(m.haze)
+    a.glow.value.set(m.glow).multiplyScalar(Math.min(1, m.power / 3.5))
+    a.wet.value = m.wet; a.lamps.value = m.lamps; a.cloud.value = m.clouds
+    Object.assign(this.scene.fog, { near: m.far[0], far: m.far[1] })
+    this.scene.fog.color.set(m.haze)
+    s.color.set(m.glow); s.intensity = m.power
+    s.position.copy(a.sun.value).multiplyScalar(130)
+    this.dome_.color.set(m.above); this.dome_.groundColor.set(m.below); this.dome_.intensity = m.fill
+    this.ownSun.color.set(m.glow); this.ownDome.color.set(m.above); this.ownDome.groundColor.set(m.below)
+    // The shadows get as sharp as the map allows.
+    const cam = s.shadow.camera, v = this.v
+    s.updateMatrixWorld(); s.target.updateMatrixWorld()
+    cam.position.copy(s.position); cam.lookAt(0, 0, 0); cam.updateMatrixWorld()
+    const b = [1e9, 1e9, -1e9, -1e9]
+    for (const x of [-1, 1]) for (const z of [-1, 1]) for (const y of [map.levels[0], 8]) { v.set(x * (map.long + 2), y, z * (map.wide + 1)).applyMatrix4(cam.matrixWorldInverse); b[0] = Math.min(b[0], v.x); b[1] = Math.min(b[1], v.y); b[2] = Math.max(b[2], v.x); b[3] = Math.max(b[3], v.y) }
+    Object.assign(cam, { left: b[0], bottom: b[1], right: b[2], top: b[3], near: 10, far: 260 })
+    cam.updateProjectionMatrix()
+    this.renderer.shadowMap.needsUpdate = true
+    this.paint()
+    this.drops.visible = !!m.fall
+    this.drops.material.uniforms.snow.value = m.fall === 'snow' ? 1 : 0
+  }
+
+  softMap() {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), t = blob()
+    c.width = c.height = 64
+    const f = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+    f.addColorStop(0, '#ffffffff'); f.addColorStop(.12, '#ffffff90'); f.addColorStop(.4, '#ffffff28'); f.addColorStop(1, '#ffffff00')
+    g.fillStyle = f; g.fillRect(0, 0, 64, 64)
+    t.image = c
+    return t
   }
 
   glowMap() {
@@ -113,38 +177,57 @@ export class View {
     return b
   }
 
-  surface(kind, map) {
+  surface(kind, map, slopes) {
     if (kind === 'glow') return new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false })
-    const m = new MeshLambertMaterial({ map: map || null, vertexColors: true })
+    const m = new MeshLambertMaterial({ map: map || null, normalMap: slopes || null, vertexColors: true }), [strong, sharp] = SHINE[kind] || [.08, 12], wet = WET[kind] || 0, air = this.air
     if (kind === 'screen') { m.emissive = new Color('#4fc3ff'); m.emissiveIntensity = .8 }
     m.onBeforeCompile = s => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 bake; varying vec2 vBake;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBake = bake;')
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vBake;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        reflectedLight.indirectDiffuse *= .2 + .95 * vBake.x * (.6 + .4 * vBake.x);
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .84, .62) * vBake.y * 3.6;`)
+      for (const k of ['sun', 'skyLow', 'skyTop', 'glow', 'wet', 'lamps', 'lit', 'has']) s.uniforms[k] = air[k]
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+        attribute float id; uniform highp sampler2D lit; uniform float has; varying vec3 vBake; varying vec3 vAt; varying vec3 vUp;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+        vBake = has > .5 ? texelFetch(lit, ivec2(int(mod(id, ${ROW}.)), int(floor(id / ${ROW}.))), 0).rgb : vec3(.6, .6, .1); vAt = position; vUp = normal;`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vBake, vAt, vUp; uniform float wet, lamps; ${NOISE} ${SKY}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        float shine = ${strong.toFixed(3)}, sharp = ${sharp.toFixed(1)};
+        ${wet ? `if (vUp.y > .9 && wet > 0.) { float open = smoothstep(.45, .8, vBake.r); float pool = smoothstep(.62 - wet * .16, .74 - wet * .1, noise(vAt.xz * .23) * .72 + noise(vAt.xz * .9) * .28) * open * ${wet.toFixed(2)}; float damp = open * wet * ${(wet * .5).toFixed(2)};
+          normal = normalize(mix(normal, nonPerturbedNormal, pool)); diffuseColor.rgb *= 1. - .5 * max(pool, damp * .8); shine = mix(shine + damp * .3, 1., pool); sharp = mix(sharp, 260., pool); }` : ''}`.replace(slopes ? '' : /nonPerturbedNormal/g, slopes ? '' : 'normal')).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        vec3 eye = normalize(vViewPosition);
+        float ao = min(1., vBake.g * 1.25), open = min(1., vBake.r * 1.15);
+        reflectedLight.indirectDiffuse *= (.2 + .9 * open) * (.42 + .58 * ao);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * vBake.b * lamps * 2.1 * (.5 + .5 * ao);
+        #if NUM_DIR_LIGHTS > 0
+          vec3 hv = normalize(directLight.direction + eye); float hi = max(dot(normal, hv), 0.);
+          reflectedLight.directDiffuse += directLight.color * pow(hi, sharp) * shine * (.05 + sharp * .0024) * step(0., dot(normal, directLight.direction));
+        #endif
+        vec3 back = inverseTransformDirection(reflect(-eye, normal), viewMatrix); float graze = pow(1. - max(dot(normal, eye), 0.), 5.);
+        reflectedLight.indirectDiffuse += mix(skyLow * .4, sky(vec3(back.x, abs(back.y), back.z)), step(0., back.y)) * (.04 + .8 * graze) * shine * open * open;`)
     }
+    m.customProgramCacheKey = () => kind
     return m
   }
 
   heavens() {
-    // Painted once with all its clouds, then it is only a picture.
-    const target = new WebGLRenderTarget(2048, 512, { depthBuffer: false }), scene = new Scene(), cam = new PerspectiveCamera()
+    // Painted once for each map with all its clouds, then it is only a picture.
+    const target = new WebGLRenderTarget(2048, 512, { depthBuffer: false }), scene = new Scene(), cam = new PerspectiveCamera(), { sun, skyLow, skyTop, glow, cloud } = this.air
     target.texture.wrapS = RepeatWrapping
-    const mat = new ShaderMaterial({ uniforms: { sun: { value: SUN } }, vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-      fragmentShader: `precision highp float; varying vec2 at; uniform vec3 sun; ${NOISE} ${SKY}
+    const mat = new ShaderMaterial({ uniforms: { sun, skyLow, skyTop, glow, cloud }, vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: `precision highp float; varying vec2 at; uniform float cloud; ${NOISE} ${SKY}
       float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + 17.; a *= .5; } return v; }
       void main() { float a = at.x * 6.28318, h = at.y * at.y * 1.5708; vec3 d = vec3(sin(a) * cos(h), sin(h), cos(a) * cos(h)); vec3 c = sky(d);
-        vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = smoothstep(.46, .8, n) * smoothstep(.0, .14, d.y); float lit = smoothstep(.9, .4, fbm(p + sun.xz * .35));
-        vec3 cloud = mix(vec3(.50, .57, .64), vec3(1., .95, .88), lit); c = mix(c, cloud, k * .85);
-        float s = dot(d, sun); c += vec3(1., .9, .7) * smoothstep(.9994, .9998, s) * 2.; gl_FragColor = vec4(c, 1.); }` })
+        vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = smoothstep(cloud, cloud + .34, n) * smoothstep(.0, .14, d.y); float lit = smoothstep(.9, .4, fbm(p + sun.xz * .35));
+        vec3 cloud = mix(mix(skyLow, skyTop, .45) * .82, mix(skyLow, vec3(1.), .55) * (.6 + .5 * glow), lit); c = mix(c, cloud, k * .85);
+        float s = dot(d, sun); c += glow * smoothstep(.9994, .9998, s) * 2.4 * (1. - k); gl_FragColor = vec4(c, 1.); }` })
     const quad = new Mesh(new PlaneGeometry(2, 2), mat)
     quad.frustumCulled = false
     scene.add(quad)
+    this.paint = () => {
     const tone = this.renderer.toneMapping
+    this.renderer.toneMapping = 0
     this.renderer.setRenderTarget(target)
     this.renderer.render(scene, cam)
     this.renderer.setRenderTarget(null)
     this.renderer.toneMapping = tone
+    }
     this.skyMap = target.texture
     const dome = this.dome = new Mesh(new SphereGeometry(1100, 32, 24), new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { map: { value: target.texture } },
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
@@ -156,41 +239,77 @@ export class View {
   }
 
   sea() {
-    const mat = this.water = new ShaderMaterial({ uniforms: { t: { value: 0 }, sun: { value: SUN }, haze: { value: new Color(HAZE) } },
+    const mat = this.water = new ShaderMaterial({ uniforms: { ...this.air },
       vertexShader: 'varying vec3 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 sun, haze; ${NOISE} ${SKY}
+      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; ${NOISE} ${SKY}
       float wave(vec2 q) { return noise(q * .16 + t * vec2(.22, .13)) * 1.7 + noise(q * .43 - t * vec2(.2, .34)) * .8 + noise(q * 1.25 + t * vec2(.5, -.3)) * .3; }
       void main() { vec3 v = cameraPosition - p; float far = length(v); v /= far; vec2 q = p.xz; float e = .25 + far * .006, h = wave(q);
         vec3 n = normalize(vec3((h - wave(q + vec2(e, 0.))) / e, 1.5 + far * .012, (h - wave(q + vec2(0., e))) / e));
         float f = .03 + .97 * pow(1. - max(dot(n, v), 0.), 5.); vec3 r = reflect(-v, n); r.y = abs(r.y);
-        vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
-        c += vec3(1., .8, .5) * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
-        c = mix(c, vec3(.60, .74, .80), smoothstep(120., 1000., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
+        vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); deep *= .35 + skyLow; vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
+        c += glow * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
+        c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
     const m = new Mesh(new PlaneGeometry(2400, 2400), mat)
     m.rotation.x = -Math.PI / 2
-    m.position.y = this.map.sea
     m.renderOrder = -4
+    this.sheet = m
+    this.scene.add(m)
+  }
+
+  // Rain or snow, around the eye. The chip moves it, and lets none of it through
+  // a roof, by the picture of the map from above.
+  falling() {
+    const n = 1500, g = new BufferGeometry(), p = new Float32Array(n * 12), c = new Float32Array(n * 8), idx = []
+    for (let i = 0; i < n; i++) { const o = [Math.random(), Math.random(), Math.random()]; for (let k = 0; k < 4; k++) p.set(o, (i * 4 + k) * 3); c.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8); idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3) }
+    g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('corner', new BufferAttribute(c, 2)); g.setIndex(idx)
+    const { t, over, box, has, haze } = this.air
+    const m = this.drops = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t, over, box, has, haze, snow: { value: 0 } },
+      vertexShader: `attribute vec2 corner; uniform float t, snow, has; uniform highp sampler2D over; uniform vec3 box; varying float a; varying vec2 at;
+        void main() { vec3 size = snow > .5 ? vec3(26., 16., 26.) : vec3(24., 18., 24.), go = snow > .5 ? vec3(.9, -1.7, .5) : vec3(1.4, -17., .8), s = position * size; float f = .8 + fract(position.x * 91.) * .4;
+          vec3 p = s + go * t * f; if (snow > .5) p.xz += sin(t * 1.3 + position.y * 40.) * .35; p = cameraPosition + mod(p - cameraPosition, size) - size * .5;
+          vec2 u = p.xz / box.xy; float roof = has > .5 && max(abs(u.x), abs(u.y)) < 1. ? 59. - textureLod(over, vec2(u.x, -u.y) * .5 + .5, 0.).r * 100. : -99.;
+          vec3 v = p - cameraPosition; float d = length(v); vec3 x = normalize(cross(v, vec3(0., 1., 0.)));
+          if (snow > .5) { vec3 y = normalize(cross(x, v)); p += (x * corner.x + y * (corner.y * 2. - 1.)) * .022; } else p += x * corner.x * .006 - go * corner.y * .035;
+          a = (p.y < roof + .1 ? 0. : 1.) * smoothstep(12., 7., d) * smoothstep(.4, 1.6, d); at = vec2(corner.x, corner.y * 2. - 1.); gl_Position = a > 0. ? projectionMatrix * viewMatrix * vec4(p, 1.) : vec4(2., 2., 2., 1.); }`,
+      fragmentShader: 'uniform float snow; uniform vec3 haze; varying float a; varying vec2 at; void main() { float k = snow > .5 ? smoothstep(1., .3, length(at)) * .9 : .34 * (1. - abs(at.x)); gl_FragColor = vec4(mix(haze, vec3(1.), .5), a * k); }' }))
+    m.frustumCulled = false
+    m.renderOrder = 6
     this.scene.add(m)
   }
 
   details(map) {
+    const stage = this.stage, own = m => { m.userData.own = true; stage.add(m); return m }
     for (const s of map.signs) {
-      const m = new Mesh(new PlaneGeometry(s.w, s.h), new MeshLambertMaterial({ map: sign(s) }))
+      const m = own(new Mesh(new PlaneGeometry(s.w, s.h), new MeshLambertMaterial({ map: sign(s) })))
       m.position.set(s.x, s.y, s.z)
       m.rotation.y = { n: Math.PI, s: 0, e: Math.PI / 2, w: -Math.PI / 2 }[s.face]
       m.position.addScaledVector(new Vector3(0, 0, 1).applyEuler(m.rotation), .06)
-      this.scene.add(m)
     }
-    const pad = new Mesh(new PlaneGeometry(11, 11), new MeshLambertMaterial({ map: helipad(), transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
-    pad.rotation.x = -Math.PI / 2
-    pad.position.set(35, 4.01, 23.4)
-    pad.receiveShadow = true
-    this.scene.add(pad)
-    // Others far away, and a ship.
-    const gray = new MeshBasicMaterial({ color: '#8fa9b5', fog: false }), far = (x, z, l) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, map.sea, z); this.scene.add(g); return g }
-    const rig = [[0, 22, 0, 60, 7, 30], [-20, 9, 0, 5, 20, 5], [20, 9, 0, 5, 20, 5], [-6, 46, 0, 3, 42, 3], [-6, 34, 0, 8, 18, 8], [18, 31, 0, 18, 11, 16], [-22, 29, 0, 11, 8, 12]]
-    far(-420, -560, rig); far(640, -300, rig).scale.setScalar(.8)
-    this.ship = far(180, 620, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]])
+    for (const l of map.lamps) { const m = new Sprite(this.halo); m.position.set(l.x, l.y + .1, l.z); m.scale.setScalar(1.5); m.renderOrder = 4; stage.add(m) }
+    // Far away: other rigs and a ship, mountains, or a town.
+    const haze = new Color(this.mood.haze), gray = new MeshBasicMaterial({ color: haze.clone().multiplyScalar(.8), fog: false })
+    const far = (x, z, l, y = map.sea) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, y, z); stage.add(g); return g }
+    if (map.site === 'rig') {
+      const rig = [[0, 22, 0, 60, 7, 30], [-20, 9, 0, 5, 20, 5], [20, 9, 0, 5, 20, 5], [-6, 46, 0, 3, 42, 3], [-6, 34, 0, 8, 18, 8], [18, 31, 0, 18, 11, 16], [-22, 29, 0, 11, 8, 12]]
+      far(-420, -560, rig); far(640, -300, rig).scale.setScalar(.8)
+      far(180, 620, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]])
+    } else if (map.site === 'bridge') {
+      const r = dice(map.seed + 5), peak = new MeshLambertMaterial({ vertexColors: true, flatShading: true, fog: false, emissive: haze, emissiveIntensity: .1 }), snow = new Color('#dfe8f0'), rock = new Color('#6d7780'), c = new Color()
+      for (let i = 0; i < 40; i++) {
+        const a = (i + r() * .7) / 40 * 6.283, near = i % 2, d = near ? 330 : 470 + r() * 90, h = near ? 50 + r() * 60 : 110 + r() * 120, g = new CylinderGeometry(3, h * (1 + r() * .4), h, 11, 7), p = g.attributes.position, ink = new Float32Array(p.count * 3), moved = new Map()
+        for (let v = 0; v < p.count; v++) {
+          const k = `${p.getX(v).toFixed(1)},${p.getY(v).toFixed(1)},${p.getZ(v).toFixed(1)}`, up = p.getY(v) / h + .5
+          if (!moved.has(k)) moved.set(k, [(r() - .5) * h * .26 * (1.1 - up), up > .02 ? (r() - .5) * h * .13 : 0, (r() - .5) * h * .26 * (1.1 - up), r()])
+          const [x, y, z, w] = moved.get(k)
+          p.setXYZ(v, p.getX(v) + x, p.getY(v) + y, p.getZ(v) + z)
+          c.copy(w * .5 + up > .52 ? snow : rock).lerp(haze, near ? .42 : .64).toArray(ink, v * 3)
+        }
+        g.setAttribute('color', new BufferAttribute(ink, 3))
+        const m = own(new Mesh(g, peak)); m.position.set(Math.sin(a) * d, h / 2 - 14, Math.cos(a) * d)
+      }
+    } else {
+      for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2; far(Math.sin(a) * d, Math.cos(a) * d, [[0, h / 2, 0, 18 + 14 * Math.abs(Math.sin(i * 9)), h, 18]], 0) }
+    }
   }
 
   resize() {
@@ -239,14 +358,28 @@ export class View {
     this.packs.clear(); this.balls.clear()
     this.fx.clear()
     this.held = null
+    if (this.ring) { this.scene.remove(this.ring); this.ring.geometry.dispose(); this.ring = null }
   }
-  drop(s) { this.scene.remove(s.root, s.shade); if (s.name) { this.scene.remove(s.name); s.name.material.map.dispose(); s.name.material.dispose() } }
+  drop(s) { this.scene.remove(s.root, s.shade); s.skin.dispose(); if (s.name) { this.scene.remove(s.name); s.name.material.map.dispose(); s.name.material.dispose() } }
+
+  // Each soldier has their own, with the light of where they stand.
+  cloth() {
+    const m = this.skin.clone(), u = m.userData = { sunny: { value: 1 }, room: { value: 1 } }
+    m.onBeforeCompile = s => {
+      Object.assign(s.uniforms, u, { skyLow: this.air.skyLow })
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float sunny, room; uniform vec3 skyLow;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directDiffuse *= sunny; reflectedLight.indirectDiffuse *= .42 + .58 * room; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * (1. - room) * .32;
+        float rim = pow(1. - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.), 3.); reflectedLight.indirectDiffuse += skyLow * rim * (.1 + .22 * room);`)
+    }
+    m.customProgramCacheKey = () => 'cloth'
+    return m
+  }
 
   person(f, p) {
     let s = this.people.get(p.id)
     if (s && s.team === p.team && s.look === p.look) return s
     if (s) this.drop(s)
-    s = new Soldier(p, this.skin)
+    s = new Soldier(p, this.cloth())
     Object.assign(s, { team: p.team, look: p.look, gone: 0 })
     this.scene.add(s.root)
     s.shade = new Mesh(this.blobShape ??= new PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), this.blob)
@@ -271,6 +404,9 @@ export class View {
       s.shade.visible = s.root.visible
       if (s.name) s.name.visible = p.alive && f.me.alive
       if (!s.root.visible) continue
+      this.roomy(p)
+      const u = s.skin.userData, k2 = Math.min(1, dt * 8)
+      u.sunny.value += (p.sunny - u.sunny.value) * k2; u.room.value += (p.room - u.room.value) * k2
       s.hold((p.guns[p.held] || { key: 'mako' }).key)
       s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, loads: p.load > 0, runs: p.running }, dt)
       if (s.name) s.name.position.set(x, y + 2.15 - p.low * .5, z)
@@ -281,8 +417,25 @@ export class View {
     for (const [id, s] of this.people) if (!f.soldiers.some(p => p.id === id)) { this.drop(s); this.people.delete(id) }
   }
 
+  // The edge of the middle, in the color of who holds it.
+  zone(f) {
+    const { x, z } = f.map.middle
+    if (!this.ring) {
+      const g = new BufferGeometry(), p = [], u = []
+      const c = [[-x, -z], [x, -z], [x, z], [-x, z]], idx = []
+      c.forEach((a, i) => { const b = c[(i + 1) % 4], k = i * 4; p.push(a[0], .02, a[1], b[0], .02, b[1], b[0], 2.4, b[1], a[0], 2.4, a[1]); u.push(0, 0, 1, 0, 1, 1, 0, 1); idx.push(k, k + 1, k + 2, k, k + 2, k + 3) })
+      g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(u), 2)); g.setIndex(idx)
+      this.ring = new Mesh(g, this.ringLook ??= new ShaderMaterial({ transparent: true, depthWrite: false, side: 2, uniforms: { t: this.air.t, ink: { value: new Color() } }, vertexShader: 'varying vec2 at; varying vec3 p; void main() { at = uv; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 ink; uniform float t; varying vec2 at; varying vec3 p; void main() { float s = step(.5, fract((p.x + p.z) * .5 + p.y * .5 - t * .2)); float a = pow(1. - at.y, 2.6) * (.14 + .12 * s) + smoothstep(.04, .0, at.y) * .6; gl_FragColor = vec4(ink, a); }' }))
+      this.ring.renderOrder = 3
+      this.scene.add(this.ring)
+    }
+    this.ringLook.uniforms.ink.value.set(f.holds === 1 || f.holds === 2 ? TEAMS[f.holds].color : f.holds === 3 ? '#ffd54a' : '#e8eef0')
+  }
+
   things(f, dt) {
-    for (const k of f.packs) {
+    if (f.mode === 'hold') this.zone(f)
+    const packs = f.packs.filter(k => !k.away)
+    for (const k of packs) {
       let m = this.packs.get(k.id)
       if (!m) {
         m = new Group()
@@ -290,13 +443,14 @@ export class View {
         c.rotation.y = Math.PI / 2; c.scale.x = .7
         b.position.y = c.position.y = .1
         m.add(a, b, c)
+        if (k.big) { m.scale.setScalar(1.75); a.material = this.bigLook ??= new MeshLambertMaterial({ color: '#c98a2a', emissive: '#ffb84d', emissiveIntensity: .35 }) }
         this.packs.set(k.id, m)
         this.scene.add(m)
       }
       m.position.set(k.x, k.y + .35 + Math.sin(this.time * 2.6 + k.id) * .07, k.z)
       m.rotation.y = this.time * 1.4
     }
-    for (const [id, m] of this.packs) if (!f.packs.some(k => k.id === id)) { this.scene.remove(m); this.packs.delete(id) }
+    for (const [id, m] of this.packs) if (!packs.some(k => k.id === id)) { this.scene.remove(m); this.packs.delete(id) }
     for (const n of f.nades) {
       let m = this.balls.get(n.id)
       if (!m) { m = new Mesh(this.ballShape ??= new SphereGeometry(.075, 10, 8), this.ballLook ??= new MeshLambertMaterial({ color: '#4b5a34' })); this.balls.set(n.id, m); this.scene.add(m) }
@@ -358,8 +512,15 @@ export class View {
     this.dot.visible = !!at.hole && a > .55
     this.hands.visible = !(w.scope && a > .93)
     // In the shade the gun is in the shade too.
-    if (!(this.frames % 6)) this.lit = this.world.ray(p.x, p.y + 1.5, p.z, SUN.x, SUN.y, SUN.z, 90) >= 90 ? 1 : 0
-    this.ownSun.intensity += ((this.lit ? 2.7 : .35) - this.ownSun.intensity) * Math.min(1, dt * 7)
+    if (!(this.frames % 6)) this.lit = this.world.ray(p.x, p.y + 1.5, p.z, ...this.air.sun.value.toArray(), 90) >= 90 ? 1 : 0
+    this.ownSun.intensity += ((this.lit ? this.mood.power * .75 : .2) - this.ownSun.intensity) * Math.min(1, dt * 7)
+    this.ownDome.intensity += (this.mood.fill * .8 * (.45 + .55 * this.roomy(p)) - this.ownDome.intensity) * Math.min(1, dt * 4)
+  }
+
+  // How much sky is above someone, by a few looks up. Every now and then.
+  roomy(p) {
+    if (p.roomAt === undefined || this.frames - p.roomAt > 14) { p.roomAt = this.frames + (Math.random() * 6 | 0); let n = 0; for (const [x, y, z] of [[0, 1, 0], [.7, .7, 0], [-.7, .7, 0], [0, .7, .7], [0, .7, -.7]]) if (this.world.ray(p.x, p.y + 1.5, p.z, x, y, z, 30) >= 30) n++; p.room = n / 5; p.sunny = this.world.ray(p.x, p.y + 1.3, p.z, ...this.air.sun.value.toArray(), 90) >= 90 ? 1 : 0 }
+    return p.room
   }
 
   // look: { yaw, pitch } of the one who plays, k: how far between two steps.
@@ -393,10 +554,10 @@ export class View {
         cam.rotation.set(-.42, this.deathYaw || 0, 0, 'YXZ')
       }
     } else {
-      // Behind the menu: around the rig.
-      const a = this.time * .035 + 2.2
-      cam.position.set(Math.sin(a) * 74, 15 + Math.sin(a * 2.3) * 5, Math.cos(a) * 52)
-      cam.lookAt(0, 4.5, 0)
+      // Behind the menu: around the map.
+      const a = this.time * .035 + 2.2, m = this.map
+      cam.position.set(Math.sin(a) * (m.long * .82 + 8), 17 + Math.sin(a * 2.3) * 4, Math.cos(a) * (m.wide * .8 + (m.site === 'bridge' ? 4 : 14)))
+      cam.lookAt(0, m.site === 'bridge' ? -1 : 2, 0)
     }
     // Wide screens are measured by their height, narrow ones by their width.
     const base = this.fov * Math.PI / 180, asp = cam.aspect, tall = 2 * Math.atan(Math.tan(base / 2) / Math.max(asp, .62) / (asp > 1.78 ? 1 : 1))
@@ -405,7 +566,7 @@ export class View {
     this.ownCamera.fov = innerWidth < innerHeight ? 68 : 52
     this.ownCamera.updateProjectionMatrix()
     this.dome.position.copy(cam.position)
-    this.water.uniforms.t.value = this.time
+    this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
     this.fx.frame(dt, cam.position)

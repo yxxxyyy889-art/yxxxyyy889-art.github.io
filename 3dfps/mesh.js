@@ -1,8 +1,8 @@
-// Turns the things of a map into triangles, one list for each material. No
-// three.js in here, because tools/bake.mjs needs the same corners in the same
-// order to work out the light on each.
+// Turns the things of a map into triangles, one list for each material. The
+// light is worked out for each corner, see light.js.
+import { dice } from './shared.js'
 
-const PART = 2.2
+const PART = 1.7
 const HOLD = { crate: 1, vent: 1, screen: 1, glow: 1, dark: 1 }
 const linear = v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4
 const inks = {}
@@ -36,19 +36,19 @@ function sheet(h, o, a, b, n, c, uv, part = PART) {
 }
 
 function box(h, b, c, world) {
-  const { x1, y1, z1, x2, y2, z2 } = b, w = x2 - x1, t = y2 - y1, d = z2 - z1, own = HOLD[b.m]
+  const { x1, y1, z1, x2, y2, z2 } = b, w = x2 - x1, t = y2 - y1, d = z2 - z1, own = HOLD[b.m], part = b.far ? 60 : PART
   const side = own ? (x, y, z, s, q) => [s, q] : null
   // What no one can see is left out: faces against, or in, something solid.
   const hidden = (x, y, z) => world && covered(world, b, x, y, z)
-  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, mz = (z1 + z2) / 2, e = .02
-  const all = (list) => list.every(p => hidden(...p))
-  const four = (f) => all([[.02, .02], [.98, .02], [.02, .98], [.98, .98], [.5, .5]].map(([p, q]) => f(p, q)))
-  if (!four((p, q) => [x1 + w * p, y2 + e, z1 + d * q])) sheet(h, [x1, y2, z2], [w, 0, 0], [0, 0, -d], [0, 1, 0], c, side || ((x, y, z) => [x, -z]))
-  if (!four((p, q) => [x1 + w * p, y1 - e, z1 + d * q])) sheet(h, [x1, y1, z1], [w, 0, 0], [0, 0, d], [0, -1, 0], c, side || ((x, y, z) => [x, z]))
-  if (!four((p, q) => [x1 + w * p, y1 + t * q, z2 + e])) sheet(h, [x1, y1, z2], [w, 0, 0], [0, t, 0], [0, 0, 1], c, side || ((x, y) => [x, y]))
-  if (!four((p, q) => [x1 + w * p, y1 + t * q, z1 - e])) sheet(h, [x2, y1, z1], [-w, 0, 0], [0, t, 0], [0, 0, -1], c, side || ((x, y) => [-x, y]))
-  if (!four((p, q) => [x2 + e, y1 + t * p, z1 + d * q])) sheet(h, [x2, y1, z2], [0, 0, -d], [0, t, 0], [1, 0, 0], c, side || ((x, y, z) => [-z, y]))
-  if (!four((p, q) => [x1 - e, y1 + t * p, z1 + d * q])) sheet(h, [x1, y1, z1], [0, 0, d], [0, t, 0], [-1, 0, 0], c, side || ((x, y, z) => [z, y]))
+  const e = .02
+  // Tried in many places, or a roof with things at its corners would be missing.
+  const four = (f, u, v) => { const n = Math.min(12, Math.ceil(u / .7) + 1), k = Math.min(12, Math.ceil(v / .7) + 1); for (let i = 0; i <= n; i++) for (let j = 0; j <= k; j++) if (!hidden(...f(.02 + .96 * i / n, .02 + .96 * j / k))) return false; return true }
+  if (!four((p, q) => [x1 + w * p, y2 + e, z1 + d * q], w, d)) sheet(h, [x1, y2, z2], [w, 0, 0], [0, 0, -d], [0, 1, 0], c, side || ((x, y, z) => [x, -z]), part)
+  if (!four((p, q) => [x1 + w * p, y1 - e, z1 + d * q], w, d)) sheet(h, [x1, y1, z1], [w, 0, 0], [0, 0, d], [0, -1, 0], c, side || ((x, y, z) => [x, z]), part)
+  if (!four((p, q) => [x1 + w * p, y1 + t * q, z2 + e], w, t)) sheet(h, [x1, y1, z2], [w, 0, 0], [0, t, 0], [0, 0, 1], c, side || ((x, y) => [x, y]), part)
+  if (!four((p, q) => [x1 + w * p, y1 + t * q, z1 - e], w, t)) sheet(h, [x2, y1, z1], [-w, 0, 0], [0, t, 0], [0, 0, -1], c, side || ((x, y) => [-x, y]), part)
+  if (!four((p, q) => [x2 + e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x2, y1, z2], [0, 0, -d], [0, t, 0], [1, 0, 0], c, side || ((x, y, z) => [-z, y]), part)
+  if (!four((p, q) => [x1 - e, y1 + t * p, z1 + d * q], t, d)) sheet(h, [x1, y1, z1], [0, 0, d], [0, t, 0], [-1, 0, 0], c, side || ((x, y, z) => [z, y]), part)
 }
 const covered = (world, self, x, y, z) => world.touch(x - .001, y - .001, z - .001, x + .001, y + .001, z + .001, b => b !== self && !b.thin && b.m)
 
@@ -90,16 +90,45 @@ function tube(h, b, c) {
   }
 }
 
+// A lump inside its box: a round one with corners cut at random. Flat sides, as
+// rock and packed snow have them.
+function rock(h, b, c) {
+  const r = dice(b.rock), N = 4, pts = new Map(), X = (b.x1 + b.x2) / 2, Z = (b.z1 + b.z2) / 2, w = (b.x2 - b.x1) / 2, t = b.y2 - b.y1, d = (b.z2 - b.z1) / 2
+  const cuts = Array.from({ length: 9 }, () => { const n = unit([r() * 2 - 1, r() * 1.3 - .3, r() * 2 - 1]); return [...n, .62 + r() * .3] })
+  const at = (x, y, z) => {
+    const k = `${x},${y},${z}`
+    if (!pts.has(k)) {
+      let p = unit([x, y, z])
+      const q = Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2]))
+      p = p.map(v => v / q ** .55)
+      for (const [nx, ny, nz, far] of cuts) { const o = p[0] * nx + p[1] * ny + p[2] * nz - far; if (o > 0) p = [p[0] - nx * o, p[1] - ny * o, p[2] - nz * o] }
+      const s = .94 + r() * .12
+      pts.set(k, [X + p[0] * w * s, b.y1 + (p[1] * s * .5 + .5) * t, Z + p[2] * d * s])
+    }
+    return pts.get(k)
+  }
+  const tri = (p, q, s) => {
+    const n = unit(cross(sub(q, p), sub(s, p))), a = Math.abs(n[1]) > .6 ? 0 : Math.abs(n[0]) > .6 ? 1 : 2, m = [0, 1, 2].map(i => (p[i] + q[i] + s[i]) / 3), i = h.n, v = .9 + r() * .16, k = c.map(o => o * v)
+    for (const o of [p, q, s]) h.corner(...o, ...n, ...(a === 0 ? [o[0], -o[2]] : a === 1 ? [o[2], o[1]] : [o[0], o[1]]), k, ...m)
+    h.idx.push(i, i + 1, i + 2)
+  }
+  for (let ax = 0; ax < 3; ax++) for (const s of [-1, 1]) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const g = (a, e) => { const o = []; o[ax] = s * N; o[(ax + 1) % 3] = a * 2 - N; o[(ax + 2) % 3] = e * 2 - N; return at(...o) }
+    if (ax === 1 && s < 0) continue
+    const A = g(i, j), B = g(i + 1, j), C = g(i + 1, j + 1), D = g(i, j + 1)
+    if (s > 0) { tri(A, B, C); tri(A, C, D) } else { tri(A, C, B); tri(A, D, C) }
+  }
+}
+
 // { material: { pos, nor, uv, col, idx, mid } }
 export function shapes(map, world) {
   const out = {}
   for (const l of map.looks) {
     const h = out[l.m] ??= new Heap(), c = ink(l.c || '#ffffff')
-    if (l.tube) tube(h, l, c)
+    if (l.rock) rock(h, l, c)
+    else if (l.tube) tube(h, l, c)
     else if (l.beam) beam(h, l, c)
     else box(h, l, c, world)
   }
   return out
 }
-// Says whether baked light belongs to this shape.
-export const print = s => { let v = 7; for (const k of Object.keys(s).sort()) { const p = s[k].pos; v = Math.imul(v, 31) + p.length | 0; for (let i = 0; i < p.length; i += 17) v = Math.imul(v, 33) + Math.round(p[i] * 50) | 0 } return v }
