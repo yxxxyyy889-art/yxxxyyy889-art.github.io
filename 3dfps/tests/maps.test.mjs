@@ -19,7 +19,7 @@ for (const site of Object.keys(SITES)) {
       const map = build(site, s), j = judge(map), { nav, world } = j
       assert.deepEqual(j.bad, [], `seed ${s}`)
       assert.ok(j.ways >= 3, `seed ${s} has ${j.ways} ways`)
-      assert.ok(j.levels >= 2, `seed ${s} has ${j.levels} levels`)
+      assert.ok(j.floors >= 3, `seed ${s} has ${j.floors} floors`)
       assert.equal(map.supplies.length, 2)
       for (const l of [...map.starts, map.supplies]) for (const [x, y, z] of l) {
         assert.ok(world.free(x, y + .02, z), `seed ${s}: ${x} ${y} ${z} is taken`)
@@ -32,4 +32,20 @@ for (const site of Object.keys(SITES)) {
 test('codes bring a layout back, and nothing else gets through', () => {
   for (const site of Object.keys(SITES)) for (const seed of seeds(site).slice(0, 50)) assert.deepEqual(mapOf(codeOf({ site, seed })), { site, seed })
   for (const bad of ['', null, 'R', 'X1', 'RZZZZ', 'R-1', '<b>', {}, 'YZZZ']) assert.equal(mapOf(bad), null)
+})
+
+test('the yard is open ground, with two containers to walk through at most', () => {
+  for (const s of seeds('yard').slice(0, 60)) {
+    const { solids } = build('yard', s), roofs = solids.filter(b => b.m === 'corr' && b.y1 > 2.4 && b.y2 < 2.7 && b.y2 - b.y1 < .2)
+    assert.ok(roofs.length <= 2, `seed ${s} has ${roofs.length}`)
+  }
+  for (const i of [5, 60, 200]) assert.ok(judge(build('yard', seeds('yard')[i])).indoors < .06)
+})
+
+test('the oil rig is two different platforms with the sea between them', () => {
+  for (const s of seeds('rig').slice(0, 60)) {
+    const { solids, plan } = build('rig', s), decks = solids.filter(b => b.m === 'deck')
+    assert.notEqual(plan.marks[0], plan.marks[1])
+    assert.ok(decks.some(b => b.x2 < 0) && decks.some(b => b.x1 > 0) && !decks.some(b => b.x1 < 0 && b.x2 > 0), `seed ${s}`)
+  }
 })

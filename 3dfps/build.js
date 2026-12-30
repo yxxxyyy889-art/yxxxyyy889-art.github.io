@@ -11,6 +11,7 @@ export class Build {
     this.r = r
     this.q = q
     this.fx = this.fz = 1
+    this.ox = this.oz = 0
     this.taken = []
     this.spots = []
     this.nests = []
@@ -30,33 +31,44 @@ export class Build {
     f(this)
     this.fx = a; this.fz = b
   }
+  // Does something around another point.
+  moved(x, z, f) {
+    const { ox, oz } = this
+    this.ox += x * this.fx; this.oz += z * this.fz
+    f(this)
+    this.ox = ox; this.oz = oz
+  }
+  // Where that is on the map, the smaller ends first.
+  area(x1, z1, x2, z2) {
+    const { fx, fz, ox, oz } = this, a = x1 * fx + ox, b = z1 * fz + oz, c = x2 * fx + ox, d = z2 * fz + oz
+    return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)]
+  }
   // Where something may stand. y1 to y2 is how high up it counts.
   take(x1, z1, x2, z2, y1 = 0, y2 = y1 + 3, kind = 'thing') {
-    const { fx, fz } = this
-    this.taken.push({ x1: Math.min(x1 * fx, x2 * fx), z1: Math.min(z1 * fz, z2 * fz), x2: Math.max(x1 * fx, x2 * fx), z2: Math.max(z1 * fz, z2 * fz), y1, y2, kind })
+    const [a, b, c, d] = this.area(x1, z1, x2, z2)
+    this.taken.push({ x1: a, z1: b, x2: c, z2: d, y1, y2, kind })
   }
   // gap: how much room there has to be to other things. Ways and doors are kept
   // free, but one may stand right beside them.
   free(x1, z1, x2, z2, y1 = 0, y2 = y1 + 3, gap = 0) {
-    const { fx, fz } = this, a = Math.min(x1 * fx, x2 * fx), b = Math.min(z1 * fz, z2 * fz), c = Math.max(x1 * fx, x2 * fx), d = Math.max(z1 * fz, z2 * fz)
+    const [a, b, c, d] = this.area(x1, z1, x2, z2)
     return !this.taken.some(t => { const g = t.kind === 'way' ? 0 : gap; return t.y1 < y2 && t.y2 > y1 && t.x1 < c + g && t.x2 > a - g && t.z1 < d + g && t.z2 > b - g })
   }
   // Whether nobody has to walk here.
   open(x1, z1, x2, z2, y1 = 0, y2 = y1 + 3) {
-    const { fx, fz } = this, a = Math.min(x1 * fx, x2 * fx), b = Math.min(z1 * fz, z2 * fz), c = Math.max(x1 * fx, x2 * fx), d = Math.max(z1 * fz, z2 * fz)
+    const [a, b, c, d] = this.area(x1, z1, x2, z2)
     return !this.taken.some(t => t.kind === 'way' && t.y1 < y2 && t.y2 > y1 && t.x1 < c && t.x2 > a && t.z1 < d && t.z2 > b)
   }
-  spot(x, y, z) { this.spots.push([x * this.fx, y, z * this.fz]) }
-  nest(x, y, z) { this.nests.push([x * this.fx, y, z * this.fz]) }
+  spot(x, y, z) { this.spots.push([x * this.fx + this.ox, y, z * this.fz + this.oz]) }
+  nest(x, y, z) { this.nests.push([x * this.fx + this.ox, y, z * this.fz + this.oz]) }
   sign(s) {
     const { fx, fz } = this, f = s.face
-    this.signs.push({ ...s, x: s.x * fx, z: s.z * fz, face: fx < 0 && f === 'e' ? 'w' : fx < 0 && f === 'w' ? 'e' : fz < 0 && f === 'n' ? 's' : fz < 0 && f === 's' ? 'n' : f })
+    this.signs.push({ ...s, x: s.x * fx + this.ox, z: s.z * fz + this.oz, face: fx < 0 && f === 'e' ? 'w' : fx < 0 && f === 'w' ? 'e' : fz < 0 && f === 'n' ? 's' : fz < 0 && f === 's' ? 'n' : f })
   }
 
   // Solid, and seen unless m is missing. thin: bullets go through.
   box(x1, y1, z1, x2, y2, z2, m, c = '#ffffff', more) {
-    x1 *= this.fx; x2 *= this.fx; z1 *= this.fz; z2 *= this.fz
-    const b = { x1: Math.min(x1, x2), y1: Math.min(y1, y2), z1: Math.min(z1, z2), x2: Math.max(x1, x2), y2: Math.max(y1, y2), z2: Math.max(z1, z2), m, c, ...more }
+    const [a, n, e, s] = this.area(x1, z1, x2, z2), b = { x1: a, y1: Math.min(y1, y2), z1: n, x2: e, y2: Math.max(y1, y2), z2: s, m, c, ...more }
     this.solids.push(b)
     if (m) this.looks.push(b)
     return b
@@ -64,15 +76,15 @@ export class Build {
 
   // Only seen.
   look(x1, y1, z1, x2, y2, z2, m, c = '#ffffff', more) {
-    x1 *= this.fx; x2 *= this.fx; z1 *= this.fz; z2 *= this.fz
-    this.looks.push({ x1: Math.min(x1, x2), y1: Math.min(y1, y2), z1: Math.min(z1, z2), x2: Math.max(x1, x2), y2: Math.max(y1, y2), z2: Math.max(z1, z2), m, c, ...more })
+    const [a, n, e, s] = this.area(x1, z1, x2, z2)
+    this.looks.push({ x1: a, y1: Math.min(y1, y2), z1: n, x2: e, y2: Math.max(y1, y2), z2: s, m, c, ...more })
   }
 
   // A round thing from one point to another. Upright ones and those along an
   // axis can be solid.
   tube(ax, ay, az, bx, by, bz, r, m, c = '#ffffff', { solid = false, sides = 10, cap = true, r2 = r } = {}) {
-    const { fx, fz } = this
-    this.looks.push({ tube: true, a: [ax * fx, ay, az * fz], b: [bx * fx, by, bz * fz], r, r2, m, c, sides, cap })
+    const { fx, fz, ox, oz } = this
+    this.looks.push({ tube: true, a: [ax * fx + ox, ay, az * fz + oz], b: [bx * fx + ox, by, bz * fz + oz], r, r2, m, c, sides, cap })
     if (!solid) return
     const lo = Math.min(ay, by), hi = Math.max(ay, by)
     if (ax === bx && az === bz) for (const [p, q] of r < .7 ? [[.88, .88]] : [[.95, .38], [.38, .95], [.74, .74]]) this.box(ax - r * p, lo, az - r * q, ax + r * p, hi, az + r * q)
@@ -142,7 +154,7 @@ export class Build {
     return [x + dx * len, z + dz * len]
   }
 
-  beam(ax, ay, az, bx, by, bz, w, c = GRAY, h = w, m = 'paint') { const { fx, fz } = this; this.looks.push({ beam: true, a: [ax * fx, ay, az * fz], b: [bx * fx, by, bz * fz], w, h, m, c }) }
+  beam(ax, ay, az, bx, by, bz, w, c = GRAY, h = w, m = 'paint') { const { fx, fz, ox, oz } = this; this.looks.push({ beam: true, a: [ax * fx + ox, ay, az * fz + oz], b: [bx * fx + ox, by, bz * fz + oz], w, h, m, c }) }
 
   // A railing. Bullets go through, one can jump over it.
   rail(x1, z1, x2, z2, y, c = YELLOW) {
@@ -173,7 +185,7 @@ export class Build {
   // (x, z) is where one hangs, dir the way one looks while climbing.
   ladder(x, z, dir, y1, y2) {
     const dx = dir === 'e' ? 1 : dir === 'w' ? -1 : 0, dz = dir === 's' ? 1 : dir === 'n' ? -1 : 0
-    const X = x * this.fx, Z = z * this.fz
+    const X = x * this.fx + this.ox, Z = z * this.fz + this.oz
     this.ladders.push({ x: X, z: Z, x1: X - .62, x2: X + .62, z1: Z - .62, z2: Z + .62, y1, y2, dx: dx * this.fx, dz: dz * this.fz })
     this.take(x - .8 - Math.abs(dz) * .1, z - .8 - Math.abs(dx) * .1, x + .8 + Math.abs(dz) * .1, z + .8 + Math.abs(dx) * .1, y1, y2 + 2, 'way')
     this.take(x + dx * 1.3 - .8, z + dz * 1.3 - .8, x + dx * 1.3 + .8, z + dz * 1.3 + .8, y2, y2 + 2, 'way')
@@ -185,7 +197,7 @@ export class Build {
   }
 
   lamp(x, y, z, bright = 1) {
-    this.lamps.push({ x: x * this.fx, y: y - .25, z: z * this.fz, bright })
+    this.lamps.push({ x: x * this.fx + this.ox, y: y - .25, z: z * this.fz + this.oz, bright })
     this.look(x - .3, y - .1, z - .09, x + .3, y, z + .09, 'glow')
   }
 

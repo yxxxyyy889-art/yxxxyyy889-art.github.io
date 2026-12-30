@@ -127,9 +127,9 @@ export function materials() {
   }), 8)]
   m.rock = [texture(draw(512, 512, (g, w, h, r) => { fill(g, w, h, '#c6c8c8'); spots(g, w, h, r, 50, '96,100,104', 90, .34); spots(g, w, h, r, 40, '238,240,240', 50, .34); cracks(g, w, h, r, 22, 'rgba(46,50,54,.5)'); grain(g, w, h, r, 20) }), 4)]
   m.scrap = [texture(draw(512, 512, (g, w, h, r) => {
-    fill(g, w, h, '#5b524c')
-    for (let i = 0; i < 420; i++) { const c = [[150, 84, 54], [120, 122, 124], [170, 150, 120], [84, 104, 118], [152, 132, 60], [90, 74, 66]][r() * 6 | 0], v = .6 + r() * .6; g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = `rgb(${c.map(o => o * v)})`; const a = 12 + r() * 60, b = 5 + r() * 22; g.fillRect(-a / 2, -b / 2, a, b); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(-a / 2, -b / 2, a, 2); g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(-a / 2, b / 2 - 3, a, 3); g.restore() }
-    spots(g, w, h, r, 14, '30,24,20', 60, .4); grain(g, w, h, r, 12)
+    fill(g, w, h, '#8d847c')
+    for (let i = 0; i < 420; i++) { const c = [[150, 84, 54], [120, 122, 124], [170, 150, 120], [84, 104, 118], [152, 132, 60], [90, 74, 66]][r() * 6 | 0], v = .95 + r() * .55; g.save(); g.translate(r() * w, r() * h); g.rotate(r() * 6); g.fillStyle = `rgb(${c.map(o => o * v)})`; const a = 12 + r() * 60, b = 5 + r() * 22; g.fillRect(-a / 2, -b / 2, a, b); g.fillStyle = 'rgba(255,255,255,.2)'; g.fillRect(-a / 2, -b / 2, a, 2); g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(-a / 2, b / 2 - 3, a, 3); g.restore() }
+    spots(g, w, h, r, 14, '60,48,40', 60, .3); grain(g, w, h, r, 12)
   }), 3)]
   // How rough each of them is, taken from how dark its spots are.
   for (const [k, deep] of Object.entries({ deck: 1.1, plate: 1.5, grate: 1.6, panel: 1, corr: 2.6, concrete: 1, brick: 1.7, planks: 1.4, crate: 1.6, snow: 1.3, gravel: 2, dirt: 1.5, rock: 1.8, scrap: 2.2, vent: 2, rust: .8 })) if (m[k]) m[k][1] = relief(m[k][0], deep)

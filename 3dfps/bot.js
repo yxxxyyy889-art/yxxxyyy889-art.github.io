@@ -105,7 +105,7 @@ export class Brain {
       if (foes.length && g.dice() < .6) { const f = foes[g.dice() * foes.length | 0]; l = l.toSorted((a, b) => Math.hypot(a[0] - f.x, a[2] - f.z) - Math.hypot(b[0] - f.x, b[2] - f.z)).slice(0, 7) }
       to = pick(g, l, p)
     }
-    if (g.mode === 'hold' && !(this.spot && this.spot.old < 2) && (!g.inside(p) || g.dice() < .4) && g.dice() < .8) { const m = g.map.middle, l = g.map.spots.filter(s => Math.abs(s[0]) < m.x && Math.abs(s[2]) < m.z && s[1] > -1); if (l.length) to = pick(g, l, p) }
+    if (g.mode === 'hold' && !(this.spot && this.spot.old < 2) && (!g.inside(p) || g.dice() < .4) && g.dice() < .8) { const m = g.map.middle, l = g.map.spots.filter(s => Math.abs(s[0]) < m.x && Math.abs(s[2]) < m.z && s[1] > (m.low ?? -1)); if (l.length) to = pick(g, l, p) }
     const a = nav.closest(p.x, p.y, p.z, 3), b = nav.closest(to.x, to.y, to.z, 3, true)
     // Not all the same way: each time another lane, on the ground, over the
     // roofs or below, if there is some way to go.

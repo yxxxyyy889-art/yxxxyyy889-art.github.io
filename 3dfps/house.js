@@ -17,10 +17,11 @@ function divide(r, a, deep = 0) {
 
 // doors: { n: [where, ...] } a number is where it should be about, null anywhere.
 // busy: { n: [[from, to]] } where a side is taken. gaps: openings in the edge of
-// the roof [side, from, to]. inner: stairs to the roof inside.
+// the roof [side, from, to]. inner: stairs to the roof inside. deep: the more, the
+// fewer rooms.
 export function house(b, o) {
-  const { r, q } = b, { x1, z1, x2, z2, y = 0, h = 3.6, m = 'panel', c = '#c9c2ae', c2 = c, doors = {}, busy = {}, gaps = [], kinds = ['store'], windows = .65, roof = true } = o, T = .3
-  let rooms = o.open ? [{ x1, z1, x2, z2 }] : divide(r, { x1, z1, x2, z2 }), hole = null
+  const { r, q } = b, { x1, z1, x2, z2, y = 0, h = 3.6, m = 'panel', c = '#c9c2ae', c2 = c, doors = {}, busy = {}, gaps = [], kinds = ['store'], windows = .65, roof = true, deep = 0 } = o, T = .3
+  let rooms = o.open ? [{ x1, z1, x2, z2 }] : divide(r, { x1, z1, x2, z2 }, deep), hole = null
   const w = x2 - x1, d = z2 - z1, steps = []
 
   // Stairs along a wall, in a room that is long enough.
@@ -36,13 +37,13 @@ export function house(b, o) {
       const X = a.x2 - a.x1 >= 8.4 && a.z2 - a.z1 >= 4.6, up = r() < .5 ? 1 : -1, low = r() < .5, rise = h + .4, len = Math.round(rise / .25) * .36
       if (X) {
         const z = low ? a.z1 + 1.5 : a.z2 - 1.5, s = up > 0 ? a.x1 + 1.3 : a.x2 - 1.3, e = s + up * len
-        hole = [Math.min(s + up * 2, e), z - 1.12, Math.max(s + up * 2, e), z + 1.12]
+        hole = [Math.min(s + up * 1.6, e), z - 1.12, Math.max(s + up * 1.6, e), z + 1.12]
         steps.push(() => b.stairs(s, z, up > 0 ? 'e' : 'w', y, y + rise, 2), () => { b.rail(hole[0], z - 1.12, hole[2], z - 1.12, y + rise); b.rail(hole[0], z + 1.12, hole[2], z + 1.12, y + rise); const v = up > 0 ? hole[0] : hole[2]; b.rail(v, z - 1.12, v, z + 1.12, y + rise) })
         b.take(Math.min(s, e) - 1.1, z - 1.2, Math.max(s, e) + .2, z + 1.2, y, y + h, 'way'); b.take(hole[0] - 1.3, hole[1], hole[2] + 1.3, hole[3], y + rise, y + rise + 2, 'way')
         hole.up = up > 0 ? [e + .7, z] : [e - .7, z]
       } else {
         const x = low ? a.x1 + 1.5 : a.x2 - 1.5, s = up > 0 ? a.z1 + 1.3 : a.z2 - 1.3, e = s + up * len
-        hole = [x - 1.12, Math.min(s + up * 2, e), x + 1.12, Math.max(s + up * 2, e)]
+        hole = [x - 1.12, Math.min(s + up * 1.6, e), x + 1.12, Math.max(s + up * 1.6, e)]
         steps.push(() => b.stairs(x, s, up > 0 ? 's' : 'n', y, y + rise, 2), () => { b.rail(x - 1.12, hole[1], x - 1.12, hole[3], y + rise); b.rail(x + 1.12, hole[1], x + 1.12, hole[3], y + rise); const v = up > 0 ? hole[1] : hole[3]; b.rail(x - 1.12, v, x + 1.12, v, y + rise) })
         b.take(x - 1.2, Math.min(s, e) - 1.1, x + 1.2, Math.max(s, e) + .2, y, y + h, 'way'); b.take(hole[0], hole[1] - 1.3, hole[2], hole[3] + 1.3, y + rise, y + rise + 2, 'way')
       }

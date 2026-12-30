@@ -43,7 +43,7 @@ export const PROPS = {
   // ---- scrap
   car: [4.3, 1.9, 1.4, (b, q, x, y, z, t) => wreck(here(b, x, y, z, t), q)],
   cars: [4.3, 1.9, 2.7, (b, q, x, y, z, t) => { wreck(here(b, x, y, z, t), q); wreck(here(b, x, y + 1.25, z, t), q, true) }],
-  cubes: [3.4, 1.7, 2.4, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = () => pick(q, ['#8a5648', '#5a6f7c', '#8b8468', '#6f7a72', '#a0683c']); s.box(-1.6, 0, -.75, -.05, 1.2, .75, 'scrap', c()); s.box(.05, 0, -.7, 1.6, 1.15, .75, 'scrap', c()); s.box(-1.1, 1.2, -.7, .4, 2.35, .7, 'scrap', c()) }],
+  cubes: [3.4, 1.7, 2.4, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = () => pick(q, ['#c08070', '#8fa6b4', '#c2ba96', '#a3b0a8', '#cf925e']); s.box(-1.6, 0, -.75, -.05, 1.2, .75, 'scrap', c()); s.box(.05, 0, -.7, 1.6, 1.15, .75, 'scrap', c()); s.box(-1.1, 1.2, -.7, .4, 2.35, .7, 'scrap', c()) }],
   tyres: [2.2, 1.6, 1.1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1, 0, -.6, 1, 1, .6); for (const [u, v, n] of [[-.62, -.1, 4], [.06, .16, 5], [.7, -.12, 3]]) for (let i = 0; i < n; i++) s.tube(u, i * .22, v, u + .03 * (i % 2), i * .22 + .2, v, .42, 'paint', i % 3 ? '#25282a' : '#2f3335', { sides: 12 }) }],
   heap: [4.2, 3, 1.9, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), S = t ? [1.5, 2.1] : [2.1, 1.5]; b.rock(x, y, z, S[0] * 2, 1.9, S[1] * 2, 'scrap', '#9a7a62'); s.beam(-1.2, .5, .3, 1.1, 2.3, -.4, .12, RUST); s.beam(.4, .3, -.8, -.3, 2, .9, .1, GRAY); s.look(-.3, 1, -1.2, .9, 1.5, -.2, 'scrap', '#5a6f7c') }],
   culvert: [6.6, 2.9, 2.7, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-3.3, 0, -1.4, 3.3, 2.7, -1.15, 'concrete', '#bdbdb4'); s.box(-3.3, 0, 1.15, 3.3, 2.7, 1.4, 'concrete', '#bdbdb4'); s.box(-3.3, 2.45, -1.4, 3.3, 2.7, 1.4, 'concrete', '#bdbdb4'); for (const u of [-3.2, 0, 3.2]) s.look(u - .12, 0, -1.48, u + .12, 2.78, 1.48, 'concrete', '#a9a99f') }],
@@ -65,10 +65,10 @@ export const PROPS = {
   seats: [2.6, .8, 1.1, (b, q, x, y, z, t, s = 1) => { const p = here(b, x, y, z, t); p.box(-1.3, 0, -.3, 1.3, .45, .35, 'paint', '#7a3f35'); p.box(-1.3, .45, -s * .3 - .06, 1.3, 1.05, -s * .3 + .06, 'paint', '#7a3f35') }]
 }
 function wreck(s, q, up) {
-  const c = pick(q, ['#8a5648', '#5a6f7c', '#8b8468', '#6f7a72', '#a0683c', '#767d80'])
-  s.box(-2.05, .22, -.85, 2.05, .78, .85, 'scrap', c)
+  const c = pick(q, ['#94503c', '#54707e', '#a39a78', '#6d7f74', '#b27a45', '#8b9296'])
+  s.box(-2.05, .22, -.85, 2.05, .78, .85, 'paint', c)
   s.box(-1.1, .78, -.74, .95, 1.28, .74, null)
-  s.look(-1, 1.22, -.72, .8, 1.3, .72, 'scrap', c); s.look(-.95, .78, -.7, .78, 1.22, .7, 'dark', '#15191b')
+  s.look(-1, 1.22, -.72, .8, 1.3, .72, 'paint', c); s.look(-.95, .78, -.7, .78, 1.22, .7, 'dark', '#15191b')
   for (const v of [-.72, .72]) { s.beam(-1.15, .78, v, -.95, 1.25, v, .08, c); s.beam(1.1, .78, v, .75, 1.25, v, .08, c); s.beam(-.05, .78, v, -.05, 1.25, v, .08, c) }
   if (!up) for (const u of [-1.35, 1.3]) for (const v of [-.8, .8]) s.tube(u, .32, v - .1, u, .32, v + .1, .32, 'paint', '#1f2224', { sides: 12 })
 }

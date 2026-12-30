@@ -227,7 +227,7 @@ export class Game extends Field {
     if (this.mode !== 'race') for (const [x, y, z] of this.map.supplies || []) this.packs.push({ id: ++this.packId, x, y, z, big: 1, from: 0, until: Infinity })
   }
 
-  inside(p) { const m = this.map.middle; return p.alive && Math.abs(p.x) < m.x && Math.abs(p.z) < m.z && p.y > -1 && p.y < 9 }
+  inside(p) { const m = this.map.middle; return p.alive && Math.abs(p.x) < m.x && Math.abs(p.z) < m.z && p.y > (m.low ?? -1) && p.y < 9 }
   // Who is in the middle: a team, 0 for no one, 3 for both.
   hold() {
     let has = 0

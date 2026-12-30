@@ -105,7 +105,7 @@ const signal = {
 }
 // The train broke in two here. Open, with the river below to be seen.
 const gap = {
-  name: 'The gap', m: 7.4, hole: [-3, -2.6, 3, 2.6],
+  name: 'Gap', m: 7.4, hole: [-3, -2.6, 3, 2.6],
   build(b) {
     b.fence(-3, -2.6, 3, 2.6, 0, [['w', -.7, .7], ['e', -.7, .7]], (...a) => b.rail(...a, YELLOW))
     b.box(-3.6, -.14, -.6, 3.6, .02, .6, 'planks', '#b99a6c')
@@ -248,13 +248,14 @@ export function bridge(r, q) {
 
     // ---- the long way down, beside the deck
     for (const s of b.r() < .45 ? [-1, 1] : [b.r() < .5 ? -1 : 1]) {
-      const a = s * 13.6, d = s * 16.2, len = 24 * .36, lo = Math.min(a, d) - 1.3, hi = Math.max(a, d) + 1.3
-      b.stairs(CLIFF - len, a, 'e', -6, 0, 2.2); b.stairs(CLIFF - .6, d, 'w', DEEP, -6, 2.2)
-      b.slab(CLIFF - len - 2.2, lo, CLIFF - len, hi, -6, .25, 'grate', '#c9ced0'); b.slab(CLIFF - len - .6, Math.min(d - 1.1, d + 1.1), CLIFF - len, Math.max(d - 1.1, d + 1.1), -6, .25, 'grate', '#c9ced0')
-      b.rail(CLIFF - len - 2.2, lo, CLIFF - len - 2.2, hi, -6, T.rail); b.rail(CLIFF - len - 2.2, lo, CLIFF - len, lo, -6, T.rail); b.rail(CLIFF - len - 2.2, hi, CLIFF - len, hi, -6, T.rail)
-      for (const u of [CLIFF - len - 2, CLIFF - len - .2]) for (const v of [lo + .15, hi - .15]) b.box(u - .12, DEEP, v - .12, u + .12, -6.25, v + .12, 'steel', T.post)
-      b.take(CLIFF - 1, a - 1.4, CLIFF + 2.4, a + 1.4, 0, 3, 'way'); b.take(CLIFF - len - 2.4, lo, CLIFF, hi, DEEP, DEEP + 3, 'way')
-      b.spot(CLIFF - len - 1.1, -6, s * 15)
+      // foot: with room before the cliff, or nobody gets onto the steps.
+      const a = s * 13.6, d = s * 16.2, len = 24 * .36, lo = Math.min(a, d) - 1.3, hi = Math.max(a, d) + 1.3, foot = CLIFF - 2.6, head = foot - len, far = head - 2.2, from = CLIFF - len, mid = (a + d) / 2, side = v => s * v > s * mid
+      b.stairs(from, a, 'e', -6, 0, 2.2); b.stairs(foot, d, 'w', DEEP, -6, 2.2)
+      b.slab(far, lo, head, hi, -6, .25, 'grate', '#c9ced0'); b.slab(head, Math.min(a - s * 1.3, mid), from, Math.max(a - s * 1.3, mid), -6, .25, 'grate', '#c9ced0')
+      b.rail(far, lo, far, hi, -6, T.rail); for (const v of [lo, hi]) b.rail(far, v, side(v) ? head : from, v, -6, T.rail); b.rail(head, mid, from, mid, -6, T.rail)
+      for (const u of [far + .2, head - .2]) for (const v of [lo + .15, hi - .15]) b.box(u - .12, DEEP, v - .12, u + .12, -6.25, v + .12, 'steel', T.post)
+      b.take(CLIFF - 1, a - 1.4, CLIFF + 2.4, a + 1.4, 0, 3, 'way'); b.take(far - .2, lo, CLIFF, hi, DEEP, DEEP + 3, 'way')
+      b.spot(far + 1.1, -6, s * 15)
     }
     // The edge of the cliff has a fence, but not where the stairs start.
     for (const s of [-1, 1]) for (const [p, v] of [[DECK, 12.4], [14.8, SIDE]]) b.rail(CLIFF + .1, s * p, CLIFF + .1, s * v, 0, T.rail)

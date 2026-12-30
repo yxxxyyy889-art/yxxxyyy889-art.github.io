@@ -6,7 +6,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { availableParallelism } from 'node:os'
 import { sum } from './sum.mjs'
 
-const SITES = ['rig', 'bridge', 'yard'], MOST = +process.argv[2] || 600
+const SITES = ['yard', 'rig', 'bridge'], MOST = +process.argv[2] || 600
 if (!isMainThread) {
   const { build, judge } = await import('../maps.js')
   for (const [site, seed] of workerData) parentPort.postMessage([site, seed, judge(build(site, seed)).bad.length === 0])

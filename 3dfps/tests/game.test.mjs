@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, ranking } from '../sim.js'
-import { prepare, settle } from '../maps.js'
+import { prepare, settle, seeds } from '../maps.js'
 import { arena } from './arena.mjs'
 import { Brain, botKit } from '../bot.js'
 import { walk, tall } from '../physics.js'
@@ -29,7 +29,7 @@ const duel = (mode = 'ffa') => {
 }
 
 test('a bot alone walks to every spot and nest, over stairs and ladders', () => {
-  for (const [site, seed] of [['rig', 0], ['bridge', 1], ['yard', 2]]) {
+  for (const [site, seed] of ['rig', 'bridge', 'yard'].map(k => [k, seeds(k)[0]])) {
   const g = match({ mode: 'ffa', level: 1 }, 1, prepare(site, seed)), p = g.soldiers[0]
   g.step()
   p.back = 0

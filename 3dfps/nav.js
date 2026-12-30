@@ -5,6 +5,14 @@ import { LEDGE, TALL } from './physics.js'
 const GAP = 1, HOP = 1.42, DROP = 4.7
 export const WALK = 0, LEAP = 1, FALL = 2, LADDER = 3
 
+// Not the top of a railing or a low wall: one can stand there, but who hurries
+// along it, or over it, ends up far below.
+function broad(world, x, y, z) {
+  let a = 0, b = 0
+  for (const d of [-.3, -.15, 0, .15, .3]) { if (world.under(x + d, y, z, LEDGE, .01) > y - .35) a++; if (world.under(x, y, z + d, LEDGE, .01) > y - .35) b++ }
+  return a > 2 && b > 2
+}
+
 export class Nav {
   constructor(world, map) {
     this.world = world
@@ -20,7 +28,7 @@ export class Nav {
       world.touch(x - .05, map.drowned, z - .05, x + .05, 100, z + .05, b => { if (!b.thin) tops.add(b.y2); return false })
       // On a stair the feet are on the highest step under them.
       const feet = new Set([...tops].map(y => world.under(x, y, z, LEDGE)))
-      for (const y of feet) if (y < 9 && world.free(x, y, z, TALL, .34)) { this.at[j * this.w + i].push(xs.length); xs.push(x); ys.push(y); zs.push(z) }
+      for (const y of feet) if (y < 9 && world.free(x, y, z, TALL, .34) && broad(world, x, y, z)) { this.at[j * this.w + i].push(xs.length); xs.push(x); ys.push(y); zs.push(z) }
     }
     this.x = Float32Array.from(xs); this.y = Float32Array.from(ys); this.z = Float32Array.from(zs)
     const n = this.n = xs.length, links = Array.from({ length: n }, () => [])

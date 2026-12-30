@@ -9,9 +9,9 @@ import { yard } from './yard.js'
 import { bridge } from './bridge.js'
 
 export const SITES = {
-  rig: { name: 'Oil rig', size: 'Medium', make: rig, about: 'Roofs above, catwalks below, the sea around' },
-  bridge: { name: 'Train bridge', size: 'Large', make: bridge, about: 'Along the train, under the deck, or far down by the river' },
-  yard: { name: 'Scrapyard', size: 'Small', make: yard, about: 'Junk, sheds and drains, never far from anyone' }
+  yard: { name: 'Yard', size: 'Small', make: yard, about: 'Open ground, quick duels, nowhere to hide for long' },
+  rig: { name: 'Oil rig', size: 'Medium', make: rig, about: 'Two platforms: a corridor, its roof and a narrow bridge below' },
+  bridge: { name: 'Bridge', size: 'Large', make: bridge, about: 'Along the train, under the deck, or far down by the river' }
 }
 // Layouts that were tried and found good, see tools/seeds.mjs.
 export const seeds = site => GOOD[site]
@@ -52,7 +52,7 @@ export function settle(map) {
   map.starts[0] = apart(nav, map, world)
   // A crate in the middle, and one more on another way across.
   const all = [...Array(nav.n).keys()].filter(v => nav.main[v] && Math.abs(nav.x[v]) < 9), at = v => [nav.x[v], nav.y[v], nav.z[v]], best = (l, f) => l.reduce((p, v) => p === undefined || f(v) < f(p) ? v : p, undefined)
-  const m = best(all, v => Math.abs(nav.x[v]) + Math.abs(nav.z[v]) + Math.abs(nav.y[v]) * 3), low = best(all.filter(v => nav.y[v] < -2.5), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1), high = best(all.filter(v => nav.y[v] > 3 && nav.y[v] < 6), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1)
+  const m = best(all, v => Math.abs(nav.x[v]) + Math.abs(nav.z[v]) + Math.abs(nav.y[v]) * 3), up = map.levels[map.levels.indexOf(0) + 1] - .7, low = best(all.filter(v => nav.y[v] < -1), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1), high = best(all.filter(v => nav.y[v] > up && nav.y[v] < 6), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1)
   map.supplies = [m, map.seed % 2 && low !== undefined || high === undefined ? low : high].filter(v => v !== undefined).map(at)
   return nav
 }
@@ -69,23 +69,31 @@ export function judge(map) {
   // From one end to the other, again and again, each time around the ways that
   // were taken before. What counts as another way: most of it is new.
   const used = new Float32Array(nav.n), len = p => p.reduce((s, q, i) => s + (i ? Math.hypot(q.x - p[i - 1].x, q.y - p[i - 1].y, q.z - p[i - 1].z) : 0), 0)
-  let ways = 0, first = 0, levels = new Set()
+  let ways = 0, first = 0, levels = new Set(), routes = []
   for (let i = 0; i < 9; i++) {
     const p = nav.path(a, b, v => used[v])
     if (!p) { bad.push('no way across'); break }
     const l = len(p), fresh = p.filter(q => Math.abs(q.x) < map.long * .6 && used[nav.closest(q.x, q.y, q.z, 1)] === 0).length / Math.max(1, p.filter(q => Math.abs(q.x) < map.long * .6).length)
     if (!i) first = l
     if (l > first * 1.9) break
-    if (fresh > .55) { ways++; const inner = p.filter(q => Math.abs(q.x) < map.long * .5), m = inner.map(q => q.y).sort((x, y) => x - y)[inner.length >> 1]; levels.add(Math.round(m / 2.5)) }
+    if (fresh > .55) { ways++; routes.push(p); const inner = p.filter(q => Math.abs(q.x) < map.long * .5), m = inner.map(q => q.y).sort((x, y) => x - y)[inner.length >> 1]; levels.add(Math.round(m / 2.5)) }
     for (const q of p) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const v = nav.closest(q.x + dx, q.y, q.z + dz, .9); if (v >= 0) used[v] = Math.min(6, used[v] + 1.2) }
   }
   if (ways < 3) bad.push('fewer than three ways')
-  // Both teams the same way to the middle.
-  const c = nav.closest(0, 0, 0, 14, true), pa = c < 0 ? null : nav.path(a, c), c2 = c < 0 ? c : nav.closest(-nav.x[c], nav.y[c], map.plan.turn ? -nav.z[c] : nav.z[c], 3, true), pb = c2 < 0 ? null : nav.path(b, c2), da = pa ? len(pa) : 0, db = pb ? len(pb) : 0, diff = Math.abs(da - db) / Math.max(1, Math.min(da, db))
-  if (!pa || !pb) bad.push('no way to the middle'); else if (diff > .16) bad.push('not fair')
+  // Both teams the same way to the middle: on each of the first ways, as far as
+  // to where it crosses from one half into the other.
+  const halves = routes.slice(0, 3).map(p => { const k = p.findIndex(q => q.x >= 0), da = len(p.slice(0, k + 1)), db = len(p.slice(k)); return Math.abs(da - db) / Math.max(1, Math.min(da, db)) }), diff = halves.length ? Math.max(halves[0] * 1.5, ...halves) : 0
+  if (diff > .24) bad.push('not fair')
+  // One can get to all the heights there are, and most is under the sky.
+  const zero = map.levels.indexOf(0), floors = map.levels.slice(0, zero + 2).filter(y => { let n = 0; for (let v = 0; v < nav.n; v++) if (nav.main[v] && Math.abs(nav.y[v] - y) < .3) n++; return n > 14 }).length
+  if (floors < zero + 2) bad.push('flat')
+  let under = 0, all = 0
+  for (let v = 0; v < nav.n; v++) if (nav.main[v] && Math.abs(nav.y[v]) < .6 && Math.abs(nav.x[v]) < map.long) { all++; if (world.ray(nav.x[v], nav.y[v] + 1.7, nav.z[v], 0, 1, 0, 12) < 11) under++ }
+  const indoors = under / Math.max(1, all)
+  if (indoors > (map.indoors ?? .5)) bad.push('too much indoors')
   if (map.seen) bad.push('homes see each other')
   if (map.spots.length < 12) bad.push('too little to visit')
-  return { bad, world, nav, ways, way: first, levels: levels.size, diff, nodes: nav.n }
+  return { bad, world, nav, ways, way: first, floors, levels: levels.size, diff, indoors, nodes: nav.n }
 }
 // Room on a ladder, and to step off at its top.
 function fits(world, l) {
