@@ -421,23 +421,26 @@ export function createPanel(app) {
       aurora: () => { const text = kpText(app.sources.kp.data); return text ? { title: 'Solar activity (Kp)', text, run: () => app.jump('drone', 'space') } : null; },
       alerts: () => { const { level, text, more } = app.watching.head; return { title: level == null ? 'Alerts' : `Alerts: ${ALERT_LEVELS[level].name}`, text: `${text}${more > 0 ? ` and ${more} more` : ''}`, run: () => app.jump('safety', 'hazards') }; },
       eventDays({ day, weekend }) { const span = eventSpan(day, weekend); return app.hasDays(span.day, span.until); },
-      /** The first few, then the way to all of them. */
-      events: ({ day, weekend, evening = false, kind = '' }) => {
+      eventsIn({ day, weekend, where }, again) { const span = eventSpan(day, weekend); return app.eventsIn(where, span.day, span.until, again); },
+      /** The first few, then the way to all of them. town, known: see eventsIn() in app.js, when it is about another town. */
+      events: ({ day, weekend, evening = false, kind = '' }, town = null, known = null) => {
         const first = eventSpan(day, weekend);
         const chosen = { ...first, evening, kind };
-        const near = app.happeningsNear().filter((item) => !item.cancelled && !isOver(item));
+        const near = (known ? known.items : app.happeningsNear()).filter((item) => !item.cancelled && !isOver(item));
         const list = chosenOnes(near, chosen);
-        const what = `${kind ? KINDS[kind].label : 'What’s on'}${weekend ? ' this weekend' : day === null ? '' : evening && day === 0 ? ' tonight' : ` ${name(day)}`}${evening && (weekend || day > 0) ? ' evening' : ''}`;
-        const all = () => { app.chooseCalendar({ ...chosen, month: (first.day || today()).slice(0, 7) }); app.jump('news', 'events'); };
+        const what = `${kind ? KINDS[kind].label : 'What’s on'}${weekend ? ' this weekend' : day === null ? '' : evening && day === 0 ? ' tonight' : ` ${name(day)}`}${evening && (weekend || day > 0) ? ' evening' : ''}${town ? ` in ${town.name}` : ''}`;
+        const all = () => { if (town) app.setArea(town, app.radius, town.name); app.chooseCalendar({ ...chosen, month: (first.day || today()).slice(0, 7) }); app.jump('news', 'events'); };
         const one = (item, over) => ({
-          title: over || [KINDS[item.kind].one, item.distance !== null && !(item.rough && item.distance < 10000) && `${formatDistance(item.distance)} ${direction(app.center, item)}`].filter(Boolean).join(', '),
-          text: item.name, note: whenText(item), place: item, run: item.lat === undefined ? all : () => app.showHappening(item),
+          title: over || [KINDS[item.kind].one, item.distance !== null && !(item.rough && item.distance < 10000) && `${formatDistance(item.distance)} ${town ? 'from the centre' : direction(app.center, item)}`].filter(Boolean).join(', '),
+          text: item.name, note: whenText(item), place: item, run: item.lat === undefined ? all : () => (town ? app.showAway('events', item) : app.showHappening(item)),
         });
-        const [nearest] = cityCalendars(app.center);
+        const partial = known?.partial ? 'Part of the list did not load' : null;
+        const [nearest] = cityCalendars(town || app.center);
         const city = nearest && { title: `The city’s own calendar, ${nearest.name}`, text: 'Look there too, it has more', run: () => window.open(nearest.url, '_blank', 'noopener') };
-        if (list.length) return [...list.slice(0, 3).map((item) => one(item)), list.length < 3 && city, { title: what, text: list.length > 3 ? `All ${list.length} in the News tab` : 'More in the News tab', run: all }].filter(Boolean);
+        if (list.length) return [...list.slice(0, 3).map((item) => one(item)), list.length < 3 && city, { title: what, text: `${list.length > 3 ? `All ${list.length}` : 'More'}${town ? `: go to ${town.name}` : ' in the News tab'}`, note: partial, run: all }].filter(Boolean);
+        if (known?.unread) return [{ title: what, text: known.unread, run: all }];
         const next = first.day && near.find((item) => item.first > (first.until || first.day) && (!kind || item.kind === kind));
-        return [{ title: what, text: `Nothing listed ${{ area: 'in this area', near: 'within 50 km', far: 'within 100 km' }[app.calendar.reach] || ''}`.trim(), run: all }, next && one(next, 'The next one'), city].filter(Boolean);
+        return [{ title: what, text: `Nothing listed ${known ? 'within 50 km' : { area: 'in this area', near: 'within 50 km', far: 'within 100 km' }[app.calendar.reach] || ''}`.trim(), note: partial, run: all }, next && one(next, 'The next one'), city].filter(Boolean);
       },
       roads: (day) => { const said = drivingText(app.sources.roadcond.data, at, Date.now(), app.keptRoads); return said && { title: `Road conditions${day ? ' now' : ''}`, text: said.text, note: day ? 'They are known only for the coming hours' : null, run: () => app.jump('roads', 'roadcond') }; },
       // Where somebody wants to get off matters more than where the train ends.

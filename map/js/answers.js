@@ -89,9 +89,10 @@ function serviceElsewhere(words) {
 
 /** The last word may still be half typed. */
 const isWeekend = (word, i, last) => WEEKENDS.some((name) => name === word || (i === last && i > 0 && word.length > 3 && name.startsWith(word)));
-/** "konsertti tänään", "events tonight", "what to do this weekend", or null when a word has nothing to do with events. */
-function readEvents(all, today, last) {
+/** "konsertti tänään", "events tonight", "what to do this weekend", or null when a word has nothing to do with events. away: the other words may be a town. */
+function readEvents(all, today, last, away = false) {
   let [day, kind, asked] = [null, null, false];
+  const where = [];
   const more = {};
   for (const [i, word] of all.entries()) {
     const said = dayOf(word, today, i === last && i > 0);
@@ -100,20 +101,23 @@ function readEvents(all, today, last) {
     else if (EVENING.has(word)) more.evening = true;
     else if (!kind && EVENT_KINDS.has(word)) kind = word;
     else if (TOPICS.get(word) === 'events' || (EVENT_ASKS.has(word) && all.length > 1)) asked = true;
-    else if (!FILLER.has(word) && !['near', 'me'].includes(word)) return null;
+    else if (FILLER.has(word) || ['near', 'me'].includes(word)) continue;
+    else if (away) where.push(word);
+    else return null;
   }
   const when = day !== null || more.weekend || more.evening;
-  if (!(asked || kind || more.weekend || more.evening)) return null;
+  if (!(asked || kind || (!away && (more.weekend || more.evening)))) return null;
+  if (away && (!/^\p{L}{2}/u.test(where[0]) || (!asked && serviceOf(where)))) return null;
   // "market" and "theatre" are places too, and without a day those are more likely meant.
   if (kind && !when && !asked && (BROAD.has(kind) || serviceOf([kind]))) return null;
   if (kind) more.kind = EVENT_KINDS.get(kind);
-  return { topic: 'events', day: day ?? (more.evening && !more.weekend ? 0 : null), ...more };
+  return { topic: 'events', day: day ?? (more.evening && !more.weekend ? 0 : null), ...more, ...(away && { where: where.join(' ') }) };
 }
 
 /**
  * What somebody wants to know, or null when it is no such question.
  * For places: day, part and weekend are about when they are open.
- * where: a town, for the weather and for places.
+ * where: a town, for the weather, places and events.
  * {topic, day} day: days from today, or null · for the weather also with part (of the day), weekend, week, where: a town · events also with weekend, evening, kind · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
  */
 export function readQuestion(text, today = new Date().getDay()) {
@@ -140,6 +144,7 @@ export function readQuestion(text, today = new Date().getDay()) {
     else if (!FILLER.has(word) && !TOPICS.has(word)) rest.push(word);
   });
   const when = day !== null || Object.keys(more).length > 0;
+  if (topic === 'events') return readEvents(all, today, last, true);
   if (topic === 'snow' && when) topic = 'rain'; // how much there will be is not known, but when it falls is
   if (HOURLY.includes(topic) && !open) return rest.length > 3 ? null : { topic, day, ...more, ...(rest.length && { where: rest.join(' ') }) };
   // Prices, the sun and the roads are told by day.
@@ -150,8 +155,11 @@ export function readQuestion(text, today = new Date().getDay()) {
     return { topic: 'ride', mode: mode === 'Any' ? null : mode, line, to: line ? null : rest.join(' ') || null };
   }
   if (more.week) return null;
-  const service = serviceOf(rest) || serviceElsewhere(rest);
-  return service && { topic: 'place', ...service, open, ...(when && { day, ...more }) };
+  const service = serviceOf(rest);
+  const happening = !service && !open && readEvents(all, today, last, true);
+  if (happening) return happening;
+  const place = service || serviceElsewhere(rest);
+  return place && { topic: 'place', ...place, open, ...(when && { day, ...more }) };
 }
 
 /** "ouluun", "tampereelle", "joensuuhun": the name without the Finnish ending for where to. A long name may lose a vowel more: "rovaniemelle". */
@@ -255,14 +263,17 @@ export function createAnswers(app, facts) {
     })).concat(whole || []);
   }
 
-  /** The weather or the places of another town, without going there. */
+  /** The weather, the places or the events of another town, without going there. */
   function elsewhere(question) {
     const { topic, where, category } = question;
-    const look = (again) => (topic === 'place' ? app.placesIn(category, where, again) : app.weatherIn(where, again));
+    const { look, read, title } = {
+      place: { look: (again) => app.placesIn(category, where, again), read: (town, data) => placesFor(question, { town, ...data }), title: question.offer?.label || question.kind || PLACE_CATEGORIES[category]?.label },
+      events: { look: (again) => facts.eventsIn(question, again), read: (town, data) => facts.events(question, town, data), title: 'What’s on' },
+    }[topic] || { look: (again) => app.weatherIn(where, again), read: (town, data) => facts.weatherOf(question, town, data), title: 'Weather' };
     const { town, data, state, slow } = look() || {};
     if (!town) return null;
     if (distance(app.center, town) < 3000) return ask({ ...question, where: null });
-    return { needs: [], rows: data ? (topic === 'place' ? placesFor(question, { town, ...data }) : facts.weatherOf(question, town, data)) : [{ title: `${topic === 'place' ? question.offer?.label || question.kind || PLACE_CATEGORIES[category].label : 'Weather'} in ${town.name}`, text: state === 'error' ? 'This did not load. Try again' : slow ? 'Still looking: the server is slow' : 'Looking…', stay: true, run: () => { if (state === 'error') look(true); } }] };
+    return { needs: [], rows: data ? read(town, data) : [{ title: `${title} in ${town.name}`, text: state === 'error' ? 'This did not load. Try again' : slow ? 'Still looking: the server is slow' : 'Looking…', stay: true, run: () => { if (state === 'error') look(true); } }] };
   }
 
   function ask(question) {

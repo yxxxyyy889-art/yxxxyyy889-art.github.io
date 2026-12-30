@@ -63,7 +63,7 @@ test('events by kind, day, evening and weekend, in Finnish and English', () => {
     ['markkinat lauantaina', { day: 4, kind: 'market' }], ['urheilua huomenna', { day: 1, kind: 'sport' }], ['tapahtumat', { day: null }],
   ]) assert.deepEqual(ask(text), { topic: 'events', ...expected }, text);
   // Places by those names, and questions about something else.
-  for (const text of ['markkinat', 'kirppis', 'lapset', 'urheilu', 'today', 'do', 'sää viikonloppuna', 'konsertti Tampere']) assert.notEqual(ask(text)?.topic, 'events', text);
+  for (const text of ['markkinat', 'kirppis', 'lapset', 'urheilu', 'today', 'do', 'sää viikonloppuna', 'teatteri Tampere', 'apteekki auki viikonloppuna Tampere']) assert.notEqual(ask(text)?.topic, 'events', text);
 });
 
 test('the weather by the time of day, the weekend, the week and in another town', () => {
@@ -95,4 +95,9 @@ test('places in another town', () => {
     ['pizza Tampereella', { category: 'food', kind: null, open: false, where: 'tampereella' }], ['open pharmacy in New York', { category: 'health', kind: 'Pharmacy', open: true, where: 'new york' }],
   ]) { const { offer, ...said } = ask(text); assert.deepEqual(said, { topic: 'place', ...expected }, text); }
   assert.equal(ask('pizza apteekki'), null);
+});
+
+test('events in another town', () => {
+  for (const [text, expected] of [['konsertti Tampere viikonloppuna', { day: null, weekend: true, kind: 'music', where: 'tampere' }], ['tapahtumat Rovaniemellä', { day: null, where: 'rovaniemella' }], ['events in Turku tomorrow', { day: 1, where: 'turku' }], ['teatteri lauantaina Helsinki', { day: 4, kind: 'stage', where: 'helsinki' }]])
+    assert.deepEqual(ask(text), { topic: 'events', ...expected }, text);
 });

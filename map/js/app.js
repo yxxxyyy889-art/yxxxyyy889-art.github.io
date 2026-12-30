@@ -59,7 +59,7 @@ import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineO
 import { fetchTrainRides } from './trains.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
-import { KINDS, REACHES, addDays, addMonths, chosenOnes, comingNear, fromCity, isLong, monthStart, normalizeTickets, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { KINDS, REACHES, addDays, addMonths, chosenOnes, comingNear, dayStart, fromCity, isLong, monthStart, normalizeTickets, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
 import { keepClear } from './crowd.js';
 import { createSwitches, factOf, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
@@ -205,7 +205,7 @@ const ON_DEMAND = {
   articles: { tab: 'places', fetch: (signal) => fetchArticles(app.center, app.radius, signal) },
   news: { tab: 'news', fetch: (signal, show) => fetchNews(app.center, signal, app.sources.places.data?.places.find((place) => place.town)?.town || app.placeName, show) },
   finland: { every: 900 * SECOND, wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: fetchFinland },
-  happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: async (signal) => readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal })) },
+  happenings: { tab: 'news', wide: true, wanted: () => tabOpen('area') && inFinland(app.center), fetch: readEventList },
   // The days that were read before stay, so that the month keeps their numbers.
   events: { tab: 'news', fetch: async (signal) => {
     const { items: before = [], days = [] } = app.sources.events.data || {};
@@ -279,7 +279,7 @@ const app = {
   },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
-  weatherIn, placesIn, goToWeather, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  weatherIn, placesIn, eventsIn, goToWeather, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
@@ -343,6 +343,8 @@ const app = {
     const layer = { stops, rentals, signs, sports, heritage, accidents, boating, trains, ships, events, street, rescue, military }[key];
     if (!app.layers.has(key) || !layer.show(item.id)) layer.alone(item, map);
   },
+  /** The same for one that is not among those of the area. */
+  showAway(key, item) { focus(item, false); ({ events })[key].alone(item, map); },
   load, setArea, setActivity, openTab, focus, importZones, clearZones, toggleCategory,
   saveArea, savedHere, openSaved, deleteSaved, compareSaved, compareLife, areasToCompare, areaToRoute,
   loadJourney, showSurface,
@@ -1115,6 +1117,19 @@ function placesIn(kind, text, again) {
     return { places, offset };
   }, again);
 }
+/** What is on there: {items, unread: why nothing is known, partial: a list did not load}. first, until: days, or null for the coming ones. */
+function eventsIn(text, first, until, again) {
+  return inTown(`events/${first}/${until}`, text, async (town) => {
+    const listed = inFinland(town);
+    if (!listed && !app.ticketKey) return { items: [], unread: 'Outside Finland only with your own Ticketmaster key, in the News tab' };
+    const [list, city, sold] = await Promise.all([
+      listed && (app.sources.happenings.data || readEventList()),
+      hasSource('events', town, 0) && fetchEvents(town, 5000, undefined, first, until).catch(() => null),
+      app.ticketKey && ticketsAround(town, 50000, first ? dayStart(first) : Date.now(), first ? dayStart(addDays(until || first, 1)) : Date.now() + 60 * 86400000).catch(() => null),
+    ]);
+    return { items: comingNear([...(list?.items || []), ...(sold?.items || []), ...(city?.items || []).map(fromCity)], town, 50000), partial: city === null || sold === null };
+  }, again);
+}
 function goToServices(town, kind, weekday = null) {
   setArea(town, app.radius, town.name);
   if (weekday === null) app.showServices(kind);
@@ -1508,11 +1523,17 @@ function hasDays(first, until) {
   if (data && state !== 'loading') { askedDays = [first, until]; load('events'); }
   return false;
 }
+async function readEventList(signal) {
+  return readHappenings(await fetchJson(new URL('../data/happenings.json', import.meta.url).href, { signal }));
+}
 /** The month on the screen and the one after it, or nothing without a key. */
 async function fetchTickets(signal) {
   if (!app.ticketKey) return { items: [], total: 0 };
   const { month } = app.calendar;
-  return normalizeTickets(await fetchJson(ticketUrl(app.ticketKey, app.center, reachMetres(), Math.max(Date.now(), monthStart(month)), monthStart(addMonths(month, 2))), { signal }));
+  return ticketsAround(app.center, reachMetres(), monthStart(month), monthStart(addMonths(month, 2)), signal);
+}
+async function ticketsAround(center, metres, from, to, signal) {
+  return normalizeTickets(await fetchJson(ticketUrl(app.ticketKey, center, metres, Math.max(Date.now(), from), to), { signal }));
 }
 function setTicketKey(key) {
   app.ticketKey = key.trim();
