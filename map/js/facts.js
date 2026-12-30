@@ -32,6 +32,23 @@ const KINDS = {
   bike: [['amenity', 'bicycle_rental', 'Bike rental'], ['amenity', 'bicycle_repair_station', 'Bike repair stand']],
   water: [['amenity', 'drinking_water', 'Drinking water'], ['natural', 'spring', 'Spring']],
 };
+const FUELS = [['e10', '95 E10'], ['octane_95', '95'], ['octane_98', '98'], ['diesel', 'diesel'], ['e85', 'E85'], ['biogas', 'biogas'], ['cng', 'natural gas'], ['lpg', 'LPG']];
+/** What there is to eat, and how. */
+function foodFacts(tags, add, is) {
+  add(tags.cuisine, text(tags.cuisine, 60).split(';').slice(0, 3).map((word) => word.trim().replaceAll('_', ' ')).join(', ').replace(/^./, (c) => c.toUpperCase()));
+  const has = (diet) => is(`diet:${diet}`, 'yes', 'only');
+  const diets = [has('vegan') ? 'vegan' : has('vegetarian') && 'vegetarian', has('gluten_free') && 'gluten-free', has('halal') && 'halal'].filter(Boolean);
+  add(diets.length, `Has ${diets.join(', ')} food`);
+  add(is('lunch', 'yes'), 'Lunch');
+  add(is('takeaway', 'yes'), 'Takeaway');
+  add(is('takeaway', 'only'), 'Takeaway only');
+  add(is('delivery', 'yes', 'only'), 'Delivers');
+  add(is('drive_through', 'yes'), 'Drive-through');
+  add(tags.outdoor_seating && !is('outdoor_seating', 'no'), 'Tables outside');
+  add(is('reservation', 'recommended'), 'Better to book');
+  add(is('microbrewery', 'yes'), 'Brews its own beer');
+}
+
 /** Which of the kinds in a category of places it is, or undefined. */
 export const kindFromTags = (tags, category) => KINDS[category]?.find(([key, value]) => tags[key] === value)?.[2];
 
@@ -40,6 +57,7 @@ export function readFacts(tags, category) {
   const facts = [];
   const add = (condition, words) => condition && facts.push(words);
   const is = (key, ...values) => values.includes(tags[key]);
+  foodFacts(tags, add, is);
   const broken = is('operational_status', 'broken', 'out_of_order', 'closed');
   const warn = [ACCESS[tags.access], broken && 'Reported out of order', is('operational_status', 'needs_maintenance') && 'Reported to need repair'];
 
@@ -88,6 +106,7 @@ export function readFacts(tags, category) {
   add(is('wheelchair', ...YES), 'Wheelchair access');
   add(is('wheelchair', 'limited'), 'Limited wheelchair access');
   add(is('wheelchair', 'no'), 'No wheelchair access');
+  add(is('toilets:wheelchair', 'yes'), 'Accessible toilet');
   add(is('lit', 'yes', '24/7'), 'Lit');
   if (category === 'charging') {
     const power = Math.max(0, ...Object.entries(tags).filter(([key]) => key.endsWith(':output')).flatMap(([, value]) => String(value).split(';').map((part) => Number.parseFloat(part))).filter((kw) => kw > 0 && kw < 2000));
@@ -96,7 +115,14 @@ export function readFacts(tags, category) {
     add(plugs.length, plugs.join(', '));
   }
   if (['charging', 'fuel'].includes(category) && is('motorcar', 'no')) warn.push('Not for cars');
-  add(tags.cuisine, text(tags.cuisine, 60).split(';').slice(0, 3).map((word) => word.trim().replaceAll('_', ' ')).join(', ').replace(/^./, (c) => c.toUpperCase()));
+  if (category === 'fuel') {
+    const fuels = FUELS.filter(([key]) => is(`fuel:${key}`, 'yes')).map(([, name]) => name);
+    add(fuels.length, `Sells ${fuels.join(', ')}`);
+    add(is('compressed_air', 'yes'), 'Air for tyres');
+  }
+  add(is('payment:cash', 'no'), 'No cash');
+  add(is('payment:cash', 'only') || (is('payment:credit_cards', 'no') && is('payment:debit_cards', 'no') && !is('payment:cash', 'no')), 'Cash only');
+  add(is('cash_in', 'yes'), 'Takes cash in too');
   add(/^[1-5]S?$/.test(tags.stars || ''), `${Number.parseInt(tags.stars, 10)} stars`);
   add(is('internet_access', 'yes', 'wlan', 'wifi'), 'Wi-Fi');
   add(is('automated', 'yes'), 'Unmanned');
@@ -234,7 +260,7 @@ function readTimes(value) {
 
 const HOUR_WORDS = { ...Object.fromEntries(DAYS.map((day, i) => [day, DAY_NAMES[i]])), PH: 'public holidays', SH: 'school holidays', off: 'closed' };
 /** The notation, easier to read: "Mo-Fr 08:00-18:00; PH off" -> "Mon–Fri 08:00–18:00, public holidays closed". */
-export const hoursWords = (hours) => String(hours).trim().replace(/;$/, '').replace(/\s*;\s*/g, ', ').replace(/\bMo-Su(, ?PH)?\b/g, 'every day').replace(/(\w) ?- ?(?=\w)/g, '$1–')
+export const hoursWords = (hours) => String(hours).trim().replace(/;$/, '').replace(/\s*;\s*/g, ', ').replace(/(\d),(?=[A-Z])/g, '$1, ').replace(/\bMo-Su(, ?PH)?\b/g, 'every day').replace(/(\w) ?- ?(?=\w)/g, '$1–')
   .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH|off)\b/g, (word) => HOUR_WORDS[word]);
 
 /** Finland's public holidays. date: a Date whose UTC parts are the local ones. */
@@ -259,18 +285,27 @@ function readHours(hours, holidays) {
   if (!value) return null;
   const rules = [];
   const special = []; // for public holidays
-  for (const part of value.split(/\s*;\s*/)) {
+  // "Mo-Fr 10:00-18:00, Sa 10:00-14:00": after a comma a rule adds to those before it, after a semicolon it takes their place.
+  const parts = value.replace(/(\d|off)\s*,\s*(?=(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)\b)/g, '$1; +').split(/\s*;\s*/);
+  for (const one of parts) {
+    const adds = one.startsWith('+');
+    const part = adds ? one.slice(1) : one;
     const [, months, days, times] = RULE.exec(part) || [];
     const spans = times == null ? null : readTimes(times.trim());
     if (!spans || (!months && !days && !times)) return null;
     const { days: which, only } = readDays(days);
-    const rule = { inSeason: readMonths(months), days: which, spans };
+    const rule = { inSeason: readMonths(months), days: which, spans, adds };
     if (/PH/.test(days || '')) special.push(rule);
     if (!only) rules.push(rule);
   }
   if (!rules.length) return null;
-  // The last rule for a day is the one that holds.
-  const on = (date) => ((holidays(date) && special.findLast((r) => r.inSeason(date))) || rules.findLast((r) => r.inSeason(date) && r.days.includes((date.getUTCDay() + 6) % 7)))?.spans || [];
+  // The last rule for a day is the one that holds, with what was added to it.
+  const on = (date) => {
+    const holiday = holidays(date) && special.filter((r) => r.inSeason(date));
+    const day = (date.getUTCDay() + 6) % 7;
+    const found = holiday?.length ? holiday : rules.filter((r) => r.inSeason(date) && r.days.includes(day));
+    return found.reduce((spans, r) => (r.adds ? [...spans, ...r.spans] : r.spans), []);
+  };
   // Many hours do not say what holds on a public holiday, and then nobody can tell.
   return { on, unsure: (date) => holidays(date) && !special.length };
 }

@@ -167,3 +167,25 @@ test('hours in words', () => {
   assert.equal(hoursWords('Jun 1-Aug 15: Mo-Su 10:00-18:00'), 'Jun 1–Aug 15: every day 10:00–18:00');
   assert.equal(hoursWords('24/7'), '24/7');
 });
+
+test('hours with commas between the days', () => {
+  const at = (day, hour) => Date.UTC(2026, 10, day, hour, 0); // 2 November 2026 is a Monday
+  const pizza = 'Mo-Th 10:30-22:00, Fr,Sa 10:30-05:00, Su 11:00-22:00';
+  assert.deepEqual([openState(pizza, at(3, 23)).text, openState(pizza, at(6, 23)).text, openState(pizza, at(8, 4)).text], ['Closed now, opens tomorrow 10:30', 'Open now, closes tomorrow 05:00', 'Open now, closes 05:00']);
+  assert.equal(openState('Mo-Fr 10:00-18:00,Sa 10:00-14:00', at(7, 12)).text, 'Open now, closes 14:00');
+  // The second adds to the first, on the same day.
+  assert.equal(openState('Mo-Fr 08:00-12:00, Mo 14:00-18:00', at(2, 13)).text, 'Closed now, opens 14:00');
+  assert.equal(openState('Mo-Fr 08:00-12:00, Mo 14:00-18:00', at(2, 9)).text, 'Open now, closes 12:00');
+  assert.equal(openState('Mo-Fr 08:00-12:00; Mo 14:00-18:00', at(2, 9)).text, 'Closed now, opens 14:00');
+  assert.equal(openState('Mo,Tu off, We,Th 11:00-02:00', at(2, 12)).open, false);
+  assert.equal(openState('Mo,We 09:00-12:00', at(4, 10)).open, true);
+  assert.equal(hoursWords('Mo-Fr 10:00-18:00,Sa 10:00-14:00'), 'Mon–Fri 10:00–18:00, Sat 10:00–14:00');
+});
+
+test('what services say about themselves', () => {
+  assert.deepEqual(readFacts({ cuisine: 'pizza;kebab', 'diet:vegetarian': 'yes', 'diet:vegan': 'yes', 'diet:gluten_free': 'yes', takeaway: 'yes', delivery: 'no', 'payment:cash': 'no', outdoor_seating: 'patio', reservation: 'recommended' }, 'food').facts,
+    ['Pizza, kebab', 'Has vegan, gluten-free food', 'Takeaway', 'Tables outside', 'Better to book', 'No cash']);
+  assert.deepEqual(readFacts({ 'fuel:e10': 'yes', 'fuel:diesel': 'yes', 'fuel:e85': 'no', compressed_air: 'yes' }, 'fuel').facts, ['Sells 95 E10, diesel', 'Air for tyres']);
+  assert.deepEqual(readFacts({ 'payment:credit_cards': 'no', 'payment:debit_cards': 'no' }, 'food').facts, ['Cash only']);
+  assert.deepEqual(readFacts({ outdoor_seating: 'no', takeaway: 'no' }, 'food'), {});
+});

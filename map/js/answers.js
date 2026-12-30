@@ -40,9 +40,27 @@ function dayOf(word, today, unfinished) {
   return weekday < 0 ? null : (weekday - today + 7) % 7;
 }
 
-/** The group of services and the kind in it that all the words fit, or null. */
+/** What a place has, by its everyday names: what to call it, the group of services, and what its name or what it says about itself must have. */
+const OFFERS = new Map([
+  ['pizza pizzaa pizzeria', 'Pizza', /pizz/i], ['burger burgers burgeri hampurilainen hamburger hampurilaisia', 'Burgers', /burger|hampurila/i], ['kebab kebabia kebap', 'Kebab', /keba[bp]/i],
+  ['sushi sushia', 'Sushi', /sushi/i], ['chinese kiinalainen', 'Chinese food', /chinese/i], ['thai thaimaalainen thairuoka', 'Thai food', /\bthai/i], ['indian intialainen nepalese nepalilainen curry', 'Indian or Nepalese food', /indian|nepal/i],
+  ['italian italialainen pasta pastaa', 'Italian food', /italian|\bpasta/i], ['asian aasialainen', 'Asian food', /asian|chinese|\bthai|vietnam|japan|sushi|korea/i], ['mexican meksikolainen taco tacos burrito', 'Mexican food', /mexican|taco|burrito/i],
+  ['vietnamese vietnamilainen', 'Vietnamese food', /vietnam/i], ['japanese japanilainen ramen', 'Japanese food', /japan|sushi|ramen/i], ['greek kreikkalainen gyros', 'Greek food', /greek|gyros/i],
+  ['jaatelo jaateloa gelato icecream', 'Ice cream', /ice.?cream|jäätelö|gelato/i], ['vegan vegaani vegaaninen vegaanista', 'Vegan food', /\bvegan|vegaani/i], ['vegetarian kasvisruoka kasvisruokaa kasvis veggie', 'Vegetarian food', /\bvegan|vegaani|vegetarian|kasvis/i],
+  ['gluteeniton gluteenitonta glutenfree gluten', 'Gluten-free food', /gluten-free/i], ['halal', 'Halal food', /halal/i], ['takeaway noutoruoka', 'Takeaway', /takeaway/i], ['terassi terrace', 'Tables outside', /tables outside|terassi/i],
+  ['biokaasu biogas kaasutankkaus cng', 'Biogas', /biogas|natural gas/i, 'fuel'], ['e85 etanoli', 'E85', /e85/i, 'fuel'],
+].flatMap(([names, label, test, category = 'food']) => names.split(' ').map((name) => [name, { label, test, category }])));
+const has = (place, { test }) => test.test(`${place.name || ''} ${(place.facts || []).join(' ')}`);
+
+/** The group of services and the kind in it that all the words fit, or null. offer: one of OFFERS, when that was asked for. */
 function serviceOf(words) {
   if (!words.length) return null;
+  const offer = OFFERS.get(words.find((word) => OFFERS.has(word)));
+  if (offer) {
+    const others = words.filter((word) => !OFFERS.has(word) && !['food', 'ruoka', 'ruokaa', 'free'].includes(word));
+    const more = others.length ? serviceOf(others) : { kind: null, category: offer.category };
+    return words.filter((word) => OFFERS.has(word)).length === 1 && more?.category === offer.category ? { ...more, offer } : null;
+  }
   const names = (key) => new Set(split([PLACE_WORDS[key], PLACE_CATEGORIES[key].label, ...Object.values(PLACE_CATEGORIES[key].service).flatMap(Object.values)].join(' ')));
   // The everyday words first: "shop" is a food shop, although second-hand shops have the word in their name.
   const category = SERVICES.find((key) => words.every((word) => split(PLACE_WORDS[key] || '').includes(word))) || SERVICES.find((key) => { const all = names(key); return words.every((word) => all.has(word)); });
@@ -133,12 +151,12 @@ export function createAnswers(app, facts) {
     return [{ title: what, text: `None ${minutes > 0 && minutes < 120 ? `in the next ${minutes} min` : 'soon'} ${rail ? 'from the nearest stations' : `within ${formatDistance(reach)} of the centre`}`, run: () => app.jump('roads', 'departures') }];
   }
 
-  function placesFor({ category, kind, open }) {
+  function placesFor({ category, kind, open, offer }) {
     const now = local();
-    const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind)), app.center, app.radius)
+    const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || has(place, offer))), app.center, app.radius)
       .map((place) => ({ place, state: stateNow(place, now) }));
     const list = open ? all.filter(({ state }) => state?.open) : all;
-    const name = kind || PLACE_CATEGORIES[category].label;
+    const name = offer?.label || kind || PLACE_CATEGORIES[category].label;
     if (!list.length) return [{ title: name, text: all.length ? 'None known to be open now' : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
     // Several toilets of one building are one answer.
     const first = new Set(apartPlaces(list.map(({ place }) => place)).map(({ place }) => place));
@@ -147,7 +165,7 @@ export function createAnswers(app, facts) {
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(({ place, state }) => ({
-      title: `${place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind, note: state?.text, open: state?.open, place, run: () => app.showPlace(place),
+      title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind, note: state?.text, open: state?.open, place, run: () => app.showPlace(place),
     }));
   }
 

@@ -42,3 +42,16 @@ test('services, one kind of them, and open ones', () => {
 test('names of places and features are left to the search', () => {
   for (const text of ['Rovaniemi', 'Aurinkokatu', 'sunset beach', 'rain radar', 'Bus station Helsinki tomorrow', 'laavu', 'weather stations', 'open', 'now', '', 'Kauppatori 3']) assert.equal(ask(text), null, text);
 });
+
+test('food and fuel by what a place has', () => {
+  const read = (text) => { const { offer, ...more } = readQuestion(text, 3) || {}; return [offer?.label, more.category, more.kind, more.open]; };
+  assert.deepEqual(read('pizza'), ['Pizza', 'food', null, false]);
+  assert.deepEqual(read('pizza auki'), ['Pizza', 'food', null, true]);
+  assert.deepEqual(read('vegaaninen ravintola'), ['Vegan food', 'food', 'Restaurant', false]);
+  assert.deepEqual(read('gluten free food'), ['Gluten-free food', 'food', null, false]);
+  assert.deepEqual(read('jäätelö'), ['Ice cream', 'food', null, false]);
+  assert.deepEqual(read('biokaasu'), ['Biogas', 'fuel', null, false]);
+  assert.equal(readQuestion('pizza apteekki', 3), null);
+  assert.equal(readQuestion('pizza hut', 3), null); // a name
+  assert.equal(readQuestion('kahvila', 3).offer, undefined);
+});

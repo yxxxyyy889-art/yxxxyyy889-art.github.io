@@ -14,7 +14,8 @@ test('both servers are asked for every kind, and the outdoor query for none of t
     assert.ok(!placesSql(center, 5000).includes(`'${value}'`) && !placesQuery(center, 5000).includes(`"${value}"`), value);
   }
   // PostgreSQL takes at most 100 arguments.
-  assert.ok(/jsonb_build_object\(([^)]*)\)/.exec(sql)[1].split(', ').length <= 100);
+  const calls = [...sql.matchAll(/jsonb_build_object\(([^)]*)\)/g)].map(([, list]) => list.split(', ').length);
+  assert.ok(calls.length > 1 && calls.every((count) => count <= 100), calls.join());
 });
 
 test('rows of either server become places with what they are called', () => {

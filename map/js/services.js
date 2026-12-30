@@ -17,9 +17,12 @@ const KEPT_LENGTH = 450000; // characters: the browser keeps about 5 million for
 /** What a kept answer can hold. An older one knows nothing of kinds that came later. */
 const KINDS = SERVICES.join();
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
-const KEYS = ['shop', 'amenity', 'tourism', 'leisure', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'building', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status',
+const KEYS = ['shop', 'amenity', 'tourism', 'leisure', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'building', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status', 'description', 'takeaway', 'delivery', 'drive_through', 'lunch', 'outdoor_seating', 'reservation', 'diet:vegetarian', 'diet:vegan', 'diet:gluten_free', 'diet:halal', 'microbrewery',
+  'payment:cash', 'payment:credit_cards', 'payment:debit_cards', 'cash_in', 'toilets:wheelchair', 'compressed_air', 'fuel:e10', 'fuel:octane_95', 'fuel:octane_98', 'fuel:diesel', 'fuel:e85', 'fuel:cng', 'fuel:biogas', 'fuel:lpg',
   'socket:type2', 'socket:type2_cable', 'socket:type2_combo', 'socket:chademo', 'socket:type2:output', 'socket:type2_cable:output', 'socket:type2_combo:output', 'socket:chademo:output', 'charging_station:output'];
 
+/** The database takes at most 100 arguments in a call, so 50 tags. */
+const TAGS = Array.from({ length: Math.ceil(KEYS.length / 45) }, (_, i) => `jsonb_build_object(${KEYS.slice(i * 45, (i + 1) * 45).map((key) => `'${key}', tags->>'${key}'`).join(', ')})`).join(' || ');
 const quoted = (words) => words.map((word) => `'${word}'`).join(',');
 const each = (then) => SERVICES.flatMap((kind) => Object.entries(PLACE_CATEGORIES[kind].service).map(([key, values]) => then(kind, key, Object.keys(values))));
 
@@ -27,7 +30,7 @@ export function servicesSql(center, radius) {
   const { west, south, east, north } = boxAround(center, radius);
   return `SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
     SELECT osm_type AS type, osm_id AS id, CASE ${each((kind, key, values) => `WHEN tags->>'${key}' IN (${quoted(values)}) THEN '${kind}'`).join(' ')} END AS kind,
-      jsonb_strip_nulls(jsonb_build_object(${KEYS.map((key) => `'${key}', tags->>'${key}'`).join(', ')})) AS tags,
+      jsonb_strip_nulls(${TAGS}) AS tags,
       round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat,
       ST_Distance(ST_PointOnSurface(geom)::geography, ST_SetSRID(ST_MakePoint(${center.lon},${center.lat}),4326)::geography) AS away
     FROM postpass_pointpolygon WHERE geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)
