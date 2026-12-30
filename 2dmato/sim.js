@@ -40,6 +40,15 @@ const SHAPES = {
 }
 // What can be in a crate, and how often.
 export const CRATES = { health: 3, gun: 2, ammo: 1, power: 1, shield: 1, speed: 1, rapid: 1, ghost: 1 }
+// The same with a factor for each, without what never comes.
+export const loot = kinds => Object.keys(CRATES).map(k => [k, CRATES[k] * kinds[k]]).filter(([, n]) => n > 0)
+// As in Liero: a weapon is available, or a bonus that is only in crates, or
+// banned. At least one has to be available.
+export function arms(from) {
+  const all = Object.keys(WEAPONS), named = list => all.filter(k => Array.isArray(list) && list.includes(k))
+  const banned = named(from?.banned), bonus = named(from?.bonus).filter(k => !banned.includes(k))
+  return banned.length + bonus.length < all.length ? { bonus, banned } : { bonus: [], banned: [] }
+}
 // These last for a while. So does the cold.
 const TIMED = ['power', 'shield', 'speed', 'rapid', 'ghost', 'cold']
 const LASTS = 720
@@ -48,7 +57,8 @@ export function fair(from) {
   const num = (v, a, b, other) => Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : other, f = from ?? {}
   return {
     hp: num(f.hp, 10, 500, 100), reload: num(f.reload, 0, 4, 1), gravity: num(f.gravity, .2, 3, 1), respawn: num(f.respawn, 30, 600, 130) | 0,
-    lottery: !!f.lottery, friendly: !!f.friendly, refill: !!f.refill, grow: !!f.grow, kinds: Object.keys(CRATES).filter(k => !Array.isArray(f.kinds) || f.kinds.includes(k))
+    lottery: !!f.lottery, friendly: !!f.friendly, refill: !!f.refill, grow: !!f.grow,
+    kinds: Object.fromEntries(Object.keys(CRATES).map(k => [k, num(f.kinds?.[k], 0, 10, 1)])), ...arms(f)
   }
 }
 const ZONE_TIME = 1500
@@ -56,7 +66,8 @@ const ZONE_TIME = 1500
 export class Game {
   // players: [{name, color, bot, level, weapons}]
   // mode: kills, lives, zone or forever. goal: kills, lives to begin with, or
-  // seconds. Forever has none: its crates and its dirt come back instead.
+  // seconds. Forever has none: its crates come back, and its dirt unless the
+  // rules say no.
   // level: what the editor makes, {w, h, cells, theme, starts, spots}. size: one
   // of SIZES, without a level. crates: 0 to 3. rules: see fair(). teams: 1 for
   // two of them, 2 for people against bots. A player can ask for a team, 1 or 2.
@@ -64,7 +75,12 @@ export class Game {
     [this.w, this.h] = level ? [level.w, level.h] : SIZES[size] ?? SIZES.normal
     // Next to the normal size.
     this.area = this.w * this.h / 256000
-    this.rules = fair(rules)
+    this.rules = fair({ grow: mode === 'forever', ...rules })
+    this.loot = loot(this.rules.kinds)
+    const { bonus, banned } = this.rules
+    // What one can begin with, and what a crate can hold.
+    this.finds = Object.keys(WEAPONS).filter(k => !banned.includes(k))
+    this.menu = this.finds.filter(k => !bonus.includes(k))
     this.full = this.rules.hp
     this.gravity = GRAVITY * this.rules.gravity
     this.mode = mode
@@ -90,7 +106,7 @@ export class Game {
     this.events = []
     this.makeGround(level)
     // How the ground was, for what grows back.
-    this.first = this.endless || this.rules.grow ? level?.first ?? this.cells.slice() : null
+    this.first = level?.first ?? (this.rules.grow ? this.cells.slice() : null)
     this.worms = []
     players.forEach((p, k) => this.add(p, players.slice(k + 1)))
     for (const w of this.worms) this.spawn(w)
@@ -119,7 +135,7 @@ export class Game {
       id: this.worms.length, ...p, ...team ? { ...TEAMS[team], name: p.name } : {}, team, level: p.level ?? 1, x: this.w / 2, y: this.h / 2, vx: 0, vy: 0, hp: this.full, aim: 0, face: 1, step: 0,
       ground: 0, hop: 0, dig: 0, dead: 1, safe: 0, hurt: 0, frags: 0, deaths: 0, dealt: 0, lives: goal, out: false, gone: false, held: 0, power: 0, shield: 0, speed: 0, rapid: 0, ghost: 0, cold: 0, flash: 0, struck: 0, cur: 0, rope: null, ai: {},
       in: { x: 0, y: 0, hop: true, aim: null, fire: false, jump: 0, rope: 0, ropeAim: null },
-      slots: this.arm(p.weapons)
+      slots: this.arm(this.legal(p.weapons, p.bot))
     }
     this.worms.push(w)
     return w
@@ -127,7 +143,17 @@ export class Game {
 
   arm(keys) { return keys.map(key => ({ key, def: WEAPONS[key], ammo: WEAPONS[key].clip, wait: 0, load: 0 })) }
 
-  lots() { const all = [...LOANS]; return Array.from({ length: SLOTS }, () => all.splice(Math.random() * all.length | 0, 1)[0]) }
+  // What a bot can use, if there is any of it.
+  usable(keys) { const some = keys.filter(k => LOANS.includes(k)); return some.length ? some : keys }
+
+  // Random ones take the place of those that aren't available.
+  legal(keys, bot) {
+    const list = keys.filter(k => this.menu.includes(k)), rest = this.menu.filter(k => !list.includes(k)), free = bot ? this.usable(rest) : rest
+    while (list.length < keys.length && free.length) list.push(free.splice(Math.random() * free.length | 0, 1)[0])
+    return list
+  }
+
+  lots() { const all = [...this.usable(this.menu)]; return Array.from({ length: Math.min(SLOTS, all.length) }, () => all.splice(Math.random() * all.length | 0, 1)[0]) }
 
   // A weapon from a crate, on top of one's own, until its clip is empty.
   lend(w, key) {
@@ -320,7 +346,8 @@ export class Game {
     Object.assign(w, { x, y, vx: 0, vy: 0, hp: this.full, dead: 0, safe: 100, rope: null, hurt: 0, hop: 0, ai: {} })
     for (const k of TIMED) w[k] = 0
     // Other weapons picked meanwhile.
-    w.slots = this.arm(this.rules.lottery ? this.lots() : w.next ?? w.slots.filter(s => !s.loan).map(s => s.key))
+    w.slots = this.arm(this.rules.lottery ? this.lots() : this.legal(w.next ?? w.slots.filter(s => !s.loan).map(s => s.key), w.bot))
+    w.next = null
     w.cur = Math.min(w.cur, w.slots.length - 1)
     this.say('spawn', w)
   }
@@ -513,7 +540,11 @@ export class Game {
   take(w, c) {
     if (c.gone) return
     if (c.kind === 'health') { if (w.hp >= this.full) return; w.hp = Math.min(this.full, w.hp + this.full * .45) }
-    else if (c.kind === 'gun') { const free = LOANS.filter(k => !w.slots.some(s => s.key === k)); this.lend(w, free[Math.random() * free.length | 0]) }
+    else if (c.kind === 'gun') {
+      // One that it doesn't have, unless the rules leave no other.
+      const all = w.bot ? this.usable(this.finds) : this.finds, others = all.filter(k => !w.slots.some(s => s.key === k)), free = others.length ? others : all
+      this.lend(w, free[Math.random() * free.length | 0])
+    }
     else if (c.kind === 'ammo') for (const s of w.slots) Object.assign(s, { ammo: s.def.clip, load: 0 })
     else w[c.kind] = LASTS
     c.gone = true
@@ -935,22 +966,21 @@ export class Game {
 
   room() { return Math.max(1, Math.round((this.plenty > 2 ? 16 : this.plenty * 4) * this.area)) }
 
-  lot(kinds) {
-    let n = Math.random() * kinds.reduce((sum, k) => sum + CRATES[k], 0)
-    return kinds.find(k => (n -= CRATES[k]) < 0) ?? kinds[0]
+  lot() {
+    let n = Math.random() * this.loot.reduce((sum, [, much]) => sum + much, 0)
+    return (this.loot.find(([, much]) => (n -= much) < 0) ?? this.loot[0])[0]
   }
 
   // Levels can say where crates turn up.
   drop() {
-    const { kinds } = this.rules
-    if (this.crates.length >= this.room() || !kinds.length) return
+    if (this.crates.length >= this.room() || !this.loot.length) return
     const { last } = this, free = this.spots.filter(([x, y]) => !(this.spots.length > 1 && last && Math.abs(last.x - x) < 9 && Math.abs(last.y - y) < 40) && !this.crates.some(c => Math.abs(c.x - x) < 14 && Math.abs(c.y - y) < 40))
     if (this.spots.length && !free.length) return
     for (let n = 0; n < 40; n++) {
       const [x, y] = free.length ? free[Math.random() * free.length | 0] : [Math.round(rand(20, this.w - 20)), Math.round(rand(20, this.h - 20))]
       if (free.length) this.carve(x, y, 6)
       else if (this.blocked(x, y) || n < 25 && this.worms.some(w => !w.dead && Math.hypot(w.x - x, w.y - y) < 70)) continue
-      const c = { id: ++this.count, x, y, vy: 0, kind: this.lot(kinds), gone: false }
+      const c = { id: ++this.count, x, y, vy: 0, kind: this.lot(), gone: false }
       this.crates.push(c)
       this.log?.push(['k', c.id, x, y, c.kind])
       return

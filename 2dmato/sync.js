@@ -104,6 +104,9 @@ export class Mirror extends Game {
     w.trail = []
   }
 
+  // The host has already seen to it.
+  legal(keys) { return keys }
+
   // Only the host digs, hurts and shoots.
   carve() { return 0 }
   fill() { }

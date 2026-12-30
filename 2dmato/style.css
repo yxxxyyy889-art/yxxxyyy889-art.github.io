@@ -90,14 +90,27 @@ header .main{flex:0 1 190px}
 .columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px}
 #settings,#extra{display:grid;gap:7px;align-content:start}
 #more{display:flex;align-items:center;width:100%;margin-top:7px;padding:0;border:0;background:none;color:var(--dim);font-size:13px}
-#more::after{content:'';width:7px;height:7px;margin:-4px 0 0 9px;border:solid;border-width:0 2px 2px 0;rotate:45deg}
-#more[aria-expanded=true]::after{margin-top:4px;rotate:225deg}
+#more::after,.fold::after{content:'';width:7px;height:7px;margin:-4px 0 0 9px;border:solid;border-width:0 2px 2px 0;rotate:45deg}
+#more[aria-expanded=true]::after,.fold[aria-expanded=true]::after{margin-top:4px;rotate:225deg}
 #more b{margin-left:6px;color:var(--mint)}
-#kinds label span{gap:0}
-#kinds i{border-radius:4px;width:16px;height:16px;opacity:.25}
-#kinds input:checked+span i{opacity:1}
-#hint{margin:-2px 0 2px 62px;font-size:12px;color:var(--dim)}
-body.guest #more b,body.guest #hint{display:none}
+/* Each kind of crate with its share of them all. */
+.more{display:grid;gap:5px;margin:0 0 5px;padding:8px 10px;border-radius:12px;background:#ffffff0a}
+#mixer legend{width:88px;white-space:nowrap}
+#mixer legend i{margin:0 7px 0 0}
+#mixer label{flex:1 1 auto}
+#mixer label span{height:36px;font-size:13px}
+#mixer output{width:34px;text-align:right;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
+/* A weapon with a crate in its corner is a bonus, one crossed out is banned. */
+.more .about{margin:0}
+.more .about p{margin:0 auto 0 0;font-size:13px;line-height:1.3;color:var(--dim)}
+.more .about b{color:var(--ink)}
+.fold{flex:1;display:flex;align-items:center;justify-content:center;min-height:40px;border:0;border-radius:10px;background:#ffffff0d;font-size:14px;font-weight:500}
+#guns [data-state=bonus]{border-color:#b06bff}
+#guns [data-state=bonus]::after{content:'';position:absolute;right:4px;top:4px;width:8px;height:8px;border-radius:2px;background:#b06bff}
+#guns [data-state=banned]{background:linear-gradient(to top right,#0000 calc(50% - 1px),#ff6a50 calc(50% - 1px) calc(50% + 1px),#0000 calc(50% + 1px))}
+#guns [data-state=banned] img{opacity:.2}
+#guns [data-state=menu] img{opacity:1}
+body.guest #more b{display:none}
 #defaults{justify-self:end;font-size:13px;min-height:40px}
 fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;align-items:center}
 legend{float:left;width:62px;padding:0;color:var(--dim);font-size:13px}
@@ -109,9 +122,9 @@ fieldset label span{display:grid;place-items:center;height:40px;border-radius:10
 input:checked+span{background:#2c5a4a;color:#e2fff4;font-weight:650}
 fieldset label i{width:18px;height:18px;border-radius:50%;background:var(--c)}
 input:checked+span:has(i){background:#ffffff26}
-#arsenal{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
-#arsenal button{position:relative;min-height:50px;padding:0;display:grid;place-items:center;border-color:transparent;background:#ffffff0d}
-#arsenal img{width:min(36px,70%);opacity:.75}
+#arsenal,#guns{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+#arsenal button,#guns button{position:relative;min-height:50px;padding:0;display:grid;place-items:center;border-color:transparent;background:#ffffff0d}
+#arsenal img,#guns img{width:min(36px,70%);opacity:.75}
 #arsenal [aria-pressed=true]{background:#24483b;border-color:var(--mint)}
 #arsenal [aria-pressed=true] img{opacity:1}
 .about{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:5px}

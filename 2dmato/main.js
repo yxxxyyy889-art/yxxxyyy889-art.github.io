@@ -1,4 +1,4 @@
-import { Game, THEMES, CRATES } from './sim.js'
+import { Game, THEMES, CRATES, loot, arms } from './sim.js'
 import { AIR, ROCK, LOOKS, TEAMS } from './shared.js'
 import { WEAPONS, SLOTS, STARTERS } from './weapons.js'
 import { View, CRATE } from './view.js'
@@ -38,20 +38,34 @@ const CHOICES = {
   lottery: ['Weapons', [[false, 'Picked'], [true, 'Random each life']]],
   friendly: ['Own team', [[false, 'Safe'], [true, 'Can be hit']]],
   refill: ['Refill', [[false, 'Over time'], [true, 'When taken']]],
+  mix: ['Crate mix', [['usual', 'Usual'], ['weapons', 'Weapons'], ['boosts', 'Boosts'], ['healthy', 'Health'], ['harsh', 'No health'], ['own', 'Own']]],
   grow: ['Dirt', [[false, 'Stays dug'], [true, 'Grows back']]],
+  // The same for forever, where it usually does.
+  regrow: ['Dirt', [[false, 'Stays dug'], [true, 'Grows back']]],
   zoom: ['Zoom', [[.75, 'Near'], [1, 'Normal'], [1.35, 'Far']]],
   // For fingers.
   keys: ['Buttons', [[.86, 'Small'], [1, 'Normal'], [1.1, 'Large']]],
   hand: ['Stick', [['left', 'Left'], ['right', 'Right']]]
 }
-const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, friendly: false, refill: false, grow: false, zoom: 1, keys: 1, hand: 'left' }
+const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, friendly: false, refill: false, mix: 'usual', grow: false, regrow: true, zoom: 1, keys: 1, hand: 'left' }
+// How much of each kind is in the crates, next to the usual.
+const AMOUNTS = [[0, 'Off'], [.3, 'Less'], [1, 'Usual'], [3, 'More']]
+const blend = (other, more = {}) => ({ ...Object.fromEntries(Object.keys(CRATES).map(k => [k, other])), ...more })
+const MIXES = {
+  usual: blend(1), weapons: blend(.3, { gun: 3 }), boosts: blend(3, { health: 1, gun: 1, ammo: 1 }),
+  healthy: blend(1, { health: 3 }), harsh: blend(1, { health: 0 })
+}
 const PERSONAL = ['zoom', 'keys', 'hand']
-const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: Object.keys(CRATES), look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
+const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: blend(1), bonus: [], banned: [], look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice() }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) ?? {}
   for (const [key, [, list]] of Object.entries(CHOICES)) if (list.some(([v]) => v === old[key])) settings[key] = old[key]
   for (const key of ['sound', 'map']) if (typeof old[key] === 'boolean') settings[key] = old[key]
-  if (Array.isArray(old.kinds)) settings.kinds = Object.keys(CRATES).filter(k => old.kinds.includes(k))
+  // It was once a list of what is on.
+  if (Array.isArray(old.kinds)) {
+    for (const k of Object.keys(CRATES)) if (!old.kinds.includes(k)) { settings.kinds[k] = 0; settings.mix = 'own' }
+  } else for (const k of Object.keys(CRATES)) if (AMOUNTS.some(([v]) => v === old.kinds?.[k])) settings.kinds[k] = old.kinds[k]
+  Object.assign(settings, arms(old))
   settings.name = String(old.name ?? '').slice(0, 12)
   settings.own = String(old.own ?? '')
   if (Number.isInteger(old.best) && old.best > 0) settings.best = old.best
@@ -96,6 +110,9 @@ function demo() {
   view.load(game)
 }
 
+const inside = () => settings.mix === 'own' ? settings.kinds : MIXES[settings.mix]
+const rules = () => ({ ...settings, kinds: inside(), grow: settings.mode === 'forever' ? settings.regrow : settings.grow })
+
 const goalText = g => g.mode === 'kills' ? `First ${g.teams ? 'team ' : ''}to ${g.goal} kills` : g.mode === 'lives' ? `${g.goal} lives each` : g.mode === 'zone' ? `Hold the zone for ${g.goal} seconds` : 'No end, just play'
 
 // Everybody gets the color they asked for, or the next free one.
@@ -116,7 +133,7 @@ async function start() {
   const links = guests()
   for (const l of links) players.push(person(l.info.name, seat(l.info.look), l.info.weapons, l.info.side))
   for (let k = 0; k < settings.bots && players.length < LOOKS.length; k++) players.push(bot(free[k], seat(-1)))
-  game = new Game({ mode, teams: settings.teams, goal: GOALS[mode][settings.goal], ground: settings.ground, size: settings.size, crates: settings.crates, rules: settings, level: own, players })
+  game = new Game({ mode, teams: settings.teams, goal: GOALS[mode][settings.goal], ground: settings.ground, size: settings.size, crates: settings.crates, rules: rules(), level: own, players })
   seats.clear()
   links.forEach((l, k) => settle(l, game.worms[k + 1]))
   if (room) game.log = []
@@ -361,11 +378,11 @@ function frame(now) {
 const fields = {}
 const levels = make('div', { id: 'levels', hidden: true }, make('div', { id: 'levelList' }), make('div', { id: 'levelTools' }))
 for (const [key, [title, list]] of Object.entries(CHOICES)) {
-  const box = make('div', { className: `choice${key === 'ground' ? ' six' : ''}` })
+  const box = make('div', { className: `choice${key === 'ground' || key === 'mix' ? ' six' : ''}` })
   for (const [value, text] of list) {
     const el = make('input', { type: 'radio', name: key, checked: settings[key] === value }), sign = make('span', { textContent: text.color ? '' : text })
     if (text.color) { const dot = make('i'); dot.style.setProperty('--c', text.color); sign.append(dot); el.setAttribute('aria-label', `Color ${value + 1}`) }
-    el.addEventListener('change', () => { settings[key] = value; save(); goals(); said() })
+    el.addEventListener('change', () => { if (key === 'mix' && value === 'own') begin(); settings[key] = value; save(); goals(); said() })
     box.append(make('label', {}, el, sign))
   }
   fields[key] = make('fieldset', {}, make('legend', { textContent: title }), box)
@@ -373,36 +390,86 @@ for (const [key, [title, list]] of Object.entries(CHOICES)) {
   $(key in USUAL ? 'extra' : 'settings').append(fields[key])
   if (key === 'ground') $('settings').append(levels)
 }
-// Which crates there can be.
+// An own mix begins as the one picked before it, unless there already is one.
+function begin() {
+  const same = m => Object.keys(CRATES).every(k => m[k] === settings.kinds[k])
+  if (settings.mix !== 'own' && Object.values(MIXES).some(same)) settings.kinds = { ...MIXES[settings.mix] }
+}
+// How much of each kind there is, and what each weapon is.
+const mixer = make('div', { id: 'mixer', className: 'more', hidden: true }), guns = make('div', { id: 'guns' }), gunsHint = make('p', { role: 'status' }), gunsAll = make('button', { textContent: 'All available' })
+const gunsOpen = make('button', { id: 'gunsOpen', className: 'fold' }), gunsBox = make('div', { id: 'gunsBox', className: 'more', hidden: true }, make('div', { className: 'about' }, gunsHint, gunsAll), guns)
+const STATES = { menu: ['Available', 'to pick, and in crates'], bonus: ['Bonus', 'only in crates'], banned: ['Banned', 'out of the round'] }
+const stateOf = (key, { bonus, banned }) => banned.includes(key) ? 'banned' : bonus.includes(key) ? 'bonus' : 'menu'
 {
-  const box = make('div', { className: 'choice', id: 'kinds' }), names = { ...TOOK, ammo: 'Reload', gun: 'Weapon' }, hint = make('p', { id: 'hint', textContent: 'Tap a crate to leave it out' })
+  const names = { ...TOOK, ammo: 'Reload', gun: 'Weapon', power: 'Damage' }
+  const changed = () => { save(); goals(); said() }
   for (const kind of Object.keys(CRATES)) {
-    const el = make('input', { type: 'checkbox', checked: settings.kinds.includes(kind) }), dot = make('i')
-    dot.style.setProperty('--c', CRATE[kind][0])
-    el.setAttribute('aria-label', names[kind])
-    el.addEventListener('change', () => { settings.kinds = Object.keys(CRATES).filter(k => k === kind ? el.checked : settings.kinds.includes(k)); save(); hint.textContent = `${names[kind]}: ${el.checked ? 'on' : 'off'}`; goals(); said() })
-    box.append(make('label', { title: names[kind] }, el, make('span', {}, dot)))
+    const box = make('div', { className: 'choice' }), dot = make('i', { className: 'crate' })
+    dot.style.setProperty('--c', CRATE[kind][kind === 'health' ? 1 : 0])
+    for (const [value, text] of AMOUNTS) {
+      const el = make('input', { type: 'radio', name: `much-${kind}`, value })
+      el.addEventListener('change', () => { settings.kinds[kind] = value; changed() })
+      box.append(make('label', {}, el, make('span', { textContent: text })))
+    }
+    const line = make('fieldset', {}, make('legend', {}, dot, names[kind]), box, make('output'))
+    line.dataset.kind = kind
+    mixer.append(line)
   }
-  fields.kinds = make('fieldset', {}, make('legend', { textContent: 'Inside' }), box)
-  fields.kinds.dataset.setting = 'kinds'
-  fields.refill.after(fields.kinds, hint)
+  mixer.dataset.setting = 'mixer'
+  fields.mix.after(mixer)
+  for (const [key, w] of Object.entries(WEAPONS)) {
+    const b = make('button', { title: w.name }, make('img', { src: icon(key), alt: '' }))
+    b.dataset.gun = key
+    b.addEventListener('click', () => {
+      const order = Object.keys(STATES), was = stateOf(key, settings), next = order[(order.indexOf(was) + 1) % 3]
+      if (was === 'menu' && settings.bonus.length + settings.banned.length === Object.keys(WEAPONS).length - 1) return gunsHint.replaceChildren('One weapon has to stay available')
+      for (const k of ['bonus', 'banned']) settings[k] = settings[k].filter(o => o !== key).concat(next === k ? key : [])
+      changed()
+      gunsHint.replaceChildren(make('b', { textContent: `${w.name}: ${STATES[next][0].toLowerCase()}` }), `, ${STATES[next][1]}`)
+    })
+    guns.append(b)
+  }
+  gunsAll.addEventListener('click', () => { settings.bonus = []; settings.banned = []; changed() })
+  gunsOpen.setAttribute('aria-controls', 'gunsBox')
+  gunsOpen.addEventListener('click', () => { gunsBox.hidden = !gunsBox.hidden; gunsOpen.setAttribute('aria-expanded', !gunsBox.hidden) })
+  gunsOpen.setAttribute('aria-expanded', false)
+  fields.guns = make('fieldset', {}, make('legend', { textContent: 'Allowed' }), gunsOpen)
+  fields.guns.dataset.setting = gunsBox.dataset.setting = 'guns'
+  fields.lottery.after(fields.guns, gunsBox)
   const b = make('button', { id: 'defaults', textContent: 'Reset these' })
   b.addEventListener('click', () => {
     for (const [k, v] of Object.entries(USUAL)) choose(k, v)
-    settings.kinds = Object.keys(CRATES)
-    for (const el of box.querySelectorAll('input')) el.checked = true
-    save(); goals(); said()
+    settings.kinds = blend(1)
+    settings.bonus = []
+    settings.banned = []
+    changed()
   })
   $('extra').append(b)
+}
+function blended() {
+  const list = loot(inside()), sum = list.reduce((n, [, much]) => n + much, 0)
+  for (const line of mixer.querySelectorAll('[data-kind]')) {
+    const { kind } = line.dataset, much = list.find(([k]) => k === kind)?.[1] ?? 0
+    for (const el of line.querySelectorAll('input')) el.checked = +el.value === settings.kinds[kind]
+    line.querySelector('output').textContent = `${much ? Math.max(1, Math.round(much / sum * 100)) : 0}%`
+  }
+}
+function sorted() {
+  const n = settings.bonus.length, out = settings.banned.length
+  for (const b of guns.children) {
+    const state = stateOf(b.dataset.gun, settings)
+    b.dataset.state = state
+    b.setAttribute('aria-label', `${b.title}: ${STATES[state][0]}`)
+  }
+  gunsOpen.textContent = n || out ? [n && `${n} bonus`, out && `${out} banned`].filter(Boolean).join(', ') : 'All weapons'
+  gunsHint.textContent = 'Tap for bonus (only in crates), again for banned'
+  gunsAll.hidden = !n && !out
 }
 $('more').addEventListener('click', () => {
   $('extra').hidden = !$('extra').hidden
   $('more').setAttribute('aria-expanded', !$('extra').hidden)
 })
 function goals() {
-  const other = Object.keys(USUAL).filter(k => settings[k] !== USUAL[k]).length + (settings.kinds.length < Object.keys(CRATES).length)
-  $('more').replaceChildren('More options', ...other ? [make('b', { textContent: `${other} changed` })] : [])
-  $('defaults').hidden = !other
   if (settings.teams === 2 && !settings.bots) return choose('bots', 1)
   fields.side.hidden = (room && !room.host ? asked : settings.teams) !== 1
   // Everybody of a team has its color.
@@ -411,13 +478,22 @@ function goals() {
   document.body.classList.toggle('righty', settings.hand === 'right')
   document.body.style.setProperty('--big', settings.keys)
   if (view.zoom !== settings.zoom || view.big !== settings.keys) { view.zoom = settings.zoom; view.big = settings.keys; view.resize() }
-  // Forever does these by itself, and an own level has its size.
+  // Forever refills by itself, and an own level has its size.
   fields.refill.hidden = !settings.crates || settings.mode === 'forever'
-  fields.kinds.hidden = $('hint').hidden = !settings.crates
+  fields.mix.hidden = !settings.crates
+  mixer.hidden = !settings.crates || settings.mix !== 'own'
+  if (!mixer.hidden) blended()
+  sorted()
+  arsenal()
   fields.grow.hidden = settings.mode === 'forever'
+  fields.regrow.hidden = !fields.grow.hidden
   fields.size.hidden = settings.ground === 'mine'
   fields.goal.querySelectorAll('span').forEach((el, k) => { el.textContent = GOALS[settings.mode][k] + (settings.mode === 'zone' ? ' s' : '') })
   fields.goal.hidden = settings.mode === 'forever'
+  // Those that do nothing right now don't count.
+  const other = Object.keys(USUAL).filter(k => settings[k] !== USUAL[k] && !fields[k].hidden).length + (settings.bonus.length + settings.banned.length > 0)
+  $('more').replaceChildren('More options', ...other ? [make('b', { textContent: `${other} changed` })] : [])
+  $('defaults').hidden = !other
   levels.hidden = settings.ground !== 'mine'
   if (!levels.hidden) shelf()
 }
@@ -427,7 +503,8 @@ for (const [key, w] of Object.entries(WEAPONS)) {
   b.dataset.weapon = key
   b.setAttribute('aria-label', w.name)
   b.addEventListener('click', () => {
-    const list = settings.weapons, at = list.indexOf(key)
+    // Those that aren't available make room first.
+    const list = settings.weapons = mine(), at = list.indexOf(key)
     if (at < 0) { list.push(key); if (list.length > SLOTS) list.shift() }
     else if (list.length > 1) list.splice(at, 1)
     save()
@@ -441,12 +518,16 @@ function armed() {
   if (me && !(room && !room.host)) me.next = settings.weapons.slice()
   said()
 }
+// What can be picked. For a guest the host decides.
+const allowed = key => stateOf(key, room && !room.host ? hostArms : settings) === 'menu'
+const mine = () => settings.weapons.filter(allowed)
 function arsenal(key) {
-  for (const b of $('arsenal').children) b.setAttribute('aria-pressed', settings.weapons.includes(b.dataset.weapon))
-  const n = settings.weapons.length
-  $('about').replaceChildren(...key ? [make('b', { textContent: WEAPONS[key].name }), ` ${WEAPONS[key].about}`] : [n < SLOTS ? `Pick ${SLOTS - n} more` : 'Tap to swap weapons'])
+  const list = mine(), most = Math.min(SLOTS, Object.keys(WEAPONS).filter(allowed).length)
+  for (const b of $('arsenal').children) { b.disabled = !allowed(b.dataset.weapon); b.setAttribute('aria-pressed', list.includes(b.dataset.weapon)) }
+  const n = list.length, lost = n < settings.weapons.length
+  $('about').replaceChildren(...key ? [make('b', { textContent: WEAPONS[key].name }), ` ${WEAPONS[key].about}`] : [n < most ? `Pick ${most - n} more${lost ? ', or get random ones' : ''}` : 'Tap to swap weapons'])
 }
-$('random').addEventListener('click', () => { settings.weapons = shuffle(Object.keys(WEAPONS)).slice(0, SLOTS); save(); arsenal(); armed() })
+$('random').addEventListener('click', () => { settings.weapons = shuffle(Object.keys(WEAPONS).filter(allowed)).slice(0, SLOTS); save(); arsenal(); armed() })
 
 const tools = {
   help: b => { $('help').hidden = !$('help').hidden; b.setAttribute('aria-expanded', !$('help').hidden); if (!$('help').hidden) $('help').scrollIntoView({ block: 'nearest' }) },
@@ -569,8 +650,8 @@ async function copy(text, b) {
 // ---- together
 
 const seats = new Map()
-// asked: the teams that a guest's host has set.
-let asked = 0
+// asked: the teams that a guest's host has set. hostArms: its bonus and banned weapons.
+let asked = 0, hostArms = arms()
 let room = null, away = false, silent = 0
 const guests = () => room?.host ? [...room.links].filter(l => l.info) : []
 const others = () => !!room && (!room.host || guests().length > 0) && !!me
@@ -636,13 +717,15 @@ function terms() {
   if (settings.size !== 'normal' && settings.ground !== 'mine') list.push(`${name('size')} map`)
   if (settings.crates !== 1) list.push(settings.crates ? `${name('crates')}${settings.crates > 2 ? ' of' : ''} crates` : 'no crates')
   for (const key of Object.keys(USUAL)) if (settings[key] !== USUAL[key] && !PERSONAL.includes(key) && !fields[key].hidden) list.push(`${CHOICES[key][0].toLowerCase()} ${name(key)}`)
+  if (settings.bonus.length) list.push(`${settings.bonus.length} only in crates`)
+  if (settings.banned.length) list.push(`${settings.banned.length} banned`)
   return list.join(', ')
 }
 
 // Who is here, for everybody's menu.
 function lobby() {
   const seat = seating(), team = side => settings.teams === 2 ? 1 : settings.teams ? side || -1 : 0, list = [[settings.name, settings.look, team(settings.side)], ...guests().map(l => [l.info.name, seat(l.info.look), team(l.info.side)])]
-  if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, playing: !!me, text: terms() })
+  if (room?.host) room.tell({ t: 'lobby', list, teams: settings.teams, arms: arms(settings), playing: !!me, text: terms() })
   party(room?.host && list.length > 1 ? list : null, 'You start the round.')
 }
 function party(list, text) {
@@ -682,7 +765,8 @@ function join(code) {
       if (m.t === 'away') { away = m.yes === true; return }
       try {
         if (m.t === 'lobby') {
-          if (asked !== m.teams) { asked = m.teams; goals() }
+          const theirs = arms(m.arms)
+          if (asked !== m.teams || String([theirs.bonus, '/', theirs.banned]) !== String([hostArms.bonus, '/', hostArms.banned])) { asked = m.teams; hostArms = theirs; goals() }
           party(m.list, m.playing ? 'Joining…' : `The host starts the round. ${String(m.text).slice(0, 200)}`)
           if (!m.playing && me) { demo(); show('menu') }
         } else if (m.t === 'start') { game = new Mirror(m); enter(game.me) } else if (m.t === 's' && me) game.apply(m)
@@ -690,6 +774,7 @@ function join(code) {
     },
     ended: text => leave(text)
   })
+  goals()
   party(null, 'Connecting…')
 }
 
@@ -701,6 +786,7 @@ function leave(text = '') {
   if (guest || !me) { demo(); show('menu') }
   party(null)
   asked = 0
+  hostArms = arms()
   goals()
   note(text)
 }
