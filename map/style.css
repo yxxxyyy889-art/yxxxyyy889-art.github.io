@@ -1455,6 +1455,7 @@ section.is-none { display: none; }
 /* The News tab: headlines, what is on and the first pictures fit on one phone screen. The third headline waits under "All news". */
 @media (pointer: coarse) {
   .headlines { gap: 6px; margin-bottom: 6px; padding: 6px 0; }
+  .headlines.waiting { min-height: 163px; }
   .headlines li:nth-child(3):not(:last-child) { display: none; }
   .next-events button { padding: 5px 8px; gap: 2px; }
   .next-events .to { min-height: 0; -webkit-line-clamp: 1; }

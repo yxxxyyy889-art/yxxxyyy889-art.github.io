@@ -495,6 +495,7 @@ const app = {
     focus(place);
     L.popup().setLatLng(place).setContent(placePopup(place, there)).openOn(map);
   },
+  isTab: (name) => tabOpen(name),
   toggleImage(image) {
     imagery.toggle(image);
     panel.render('imagery');

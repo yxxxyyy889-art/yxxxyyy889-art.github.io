@@ -23,7 +23,7 @@ import { isSlow, CONDITIONS, roadsAt, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, isMuch, poorRoads, poorTimes, sortNotices, speedText } from './roads-now.js';
-import { byEffect, firstStories } from './security.js';
+import { byEffect, firstStories, keepPlaces } from './security.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
@@ -650,6 +650,21 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const date = new Date(time);
     return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC', year: date.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric' }) : String(time);
   };
+  const SETTLE_MS = 2500; // most sources have answered by then
+  let headlines = { of: null, since: 0, shown: [] };
+  /** The sources answer one after the other. The quick ones are waited for, and from then on a headline stays where it is. */
+  function steadyStories(own, wide, waiting) {
+    if (headlines.of !== app.center) {
+      headlines = { of: app.center, since: Date.now(), shown: [] };
+      setTimeout(() => newsnow(), SETTLE_MS + 50);
+    }
+    if (waiting && Date.now() - headlines.since < SETTLE_MS) return [];
+    // While there is nothing from here yet, its place is kept free.
+    const next = firstStories(own, wide).slice(0, waiting && !own.length ? 1 : undefined);
+    const top = keepPlaces(headlines.shown, next, [...own, ...wide]);
+    headlines.shown = app.isTab('news') ? top.map(({ url }) => url) : [];
+    return top;
+  }
   /** The first screen of the News tab: a few headlines, what is on next and the latest pictures. Everything else is folded below. */
   function newsnow() {
     const { news: stories, scenes, nature, street } = app.sources;
@@ -657,9 +672,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const { near: nearby, wide } = furtherNews(stories.data || {});
     const from = (list, name) => list.map((a) => ({ ...a, from: name }));
     const own = found.length ? from(found, place.name) : from(nearby, region?.name);
-    const top = firstStories(own, [...(found.length ? from(nearby, region?.name) : []), ...from(wide, 'Finland')]);
+    const isLooking = stories.state === 'loading' || stories.state === 'idle' || Boolean(waiting);
+    const top = steadyStories(own, [...(found.length ? from(nearby, region?.name) : []), ...from(wide, 'Finland')], isLooking);
     const more = (words, section) => el('button', { type: 'button', class: 'link', onclick: () => app.jump('news', section) }, words);
-    const quiet = stories.state === 'loading' || stories.state === 'idle' || waiting ? 'Looking for news…' : stories.state === 'error' || (error && linksError) ? 'The news did not load.' : `Nothing found about ${place?.name || 'this area'} this week.`;
+    const quiet = isLooking ? 'Looking for news…' : stories.state === 'error' || (error && linksError) ? 'The news did not load.' : `Nothing found about ${place?.name || 'this area'} this week.`;
     const coming = app.happeningsNear().filter((item) => !item.cancelled).slice(0, 8);
     const lists = ['happenings', 'events'].map((key) => app.sources[key].state);
     const day = dayTaken;
@@ -668,7 +684,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       ...species.slice(0, 5).map((n) => ({ src: n.picture, title: n.name, detail: `Seen ${day(n.date)}`, href: n.url, credit: n.credit })),
       ...(street.data || []).slice(0, 3).map((s) => ({ src: s.picture, title: 'Street photo', detail: day(s.date), credit: s.credit, run: () => app.showMoving('street', s) }))];
     redraw('newsnow', () => bodies.newsnow('', el('div', { class: 'brief latest' },
-      el('ul', { class: `headlines${top.length === 0 && quiet.startsWith('Looking') ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.from, a.site, Number.isFinite(a.time) && formatAgo(a.time)].filter(Boolean).join(', ')))),
+      el('ul', { class: `headlines${isLooking && top.length < 2 ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.from, a.site, Number.isFinite(a.time) && formatAgo(a.time)].filter(Boolean).join(', ')))),
         el('li', {}, found.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
       el('div', { class: 'next-rides next-events', role: 'group', 'aria-label': 'What’s on next' }, coming.map((item) => {
         const { top: over, big, rest } = whenParts(item);

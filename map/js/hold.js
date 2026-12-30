@@ -1,7 +1,7 @@
 // Keeps the room of a section while its answers are on their way, so that what stands below does not jump down when they come.
 // The room is what the section took on the last visit, or on a first one what it usually takes.
 
-const TYPICAL = { hazards: 290, now: 400, roadsnow: 330, newsnow: 420, flying: 530, nearby: 440 }; // px
+const TYPICAL = { hazards: 290, now: 400, roadsnow: 330, newsnow: 390, flying: 530, nearby: 440 }; // px
 /** Nobody looks at an empty space for longer than this. */
 export const HOLD_MS = 8000;
 
