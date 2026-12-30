@@ -532,8 +532,13 @@ legend { padding: 0 4px; font-weight: 700; }
 .map-bar.busy::before { content: ''; position: absolute; top: 0; left: 0; width: 34%; height: 3px; background: var(--link); animation: on-its-way 1.3s ease-in-out infinite alternate; }
 @keyframes on-its-way { to { transform: translateX(194%); } }
 @media (prefers-reduced-motion: reduce) { .map-bar.busy::before { width: 100%; animation: none; } }
+/* Drawing and measuring: a line of text over the buttons, so that neither moves when the text changes. */
+.edit-bar { display: grid; gap: 5px; box-sizing: border-box; width: min(100%, 470px); }
+.edit-text { margin: 0; min-height: 1.5em; line-height: 1.5; }
+.edit-buttons { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.edit-buttons > :nth-last-child(2) { margin-left: auto; }
 #measure-bar { border-color: #ffb000; }
-#measure-bar .sight { display: block; max-width: 460px; }
+#measure-bar .sight { display: block; }
 #radar-time { flex: 1 1 150px; min-width: 0; accent-color: var(--link); }
 #radar-play { min-width: 58px; }
 #radar-label { min-width: 92px; font-variant-numeric: tabular-nums; }
@@ -637,7 +642,12 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .value-label.is-old span { border: 1px dashed #aeb6c4; background: rgba(58, 64, 77, 0.92); color: #d3d9e4; font-weight: 400; }
 .value-label.speed span { background: #f4f6fa; color: #10131a; }
 .route-handle { background: #fff; border: 3px solid #ff5fa2; border-radius: 50%; }
+.route-handle.chosen { background: #ff5fa2; border-color: #fff; box-shadow: 0 0 0 3px #ff5fa2; }
+.measure-handle.chosen { background: #ffb000; box-shadow: 0 0 0 3px #14171d; }
+.route-middle { background: #ff5fa2; border: 2px solid #fff; box-shadow: 0 0 0 1px #14171d66; }
+.route-middle.measure-handle { background: #ffb000; }
 @media (pointer: coarse) { .route-handle.leaflet-interactive::after { content: ''; position: absolute; inset: -13px; border-radius: 50%; } }
+@media (pointer: coarse) { .route-middle.leaflet-interactive::after { inset: -9px; } }
 .drawing { cursor: crosshair; }
 /* While drawing, clicks go through everything on the map except the route's own points. */
 .drawing .leaflet-marker-icon:not(.route-handle), .drawing .leaflet-overlay-pane path { pointer-events: none !important; }

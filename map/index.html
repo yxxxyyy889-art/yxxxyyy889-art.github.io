@@ -233,16 +233,18 @@
         <div id="scene-bar" class="map-bar" hidden></div>
         <div id="player" class="map-bar" hidden></div>
         <div id="compare-bar" class="map-bar" hidden></div>
-        <div id="measure-bar" class="map-bar" hidden></div>
+        <div id="measure-bar" class="map-bar edit-bar" hidden></div>
         <div id="track-bar" class="map-bar" hidden></div>
         <div id="follow-bar" class="map-bar" hidden></div>
         <div id="ride-bar" class="map-bar" hidden></div>
-        <div id="draw-bar" class="map-bar" hidden>
-          <b id="draw-length" aria-live="polite"></b>
-          <label class="check"><input type="checkbox" id="draw-follow">Follow paths</label>
-          <span id="draw-state" class="hint" role="status"></span>
-          <button type="button" class="btn" id="draw-undo">Undo</button>
-          <button type="button" class="btn" id="draw-done">Done</button>
+        <div id="draw-bar" class="map-bar edit-bar" hidden>
+          <p class="edit-text"><b id="draw-length" aria-live="polite"></b> <span id="draw-state" class="hint" role="status"></span></p>
+          <div class="edit-buttons">
+            <label class="check"><input type="checkbox" id="draw-follow">Follow paths</label>
+            <button type="button" class="btn" id="draw-remove" hidden></button>
+            <button type="button" class="btn" id="draw-undo">Undo</button>
+            <button type="button" class="btn" id="draw-done">Done</button>
+          </div>
         </div>
       </div>
       <div id="notice" class="notice" role="status"></div>

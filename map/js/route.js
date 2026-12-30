@@ -20,6 +20,17 @@ export function toStops(points, indexes) {
   return indexes.map((at, i) => ({ ...points[at], leg: points.slice(i ? indexes[i - 1] + 1 : 0, at) }));
 }
 
+/** Halfway along the way from one stop to the next: {lat, lon, before, after}, with the leg in two parts. */
+export function middleOf(from, to) {
+  const line = flatten([from, to].map((stop, i) => (i ? stop : { lat: stop.lat, lon: stop.lon })));
+  let left = routeLength(line) / 2;
+  let i = 1;
+  while (i < line.length - 1 && distance(line[i - 1], line[i]) < left) { left -= distance(line[i - 1], line[i]); i += 1; }
+  const part = left / (distance(line[i - 1], line[i]) || 1);
+  const between = (key) => line[i - 1][key] + (line[i][key] - line[i - 1][key]) * part;
+  return { lat: between('lat'), lon: between('lon'), before: line.slice(1, i), after: line.slice(i, -1) };
+}
+
 /** Evenly spaced points along the route, ends included, each with its distance from the start. */
 export function sampleRoute(points, count) {
   const total = routeLength(points);

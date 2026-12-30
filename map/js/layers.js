@@ -9,7 +9,7 @@ import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
 import { CONDITIONS, roadsAt, speedsText } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, placeKind, placeName } from './config.js';
-import { decodeRoute, flatten } from './route.js';
+import { decodeRoute, flatten, middleOf } from './route.js';
 import { LEVELS, when } from './alerts.js';
 import { readSeasons, stateNow, stateThen } from './facts.js';
 import { DOSE } from './safety.js';
@@ -847,33 +847,75 @@ export function createAreaLayer(map, onMove) {
 
 const MAX_HANDLES = 80;
 
+/**
+ * The points of a line that is being made. A tap chooses one, and a small dot halfway along each stretch adds one there.
+ * move(index, point), add(index, point, dragged), pick(index), remove(index); drag(index, point, added) runs on the way.
+ */
+function createHandles(map, { name, className = '', size, zIndexOffset, move, add, pick, remove, drag }) {
+  const group = L.layerGroup().addTo(map);
+  const between = L.layerGroup().addTo(map);
+  const ROOM = 36; // px from a dot to the points beside it, so that a finger hits the right one
+  let points = [];
+  let middles = [];
+  let held = false; // a finger is dragging one: it is not taken away from it
+  let grew = 0; // when a point was added: the second of two quick taps does not choose it
+  const start = () => { held = true; };
+  const drop = (done) => () => { held = false; done(); };
+  const at = (marker) => { const { lat, lng } = marker.getLatLng(); return { lat, lon: lng }; };
+  const marker = (point, title, classes, pixels, options) => L.marker(point, { icon: L.divIcon({ className: `route-handle ${className} ${classes}`, iconSize: [pixels, pixels] }), title, alt: title, ...options });
+  function drawMiddles() {
+    between.clearLayers();
+    const place = (point) => map.latLngToLayerPoint(point);
+    middles.forEach((middle, i) => {
+      if (Math.min(place(middle).distanceTo(place(points[i])), place(middle).distanceTo(place(points[i + 1]))) < ROOM) return;
+      const dot = marker(middle, `Add a point between ${i + 1} and ${i + 2}`, 'route-middle', 10, { draggable: true, zIndexOffset: zIndexOffset - 50 });
+      dot.on('click', () => add(i + 1, middle, false)).on('dragstart', start).on('drag', () => drag(i + 1, at(dot), true)).on('dragend', drop(() => add(i + 1, at(dot), true)));
+      between.addLayer(dot);
+    });
+  }
+  map.on('zoomend', drawMiddles);
+  return {
+    set(next, { editable, chosen = -1, middles: halfway = [] }) {
+      if (held) return;
+      if (next.length > points.length) grew = performance.now();
+      const focused = group.getLayers().findIndex((layer) => layer.getElement() === document.activeElement);
+      const added = between.getLayers().some((layer) => layer.getElement() === document.activeElement);
+      points = next;
+      middles = halfway;
+      group.clearLayers();
+      points.forEach((point, i) => {
+        const handle = marker(point, `${name} ${i + 1}${i === chosen ? ', chosen' : ''}`, i === chosen ? 'chosen' : '', size, { draggable: editable, interactive: editable, zIndexOffset });
+        handle.on('click', () => performance.now() - grew > 350 && pick(i)).on('dragstart', start).on('drag', () => drag(i, at(handle), false)).on('dragend', drop(() => move(i, at(handle))));
+        group.addLayer(handle);
+        if (editable) handle.getElement().addEventListener('keydown', (event) => { if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(i); } });
+      });
+      drawMiddles();
+      const back = added ? chosen : Math.min(focused, points.length - 1);
+      if (editable && back >= 0) group.getLayers()[back].getElement().focus({ preventScroll: true });
+    },
+  };
+}
+
 /** The planned route. Its stops can be dragged, unless there are too many of them, as in most GPX files. */
-export function createRouteLayer(map, onMove) {
+export function createRouteLayer(map, edit) {
   const line = L.polyline([], { color: '#ff5fa2', weight: 4, interactive: false }).addTo(map);
-  const handles = L.layerGroup().addTo(map);
+  let preview = null;
+  const handles = createHandles(map, { name: 'Route point', size: 14, zIndexOffset: 900, ...edit, drag: (...args) => preview(...args) });
   const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#ff5fa2', fillOpacity: 1, interactive: false });
   const marked = L.layerGroup().addTo(map);
   return {
-    /** drawing: the points can be dragged. Else a finger that moves the map could change the route unnoticed. */
-    set(stops, drawing = false) {
+    /** drawing: the points can be changed. Else a finger that moves the map could change the route unnoticed. */
+    set(stops, drawing = false, chosen = -1) {
       marked.clearLayers();
       line.setLatLngs(flatten(stops));
-      handles.clearLayers();
       cursor.remove();
       const editable = drawing && stops.length <= MAX_HANDLES;
-      stops.forEach((stop, i) => {
-        if (!editable && i > 0 && i < stops.length - 1) return;
-        const handle = L.marker(stop, { draggable: editable, interactive: editable, icon: L.divIcon({ className: 'route-handle', iconSize: [14, 14] }), title: `Route point ${i + 1}`, alt: `Route point ${i + 1}`, zIndexOffset: 900 });
-        handle.on('drag', () => {
-          const { lat, lng } = handle.getLatLng();
-          line.setLatLngs(flatten(stops.map((s, k) => (k === i ? { lat, lon: lng } : k === i + 1 ? { ...s, leg: [] } : s))));
-        });
-        handle.on('dragend', () => {
-          const { lat, lng } = handle.getLatLng();
-          onMove(i, { lat, lon: lng });
-        });
-        handles.addLayer(handle);
-      });
+      const ends = stops.length > 1 ? [stops[0], stops.at(-1)] : stops;
+      handles.set(editable ? stops : ends, { editable, chosen, middles: editable ? stops.slice(1).map((stop, i) => middleOf(stops[i], stop)) : [] });
+      // While a point is dragged, the stretches on both sides of it are straight.
+      preview = (index, point, added) => line.setLatLngs(flatten(added
+        ? [...stops.slice(0, index), point, { ...stops[index], leg: [] }, ...stops.slice(index + 1)]
+        : stops.map((stop, i) => (i === index ? point : i === index + 1 ? { ...stop, leg: [] } : stop))));
     },
     /** Marks parts of the route: lines of points, in one colour. */
     mark(lines, color) {
@@ -953,32 +995,29 @@ export function createFollowLayer(map) {
 }
 
 /** What is being measured: a line, its closing side and inside from three points on, and what blocks the view. */
-export function createMeasureLayer(map) {
+export function createMeasureLayer(map, edit) {
   const shape = L.polygon([], { stroke: false, fillColor: '#ffb000', fillOpacity: 0.18, interactive: false }).addTo(map);
   const outline = L.polyline([], { color: '#14171d', weight: 6, interactive: false }).addTo(map);
   const line = L.polyline([], { color: '#ffb000', weight: 3, interactive: false }).addTo(map);
   const closing = L.polyline([], { color: '#ffb000', weight: 2, dashArray: '4 6', interactive: false }).addTo(map);
-  const handles = L.layerGroup().addTo(map);
+  const mark = L.layerGroup().addTo(map);
+  let current = [];
   const drawLines = (points) => {
     [outline, line].forEach((path) => path.setLatLngs(points));
     shape.setLatLngs(points.length > 2 ? points : []);
     closing.setLatLngs(points.length > 2 ? [points.at(-1), points[0]] : []);
   };
+  const handles = createHandles(map, {
+    name: 'Measuring point', className: 'measure-handle', size: 16, zIndexOffset: 1100, ...edit,
+    drag: (index, point, added) => drawLines(added ? current.toSpliced(index, 0, point) : current.with(index, point)),
+  });
   return {
-    /** move(index, point) runs when a point has been dragged. */
-    set(points, blocked, move) {
+    set(points, blocked, chosen) {
+      current = points;
       drawLines(points);
-      handles.clearLayers();
-      points.forEach((point, i) => {
-        const handle = L.marker(point, { draggable: true, icon: L.divIcon({ className: 'route-handle measure-handle', iconSize: [16, 16] }), title: `Measuring point ${i + 1}`, alt: `Measuring point ${i + 1}`, zIndexOffset: 1100 });
-        handle.on('drag', () => drawLines(points.map((p, k) => (k === i ? handle.getLatLng() : p))));
-        handle.on('dragend', () => {
-          const { lat, lng } = handle.getLatLng();
-          move(i, { lat, lon: lng });
-        });
-        handles.addLayer(handle);
-      });
-      if (blocked) handles.addLayer(L.circleMarker(blocked, { radius: 8, color: '#fff', weight: 2, fillColor: '#d92626', fillOpacity: 1, interactive: false }));
+      handles.set(points, { editable: true, chosen, middles: points.slice(1).map((point, i) => middleOf(points[i], point)) });
+      mark.clearLayers();
+      if (blocked) mark.addLayer(L.circleMarker(blocked, { radius: 8, color: '#fff', weight: 2, fillColor: '#d92626', fillOpacity: 1, interactive: false }));
     },
   };
 }

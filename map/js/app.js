@@ -671,7 +671,13 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
   $('radar-play').textContent = playing ? 'Pause' : 'Play';
   $('radar-label').textContent = `${formatClock(time)}, ${state === 'error' ? 'no image' : `${ago} min ago`}`;
 });
-const routeLayer = createRouteLayer(map, (index, point) => moveStop(index, point));
+const routeLayer = createRouteLayer(map, {
+  move: (index, point) => moveStop(index, point),
+  add: (index, point, dragged) => insertStop(index, point, dragged),
+  remove: (index) => removeStop(index),
+  pick(index) { chosenStop = app.route.stops[index] === chosenStop ? null : app.route.stops[index]; drawRoute(); },
+});
+let chosenStop = null; // the point of the route that has been tapped while drawing
 const sceneLayer = createSceneLayer(map);
 const flow = createLabelLayer(map, 'speed');
 const lights = createLightLayer(map);
@@ -1646,9 +1652,13 @@ function creditPaths(on) {
 
 function drawRoute() {
   const { points, drawing } = app.route;
-  routeLayer.set(app.route.stops, drawing);
+  const chosen = drawing ? app.route.stops.indexOf(chosenStop) : -1;
+  routeLayer.set(app.route.stops, drawing, chosen);
+  $('draw-remove').hidden = chosen < 0;
+  $('draw-remove').textContent = `Remove point ${chosen + 1}`;
+  $('draw-follow').parentElement.hidden = chosen >= 0;
   $('draw-bar').hidden = !drawing;
-  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Tap or click the map to add points';
+  $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : `${matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'} ${points.length ? 'the next point' : 'the map'}`;
   $('draw-state').textContent = seeking.size ? 'Finding the path…' : app.route.straight || '';
   $('draw-undo').disabled = !points.length && !steps.size;
   $('draw').setAttribute('aria-pressed', String(drawing));
@@ -1695,7 +1705,7 @@ async function followPath(stop) {
   try {
     leg = await pathBetween(start, stop, app.activity === 'cycling' ? 'bike' : 'foot');
   } catch (error) {
-    problem = `Straight line: ${error.message}.`;
+    problem = `Straight line: ${error.message}`;
   }
   seeking.delete(stop);
   // Somebody may have moved, undone or replaced this step in the meantime.
@@ -1721,9 +1731,24 @@ function addStop(point) {
 }
 function moveStop(index, point) {
   const moved = { ...point };
+  if (app.route.stops[index] === chosenStop) chosenStop = moved;
   const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
   editStops(app.route.stops.map((stop, i) => (i === index ? moved : i === index + 1 ? next : stop)));
   followPath(moved);
+  if (next) followPath(next);
+}
+/** A point between two others. Not dragged, it divides the way that is there. */
+function insertStop(index, { lat, lon, before = [], after = [] }, dragged) {
+  const old = app.route.stops[index];
+  const search = dragged || seeking.has(old);
+  const stop = chosenStop = { lat, lon, leg: dragged ? [] : before };
+  const next = { ...old, leg: dragged ? [] : after };
+  editStops([...app.route.stops.slice(0, index), stop, next, ...app.route.stops.slice(index + 1)]);
+  if (search) [stop, next].forEach(followPath);
+}
+function removeStop(index) {
+  const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
+  editStops([...app.route.stops.slice(0, index), ...(next ? [next] : []), ...app.route.stops.slice(index + 2)]);
   if (next) followPath(next);
 }
 
@@ -2842,7 +2867,12 @@ Object.assign(app, {
 });
 
 const measure = createMeasure({
-  layer: createMeasureLayer(map),
+  layer: createMeasureLayer(map, {
+    move: (index, point) => measure.move(index, point),
+    add: (index, point) => measure.insert(index, point),
+    remove: (index) => measure.remove(index),
+    pick: (index) => measure.pick(index),
+  }),
   bar: $('measure-bar'),
   fetchHeights: fetchElevations,
   changed(on) {
@@ -2877,7 +2907,7 @@ function undoPoint() {
   const last = steps.back();
   setStops(last ? last.items : app.route.stops.slice(0, -1), app.route.name, true, null, null, true);
   // A path that was still being looked for then is looked for again.
-  last?.more.seeking.filter((stop) => app.route.stops.includes(stop) && !stop.leg && !seeking.has(stop)).forEach(followPath);
+  last?.more.seeking.filter((stop) => app.route.stops.includes(stop) && !stop.leg?.length && !seeking.has(stop)).forEach(followPath);
 }
 /** Research the smallest circle that holds the whole route. */
 function areaToRoute() {
@@ -3398,6 +3428,7 @@ function buildControls() {
   $('draw-follow').checked = app.follow;
   $('draw-follow').addEventListener('change', () => { app.follow = $('draw-follow').checked; store.set('follow', app.follow); });
   $('draw-undo').addEventListener('click', undoPoint);
+  $('draw-remove').addEventListener('click', () => removeStop(app.route.stops.indexOf(chosenStop)));
   $('draw-done').addEventListener('click', () => {
     setDrawing(false);
     openTab('plan');
