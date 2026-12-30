@@ -425,6 +425,8 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .rows li:first-child { border-top: 0; }
 .rows .split { grid-template-columns: 1fr auto; }
 .rows .split .btn { grid-area: 1 / 2 / span 2; align-self: center; }
+.rows.map-files .split { grid-template-columns: 1fr auto auto; }
+.rows.map-files .split .btn:last-child { grid-column: 3; }
 .rows .pinned { position: relative; grid-template-columns: 24px 1fr; column-gap: 10px; }
 .rows .pinned > .pin { grid-area: 1 / 1 / span 2; width: 24px; height: 24px; align-self: center; }
 .rows .pinned > :is(.link, .dim) { grid-column: 2; }

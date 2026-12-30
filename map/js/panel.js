@@ -39,6 +39,7 @@ import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.
 import { noteName, noteOwner } from './share.js';
 import { cutTrack, trackDay, trackFacts, trackTotals, trackWhen } from './tracks.js';
 import { nearFirst, shapeOf } from './saved-routes.js';
+import { ACCEPT, countItems, nameOfItem } from './map-files.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { SETTINGS } from './settings.js';
 import { AIRFIELD_RADIUS, PLACE_CAP, cameraImage, localText } from './sources.js';
@@ -77,7 +78,7 @@ export const LAYOUT = {
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['rescue', 'Help nearby'], ['security', 'Security and military', 'news, military areas'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
-  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['loops', 'Round trips', 'suggested walks and rides'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['directions', 'Directions', 'to any place'], ['myroutes', 'Saved routes', 'none yet'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
+  plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['loops', 'Round trips', 'suggested walks and rides'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['directions', 'Directions', 'to any place'], ['myroutes', 'Saved routes', 'none yet'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet'], ['mapfiles', 'Map files', 'open your own']],
   team: [['team', 'Team'], ['people', 'People'], ['messages', 'Messages'], ['routes', 'Shared routes']],
 };
 
@@ -1449,6 +1450,24 @@ export function createPanel(app) {
       list.length > 0 && hint('They are only in this browser. A backup (Area tab) takes them along.'));
   }
 
+  /** Maps that somebody has as a file. */
+  function mapfiles() {
+    const { mapFiles: files } = app;
+    const file = el('input', { type: 'file', accept: ACCEPT, multiple: true, hidden: true, id: 'map-file', onchange: () => app.addMapFiles([...file.files]) });
+    const here = app.itemsHere();
+    bodies.mapfiles(app.mapFileError ? 'not opened' : files.length ? String(files.length) : none('open your own', 'yet'),
+      app.mapFileError && el('p', { class: 'error', role: 'alert' }, app.mapFileError),
+      files.length > 0 && el('ul', { class: 'rows map-files' }, files.map((one) => el('li', { class: 'split' },
+        el('span', {}, el('i', { class: 'dot', style: `background: ${one.color}`, 'aria-hidden': 'true' }), linkButton(one.name, () => app.showMapFile(one))),
+        el('span', { class: 'dim' }, [countItems(one.items), one.left && `${one.left} more did not fit`].filter(Boolean).join(', ')),
+        button(one.hidden ? 'Show' : 'Hide', () => app.hideMapFile(one, !one.hidden), { 'aria-label': `${one.hidden ? 'Show' : 'Hide'} ${one.name}` }),
+        button('Delete', () => app.removeMapFile(one), { 'aria-label': `Delete ${one.name}` })))),
+      here.length > 0 && [el('h3', {}, 'In this area'), shortList('mapfiles', here, (one) => row(linkButton(nameOfItem(one), () => app.showMapItem(one)), `${files.length > 1 ? `${one.file.name}, ` : ''}${one.distance ? formatDistance(one.distance) : 'covers the centre'}`))],
+      files.length === 0 && hint('Open a KML, KMZ, GeoJSON or GPX file to see it on the map, such as one from Google My Maps.'),
+      el('div', { class: 'actions' }, file, button(files.length ? 'Open another file' : 'Open a file', () => file.click(), { class: files.length ? 'btn' : 'btn main' }), files.length > 0 && allOnMap('mapfiles')),
+      finePrint('Files stay in this browser: they are not sent anywhere, and not part of a shared link or a backup.'));
+  }
+
   /** Chosen kinds of places near the route, in the order you pass them. Kept until something changes. */
   let onRoute = {};
   function placesOnRoute() {
@@ -1571,7 +1590,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { nearby, glance, offline, settings, about, extras, saved, elsewhere, data, notes, tracks, now, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
+  const renderers = { mapfiles, nearby, glance, offline, settings, about, extras, saved, elsewhere, data, notes, tracks, now, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState, steady });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });

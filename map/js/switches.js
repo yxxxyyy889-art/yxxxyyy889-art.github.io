@@ -11,7 +11,7 @@ export const OVERLAYS = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
 const SHORT = {
   cameras: 'Cameras', traffic: 'Road notices', flow: 'Traffic speed', signs: 'Road signs', maintenance: 'Ploughs', paths: 'Cleared walkways', stops: 'Stops', rentals: 'Bikes and scooters', sports: 'Ski, skate, swim',
   boating: 'Boating warnings', radar: 'Rain', rainWorld: 'Rain, worldwide', rainDay: 'Rain, 24 h', winds: 'Wind', clouds: 'Clouds', daily: 'Satellite, yesterday', places: 'Places', articles: 'Wikipedia', accidents: 'Accidents',
-  mytracks: 'My tracks', keptroutes: 'My routes', heritage: 'Old places', warnings: 'Warnings', military: 'Military', rescue: 'Rescue points', lightning: 'Lightning', team: 'Team', airfields: 'Airfields', zones: 'Drone zones', imagery: 'Drone pictures', fires: 'Fires', fireRisk: 'Fire danger',
+  mytracks: 'My tracks', keptroutes: 'My routes', mapfiles: 'My map files', heritage: 'Old places', warnings: 'Warnings', military: 'Military', rescue: 'Rescue points', lightning: 'Lightning', team: 'Team', airfields: 'Airfields', zones: 'Drone zones', imagery: 'Drone pictures', fires: 'Fires', fireRisk: 'Fire danger',
 };
 /** Several in one place: the first that knows this area. */
 const USUAL = [['cameras'], ['stations', 'grid'], ['radar', 'rainWorld'], ['places'], ['traffic'], ['flow'], ['stops'], ['events'], ['winds'], ['warnings']];
@@ -82,7 +82,7 @@ export function createSwitches(root, hooks) {
   let drawn = '';
   const button = (key, props) => el('button', { type: 'button', class: 'switch', 'data-layer': key, ...props });
   return function update() {
-    const keys = offered(hooks.layers(), hooks.used(), hooks.center(), hooks.radius());
+    const keys = offered(hooks.layers(), hooks.used(), hooks.center(), hooks.radius()).filter((key) => !hooks.isEmpty(key));
     if (keys.join() !== drawn) {
       drawn = keys.join();
       const focused = root.contains(document.activeElement) && document.activeElement.dataset.layer;

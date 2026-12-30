@@ -23,7 +23,7 @@ import { readBackup, writeBackup } from './backup.js';
 import { changeTo, cleanSets, createLayerSets, isShown, readySets, withSet } from './layer-sets.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
-import { notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { createMapFileLayer, notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchFinland } from './headlines.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
@@ -102,6 +102,7 @@ import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
 import { boxAround, calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
 import { parseZones } from './zones.js';
+import { countItems, dropFile, freeColor, isMapFile, itemsAround, keepFile, keepList, openFiles, readMapFile } from './map-files.js';
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_MS = 5 * 60 * 1000;
@@ -286,6 +287,7 @@ const app = {
   weatherIn, placesIn, kindHere, eventsIn, goToWeather, goToSection, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
+  mapFiles: [], mapFileError: null,
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
   mmlKey: store.get('mmlKey', ''),
   linkNotes: shared.notes, receivedPlan: shared.plan, receivedLink: shared.plan && sharedLink,
@@ -777,13 +779,14 @@ const OWN_LINES = {
     (track) => ownCard(track.name, `${trackDay(track)}: ${trackFacts(track)}`, 'Open this track', () => app.openTrack(track))) },
   keptroutes: { section: 'myroutes', list: () => app.myRoutes, ...createAllLinesLayer(ROUTE_COLOR, (route) => [route.points],
     (route) => ownCard(route.name, formatDistance(route.metres), 'Open this route', () => app.openMyRoute(route))) },
+  mapfiles: { section: 'mapfiles', list: () => app.mapFiles.filter((file) => !file.hidden), ...createMapFileLayer(map) },
 };
 /** After a change to a list. */
 function drawOwn(key) {
   if (app.layers.has(key)) OWN_LINES[key].set(OWN_LINES[key].list());
 }
 const overlayLayers = {
-  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, mytracks: OWN_LINES.mytracks.layer, keptroutes: OWN_LINES.keptroutes.layer, team: teamLayer.layer, places: places.layer,
+  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, mytracks: OWN_LINES.mytracks.layer, keptroutes: OWN_LINES.keptroutes.layer, mapfiles: OWN_LINES.mapfiles.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
   ice: ice.layer, flow: L.layerGroup([lights.layer, flow.layer]), roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, signs: signs.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
@@ -881,7 +884,7 @@ function tellLacks() {
 }
 let hiddenLayers = []; // those that "Hide all" turned off
 const updateSwitches = createSwitches($('switches'), {
-  layers: () => app.layers, used: () => store.get('switches', []), center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
+  layers: () => app.layers, used: () => store.get('switches', []), isEmpty: (key) => Boolean(OWN_LINES[key]) && !OWN_LINES[key].list().length, center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
   drawn(any, hidden) {
     $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again';
     $('layers-none').disabled = !any && !hidden;
@@ -3199,6 +3202,36 @@ Object.assign(app, {
     if (!recorder.replace(track, next)) return void flash('This browser does not allow saving.');
     app.track = next;
   },
+  addMapFiles,
+  /** What the shown files have in this area, nearest first. */
+  itemsHere() {
+    const files = OWN_LINES.mapfiles.list();
+    const key = [app.center.lat, app.center.lon, app.radius, ...files.map(({ id }) => id)].join();
+    if (itemsNear.key !== key) itemsNear = { key, list: itemsAround(files, app.center, app.radius) };
+    return itemsNear.list;
+  },
+  showMapFile(file) {
+    if (file.hidden) app.hideMapFile(file, false);
+    setLayer('mapfiles', true);
+    seeMap();
+    map.fitBounds(OWN_LINES.mapfiles.bounds([file]), { padding: [30, 30], maxZoom: 16 });
+  },
+  showMapItem({ item, file }) {
+    setLayer('mapfiles', true);
+    focus(item, false);
+    OWN_LINES.mapfiles.show(item, file);
+  },
+  hideMapFile(file, hidden) {
+    file.hidden = hidden;
+    keepMapFiles(app.mapFiles);
+    if (!hidden) setLayer('mapfiles', true);
+  },
+  removeMapFile(file) {
+    const index = app.mapFiles.indexOf(file);
+    keepMapFiles(app.mapFiles.filter((one) => one !== file));
+    dropFile(file);
+    undoable(`Deleted ${file.name}.`, () => { keepFile(file); keepMapFiles(app.mapFiles.toSpliced(index, 0, file)); });
+  },
   /** key: of OWN_LINES. All of them on the map, moved to where they are, or off it again. */
   showAll(key) {
     const on = !app.layers.has(key);
@@ -3525,6 +3558,48 @@ function holdSection(tab, key, find) {
 
 // --- Drone zones ----------------------------------------------------------------------------------
 
+let itemsNear = {};
+function keepMapFiles(files) {
+  app.mapFiles = files;
+  keepList(files);
+  drawOwn('mapfiles');
+  markLayers();
+  panel.render('mapfiles');
+}
+/** Opens map files, one after the other. What is wrong with some of them stays in the section. */
+async function addMapFiles(files) {
+  const wrong = [];
+  for (const file of files) {
+    try { await addMapFile(file); } catch (error) { wrong.push(`${file.name} could not be opened: ${error.message}.`); }
+  }
+  app.mapFileError = wrong.join(' ') || null;
+  panel.render('mapfiles');
+  if (wrong.length) app.jump('plan', 'mapfiles');
+}
+/** Shows a file and keeps it. One with the same name takes the place of the earlier one. */
+async function addMapFile(file) {
+  const { name, items, left } = await readMapFile(file);
+  const before = app.mapFiles.find((one) => one.name === name);
+  const added = { id: before?.id || Date.now().toString(36), name, items, left, time: Date.now(), hidden: false, color: before?.color || freeColor(app.mapFiles) };
+  const kept = await keepFile(added);
+  itemsNear = {};
+  keepMapFiles(before ? app.mapFiles.map((one) => (one === before ? added : one)) : [...app.mapFiles, added]);
+  app.showMapFile(added);
+  // The list says the rest, where it can be seen.
+  if (!kept) flash(`${name} is on the map, but this browser could not keep it. Open it again next time.`);
+  else if (!tabOpen('plan')) flash(`${name}: ${countItems(items)}.`);
+}
+// On a computer a file can be dropped on the page.
+addEventListener('dragover', (event) => { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); });
+addEventListener('drop', async (event) => {
+  const files = [...(event.dataTransfer?.files || [])];
+  if (!files.length) return;
+  event.preventDefault();
+  const known = files.filter(({ name }) => isMapFile(name));
+  if (!known.length) return void flash('Only map files can be dropped here: KML, KMZ, GeoJSON or GPX.');
+  await addMapFiles(known);
+});
+
 async function importZones(file) {
   try {
     const parsed = parseZones(JSON.parse(await file.text()));
@@ -3674,6 +3749,7 @@ function thingsHere() {
     ...of(app.allPlaces(), (p) => ({ name: p.name, kind: placeKind(p), words: wordsFor(p), run: () => app.showPlace(p) })),
     ...of(help.data?.points, (r) => ({ name: r.name, kind: r.what, words: `${RESCUE_KINDS[r.kind].one} ${FEATURE_WORDS.rescue}`, run: () => app.showMoving('rescue', r) })),
     ...of(roads.data, (c) => ({ name: c.name, kind: 'Road camera', words: c.name.replace(/^Road (\d+).*/, 'vt$1 kt$1 st$1 tie $1 road camera kelikamera'), run: () => app.openCamera(c) })),
+    ...app.itemsHere().filter(({ name }) => name).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: one.file.name, words: '', run: () => app.showMapItem(one) })),
     ...of(articles.data, (one) => ({ name: one.title, kind: 'Wikipedia article', run: () => app.jump('places', 'articles') })),
     ...happeningsNear().filter((one) => one.lat !== undefined).map((one) => ({ distance: one.distance, where: one, name: one.name, kind: KINDS[one.kind].one, words: `${KINDS[one.kind].label} ${whenText(one)}`, run: () => showHappening(one) })),
   ];
@@ -4294,7 +4370,8 @@ ride.resume();
 // From the icon on the home screen.
 if (/(^|&)go=home(&|$)/.test(sharedLink)) app.goHome();
 recorder.resume();
-panel.render('tracks', 'loops', 'myroutes');
+panel.render('tracks', 'loops', 'myroutes', 'mapfiles');
+openFiles().then((files) => { if (!files.length) return; app.mapFiles = [...files, ...app.mapFiles]; drawOwn('mapfiles'); markLayers(); panel.render('mapfiles'); });
 
 const lastTab = app.teamwork.invite ? 'team' : shared.tab || store.tab.get('tab');
 if (tabs.some((tab) => tab.dataset.tab === lastTab)) openTab(lastTab, Boolean(app.teamwork.invite));

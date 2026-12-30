@@ -15,6 +15,7 @@ import { hoursWords, payNow, payThen, readSeasons, stateNow, stateThen } from '.
 import { DOSE } from './safety.js';
 import { STATION_AIR } from './air.js';
 import { noticeNow } from './notices.js';
+import { boundsOf, nameOfItem } from './map-files.js';
 import { paintSavedTile } from './saved-map.js';
 import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
@@ -1045,6 +1046,34 @@ export function createAllLinesLayer(color, partsOf, popupOf) {
       }
     },
     bounds: (all) => L.latLngBounds(all.flatMap((one) => partsOf(one).flat())),
+  };
+}
+
+/** What is in the map files somebody opened. On a canvas under the routes and pins, because a file can hold thousands of things. */
+export function createMapFileLayer(map) {
+  const layer = L.layerGroup();
+  let renderer = null;
+  const card = (item, file) => popup(nameOfItem(item), item.about, small(`From your file ${file.name}`), item.link && link(item.link, 'Link in the file'));
+  return {
+    layer,
+    set(files) {
+      if (!renderer) {
+        map.createPane('mapfiles').style.zIndex = 388;
+        renderer = L.canvas({ pane: 'mapfiles', tolerance: 8 });
+      }
+      layer.clearLayers();
+      for (const file of files) {
+        for (const item of file.items) {
+          const color = item.color || file.color;
+          const style = { renderer, pane: 'mapfiles', color, weight: item.kind === 'line' ? 4 : 2, opacity: 0.9, fillColor: color, fillOpacity: 0.2 };
+          const shape = L.geoJSON(item.geometry, { pane: 'mapfiles', style: () => (item.kind === 'point' ? {} : style), pointToLayer: (_, at) => L.circleMarker(at, { ...style, radius: file.items.length > 500 ? 5 : 7, color: '#14171d', weight: 2, fillOpacity: 1 }) });
+          shape.bindPopup(() => card(item, file));
+          layer.addLayer(shape);
+        }
+      }
+    },
+    show: (item, file) => L.popup().setLatLng(item).setContent(card(item, file)).openOn(map),
+    bounds: (files) => L.latLngBounds(files.flatMap((file) => boundsOf(file.items))),
   };
 }
 

@@ -12,7 +12,7 @@ const READY = [
   { name: 'Outdoors', layers: [['places'], ['trails', 'hiking'], ['curves'], ['stations', 'grid']] },
 ];
 /** One's own things and the team stay as they are, whatever is chosen. */
-const APART = ['notes', 'team', 'zones', 'mytracks', 'keptroutes'];
+const APART = ['notes', 'team', 'zones', 'mytracks', 'keptroutes', 'mapfiles'];
 const MOST = 12;
 const LONGEST = 24;
 
