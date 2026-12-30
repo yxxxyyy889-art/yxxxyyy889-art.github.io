@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DAY_PARTS, chosenDay, comingWeekday, hoursWords, isHoliday, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
+import { DAY_PARTS, chosenDay, comingWeekday, eveOf, hoursWords, isHoliday, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
 import { placeName } from '../js/config.js';
 import { isTrial, roadName } from '../js/util.js';
 
@@ -205,4 +205,19 @@ test('only the filters that make a difference are offered for a kind of places',
   const filters = new Set(['open', 'has-pizza']);
   switchFilter(filters, 'sun');
   assert.deepEqual([...filters], ['has-pizza', 'sun']);
+});
+
+test('on the eve of a holiday the usual hours may not hold', () => {
+  const day = (iso) => new Date(`${iso}T00:00Z`);
+  assert.deepEqual(['2026-12-24', '2026-12-31', '2026-06-19', '2027-06-25', '2026-12-30', '2026-06-26'].map((iso) => eveOf(day(iso))), ['Christmas Eve', 'New Year’s Eve', 'Midsummer Eve', 'Midsummer Eve', null, null]);
+  const shop = { lat: 65, lon: 25.5, hours: 'Mo-Fr 09:00-21:00' };
+  const wednesday = Date.UTC(2026, 11, 30, 12);
+  assert.deepEqual(stateOn(shop, 3, wednesday), { open: true, text: 'Tomorrow 09:00–21:00, may close earlier: New Year’s Eve' });
+  assert.equal(stateOn({ ...shop, hours: '24/7' }, 3, wednesday).text, 'Tomorrow all day');
+  assert.equal(stateOn({ ...shop, lat: 48.8, lon: 2.3 }, 3, wednesday).text, 'Tomorrow 09:00–21:00');
+  assert.equal(openState('Mo-Fr 09:00-21:00', wednesday + 86400000, isHoliday).text, 'Open now, closes 21:00. May close earlier: New Year’s Eve');
+});
+
+test('a recycling point says what it takes', () => {
+  assert.deepEqual(readFacts({ amenity: 'recycling', 'recycling:glass_bottles': 'yes', 'recycling:cans': 'yes', 'recycling:paper': 'no' }, 'recycling').facts, ['Takes glass, metal']);
 });

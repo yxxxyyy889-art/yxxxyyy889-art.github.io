@@ -82,3 +82,9 @@ test('places that are open on another day or part of it', () => {
     ['kauppa auki huomenaamulla', { category: 'grocery', kind: null, open: true, day: 1, part: 'morning' }],
   ]) assert.deepEqual(ask(text), { topic: 'place', ...expected }, text);
 });
+
+test('museums, theatres and Alko', () => {
+  for (const [text, expected] of [['alko auki', { category: 'alcohol', kind: null, open: true }], ['museo auki lauantaina', { category: 'culture', kind: 'Museum', open: true, day: 4 }], ['teatteri', { category: 'culture', kind: 'Theatre', open: false }], ['kierrätys', { category: 'recycling', kind: null, open: false }]])
+    assert.deepEqual(ask(text), { topic: 'place', ...expected }, text);
+  assert.equal(ask('teatteri lauantaina').topic, 'events');
+});

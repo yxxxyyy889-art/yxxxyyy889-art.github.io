@@ -19,7 +19,8 @@ const KINDS = SERVICES.join();
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
 const KEYS = ['shop', 'amenity', 'tourism', 'leisure', 'name', 'name:fi', 'name:en', 'brand', 'operator', 'opening_hours', 'phone', 'contact:phone', 'website', 'contact:website', 'building', 'access', 'wheelchair', 'fee', 'seasonal', 'description:en', 'cuisine', 'internet_access', 'capacity', 'check_date', 'automated', 'toilets', 'stars', 'motorcar', 'operational_status', 'description', 'takeaway', 'delivery', 'drive_through', 'lunch', 'outdoor_seating', 'reservation', 'diet:vegetarian', 'diet:vegan', 'diet:gluten_free', 'diet:halal', 'microbrewery',
   'payment:cash', 'payment:credit_cards', 'payment:debit_cards', 'cash_in', 'toilets:wheelchair', 'compressed_air', 'fuel:e10', 'fuel:octane_95', 'fuel:octane_98', 'fuel:diesel', 'fuel:e85', 'fuel:cng', 'fuel:biogas', 'fuel:lpg',
-  'socket:type2', 'socket:type2_cable', 'socket:type2_combo', 'socket:chademo', 'socket:type2:output', 'socket:type2_cable:output', 'socket:type2_combo:output', 'socket:chademo:output', 'charging_station:output'];
+  'socket:type2', 'socket:type2_cable', 'socket:type2_combo', 'socket:chademo', 'socket:type2:output', 'socket:type2_cable:output', 'socket:type2_combo:output', 'socket:chademo:output', 'charging_station:output',
+  'recycling_type', 'recycling:glass_bottles', 'recycling:glass', 'recycling:paper', 'recycling:cardboard', 'recycling:plastic', 'recycling:plastic_packaging', 'recycling:cans', 'recycling:scrap_metal', 'recycling:clothes', 'recycling:batteries', 'recycling:electrical_appliances', 'recycling:waste'];
 
 /** The database takes at most 100 arguments in a call, so 50 tags. */
 const TAGS = Array.from({ length: Math.ceil(KEYS.length / 45) }, (_, i) => `jsonb_build_object(${KEYS.slice(i * 45, (i + 1) * 45).map((key) => `'${key}', tags->>'${key}'`).join(', ')})`).join(' || ');
@@ -62,7 +63,7 @@ export function normalizeServices(rows) {
     const name = own || text(tags.brand || tags.operator);
     // The same thing can also be one of the outdoor places, so the id is not the same.
     return [{
-      id: `service/${osm}`, lat, lon, category, service: true, kind: kind === 'Market place' && (tags.building || /halli\b|\bhall\b/i.test(own)) ? 'Market hall' : kind, name, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), url: `https://www.openstreetmap.org/${osm}`,
+      id: `service/${osm}`, lat, lon, category, service: true, kind: kind === 'Market place' && (tags.building || /halli\b|\bhall\b/i.test(own)) ? 'Market hall' : tags.recycling_type === 'centre' ? 'Recycling centre' : kind, name, hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), url: `https://www.openstreetmap.org/${osm}`,
       ...readFacts({ ...tags, operator: tags.operator === name ? undefined : tags.operator }, category),
     }];
   });

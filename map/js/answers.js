@@ -44,7 +44,7 @@ const OPEN = new Set(['open', 'auki', 'avoinna']);
 const DAYS = wordsOf({ 0: 'today tanaan', 1: 'tomorrow huomenna', 2: 'ylihuomenna' });
 const WEEKDAYS = ['sunday sunnuntai', 'monday maanantai', 'tuesday tiistai', 'wednesday keskiviikko', 'thursday torstai', 'friday perjantai', 'saturday lauantai'].map((names) => names.split(' '));
 /** One kind out of a group of services, by its Finnish or everyday name. The English names are in PLACE_CATEGORIES. */
-const KIND_NAMES = { apteekki: 'Pharmacy', hammaslaakari: 'Dentist', sairaala: 'Hospital', laakari: 'Doctor', terveysasema: 'Clinic', kahvila: 'Café', coffee: 'Café', ravintola: 'Restaurant', pikaruoka: 'Fast food', leipomo: 'Bakery', kioski: 'Kiosk', supermarket: 'Supermarket', hotelli: 'Hotel', koulu: 'School', paivakoti: 'Daycare' };
+const KIND_NAMES = { apteekki: 'Pharmacy', hammaslaakari: 'Dentist', sairaala: 'Hospital', laakari: 'Doctor', terveysasema: 'Clinic', kahvila: 'Café', coffee: 'Café', ravintola: 'Restaurant', pikaruoka: 'Fast food', leipomo: 'Bakery', kioski: 'Kiosk', supermarket: 'Supermarket', hotelli: 'Hotel', koulu: 'School', museo: 'Museum', museot: 'Museum', galleria: 'Art gallery', teatteri: 'Theatre', theater: 'Theatre', elokuvat: 'Cinema', elokuvateatteri: 'Cinema', leffa: 'Cinema', leffateatteri: 'Cinema', movies: 'Cinema', elaintarha: 'Zoo', huvipuisto: 'Amusement park', baari: 'Bar', paivakoti: 'Daycare' };
 
 /** Days from today, or null when the word is no day. `today` is a weekday, 0 = Sunday. The last word may still be half typed. */
 function dayOf(word, today, unfinished) {
@@ -219,8 +219,8 @@ export function createAnswers(app, facts) {
     const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || hasOffer(place, offer))), app.center, app.radius)
       .map((place) => ({ place, state: stateAt(place) }));
     const sure = all.filter(({ state }) => state?.open);
-    // On a public holiday most hours are not known, and then the nearest are what to ask.
-    const list = !open ? all : sure.length || !later ? sure : all.filter(({ state }) => state?.open === null);
+    // None is: then the nearest say when they open. On a public holiday most hours are not known, and the nearest are what to ask.
+    const list = !open ? all : sure.length ? sure : all.filter(({ state }) => (later ? state?.open === null : state));
     const name = offer?.label || kind || PLACE_CATEGORIES[category].label;
     if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
     // Several toilets of one building are one answer.

@@ -213,13 +213,16 @@ export const PLACE_CATEGORIES = {
   parking: { label: 'Parking', one: 'Parking', badge: 'P', match: [{ amenity: 'parking' }] },
   // Everyday services, fetched by services.js. service: OpenStreetMap's key -> its values and what each is called.
   grocery: { label: 'Food shops', one: 'Food shop', badge: 'Gr', match: [], service: { shop: { supermarket: 'Supermarket', convenience: 'Small food shop', kiosk: 'Kiosk', bakery: 'Bakery' } } },
-  food: { label: 'Cafés and restaurants', one: 'Café or restaurant', badge: 'Ea', match: [], service: { amenity: { cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Fast food', pub: 'Pub' } } },
+  food: { label: 'Cafés and restaurants', one: 'Café or restaurant', badge: 'Ea', match: [], service: { amenity: { cafe: 'Café', restaurant: 'Restaurant', fast_food: 'Fast food', pub: 'Pub', bar: 'Bar' } } },
   fuel: { label: 'Fuel', one: 'Fuel station', badge: 'Fu', match: [], service: { amenity: { fuel: 'Fuel station' } } },
   charging: { label: 'EV charging', one: 'EV charging', badge: 'Ev', match: [], service: { amenity: { charging_station: 'Charging station' } } },
   sleep: { label: 'Places to stay', one: 'Place to stay', badge: 'Be', match: [], service: { tourism: { hotel: 'Hotel', hostel: 'Hostel', guest_house: 'Guest house', chalet: 'Cottage', apartment: 'Holiday flat' } } },
   market: { label: 'Markets and second-hand', one: 'Market or second-hand shop', badge: 'Ma', match: [], service: { amenity: { marketplace: 'Market place' }, shop: { second_hand: 'Second-hand shop', charity: 'Charity shop', antiques: 'Antiques', farm: 'Farm shop' } } },
   gear: { label: 'Sports and bike shops', one: 'Sports or bike shop', badge: 'Ge', match: [], service: { shop: { sports: 'Sports shop', outdoor: 'Outdoor shop', bicycle: 'Bike shop' } } },
   cash: { label: 'Cash and post', one: 'Cash or post', badge: '€', match: [], service: { amenity: { atm: 'Cash machine', bank: 'Bank', post_office: 'Post office', parcel_locker: 'Parcel locker' } } },
+  alcohol: { label: 'Alcohol shops', one: 'Alcohol shop', badge: 'Al', match: [], service: { shop: { alcohol: 'Alcohol shop' } } },
+  culture: { label: 'Museums and culture', one: 'Museum or culture', badge: 'Mu', match: [], service: { tourism: { museum: 'Museum', gallery: 'Art gallery', zoo: 'Zoo', aquarium: 'Aquarium', theme_park: 'Amusement park' }, amenity: { cinema: 'Cinema', theatre: 'Theatre', arts_centre: 'Arts centre' } } },
+  recycling: { label: 'Recycling', one: 'Recycling', badge: 'Re', match: [], service: { amenity: { recycling: 'Recycling point' } } },
   library: { label: 'Libraries', one: 'Library', badge: 'Li', match: [], service: { amenity: { library: 'Library' } } },
   school: { label: 'Schools and daycare', one: 'School or daycare', badge: 'Sc', match: [], service: { amenity: { school: 'School', kindergarten: 'Daycare' } } },
   health: { label: 'Health care and pharmacies', one: 'Health care or pharmacy', badge: 'He', match: [], service: { amenity: { pharmacy: 'Pharmacy', clinic: 'Clinic', doctors: 'Doctor', hospital: 'Hospital', dentist: 'Dentist' } } },
@@ -315,6 +318,7 @@ export const PLACE_WORDS = {
   market: 'tori kauppatori kauppahalli markkinat market hall flea market farmers market second hand kirppis kirpputori kirpputorit kierratyskeskus thrift vintage used antiikki antique tilamyymala farm lahiruoka',
   grocery: 'ruokakauppa kauppa supermarket market kioski leipomo grocery groceries shop store', food: 'kahvila ravintola ruoka lounas pikaruoka baari pub cafe coffee eat lunch', fuel: 'bensa bensiini diesel huoltoasema tankkaus petrol gas station', charging: 'sähköauto lataus latauspiste latausasema charger electric car',
   sleep: 'hotelli hostelli majoitus mökki majatalo accommodation hotel cabin', school: 'koulu koulut päiväkoti päiväkodit tarha esikoulu lukio kindergarten nursery preschool', health: 'apteekki lääkäri terveysasema terveyskeskus sairaala hammaslääkäri doctor pharmacy hospital dentist', play: 'leikkipaikka leikkipuisto playpark', gear: 'urheilukauppa pyöräkauppa retkeilyvarusteet', cash: 'pankki pankkiautomaatti otto posti pakettiautomaatti atm bank mail', library: 'kirjasto',
+  alcohol: 'alko viinakauppa viini wine liquor off-licence', culture: 'museo museot museum galleria teatteri elokuvat elokuvateatteri leffa leffateatteri kino cinema movies zoo eläintarha huvipuisto', recycling: 'kierrätys kierrätyspiste ekopiste jäteasema sortti roskat recycling waste',
 };
 
 /** Questions that an empty search box shows as examples: js/answers.js answers them. */

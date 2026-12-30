@@ -1028,7 +1028,7 @@ export function createPanel(app) {
   function placeRow(p, show, local, more) {
     const kind = p.offer || kindOf(p);
     return el('button', { type: 'button', class: 'near-place', onclick: () => show(p) },
-      el('span', { class: 'place-is' }, el('b', {}, placeName(p)), el('span', { class: 'dim' }, [p.name && kind, `to the ${direction(app.center, p)}`, more].filter(Boolean).join(', ').replace(/^t/, 'T')), placeState(p, local)),
+      el('span', { class: 'place-is' }, el('b', {}, placeName(p)), el('span', { class: 'dim' }, [p.name && kind, `to the ${direction(app.center, p)}`, p.category === 'recycling' && p.facts?.find((fact) => fact.startsWith('Takes '))?.replace('Takes', 'takes'), more].filter(Boolean).join(', ').replace(/^t/, 'T')), placeState(p, local)),
       el('span', { class: 'ride-in' }, el('b', {}, formatDistance(p.distance))));
   }
 

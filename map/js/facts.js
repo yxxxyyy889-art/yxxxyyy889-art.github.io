@@ -33,6 +33,7 @@ const KINDS = {
   water: [['amenity', 'drinking_water', 'Drinking water'], ['natural', 'spring', 'Spring']],
 };
 const FUELS = [['e10', '95 E10'], ['octane_95', '95'], ['octane_98', '98'], ['diesel', 'diesel'], ['e85', 'E85'], ['biogas', 'biogas'], ['cng', 'natural gas'], ['lpg', 'LPG']];
+const TAKES = [['glass', 'glass_bottles', 'glass'], ['metal', 'cans', 'scrap_metal'], ['paper', 'paper'], ['cardboard', 'cardboard'], ['plastic', 'plastic_packaging', 'plastic'], ['clothes', 'clothes'], ['batteries', 'batteries'], ['electrical appliances', 'electrical_appliances'], ['mixed waste', 'waste']];
 /** What there is to eat, and how. */
 function foodFacts(tags, add, is) {
   add(tags.cuisine, text(tags.cuisine, 60).split(';').slice(0, 3).map((word) => word.trim().replaceAll('_', ' ')).join(', ').replace(/^./, (c) => c.toUpperCase()));
@@ -120,6 +121,10 @@ export function readFacts(tags, category) {
     add(fuels.length, `Sells ${fuels.join(', ')}`);
     add(is('compressed_air', 'yes'), 'Air for tyres');
   }
+  if (category === 'recycling') {
+    const takes = TAKES.filter(([, ...keys]) => keys.some((key) => is(`recycling:${key}`, 'yes'))).map(([word]) => word);
+    add(takes.length, `Takes ${takes.join(', ')}`);
+  }
   add(is('payment:cash', 'no'), 'No cash');
   add(is('payment:cash', 'only') || (is('payment:credit_cards', 'no') && is('payment:debit_cards', 'no') && !is('payment:cash', 'no')), 'Cash only');
   add(is('cash_in', 'yes'), 'Takes cash in too');
@@ -197,7 +202,8 @@ export function stateOn(place, weekday, local, during = null) {
   const next = during?.[1] > 24 ? known.on(new Date(date.getTime() + DAY_MS)).map(([from, to]) => [from + 1440, to + 1440]) : [];
   const inside = during && [...spans, ...next].reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, during[1] * 60) - Math.max(from, during[0] * 60)), 0);
   const open = during ? spans.length > 0 && inside >= (during[2] ?? 0.5) * 60 : spans.length > 0;
-  return { open, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}` };
+  const eve = inFinland(place) && spans.some(([from, to]) => to - from < 1440 && to > AFTERNOON * 60) && eveOf(date);
+  return { open, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}${eve ? `, may close earlier: ${eve}` : ''}` };
 }
 
 /** What a place has, by its everyday names: what to call it, the group of services, and what its name or what it says about itself must have. */
@@ -208,6 +214,10 @@ export const OFFERS = [
   ['vietnamese vietnamilainen', 'Vietnamese food', /vietnam/i], ['japanese japanilainen ramen', 'Japanese food', /japan|sushi|ramen/i], ['greek kreikkalainen gyros', 'Greek food', /greek|gyros/i],
   ['jaatelo jaateloa gelato icecream', 'Ice cream', /ice.?cream|jäätelö|gelato/i], ['vegan vegaani vegaaninen vegaanista', 'Vegan food', /\bvegan|vegaani/i], ['vegetarian kasvisruoka kasvisruokaa kasvis veggie', 'Vegetarian food', /\bvegan|vegaani|vegetarian|kasvis/i],
   ['gluteeniton gluteenitonta glutenfree gluten', 'Gluten-free food', /gluten-free/i], ['halal', 'Halal food', /halal/i], ['takeaway noutoruoka', 'Takeaway', /takeaway/i], ['terassi terrace', 'Tables outside', /tables outside|terassi/i],
+  ['taidemuseo taidemuseot art', 'Art', /\bart\b|taide|ateneum|kiasma|amos rex|emma/i, 'culture'],
+  ['lasinkerays lasi glass', 'Takes glass', /takes .*glass/i, 'recycling'], ['metallinkerays metalli metal tolkit', 'Takes metal', /takes .*metal/i, 'recycling'], ['muovinkerays muovi muovia plastic', 'Takes plastic', /takes .*plastic/i, 'recycling'],
+  ['pahvinkerays pahvi pahvia kartonki cardboard', 'Takes cardboard', /takes .*cardboard/i, 'recycling'], ['paperinkerays paperi paperia', 'Takes paper', /takes .*paper/i, 'recycling'], ['vaatekerays', 'Takes clothes', /takes .*clothes/i, 'recycling'],
+  ['paristot paristonkerays paristoja batteries', 'Takes batteries', /takes .*batteries/i, 'recycling'],
   ['biokaasu biogas kaasutankkaus cng', 'Biogas', /biogas|natural gas/i, 'fuel'], ['e85 etanoli', 'E85', /e85/i, 'fuel'],
 ].map(([names, label, test, category = 'food']) => ({ names: names.split(' '), label, test, category }));
 export const hasOffer = (place, { test }) => test.test(`${place.name || ''} ${(place.facts || []).join(' ')}`);
@@ -309,6 +319,14 @@ export function isHoliday(date) {
   return [-2, 0, 1, 39, 49].includes((Date.UTC(year, month - 1, day) - easter) / DAY_MS);
 }
 
+/** The eve of a holiday, when shops in Finland close early although their usual hours do not say so: its name, or null. */
+export function eveOf(date) {
+  const [month, day] = [date.getUTCMonth() + 1, date.getUTCDate()];
+  if (month === 12 && [24, 31].includes(day)) return day === 24 ? 'Christmas Eve' : 'New Year’s Eve';
+  return month === 6 && date.getUTCDay() === 5 && day >= 19 && day <= 25 ? 'Midsummer Eve' : null;
+}
+const AFTERNOON = 13;
+
 /** The rules of the notation, or null. -> the spans in minutes that hold on a date, whose UTC parts are the local ones. */
 function readHours(hours, holidays) {
   const value = String(hours || '').trim().replace(/;\s*$/, '');
@@ -378,8 +396,10 @@ export function openState(hours, local, holidays) {
   if (state.always) return { open: true, text: 'Open all the time' };
   if (state.unsure) return { open: null, text: 'Public holiday today: check the hours' };
   if (now) {
+    const eve = holidays && now[1] - now[0] < DAY_MS && new Date(now[1]).getUTCHours() >= AFTERNOON && eveOf(new Date(local));
+    const early = eve ? `. May close earlier: ${eve}` : '';
     const left = Math.ceil((now[1] - local) / 60000);
-    return left <= SOON ? { open: true, soon: true, text: `Closes in ${left} min, ${at(now[1])}` } : { open: true, text: `Open now, closes ${at(now[1])}` };
+    return left <= SOON ? { open: true, soon: true, text: `Closes in ${left} min, ${at(now[1])}${early}` } : { open: true, text: `Open now, closes ${at(now[1])}${early}` };
   }
   return { open: false, text: next ? `Closed now, opens ${at(next[0])}` : 'Closed now' };
 }

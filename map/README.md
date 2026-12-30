@@ -30,7 +30,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Phone numbers | `EMERGENCY_NUMBERS` in `js/config.js`, checked on the official pages in December 2026 | Finland |
 | Lake ice, surface water temperature, water levels | Finnish Environment Institute (Syke) | Finland |
 | Places | OpenStreetMap (Postpass, then Overpass at Private.coffee) and LIPAS, merged | World, Finland |
-| Food shops, cafés, fuel, EV charging, beds, cash, libraries | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
+| Food shops, cafés, fuel, EV charging, beds, cash, libraries, museums and culture, recycling, alcohol shops | OpenStreetMap (Postpass, then Overpass at Private.coffee), asked for when chosen | World |
 | Everyday life nearby: food shop, daycare, school, pharmacy, health care, playground, library, café | OpenStreetMap, as above (`js/daily.js`) | World |
 | Saved areas side by side: everyday places, residents, homes, road accidents | The sources above, counted in the same way around each centre (`js/side-by-side.js`) | World; people and accidents Finland |
 | "Nearest" in the Places tab | The loaded places: for each chosen kind the nearest that is not known to be closed or private (`nearestOfKinds` in `js/facts.js`) | World |
