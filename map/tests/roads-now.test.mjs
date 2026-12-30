@@ -63,3 +63,10 @@ test('the roads in one line for the overview', () => {
   assert.deepEqual([said(null, calm, 1)?.text, said([], calm), said(null, shut, 1)?.text], ['1 traffic notice', null, shut.text]);
   assert.equal(roadsInShort([road(P, P)], calm, 0, clock, T + 9 * 3600000), null, 'a forecast that has run out says nothing');
 });
+
+test('a road forecast read long ago: what has passed goes', () => {
+  const road = { name: 'A', steps: steps(P, N, N, X) };
+  assert.equal(drivingText([road], clock, T + 60000).text, 'Poor on 1 of 1 main road. A: now, until 06:00 (snow), and again from 10:00');
+  assert.equal(drivingText([road], clock, T + 3 * 3600000).text, 'Very poor on 1 of 1 main road. A: from 10:00 on (snow)', 'last night was poor, now is not');
+  assert.equal(roadsInShort([road], { level: 0, text: '' }, 0, clock, T + 3 * 3600000).text, 'Very poor driving from 10:00 on the main road');
+});

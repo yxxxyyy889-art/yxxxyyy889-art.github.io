@@ -18,7 +18,7 @@ import { calm, none } from './folds.js';
 import { shortReading } from './camera.js';
 import { cameraImage } from './sources.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
-import { isSlow, CONDITIONS, speedsText } from './live.js';
+import { isSlow, CONDITIONS, roadsAt, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, poorTimes, sortNotices, speedText } from './roads-now.js';
@@ -204,7 +204,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   function roadcond() {
     const wait = pending('roadcond');
     if (wait) return bodies.roadcond('', wait);
-    const roads = app.sources.roadcond.data;
+    const roads = roadsAt(app.sources.roadcond.data, Date.now());
+    if (!roads.length && app.sources.roadcond.data.length) return bodies.roadcond('old', hint('The road forecast that was read has run out.'));
     const worst = (road) => Math.max(...road.steps.map((step) => CONDITIONS[step.condition].level));
     const isKept = ({ id }) => app.keptRoads.includes(id);
     const sorted = [...roads].sort((a, b) => isKept(b) - isKept(a) || worst(b) - worst(a));

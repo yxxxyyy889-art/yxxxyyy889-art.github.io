@@ -179,7 +179,7 @@ select { max-width: 100%; padding: 5px 8px; background: var(--field-bg); border:
 .area-form .area-place { flex-grow: 1.25; }
 /* A width of its own from the start, so that the row does not jump when the list gets its choices. */
 .area-form .area-radius { flex: 0 0 calc(84px * max(1, var(--size, 1))); }
-.area-form select, #area-name { color: var(--text); font-size: calc(13px * var(--size, 1)); }
+.area-form select, #area-name { width: 100%; color: var(--text); font-size: calc(13px * var(--size, 1)); }
 /* Looks like the lists beside it: it too opens something to choose from. */
 #area-name { position: relative; width: 100%; padding: 5px 22px 5px 8px; overflow: hidden; background: var(--field-bg); border: 1px solid var(--border); text-align: left; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; cursor: pointer; }
 #area-name::after { content: ''; position: absolute; top: calc(50% - 5px); right: 9px; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
@@ -261,6 +261,7 @@ h3 { margin: 10px 0 4px; font-size: calc(12px * var(--size, 1)); }
 .brief-weather b { font-size: calc(24px * var(--size, 1)); white-space: nowrap; }
 .brief-weather > span { min-width: 0; }
 .brief-weather span span { display: block; }
+#sections-area .brief-row .old { color: var(--marginal); }
 #sections-area .brief-good { display: block; border-left-width: 4px; }
 #sections-area .brief-good > span { display: block; }
 #sections-area .brief-good.is-0 { border-left-color: var(--good); }

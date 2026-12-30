@@ -56,6 +56,13 @@ export const CONDITIONS = {
 };
 const sentence = (code) => text(code).toLowerCase().replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
 
+/** The road forecast as it stands at `now`: steps that have passed go, so that last night's reading is never "now". Roads whose forecast has run out go too. */
+export const roadsAt = (roads, now) => roads.flatMap((road) => {
+  if (Date.parse(road.steps.at(-1).time) <= now) return [];
+  const next = road.steps.findIndex((step) => Date.parse(step.time) > now);
+  return next < 2 ? [road] : [{ ...road, steps: [{ ...road.steps[next - 1], observed: true }, ...road.steps.slice(next)] }];
+});
+
 export function normalizeRoads(shapes, data) {
   const forecasts = new Map(data.forecastSections.map((section) => [section.id, (section.forecasts || []).map((f) => ({
     time: f.time, observed: f.type === 'OBSERVATION', condition: Object.hasOwn(CONDITIONS, f.overallRoadCondition) ? f.overallRoadCondition : null,

@@ -4,7 +4,7 @@ import { plainText } from './media.js';
 import { isCovered, normalizeNorway, normalizeSweden, partsFor } from './nordic.js';
 import { decodeRoute, routeLength, sampleRoute } from './route.js';
 import { findHazards, seesLightning } from './safety.js';
-import { comingDay, compassPoint, direction, distance, fetchJson, formatClock, formatComing, formatDistance, inFinland, safeUrl, store, validPoint } from './util.js';
+import { comingDay, compassPoint, direction, distance, fetchJson, formatClock, formatComing, formatDistance, formatTime, inFinland, safeUrl, store, validPoint } from './util.js';
 import { distanceToOutline } from './zones.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -435,7 +435,9 @@ function hereAndNow({ alerts, warnings, state, center, spot = {}, placing = fals
   const [first, ...rest] = here;
   if (first) return { level: first.level, text: `${first.title}${first.past ? ',' : ''} ${first.past ? when(first, now) : isNow(first, now) ? 'now' : `from ${starts(first.from, now)}`}`, more: rest.length, failed };
   if (failed) return { level: null, text: 'Official warnings did not load', failed };
-  // Something read long ago says nothing about now.
+  // Something read long ago says nothing about now: a page that has slept over night must not say that all is calm.
+  const oldest = covered ? Math.min(...partsFor(center).map((key) => warnings?.parts[key]?.time || Infinity)) : Infinity;
+  if (now - oldest > HOUR / 2) return { level: null, text: `Checking warnings… Last read ${formatTime(oldest, now)}`, failed: false };
   if ((spot.asked && spot.loading) || !warnings || (covered && partsFor(center).some((key) => warnings.parts[key]?.pending && !(now - warnings.parts[key].time < HOUR / 4)))) return { level: null, text: 'Checking warnings…', failed: false };
   if (!covered && !spot.country) return { level: null, text: `This page has no official warnings for this country${worst ? `. Elsewhere: ${LEVELS[worst.level].name.toLowerCase()}, ${worst.title.toLowerCase()}` : ''}`, failed: false };
   // On the Swedish border what is nearby says more than the rest of Finland.

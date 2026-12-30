@@ -99,6 +99,8 @@ import { parseZones } from './zones.js';
 
 const $ = (id) => document.getElementById(id);
 const REFRESH_MS = 5 * 60 * 1000;
+const LATE_MS = 8000;
+let lastRefresh = Date.now();
 const GRIDS = ['grid', 'winds'];
 
 // --- State: the address first, then what was used last, then defaults -----------------------------
@@ -280,6 +282,8 @@ const app = {
   posts: noPosts(),
   loadPosts,
   placeName: null,
+  /** Whether newer data has had its time to come since the last refresh. */
+  isLate: () => Date.now() - lastRefresh > LATE_MS || navigator.onLine === false,
   follow: store.get('follow', true),
   route: { points: [], stops: [], name: null, drawing: false, error: null, elevation: { state: 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' }, start: null, ...storedRoute() },
   /** On a first visit: 'open' asks where, 'what' asks what for, 'done' for good. */
@@ -1171,7 +1175,7 @@ const updateAlerts = debounce(() => {
   const away = data('away');
   // A new route or saved area may lead somewhere that has not been asked about.
   if (awayPlan && app.sources.away.state !== 'loading' && plansAway(app.center, places).key !== awayPlan.key) load('away', { quiet: true });
-  const spot = { ...data('spot'), whole: Boolean(away?.germany), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state), error: app.sources.spot.state === 'error' };
+  const spot = { ...data('spot'), whole: Boolean(away?.germany), asked: asksSpot(app.center), loading: ['idle', 'loading'].includes(app.sources.spot.state) || Date.now() - app.sources.spot.read > 1800 * SECOND, error: app.sources.spot.state === 'error' || (app.sources.spot.failing && Date.now() - app.sources.spot.read > 1800 * SECOND) };
   const covered = isCovered(app.center) || Boolean(spot.country);
   const own = ownAlerts({ hours: data('forecast')?.hours, strokes: data('lightning') || [], radiation: data('radiation') || [], quakes: data('quakes') || [], kp: data('kp') || [], traffic: data('traffic') || [] }, app.center, app.radius);
   const stopping = driveAlerts(app.trip?.drive?.view, isDriving()).map((alert) => ({ ...alert, act: { label: 'Find a way around', run: () => app.goAround(alert.notice) } }));
@@ -3827,12 +3831,20 @@ window.addEventListener('hashchange', () => location.reload());
 window.addEventListener('pagehide', () => app.teamwork.closing());
 window.addEventListener('pageshow', (event) => { if (event.persisted && app.teamwork.team) location.reload(); });
 
-let lastRefresh = Date.now();
 function refresh() {
   if (!document.hidden) radar.refresh();
   if (document.hidden || Date.now() - lastRefresh < REFRESH_MS) return;
+  const slept = Date.now() - lastRefresh > 3600 * SECOND;
   lastRefresh = Date.now();
+  // "Today" may have become yesterday, in every section and heading.
+  if (slept) {
+    Object.keys(app.sources).filter((key) => app.sources[key].state === 'ready').forEach((key) => panel.renderSource(key));
+  }
   ['warnings', 'stations', 'observations', 'traffic', 'forecast', 'kp'].forEach((key) => load(key, { quiet: true }));
+  // What was calm before the page slept is not known to be so now.
+  updateAlerts();
+  // On a slow connection, what is still old by then says so.
+  setTimeout(() => { nowDrawn = 0; redrawNow(); }, LATE_MS + 200);
   for (const [key, layer] of Object.entries(TILE_OVERLAYS)) if (layer.refresh && app.layers.has(key)) overlayLayers[key].setParams({ _t: lastRefresh });
   if (app.layers.has('rainWorld')) overlayLayers.rainWorld.reload();
   if (app.allPlaces().length) placesChanged(); // what is open changes with the clock

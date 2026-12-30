@@ -1,5 +1,5 @@
 // What a driver or a passenger needs to know first, in a few lines. Pure functions.
-import { CONDITIONS, isSlow } from './live.js';
+import { CONDITIONS, isSlow, roadsAt } from './live.js';
 import { noticeNow } from './notices.js';
 
 const level = (step) => CONDITIONS[step.condition].level;
@@ -21,7 +21,7 @@ export function poorTimes(steps, clock) {
 
 /** The main roads together: {level, text}. The worst road is named, and of equally bad ones the one that is bad first. kept: ids of roads that are always named. */
 export function drivingText(all, clock, now = 0, kept = []) {
-  const roads = all.filter((road) => Date.parse(road.steps.at(-1).time) > now);
+  const roads = roadsAt(all, now);
   if (!roads.length) return all.length ? { text: 'The saved road forecast has run out' } : null;
   const mine = kept.flatMap((id) => roads.filter((road) => road.id === id)).map((road) => ({ road, times: poorTimes(road.steps, clock) }));
   if (mine.length) {
@@ -39,7 +39,7 @@ export function drivingText(all, clock, now = 0, kept = []) {
 /** All of it in one line, for the overview: {level, text}, or null when nothing is known.
  * roads: from the road forecast, or null. closures: from closuresText. count: notices of any kind. */
 export function roadsInShort(roads, closures, count, clock, now = 0) {
-  const valid = (roads || []).filter((road) => Date.parse(road.steps.at(-1).time) > now);
+  const valid = roadsAt(roads || [], now);
   const poor = valid.map((road) => poorTimes(road.steps, clock)).filter(Boolean);
   const already = poor.filter((times) => times.words.startsWith('now'));
   const spell = already.length ? already : poor;

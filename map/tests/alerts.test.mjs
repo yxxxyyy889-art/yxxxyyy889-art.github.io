@@ -264,6 +264,14 @@ test('the bar on a day without any warnings, and when the outlines did not load'
   assert.deepEqual([bar(read([warning()]), null, true).text, bar(read([warning()]), null, true).failed], ['Checking warnings…', false], 'on their way is not missing');
 });
 
+test('a page that slept over night does not say that all is calm', () => {
+  const at = (hours, alerts = []) => headline({ alerts, warnings: { parts: { weather: { time: now - hours * 3600000 }, floods: { time: now } } }, state: 'ready', center: nuuksio, known }, now);
+  assert.match(at(0.2).text, /^No official warnings here/);
+  assert.match(at(10).text, /^Checking warnings… Last read /);
+  assert.equal(at(10).failed, false);
+  assert.equal(at(10, [{ here: true, level: 2, title: 'Wind warning', from: now - 1, until: now + 3600000 }]).level, 2, 'a warning that still holds stays');
+});
+
 test('the scale: by what it does to people, not by the colour alone', () => {
   assert.deepEqual(['wind', 'pavement', 'traffic', 'uv', 'fire', 'waves'].map((kind) => [1, 2, 3].map((grade) => levelOf(kind, grade))), [[1, 2, 3], [0, 1, 2], [0, 1, 2], [0, 0, 1], [0, 1, 1], [0, 1, 2]]);
   assert.equal(levelOf('waves', 3, true), 3);

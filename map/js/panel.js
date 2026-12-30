@@ -246,17 +246,19 @@ export function createPanel(app) {
   }
 
   /** Placeholder for a source without data, or null when it is ready to show. */
-  function pending(key) {
+  /** What stands in a section until its source has answered. A forecast that lies all in the past is no answer either, except for the `sun`. */
+  function pending(key, sun = false) {
     const source = app.sources[key];
     if (source.state === 'error') return el('p', { class: 'error' }, `Could not load this: ${source.error}. `, button('Try again', () => app.load(key)));
-    return source.state === 'ready' ? null : hint('Loading…');
+    if (source.state !== 'ready') return hint('Loading…');
+    return key === 'forecast' && !sun && !hoursLeft(source.data.hours).length ? el('p', {}, 'The forecast that was saved here is too old to tell about now.') : null;
   }
 
   let selectedDay = null;
   const near = (list, radius = app.radius) => within(list, app.center, radius);
   const keptFirst = (list) => app.keptCameras.map((id) => list.find((camera) => camera.id === id)).filter(Boolean);
   const limits = () => ACTIVITIES[app.activity].limits;
-  const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(point === app.center ? withAloft(forecast.hours, app.sources.aloft.data) : forecast.hours, app.sources.kp.data, point);
+  const allHours = (forecast = app.sources.forecast.data, point = app.center) => addKp(point === app.center ? withAloft(hoursLeft(forecast.hours), app.sources.aloft.data) : hoursLeft(forecast.hours), app.sources.kp.data, point);
   const stations = () => ['stations', 'observations'].flatMap((key) => app.sources[key].data || []);
   const imagesHere = () => app.sources.imagery.data.images.filter((image) => distanceToOutline(app.center, image.outline) <= app.radius);
   const airfieldRadius = () => Math.max(app.radius, AIRFIELD_RADIUS);
@@ -377,6 +379,12 @@ export function createPanel(app) {
     const go = (tab, section) => () => (section ? app.jump(tab, section) : app.openTab(tab));
     /** One fact to press. Two fit beside each other, and what is long gets the whole width. */
     const line = (label, value, tab, section) => el('button', { type: 'button', class: `brief-row brief-fact${value.length > 44 ? ' wide' : ''}`, 'data-pick': label, onclick: go(tab, section) }, el('span', { class: 'dim' }, label), ' ', el('span', {}, value));
+    /** How old it is, when it is old and nothing newer has come: ', read yesterday 23:05'. */
+    const age = (...sources) => {
+      const read = Math.min(...sources.filter(({ state }) => state === 'ready').map((source) => source.oldFrom ?? source.read ?? Infinity));
+      return Date.now() - read > 3600000 && app.isLate() ? `Old: read ${formatTime(read)}` : '';
+    };
+    const old = (text) => text && el('span', { class: 'dim old' }, text);
     /** Several things to press behind one word, in a row to swipe. */
     const swipe = (label, chips) => el('div', { class: 'brief-row brief-swipe' }, el('span', { class: 'dim' }, label), el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': label, 'data-swipe': label }, chips));
     const chip = (text, onclick, props) => el('button', { type: 'button', class: 'chip', 'data-pick': text, onclick, ...props }, text);
@@ -402,7 +410,7 @@ export function createPanel(app) {
       if (!said) return line('Weather', forecast.state === 'error' ? 'did not load' : 'the saved forecast is too old', 'weather', 'now');
       const { level, text } = goodText();
       return [
-        el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())))),
+        el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())), old(age(forecast)))),
         el('button', { type: 'button', class: `brief-row brief-good is-${level}`, 'data-pick': 'Good', onclick: go('weather', 'outlook') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, text)),
       ];
     };
@@ -440,6 +448,8 @@ export function createPanel(app) {
       const missing = [notices.state === 'error' && 'traffic notices', asked && roadcond.state === 'error' && 'road conditions'].filter(Boolean).join(' and ');
       if (!said && !missing) return null;
       const row = whole(line('Roads', [said?.text, missing && `${missing.replace(/^./, (c) => c.toUpperCase())} did not load`].filter(Boolean).join('. '), 'roads'));
+      const late = age(notices, ...(asked ? [roadcond] : []));
+      if (late) row.append(old(late));
       if (said?.level > 0) row.classList.add('brief-good', `is-${said.level}`);
       return row;
     };
@@ -697,7 +707,6 @@ export function createPanel(app) {
     if (wait) return bodies.now('', wait);
     const { offset } = app.sources.forecast.data;
     const hours = hoursLeft(app.sources.forecast.data.hours);
-    if (!hours.length) return bodies.now('', el('p', {}, 'The forecast that was saved here is too old to tell about now.'));
     const { nowcast } = app.sources;
     const at = (ms) => clock(localText(ms, offset));
     const { temp, feels, wind, gust, from, steps } = weatherNow();
@@ -748,7 +757,7 @@ export function createPanel(app) {
   }
   function outlook() {
     const wait = pending('forecast');
-    if (wait) return bodies.outlook('', wait);
+    if (wait) return bodies.outlook(app.sources.forecast.state === 'ready' ? 'old' : '', wait);
     const hours = allHours();
     const days = summarizeDays(hours, limits());
     if (selectedDay && !days.some((day) => day.date === selectedDay)) selectedDay = null;
@@ -767,7 +776,7 @@ export function createPanel(app) {
   let tableOpen = false;
   function conditions() {
     const wait = pending('forecast');
-    if (wait) return bodies.conditions('', wait);
+    if (wait) return bodies.conditions(app.sources.forecast.state === 'ready' ? 'old' : '', wait);
     const { source, timezone } = app.sources.forecast.data;
     const all = allHours();
     const { label } = ACTIVITIES[app.activity];
@@ -794,7 +803,7 @@ export function createPanel(app) {
   }
 
   function sun() {
-    const wait = pending('forecast');
+    const wait = pending('forecast', true);
     if (wait) return bodies.sun('', wait);
     const { offset } = app.sources.forecast.data;
     const day = selectedDay ? Date.parse(`${selectedDay}T12:00Z`) - offset : Date.now();
@@ -1298,7 +1307,7 @@ export function createPanel(app) {
       const up = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)).up : 0;
       lines.push(`Route${name ? ` "${name}"` : ''}: ${formatDistance(metres)}, about ${formatHours(travelHours(metres, up, ACTIVITIES[app.activity].speed || DEFAULT_SPEED))}`, ...journey.lines());
     }
-    if (app.sources.forecast.state === 'ready') {
+    if (app.sources.forecast.state === 'ready' && hoursLeft(app.sources.forecast.data.hours).length) {
       const all = allHours();
       const { offset, source } = app.sources.forecast.data;
       const hours = selectedDay ? all.filter((hour) => hour.time.startsWith(selectedDay)) : all.slice(0, 24);

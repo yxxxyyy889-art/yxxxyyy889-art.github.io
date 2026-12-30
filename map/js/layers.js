@@ -7,7 +7,7 @@ import { createCrowd } from './crowd.js';
 import { SPORTS, sportWords } from './sports.js';
 import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
-import { CONDITIONS, speedsText } from './live.js';
+import { CONDITIONS, roadsAt, speedsText } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, placeKind, placeName } from './config.js';
 import { decodeRoute, flatten } from './route.js';
 import { LEVELS, when } from './alerts.js';
@@ -337,7 +337,7 @@ export function createRoadLayer(map, keep) {
       group.clearLayers();
       lines.clear();
       for (const road of roads) {
-        const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => plain(road.name, ...road.steps.map((step) => (
+        const line = L.polyline(road.line, { color: CONDITIONS[road.steps[0].condition].color, weight: 6, opacity: 0.8 }).bindPopup(() => plain(road.name, ...(roadsAt([road], Date.now())[0]?.steps || []).map((step) => (
           `${step.observed ? 'Now' : formatClock(new Date(step.time).getTime())}: ${CONDITIONS[step.condition].label.toLowerCase()}${step.surface ? `, ${step.surface}` : ''}, road ${formatTemp(step.road)}`)), keepButton('this road', () => keep.isOn(road), () => keep.toggle(road))));
         lines.set(road.id, line);
         group.addLayer(line);
