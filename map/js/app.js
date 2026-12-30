@@ -22,7 +22,7 @@ import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
-import { notePin, assignColors, createAirfieldLayer, createAllTracksLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchFinland } from './headlines.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
@@ -726,13 +726,22 @@ const military = createMilitaryLayer(map);
 const area = createAreaLayer(map, (center) => setArea(center));
 
 const TRACK_COLOR = '#7b3ff2';
-const myTracks = createAllTracksLayer(TRACK_COLOR, (track) => el('div', { class: 'popup' }, el('strong', {}, track.name), el('div', {}, `${trackDay(track)}: ${trackFacts(track)}`),
-  el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => { map.closePopup(); app.openTrack(track); } }, 'Open this track'))));
-function drawMyTracks() {
-  if (app.layers.has('mytracks')) myTracks.set(app.recorder?.list || []);
+const ROUTE_COLOR = '#d6237a'; // darker than the open route, which lies on top
+const ownCard = (name, facts, label, open) => el('div', { class: 'popup' }, el('strong', {}, name), el('div', {}, facts),
+  el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => { map.closePopup(); open(); } }, label)));
+/** Your own lines, all at once: layer key -> the section with the button for it, the list, and how it is drawn. */
+const OWN_LINES = {
+  mytracks: { section: 'tracks', list: () => app.recorder?.list || [], ...createAllLinesLayer(TRACK_COLOR, (track) => track.parts,
+    (track) => ownCard(track.name, `${trackDay(track)}: ${trackFacts(track)}`, 'Open this track', () => app.openTrack(track))) },
+  keptroutes: { section: 'myroutes', list: () => app.myRoutes, ...createAllLinesLayer(ROUTE_COLOR, (route) => [route.points],
+    (route) => ownCard(route.name, formatDistance(route.metres), 'Open this route', () => app.openMyRoute(route))) },
+};
+/** After a change to a list. */
+function drawOwn(key) {
+  if (app.layers.has(key)) OWN_LINES[key].set(OWN_LINES[key].list());
 }
 const overlayLayers = {
-  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, mytracks: myTracks.layer, team: teamLayer.layer, places: places.layer,
+  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, mytracks: OWN_LINES.mytracks.layer, keptroutes: OWN_LINES.keptroutes.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
   ice: ice.layer, flow: L.layerGroup([lights.layer, flow.layer]), roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, signs: signs.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
@@ -846,14 +855,14 @@ function hideLayers() {
 /** Fades the layers that have nothing here. */
 function markLayers() {
   for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
-  if ($('layer-mytracks')) $('layer-mytracks').parentElement.hidden = !app.recorder?.list.length;
+  for (const key of Object.keys(OWN_LINES)) if ($(`layer-${key}`)) $(`layer-${key}`).parentElement.hidden = !OWN_LINES[key].list().length;
   updateSwitches();
   offerBases();
 }
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
   if (key === 'trails') drawTrails();
-  if (key === 'mytracks') { drawMyTracks(); panel.render('tracks'); }
+  if (OWN_LINES[key]) { drawOwn(key); panel.render(OWN_LINES[key].section); }
   if (on) overlayLayers[key].addTo(map);
   else overlayLayers[key].remove();
   const box = $(`layer-${key}`);
@@ -1985,6 +1994,8 @@ function remember({ points, stops, name, guide = null, from = null }) {
 function keepMyRoutes(list) {
   app.myRoutes = list;
   store.set('myRoutes', list.map(packRoute));
+  drawOwn('keptroutes');
+  markLayers();
   panel.render('route', 'myroutes');
 }
 /** Keeps your own route when another takes its place. A planned trip is easy to ask for again. */
@@ -2868,7 +2879,7 @@ const recorder = createRecorder({
   hooks: {
     title: () => app.route.name && follower.active ? app.route.name : app.placeName || `${ACTIVITIES[app.activity].label} track`,
     draw: walkedLayer.set,
-    stored: () => { drawMyTracks(); markLayers(); },
+    stored: () => { drawOwn('mytracks'); markLayers(); },
     /** While a route is followed, that shows you on the map already. */
     moved(place) {
       const first = !lastPlace;
@@ -2945,14 +2956,14 @@ Object.assign(app, {
     if (!recorder.replace(track, next)) return void flash('This browser does not allow saving.');
     app.track = next;
   },
-  /** All of them on the map, moved to where they are. */
-  showAllTracks() {
-    const on = !app.layers.has('mytracks');
-    if (on) app.showTrack(null);
-    setLayer('mytracks', on);
+  /** key: of OWN_LINES. All of them on the map, moved to where they are, or off it again. */
+  showAll(key) {
+    const on = !app.layers.has(key);
+    if (on && key === 'mytracks') app.showTrack(null);
+    setLayer(key, on);
     if (!on) return;
     seeMap();
-    map.fitBounds(myTracks.bounds(recorder.list), { padding: [30, 30], maxZoom: 15 });
+    map.fitBounds(OWN_LINES[key].bounds(OWN_LINES[key].list()), { padding: [30, 30], maxZoom: 15 });
   },
   /** Shows what would be left of a track, or all of it. */
   previewCut(track, left) { shownLayer.set((left || track).parts); },
@@ -3363,7 +3374,7 @@ function features() {
     ...app.myRoutes.map((route) => ({ label: route.name, where: `Saved route, ${formatDistance(route.metres)}`, run: () => app.openMyRoute(route) })),
     ...recorder.list.map((track) => ({ label: track.name, where: `Recorded ${trackDay(track)}`, run: () => app.openTrack(track) })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
-    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).filter(([key]) => key !== 'mytracks' || recorder.list.length).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key), isLayer: true })),
+    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).filter(([key]) => !OWN_LINES[key] || OWN_LINES[key].list().length).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key), isLayer: true })),
     ...Object.keys(PLACE_CATEGORIES).map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: isService(key) ? 'Services' : undefined, run: () => app.showServices(key) })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
     ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); }, { isLayer: true })),

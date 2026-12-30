@@ -638,7 +638,7 @@ export function createPanel(app) {
       el('div', { class: 'actions' },
         left && [button('Continue it', () => app.record('goOn')), button('Save it as it is', () => recorder.finish())],
         !left && (recorder.active ? button('Finish recording', () => recorder.finish()) : button('Record my track', () => app.record('start'), { class: 'btn main' })),
-        recorder.list.length > 1 && button(app.layers.has('mytracks') ? 'Hide from the map' : 'All on the map', () => app.showAllTracks(), { 'aria-pressed': String(app.layers.has('mytracks')) })),
+        recorder.list.length > 1 && allOnMap('mytracks')),
       recorder.list.length > 0 && [trackTotals(recorder.list) && el('p', { class: 'dim' }, trackTotals(recorder.list)),
         ...shortList('tracks', recorder.list, (track) => el('li', {}, el('div', { class: 'shaped' }, shape(track),
           el('button', { type: 'button', class: 'link', 'aria-expanded': String(track === shown), onclick: () => app.showTrack(track === shown ? null : track) }, track.name),
@@ -1328,11 +1328,14 @@ export function createPanel(app) {
     if (!shapes.has(one)) shapes.set(one, shapeOf(one.points || one.parts.flat(), 40));
     return svg('svg', { class: one.parts ? 'route-shape walked' : 'route-shape', viewBox: '0 0 40 40', width: 40, height: 40, 'aria-hidden': 'true' }, svg('path', { d: shapes.get(one) }));
   }
+  /** The button for a layer with everything of yours. The words say what a press does, so there is no pressed state as well. */
+  const allOnMap = (key) => button(app.layers.has(key) ? 'Hide from the map' : 'All on the map', () => app.showAll(key));
   /** The routes that were kept, to open again. */
   function myroutes() {
     const { myRoutes: list } = app;
     const open = list.length > 0 && app.keptRoute();
     bodies.myroutes(list.length ? String(list.length) : none('none yet', 'yet'),
+      list.length > 1 && el('div', { class: 'actions' }, allOnMap('keptroutes')),
       list.length > 0 ? shortList('myroutes', nearFirst(list, app.center, app.radius), ({ route: one, away }) => el('li', { class: 'split shaped' }, shape(one), linkButton(one.name, () => app.openMyRoute(one)),
         el('span', { class: 'dim' }, [formatDistance(one.metres), one === open ? 'on the map' : away && `${formatDistance(away)} away`].filter(Boolean).join(', ')), button('Delete', () => app.deleteMyRoute(one), { 'aria-label': `Delete ${one.name}` })))
         : hint('Draw a route, take a round trip or import a GPX file, and then choose “Save”.'),

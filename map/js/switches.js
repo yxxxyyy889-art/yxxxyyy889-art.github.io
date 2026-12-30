@@ -11,7 +11,7 @@ export const OVERLAYS = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
 const SHORT = {
   cameras: 'Cameras', traffic: 'Road notices', flow: 'Traffic speed', signs: 'Road signs', maintenance: 'Ploughs', paths: 'Cleared walkways', stops: 'Stops', rentals: 'Bikes and scooters', sports: 'Ski, skate, swim',
   boating: 'Boating warnings', radar: 'Rain', rainWorld: 'Rain, worldwide', rainDay: 'Rain, 24 h', winds: 'Wind', clouds: 'Clouds', daily: 'Satellite, yesterday', places: 'Places', articles: 'Wikipedia', accidents: 'Accidents',
-  mytracks: 'My tracks', heritage: 'Old places', warnings: 'Warnings', military: 'Military', rescue: 'Rescue points', lightning: 'Lightning', team: 'Team', airfields: 'Airfields', zones: 'Drone zones', imagery: 'Drone pictures', fires: 'Fires', fireRisk: 'Fire danger',
+  mytracks: 'My tracks', keptroutes: 'My routes', heritage: 'Old places', warnings: 'Warnings', military: 'Military', rescue: 'Rescue points', lightning: 'Lightning', team: 'Team', airfields: 'Airfields', zones: 'Drone zones', imagery: 'Drone pictures', fires: 'Fires', fireRisk: 'Fire danger',
 };
 /** Several in one place: the first that knows this area. */
 const USUAL = [['cameras'], ['stations', 'grid'], ['radar', 'rainWorld'], ['places'], ['traffic'], ['flow'], ['stops'], ['events'], ['winds'], ['warnings']];

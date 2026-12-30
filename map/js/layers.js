@@ -1008,20 +1008,23 @@ export function createTrackLayer(map, color) {
   };
 }
 
-/** Every recorded track at once. The lines let each other through, so where you go often is the strongest. */
-export function createAllTracksLayer(color, popupOf) {
+/** Every recorded track or saved route at once. The lines let each other through, so where you go often is the strongest. partsOf(one) -> its lines of points */
+export function createAllLinesLayer(color, partsOf, popupOf) {
   const layer = L.layerGroup();
   return {
     layer,
-    set(tracks) {
+    set(all) {
       layer.clearLayers();
-      for (const track of tracks) {
-        layer.addLayer(L.polyline(track.parts, { color, weight: 4, opacity: 0.45, interactive: false }));
-        // Wide enough for a finger.
-        layer.addLayer(L.polyline(track.parts, { weight: 18, opacity: 0 }).bindPopup(() => popupOf(track)));
+      for (const one of all) {
+        const faint = { color, weight: 4, opacity: 0.45 };
+        const line = L.polyline(partsOf(one), { ...faint, interactive: false });
+        layer.addLayer(line);
+        // Wide enough for a finger. The one that was tapped stands out while its card is open.
+        layer.addLayer(L.polyline(partsOf(one), { weight: 18, opacity: 0 }).bindPopup(() => popupOf(one))
+          .on('popupopen', () => line.setStyle({ weight: 6, opacity: 1 })).on('popupclose', () => line.setStyle(faint)));
       }
     },
-    bounds: (tracks) => L.latLngBounds(tracks.flatMap(({ parts }) => parts.flat())),
+    bounds: (all) => L.latLngBounds(all.flatMap((one) => partsOf(one).flat())),
   };
 }
 
