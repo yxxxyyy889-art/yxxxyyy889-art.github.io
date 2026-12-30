@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DAY_PARTS, chosenDay, comingWeekday, hoursWords, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
+import { DAY_PARTS, chosenDay, comingWeekday, hoursWords, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, sortKey, sortsOf, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
 import { isHoliday, eveOf } from '../js/holidays.js';
-import { placeName } from '../js/config.js';
+import { placeKind, placeName } from '../js/config.js';
 import { isTrial, roadName } from '../js/util.js';
 
 const at = (text) => Date.parse(`${text}Z`); // 2026-12-28 is a Monday
@@ -228,4 +228,10 @@ test('what closes last is known for a part of the day', () => {
   const at = (hours) => stateOn({ lat: 65, lon: 25.5, hours, seasons: '', facts: [] }, 2, Date.UTC(2026, 11, 8, 12), DAY_PARTS.night);
   assert.deepEqual([at('Mo-Su 08:00-19:00').until, at('Mo-Su 08:00-23:00').until], [19 * 60, 23 * 60]);
   assert.equal(at('Mo-Su 08:00-19:00').open, false);
+});
+
+test('the sorts within one kind of places', () => {
+  const places = ['Pharmacy', 'Dentist', 'Pharmacy', 'Café', undefined].map((kind) => ({ kind, category: 'health' }));
+  assert.deepEqual(sortsOf(places, placeKind).map(({ key, name, count }) => [key, name, count]), [['pharmacy', 'Pharmacy', 2], ['cafe', 'Café', 1], ['dentist', 'Dentist', 1], ['health-care-or-pharmacy', 'Health care or pharmacy', 1]]);
+  assert.equal(sortKey('Shelter (lean-to)'), 'shelter-lean-to');
 });

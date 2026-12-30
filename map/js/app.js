@@ -36,7 +36,7 @@ import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
 import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
-import { FILTERS, passes, payThen, switchFilter } from './facts.js';
+import { FILTERS, passes, payThen, sortKey, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
 import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
@@ -528,6 +528,7 @@ const app = {
   lookFor(key) {
     if (!app.kind) placesWereOn = app.layers.has('places');
     app.kind = key === app.kind ? null : key;
+    app.sort = null;
     // What another kind had on offer would leave nothing of this one.
     for (const filter of [...app.filters]) if (FILTERS[filter].offer && FILTERS[filter].offer !== app.kind) app.filters.delete(filter);
     if (app.layers.has('places') !== (app.kind ? true : placesWereOn)) setLayer('places', Boolean(app.kind) || placesWereOn);
@@ -537,21 +538,28 @@ const app = {
   /** Is a place of the chosen kinds, and not taken away by a filter? */
   isChosen: (place) => app.categories.has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
   /** The same for the kinds that show now. */
-  isWanted: (place) => app.kinds().has(place.category) && passes(place, app.filters, Date.now() + app.localOffset()),
+  isWanted: (place) => app.kinds().has(place.category) && (!app.sort || sortKey(placeKind(place)) === app.sort) && passes(place, app.filters, Date.now() + app.localOffset()),
   toggleFilter(key) {
-    if (!key) app.filters.clear();
+    if (!key) { app.filters.clear(); app.sort = null; }
     else switchFilter(app.filters, key);
     placesChanged();
   },
+  /** Only one sort within the kind that shows, such as pharmacies: see sortKey(). null: all of them. */
+  chooseSort(key) {
+    app.sort = app.kind && key || null;
+    placesChanged();
+  },
   /** The same, with only what is open on a weekday, 0 = Monday. */
-  showOpenOn(key, weekday) {
+  showOpenOn(key, weekday, only) {
     const filter = Object.keys(FILTERS).find((one) => FILTERS[one].weekday === weekday);
     if (!app.filters.has(filter)) app.toggleFilter(filter);
-    app.showServices(key);
+    app.showServices(key, only);
   },
-  /** One kind of everyday service, on the map and in the list. */
-  showServices(key) {
+  /** One kind of everyday service, on the map and in the list. only: {sort: 'Pharmacy', filter: 'has-pizza'}, both optional. */
+  showServices(key, { sort = null, filter = null } = {}) {
     if (app.kind !== key) app.lookFor(key);
+    app.chooseSort(sort && sortKey(sort));
+    if (filter && FILTERS[filter] && !app.filters.has(filter)) app.toggleFilter(filter);
     app.openTab('places');
     $('view-places').scrollTop = 0;
   },
@@ -572,6 +580,7 @@ if (sharedKinds?.length === 1) {
   placesWereOn = app.layers.has('places');
   app.layers.add('places');
 }
+app.sort = (app.kind && shared.filters.find((key) => /^is-[a-z0-9-]+$/.test(key))?.slice(3)) || null;
 app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key) && (!FILTERS[key].offer || FILTERS[key].offer === app.kind)));
 app.categories = new Set(app.kind || !sharedKinds ? ACTIVITIES[app.activity].places : sharedKinds);
 const pages = createPages({
@@ -1143,10 +1152,10 @@ function kindHere(kind, radius = app.radius) {
   }
   return firstKinds.get(key);
 }
-function goToServices(town, kind, weekday = null) {
+function goToServices(town, kind, weekday = null, only = undefined) {
   setArea(town, app.radius, town.name);
-  if (weekday === null) app.showServices(kind);
-  else app.showOpenOn(kind, weekday);
+  if (weekday === null) app.showServices(kind, only);
+  else app.showOpenOn(kind, weekday, only);
 }
 function goToSection(town, tab, section) {
   if (town) setArea(town, app.radius, town.name);
@@ -3316,7 +3325,7 @@ function shareLink({ route = true, notes = false, brief = false, plan = null } =
   }
   const extras = writeShare({
     view: [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()], tab, section: panel.sectionAt(tab), hidden: document.body.classList.contains('panel-hidden'),
-    day: panel.day, name: app.placeName, categories: app.kind ? [app.kind] : usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters],
+    day: panel.day, name: app.placeName, categories: app.kind ? [app.kind] : usual.length === app.categories.size && usual.every((key) => app.categories.has(key)) ? null : [...app.categories], filters: [...app.filters, ...(app.sort ? [`is-${app.sort}`] : [])],
     camera: cameraViewer.current(), image: app.shownImage, scene: app.scene.id, compare: compare.link, route: route ? app.route.points : [], notes: notes ? notesInView() : [], brief,
   });
   // A saved area is only in this browser.

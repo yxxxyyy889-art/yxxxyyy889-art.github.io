@@ -255,6 +255,13 @@ export function usefulFilters(places, category, filters, local) {
   const plain = ['open', 'free', 'wheelchair'].filter((key) => filters.has(key) || (places.some((place) => FILTERS[key].test(place, local) || (key === 'open' && place.hours)) && !places.every((place) => FILTERS[key].test(place, local))));
   return [...plain, ...(filters.has('usable') ? ['usable'] : []), ...offers];
 }
+/** A sort of place within its kind, for a link: "Swimming hall" -> "swimming-hall". */
+export const sortKey = (name) => String(name).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+/** The sorts in a list of one kind of places, the most common first: [{key, name, count}]. nameOf: place -> what it is. */
+export function sortsOf(places, nameOf) {
+  const all = Object.groupBy(places, (place) => sortKey(nameOf(place)));
+  return Object.entries(all).map(([key, some]) => ({ key, name: nameOf(some[0]), count: some.length })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+}
 /** The weekday that was chosen, or null. */
 export const chosenDay = (filters) => [...filters].map((key) => FILTERS[key].weekday).find((weekday) => weekday !== undefined) ?? null;
 export const passes = (place, filters, local) => [...filters].every((key) => FILTERS[key].test(place, local));

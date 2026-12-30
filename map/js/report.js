@@ -76,6 +76,7 @@ export function createReport(app, page, { facts, makeLink, resized, closed }) {
         osmError && el('p', {}, 'This list is incomplete: OpenStreetMap did not answer, so it holds only Finland’s register of outdoor facilities.'),
         lipasError && el('p', {}, 'Some places may be missing: Finland’s register of outdoor facilities did not answer.'),
         saved && el('p', {}, `Places from OpenStreetMap are from ${formatMoment(saved)}.`),
+        app.sort && el('p', {}, `Only one sort of them: ${app.sort.replace(/-/g, ' ')}.`),
         app.filters.size > 0 && el('p', {}, `Only places that pass these filters: ${[...app.filters].map((key) => FILTERS[key].label.toLowerCase()).join(', ')}.`),
         waiting && el('p', {}, 'Some places are still loading…'),
         truncated && el('p', {}, 'There are more places than could be loaded, so some are missing.'),

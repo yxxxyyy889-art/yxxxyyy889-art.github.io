@@ -302,7 +302,9 @@ export function createAnswers(app, facts) {
     // None is: then the nearest say when they open. On a public holiday most hours are not known, and the nearest are what to ask.
     const list = !open ? all : sure.length ? sure : all.filter(({ state }) => (later ? state?.open === null : state));
     const name = `${offer?.label || kind || PLACE_CATEGORIES[category].label}${there ? ` in ${there.town.name}` : ''}`;
-    const inTab = (weekday) => (there ? app.goToServices(there.town, category, weekday) : weekday == null ? app.showServices(category) : app.showOpenOn(category, weekday));
+    // The tab then has only what was asked for.
+    const only = { sort: kind, filter: offer && !offer.only ? `has-${offer.names[0]}` : null };
+    const inTab = (weekday) => (there ? app.goToServices(there.town, category, weekday, only) : weekday == null ? app.showServices(category, only) : app.showOpenOn(category, weekday, only));
     const tracks = offer?.section && { title: `Ski tracks${there ? ` in ${there.town.name}` : ''}`, text: there ? `Go to ${there.town.name} to see them` : 'On the map and in the Places tab', run: () => app.goToSection(there?.town, 'places', offer.section) };
     if (!list.length && tracks) return [tracks];
     // None in the area: then the nearest there are, for exactly what was asked.
@@ -344,7 +346,7 @@ export function createAnswers(app, facts) {
     const untold = sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
     // What is further away is not in the Places tab.
     const whole = !there && reach > app.radius ? null : untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
-      : (there || (when.day != null && !when.part)) && apart.length > SHOWN && [{ title: name, text: there ? `More: go to ${there.town.name}` : 'More in the Places tab', run: when.day != null && !when.part ? thatDay : () => inTab() }];
+      : apart.length > SHOWN && !(offer?.only && !there) && !(open && !there && (when.day == null || when.part)) && [{ title: name, text: there ? `More: go to ${there.town.name}` : `${when.day == null ? `All ${apart.length}` : 'More'} in the Places tab`, run: when.day != null && !when.part ? thatDay : () => inTab() }];
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(rowOf).concat(whole || [], tracks || []);
   }
 

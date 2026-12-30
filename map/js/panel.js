@@ -10,7 +10,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, whyNot, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
-import { DAY_PARTS, FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces, usefulFilters } from './facts.js';
+import { DAY_PARTS, FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces, sortKey, sortsOf, usefulFilters } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, wetWord } from './brief.js';
@@ -1064,14 +1064,20 @@ export function createPanel(app) {
 
   /** For one kind of places: the filters that make a difference, in a row above the list. */
   function filterChips(kind, local) {
-    const places = near(app.allPlaces()).filter((place) => place.category === kind);
+    const all = near(app.allPlaces()).filter((place) => place.category === kind);
+    const sorts = sortsOf(all, placeKind);
+    const places = app.sort ? all.filter((place) => sortKey(placeKind(place)) === app.sort) : all;
     const again = (id) => bodies.nearby.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
     const chips = usefulFilters(places, kind, app.filters, local).map((key) => {
       const on = app.filters.has(key);
       return el('button', { type: 'button', class: 'chip', 'data-chip': `filter-${key}`, 'aria-pressed': String(on), onclick: () => { app.toggleFilter(key); again(`filter-${key}`); } }, FILTERS[key].label);
     });
     const days = (places.some((place) => place.hours) || chosenDay(app.filters) !== null) && dayPicker(local, () => again('day'));
-    return (chips.length > 0 || days) && el('div', { class: 'chips kind-chips filter-chips', role: 'group', 'aria-label': 'Filters' }, chips, days);
+    // One that was chosen elsewhere can be missing here, and can still be taken off.
+    const gone = app.sort && !places.length && el('option', { value: app.sort, selected: true }, `${app.sort.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())} (0)`);
+    const sorter = (sorts.length > 1 || app.sort) && el('select', { 'aria-label': 'Which sort', 'data-chip': 'sort', class: app.sort ? 'on' : '', onchange: (event) => { app.chooseSort(event.target.value); again('sort'); } },
+      el('option', { value: '' }, `All sorts (${howMany(kind, all.length)})`), gone, sorts.map(({ key, name, count }) => el('option', { value: key, selected: key === app.sort }, `${name} (${count})`)));
+    return (sorter || chips.length > 0 || days) && el('div', { class: 'chips kind-chips filter-chips', role: 'group', 'aria-label': 'Filters' }, sorter, chips, days);
   }
   /** What the filters took away besides what they are for. */
   function filterNote(places, local) {
@@ -1123,12 +1129,12 @@ export function createPanel(app) {
       const failed = isService(kind) ? services.state === 'error' && [what, services.error, 'services'] : osmError && ['OpenStreetMap', osmError, 'places'];
       const { saved } = services.data || {};
       const reach = isService(kind) && services.data && reachOf(services.data.places, app.center)[kind];
-      const notes = [filterNote(near(app.allPlaces()).filter((place) => place.category === kind), local), reach && hint(`Only the nearest ${SERVICE_CAP}, up to ${formatDistance(reach)} away.`),
+      const notes = [filterNote(near(app.allPlaces()).filter((place) => place.category === kind && (!app.sort || sortKey(placeKind(place)) === app.sort)), local), reach && hint(`Only the nearest ${SERVICE_CAP}, up to ${formatDistance(reach)} away.`),
         isService(kind) && saved && hint(`They did not load now, so these are from ${formatTime(saved)}.`)];
       bodies.nearby('', chips, filterChips(kind, local), shortList('nearby', apartPlaces(wanted), ({ place, beside }) => el('li', {}, placeRow(place, app.showPlace, local, beside > 0 && `${beside} more beside it`)), { limit: 6 }),
         ...notes, failed && readAgain(...failed),
         !wanted.length && (isAsking || (waiting && !isService(kind)) ? hint(`Looking for ${what.toLowerCase()}…`)
-          : far.length ? far.map(farRow) : !failed && hint(app.filters.size ? 'None passes the filters.' : `${what}: none mapped within ${formatDistance(app.radius)}.`)),
+          : far.length ? far.map(farRow) : !failed && hint(app.filters.size || app.sort ? 'None passes the filters.' : `${what}: none mapped within ${formatDistance(app.radius)}.`)),
         onTheMap);
     } else {
       bodies.nearby('', chips, isAsking && hint('Looking for shops and services…'),
@@ -1435,7 +1441,7 @@ export function createPanel(app) {
   function placesOnRoute() {
     const { points } = app.route;
     const all = app.allPlaces();
-    const kinds = [...app.categories, ...app.filters].join();
+    const kinds = [...app.categories, ...app.filters, app.sort].join();
     if (onRoute.points !== points || onRoute.all !== all || onRoute.kinds !== kinds) {
       const items = (all || []).filter(app.isChosen).map((p) => ({ ...p, name: placeName(p) }));
       onRoute = { points, all, kinds, found: points.length > 1 ? alongRoute(points, items, ROUTE_REACH) : [] };
