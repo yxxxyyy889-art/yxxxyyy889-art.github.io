@@ -1,5 +1,6 @@
 // Measuring on the map: distance, direction, area, and whether the ground hides one point from another.
 import { routeLength, sampleRoute } from './route.js';
+import { createSteps } from './steps.js';
 import { direction, distance, el } from './util.js';
 
 const EARTH = 6371000;
@@ -56,6 +57,7 @@ export const formatArea = (m2) => (m2 < 10000 ? `${Math.round(m2)} m²` : m2 < 1
 export function createMeasure({ layer, bar, fetchHeights, changed }) {
   let active = false;
   let points = [];
+  const steps = createSteps();
   let sight = null; // {text, blocked: point}
   let request;
 
@@ -74,7 +76,7 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
     if (points.length > 2) facts.push(crossesItself(points) ? 'no area, because the lines cross' : `${formatArea(areaInside(points))} inside`);
     bar.replaceChildren(...[el('span', { 'aria-live': 'polite' }, el('b', {}, points.length > 1 ? LENGTH(total) : points.length ? 'Tap or click the next point' : 'Tap or click the map to measure'), facts.map((fact) => ` · ${fact}`), sight && el('span', { class: 'sight' }, sight.text)),
       points.length === 2 && total > 0 && !sight && button('Can you see it?', look),
-      button('Undo', () => update(points.slice(0, -1)), !points.length), button('Done', () => set(false))].filter(Boolean));
+      button('Undo', () => update(steps.back()?.items ?? points.slice(0, -1)), !points.length), button('Done', () => set(false))].filter(Boolean));
   }
 
   function update(next) {
@@ -83,8 +85,13 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
     points = next;
     draw();
   }
+  /** A change made by hand, which Undo takes back. */
+  function edit(next) {
+    steps.keep(points);
+    update(next);
+  }
   function move(index, point) {
-    update(points.map((old, i) => (i === index ? point : old)));
+    edit(points.map((old, i) => (i === index ? point : old)));
   }
 
   async function look() {
@@ -114,10 +121,11 @@ export function createMeasure({ layer, bar, fetchHeights, changed }) {
   function set(on, start = []) {
     if (on === active) return;
     active = on;
+    steps.clear();
     update(on ? start : []);
     changed(on);
   }
-  return { set, active: () => active, add: (point) => update([...points, point]) };
+  return { set, active: () => active, add: (point) => edit([...points, point]) };
 }
 
 /**

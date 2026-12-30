@@ -26,7 +26,8 @@ import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer,
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
-import { createGestures } from './gestures.js';
+import { createGestures, isSecond } from './gestures.js';
+import { createSteps } from './steps.js';
 import { createTextPinch } from './pinch.js';
 import { SETTINGS, createSettings } from './settings.js';
 import { HALF, TABS, createSheet } from './sheet.js';
@@ -940,8 +941,15 @@ async function sharePlace(place, kind) {
   app.copyText(`${text}\n${url}`, 'Copied: the place, its coordinates and a link.');
 }
 
+let lastClick = null;
 map.on('click', (event) => {
   const { lat, lng } = event.latlng.wrap();
+  // Two quick taps at one spot are one point.
+  const { x, y } = event.containerPoint;
+  const time = performance.now();
+  const twice = isSecond(lastClick, time, x, y);
+  lastClick = { time, x, y };
+  if (twice && (measure.active() || app.route.drawing)) return null;
   if (measure.active()) return measure.add({ lat, lon: lng });
   if (app.route.drawing) return addStop({ lat, lon: lng });
   // A tap on the empty map only closes what is open, unless it is set to open the spot.
@@ -1638,11 +1646,11 @@ function creditPaths(on) {
 
 function drawRoute() {
   const { points, drawing } = app.route;
-  routeLayer.set(app.route.stops);
+  routeLayer.set(app.route.stops, drawing);
   $('draw-bar').hidden = !drawing;
   $('draw-length').textContent = points.length > 1 ? formatDistance(routeLength(points)) : 'Tap or click the map to add points';
   $('draw-state').textContent = seeking.size ? 'Finding the path…' : app.route.straight || '';
-  $('draw-undo').disabled = !points.length;
+  $('draw-undo').disabled = !points.length && !steps.size;
   $('draw').setAttribute('aria-pressed', String(drawing));
   $('map').classList.toggle('drawing', drawing || measure.active());
   creditPaths(app.route.stops.some(({ leg }) => leg?.length));
@@ -1654,7 +1662,9 @@ function drawRoute() {
 const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points, indexes), name, keep);
 
 /** guide: what the trip knows that the route was made of: {turns, speed, mode, named: stops with names, changed: on the way}. */
-function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null) {
+const steps = createSteps(); // for Undo, until another route takes this one's place
+function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null, mine = false) {
+  if (!mine) steps.clear();
   const points = flatten(stops);
   clearAhead();
   Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' } });
@@ -1697,17 +1707,22 @@ async function followPath(stop) {
   }
   // The stop objects stay the same, because other searches still look for them.
   stop.leg = leg;
-  setStops([...app.route.stops], app.route.name, true, app.route.straight);
+  setStops([...app.route.stops], app.route.name, true, app.route.straight, null, true);
+}
+/** A change made by hand. */
+function editStops(next) {
+  steps.keep(app.route.stops, { seeking: [...seeking] });
+  setStops(next, app.route.name, true, null, null, true);
 }
 function addStop(point) {
   const stop = { ...point };
-  setStops([...app.route.stops, stop]);
+  editStops([...app.route.stops, stop]);
   followPath(stop);
 }
 function moveStop(index, point) {
   const moved = { ...point };
   const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
-  setStops(app.route.stops.map((stop, i) => (i === index ? moved : i === index + 1 ? next : stop)));
+  editStops(app.route.stops.map((stop, i) => (i === index ? moved : i === index + 1 ? next : stop)));
   followPath(moved);
   if (next) followPath(next);
 }
@@ -2857,8 +2872,12 @@ function setDrawing(on) {
   if (on) wholeMap();
   drawRoute();
 }
+/** Takes back the last change. Of a route that was there before, its last point. */
 function undoPoint() {
-  setStops(app.route.stops.slice(0, -1));
+  const last = steps.back();
+  setStops(last ? last.items : app.route.stops.slice(0, -1), app.route.name, true, null, null, true);
+  // A path that was still being looked for then is looked for again.
+  last?.more.seeking.filter((stop) => app.route.stops.includes(stop) && !stop.leg && !seeking.has(stop)).forEach(followPath);
 }
 /** Research the smallest circle that holds the whole route. */
 function areaToRoute() {
@@ -3760,11 +3779,11 @@ createReveal(document);
 createTextPinch(document, {
   size: () => (settings.get('pinch') === 'text' ? settings.get('size') : null),
   set(size) { settings.set('size', size); flash(`Text size: ${SETTINGS.size.options[size].toLowerCase()}`); },
-  except: '#map, .look, .model, .camera-lens, .xr-overlay, #compare-bar',
+  except: '#map, #dock, .look, .model, .camera-lens, .xr-overlay, #compare-bar',
 });
 // A page that is enlarged after all, by the browser itself, can be made small again.
 window.visualViewport?.addEventListener('resize', () => keepScale());
-createGestures(map, () => settings.get('gestures') === 'on' && !app.route.drawing && !measure.active(), openSpot);
+createGestures(map, () => settings.get('gestures') === 'on' && !app.route.drawing && !measure.active(), openSpot, () => app.route.drawing || measure.active());
 /** Where the tabs end: what opens in the panel begins there. */
 const tabRow = document.querySelector('.tab-row');
 new ResizeObserver(() => document.body.style.setProperty('--tabs', `${tabRow.offsetTop + tabRow.offsetHeight}px`)).observe(tabRow);

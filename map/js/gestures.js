@@ -13,8 +13,11 @@ export const dragZoom = (from, pixels, least, most) => Math.max(least, Math.min(
 /** Does this touch follow a tap closely enough to belong to it? */
 export const isSecond = (tap, time, x, y) => Boolean(tap) && time - tap.time < AGAIN && Math.hypot(x - tap.x, y - tap.y) < NEAR;
 
-/** ready(): may the zooming be used now. hold({latlng}): a finger has been held on the map. Uses the global L. */
-export function createGestures(map, ready, hold) {
+/**
+ * ready(): may the zooming be used now. hold({latlng}): a finger has been held on the map. marking(): clicks set points, so
+ * that a double click does not zoom. Uses the global L.
+ */
+export function createGestures(map, ready, hold, marking = () => false) {
   const box = map.getContainer();
   const fingers = new Map(); // id -> {x, y, startX, startY}
   let holding = 0; // the timer
@@ -29,7 +32,7 @@ export function createGestures(map, ready, hold) {
 
   function down(event) {
     // Leaflet makes a double click of two taps by itself, which would zoom twice.
-    map.doubleClickZoom[event.pointerType === 'touch' && ready() ? 'disable' : 'enable']();
+    map.doubleClickZoom[marking() || (event.pointerType === 'touch' && ready()) ? 'disable' : 'enable']();
     if (event.pointerType !== 'touch') return;
     if (!fingers.size) { began = event.timeStamp; most = 0; still = true; }
     fingers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });

@@ -854,15 +854,16 @@ export function createRouteLayer(map, onMove) {
   const cursor = L.circleMarker([0, 0], { radius: 6, color: '#fff', weight: 2, fillColor: '#ff5fa2', fillOpacity: 1, interactive: false });
   const marked = L.layerGroup().addTo(map);
   return {
-    set(stops) {
+    /** drawing: the points can be dragged. Else a finger that moves the map could change the route unnoticed. */
+    set(stops, drawing = false) {
       marked.clearLayers();
       line.setLatLngs(flatten(stops));
       handles.clearLayers();
       cursor.remove();
-      const editable = stops.length <= MAX_HANDLES;
+      const editable = drawing && stops.length <= MAX_HANDLES;
       stops.forEach((stop, i) => {
         if (!editable && i > 0 && i < stops.length - 1) return;
-        const handle = L.marker(stop, { draggable: editable, icon: L.divIcon({ className: 'route-handle', iconSize: [14, 14] }), title: `Route point ${i + 1}`, alt: `Route point ${i + 1}`, zIndexOffset: 900 });
+        const handle = L.marker(stop, { draggable: editable, interactive: editable, icon: L.divIcon({ className: 'route-handle', iconSize: [14, 14] }), title: `Route point ${i + 1}`, alt: `Route point ${i + 1}`, zIndexOffset: 900 });
         handle.on('drag', () => {
           const { lat, lng } = handle.getLatLng();
           line.setLatLngs(flatten(stops.map((s, k) => (k === i ? { lat, lon: lng } : k === i + 1 ? { ...s, leg: [] } : s))));

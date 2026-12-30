@@ -637,6 +637,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .value-label.is-old span { border: 1px dashed #aeb6c4; background: rgba(58, 64, 77, 0.92); color: #d3d9e4; font-weight: 400; }
 .value-label.speed span { background: #f4f6fa; color: #10131a; }
 .route-handle { background: #fff; border: 3px solid #ff5fa2; border-radius: 50%; }
+@media (pointer: coarse) { .route-handle.leaflet-interactive::after { content: ''; position: absolute; inset: -13px; border-radius: 50%; } }
 .drawing { cursor: crosshair; }
 /* While drawing, clicks go through everything on the map except the route's own points. */
 .drawing .leaflet-marker-icon:not(.route-handle), .drawing .leaflet-overlay-pane path { pointer-events: none !important; }
