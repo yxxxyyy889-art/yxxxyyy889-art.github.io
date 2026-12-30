@@ -318,3 +318,10 @@ test('a good time that lasts into the next day names that day', () => {
   assert.equal(windowText({ day: 'Today', clock: '22:00' }, night, 4), 'Today 22:00–02:00');
   assert.equal(windowText({ day: 'Fri 1 Jan', clock: '04:00' }, { day: 'Sat 2 Jan', clock: '02:00' }, 22), 'Fri 1 Jan 04:00 to Sat 2 Jan 02:00');
 });
+
+test('a helipad that is drawn twice counts once, and one with a name is kept', () => {
+  const pad = (id, lat, name) => ({ type: 'way', id, center: { lat, lon: 24.896 }, tags: { aeroway: 'helipad', ...(name && { name }) } });
+  const ids = (elements) => normalizePlaces({ elements }).airfields.map((a) => a.id);
+  assert.deepEqual(ids([pad(1, 60.184), pad(2, 60.1841), pad(3, 60.19)]), ['way/1', 'way/3']);
+  assert.deepEqual(ids([pad(1, 60.184), pad(2, 60.1841, 'Hospital')]), ['way/2']);
+});

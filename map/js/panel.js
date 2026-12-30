@@ -1180,7 +1180,7 @@ export function createPanel(app) {
   function placeChecks() {
     const { places: osm, protected: guarded, military } = app.sources;
     const airfields = near(osm.data?.airfields || [], airfieldRadius());
-    return flightChecks({ center: app.center, zones: zonesInArea(app.zones, app.center, app.radius), airfields: airfields.filter((a) => a.kind !== 'Helipad' || a.name), military: military.data || [], reserves: guarded.data?.areas || [] });
+    return flightChecks({ center: app.center, zones: zonesInArea(app.zones, app.center, app.radius), airfields, military: military.data || [], reserves: guarded.data?.areas || [] });
   }
   /** The same in one line under the verdict on the weather. */
   function flightRules() {
@@ -1188,7 +1188,7 @@ export function createPanel(app) {
     const { places: osm, protected: guarded, military } = app.sources;
     const stateOf = ({ state }) => (state === 'ready' || state === 'error' ? state : 'loading');
     const looked = [
-      ['places', 'airfields', 'airfield within 5 km', osm.state !== 'ready' ? stateOf(osm) : osm.data.airfields ? 'ready' : osm.data.waiting ? 'loading' : 'error'],
+      ['places', 'airfields', 'airfield or helipad within 5 km', osm.state !== 'ready' ? stateOf(osm) : osm.data.airfields ? 'ready' : osm.data.waiting ? 'loading' : 'error'],
       ['military', 'military areas', 'military area', stateOf(military)],
       ['protected', 'nature reserves', 'nature reserve', stateOf(guarded)],
     ];

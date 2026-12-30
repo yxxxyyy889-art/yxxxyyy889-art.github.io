@@ -20,6 +20,9 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const { offset, source } = app.sources.forecast.data;
     const { aloft } = app.sources;
     const hours = allHours().slice(0, AHEAD);
+    // The first hour of the forecast may still be ahead, but the solar activity of this very moment is known.
+    const active = app.sources.kp.data?.find((step) => Date.now() >= step.t && Date.now() < step.t + 3 * 3600000);
+    if (active && hours.length) hours[0] = { ...hours[0], kp: active.kp };
     const clock = (ms, than = Date.now()) => {
       const [day, time] = localText(ms, offset).split('T');
       return day === localText(than, offset).slice(0, 10) ? time : `${new Date(`${day}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' })} ${time}`;

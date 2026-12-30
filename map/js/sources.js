@@ -371,6 +371,7 @@ export const PLACE_CAP = 150; // of each kind, the nearest
 export const AIRFIELD_RADIUS = 15000;
 
 const selector = (tags) => Object.entries(tags).map(([k, v]) => `["${k}"="${v}"]`).join('');
+const SAME_PAD = 60; // metres
 const isAirfield = (tags) => ['aerodrome', 'heliport', 'helipad'].includes(tags.aeroway);
 const matches = (tags, wanted) => Object.entries(wanted).every(([k, v]) => tags[k] === v);
 
@@ -403,9 +404,11 @@ export function normalizePlaces(data) {
     const category = Object.keys(OUTDOORS).find((key) => PLACE_CATEGORIES[key].match.some((wanted) => matches(tags, wanted)));
     if (category) places.push({ ...base, category, kind: kindFromTags(tags, category), hours: text(tags.opening_hours), website: safeUrl(tags.website || tags['contact:website']), ...readFacts(tags, category) });
   }
+  // Some helipads are drawn twice, as the pad and as its middle.
+  const landing = airfields.filter((one, i) => one.name || !airfields.some((other, j) => j !== i && (other.name || j < i) && distance(one, other) < SAME_PAD));
   // The kinds there is more of than was asked for.
   const capped = Object.entries(Object.groupBy(places, (p) => p.category)).filter(([, some]) => some.length >= PLACE_CAP).map(([key]) => key);
-  return { places, airfields, capped, truncated: capped.length > 0 };
+  return { places, airfields: landing, capped, truncated: capped.length > 0 };
 }
 
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;

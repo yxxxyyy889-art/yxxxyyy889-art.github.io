@@ -32,6 +32,9 @@ export function nearestSpot(point, geometry) {
   return best;
 }
 
+/** The register has some names in capitals only: "HARAKAN SAAREN LUONNONSUOJELUALUE" -> "Harakan Saaren luonnonsuojelualue" */
+export const calmName = (name) => (name.length > 5 && name === name.toLocaleUpperCase('fi') && /\p{L}/u.test(name)
+  ? name.toLocaleLowerCase('fi').replace(/\p{L}+/gu, (word, at) => (at > 0 && /^(ja|och|luonnonsuo|suojelu|alue)/.test(word) ? word : word[0].toLocaleUpperCase('fi') + word.slice(1))) : name);
 /** answers: one per layer -> [{name, type, birds, lat, lon, distance}], the nearest first and those around the point before all */
 export function normalizeAreas(answers, center, reach) {
   const all = answers.flatMap(({ features }, i) => {
@@ -40,7 +43,7 @@ export function normalizeAreas(answers, center, reach) {
     return features.flatMap(({ geometry, properties: p }) => {
       if (!/Polygon$/.test(geometry?.type) || (p.olotila && p.olotila !== 'Voimassa')) return [];
       const spot = nearestSpot(center, geometry);
-      return spot.distance > reach ? [] : [{ name: clean(p.nimi || p.nimisuomi) || 'Unnamed', type: birds ? 'bird protection area' : reserveType(p.tyyppilyhenne, LAYERS[i]), birds, ...spot }];
+      return spot.distance > reach ? [] : [{ name: calmName(clean(p.nimi || p.nimisuomi) || 'Unnamed'), type: birds ? 'bird protection area' : reserveType(p.tyyppilyhenne, LAYERS[i]), birds, ...spot }];
     });
   });
   // One reserve is often registered in many pieces.
@@ -110,8 +113,10 @@ export function flightChecks({ center, zones = [], airfields = [], military = []
   const lines = [];
   for (const zone of zones) if (!zone.distance) lines.push(`Drone zone ${zone.name}: ${zone.restriction}`);
   for (const area of military) if (insideZone(center, area.geometry)) lines.push(`Inside a military area: ${area.name}`);
-  const airfield = airfields.map((one) => ({ ...one, away: distance(center, one) })).filter((one) => one.away <= NEAR_AIRFIELD).sort((a, b) => a.away - b.away)[0];
-  if (airfield) lines.push(`${airfield.name || airfield.kind} is only ${Math.max(0.1, airfield.away / 1000).toFixed(1)} km away`);
+  const landing = airfields.map((one) => ({ ...one, away: distance(center, one) })).filter((one) => one.away <= NEAR_AIRFIELD).sort((a, b) => a.away - b.away);
+  // Helipads often have no name on the map, those of hospitals too. One with a name says more, so it goes first.
+  const airfield = landing.find((one) => one.name || one.kind === 'Airfield') || landing[0];
+  if (airfield) lines.push(`${airfield.name || (airfield.kind === 'Airfield' ? 'An airfield' : 'A helipad')} is only ${Math.max(0.1, airfield.away / 1000).toFixed(1)} km away${landing.length > 1 ? ` (${landing.length} airfields and helipads within ${NEAR_AIRFIELD / 1000} km)` : ''}`);
   for (const one of reserves) if (!one.distance) lines.push(`Inside a ${one.type}: ${one.name}`);
   const border = easternBorder(center);
   if (border) lines.push(`The eastern border is about ${border / 1000} km away`);
