@@ -213,7 +213,14 @@ const ON_DEMAND = {
   street: { tab: 'news', fetch: (signal) => fetchStreet(app.center, app.radius, signal) },
 };
 
-// Read before the first saveState(), which rewrites the address.
+// Read before the first saveState(), which rewrites the address and these.
+const lastArea = store.get('state', {});
+/** What this area was called on the last visit. The place that the page starts with has its own name. */
+function nameBefore() {
+  const isAt = (place) => place && distance(place, app.center) < 100;
+  if (typeof lastArea.n === 'string' && isAt(parseCoordinates(lastArea.c || ''))) return lastArea.n.slice(0, 60);
+  return isAt(DEFAULT_AREA) ? DEFAULT_AREA.name : null;
+}
 const shared = readShare(location.hash);
 const sharedLink = location.hash.slice(1);
 const invitedTo = secretFrom(location.hash);
@@ -611,7 +618,8 @@ function saveState() {
     // Places that show only because somebody looks for one kind are not all wanted next time.
     l: [...app.layers].filter((key) => key !== 'places' || !app.kind || placesWereOn).join(','),
   };
-  store.set('state', state);
+  // The name is for the next visit: the list of towns that would tell it comes late.
+  store.set('state', { ...state, n: app.placeName });
   history.replaceState(null, '', `#${Object.entries(state).map(([k, v]) => `${k}=${v}`).join('&')}`);
 }
 
@@ -1012,7 +1020,8 @@ const loadLocalSoon = debounce(() => {
   settled = true;
   wake();
   // After what is on the screen has had its turn.
-  setTimeout(() => { if (!app.placeName) readTowns(); for (const get of parts.splice(0)) get().catch(() => { /* Tried again when somebody asks for it. */ }); }, 4000);
+  if (!app.placeName) readTowns();
+  setTimeout(() => { for (const get of parts.splice(0)) get().catch(() => { /* Tried again when somebody asks for it. */ }); }, 4000);
 }, 500);
 let settled = false;
 /** The sources that the question in the search box needs. */
@@ -1027,6 +1036,7 @@ function knowTowns(list) {
   if (app.placeName) return;
   // Chosen on the map or from coordinates: it gets the name of the town it is in.
   app.placeName = townAt(towns, app.center);
+  store.set('state', { ...store.get('state', {}), n: app.placeName });
   nameGrip();
   if (!panel.bodies.saved.section.contains(document.activeElement)) panel.render('saved');
 }
@@ -1178,7 +1188,7 @@ const updateAlerts = debounce(() => {
   const now = data('forecast')?.now;
   app.watching = {
     ready: Boolean(official), places, all, alerts, known, covered, spot, unread: missed, quiet: checks.quiet.map((key) => ALERT_NAMES[key]), waiting: checks.waiting.map((key) => ALERT_NAMES[key]), checked: times.every(Boolean) ? Math.min(...times) : null,
-    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot }),
+    head: headline({ alerts, warnings: official, state: app.sources.warnings.state, center: app.center, known, spot, placing: Boolean(naming) }),
     weather: now ? `${formatTemp(now.temp)}, wind ${formatWind(now.wind)}` : '',
   };
   drawAlertBar();
@@ -3767,7 +3777,7 @@ notesLayer.set(app.allNotes());
 teamPanel.mode();
 [...app.layers].forEach((key) => setLayer(key, true));
 // Not animated: the animation would end after, and undo, the view that a link asks for below.
-setArea(app.center, app.radius, shared.name, { animate: false });
+setArea(app.center, app.radius, shared.name || nameBefore(), { animate: false });
 if (shared.compare && (!Object.hasOwn(BASEMAPS, shared.compare.right) || usable(shared.compare.right))) compare.set(shared.compare.right, shared.compare.at);
 panel.welcome();
 started = true;

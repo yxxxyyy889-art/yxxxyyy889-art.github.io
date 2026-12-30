@@ -426,8 +426,8 @@ export function headline(all, now = Date.now()) {
   const saved = sortAlerts(all.alerts.filter((a) => !a.here && a.places && a.level > 0))[0];
   return { ...hereAndNow(all, now), saved: saved ? { level: saved.level, name: saved.onTrip ? saved.title.toLowerCase() : saved.places[0], title: saved.title } : null };
 }
-/** `spot`: {country, asked, loading, error} of js/spot-warnings.js, for the countries that answer for one place only. */
-function hereAndNow({ alerts, warnings, state, center, spot = {} }, now) {
+/** `placing`: the outlines, which tell where the warnings hold, are on their way. `spot`: {country, asked, loading, error} of js/spot-warnings.js, for the countries that answer for one place only. */
+function hereAndNow({ alerts, warnings, state, center, spot = {}, placing = false }, now) {
   const covered = isCovered(center);
   const here = sortAlerts(alerts.filter((a) => a.here && a.level > 0));
   const worst = sortAlerts(alerts.filter((a) => a.level >= 2 && !a.here && !a.onTrip))[0];
@@ -443,7 +443,7 @@ function hereAndNow({ alerts, warnings, state, center, spot = {} }, now) {
   const elsewhere = alerts.filter((a) => !a.here && !a.onTrip && a.level > 0 && (finland ? a.where === 'finland' : a.official && a.distance <= 150000));
   const top = Math.max(0, ...elsewhere.map((a) => a.level));
   // Without the outlines nobody can say which of the warnings hold here.
-  if (alerts.some((a) => a.unsure && (a.level > 0 || a.grade > 0))) return { level: null, text: 'There are warnings in Finland, but the map of where did not load', failed: true };
+  if (alerts.some((a) => a.unsure && (a.level > 0 || a.grade > 0))) return placing ? { level: null, text: 'Checking warnings…', failed: false } : { level: null, text: 'There are warnings in Finland, but the map of where did not load', failed: true };
   // Small official warnings are not worth the bar, but it must not say that there are none.
   const small = alerts.filter((a) => a.here && a.official && a.level === 0 && a.grade > 0);
   const what = small.length ? `Nothing serious here (${[...new Set(small.map((a) => a.title.toLowerCase()))].slice(0, 2).join(', ')})` : 'No official warnings here';

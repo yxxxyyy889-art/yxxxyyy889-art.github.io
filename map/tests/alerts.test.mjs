@@ -258,9 +258,10 @@ test('an alert that gets worse gives an alarm again, also under the same id', ()
 });
 
 test('the bar on a day without any warnings, and when the outlines did not load', () => {
-  const bar = (alerts, regions) => headline({ alerts: placeAlerts(alerts, nuuksio, 10000, regions, now), warnings: { parts: {} }, state: 'ready', center: nuuksio, known: regions }, now);
+  const bar = (alerts, regions, placing) => headline({ alerts: placeAlerts(alerts, nuuksio, 10000, regions, now), warnings: { parts: {} }, state: 'ready', center: nuuksio, known: regions, placing }, now);
   assert.equal(bar([], null).text, 'No official warnings here or elsewhere in Finland');
   assert.equal(bar(read([warning()]), null).failed, true);
+  assert.deepEqual([bar(read([warning()]), null, true).text, bar(read([warning()]), null, true).failed], ['Checking warnings…', false], 'on their way is not missing');
 });
 
 test('the scale: by what it does to people, not by the colour alone', () => {
