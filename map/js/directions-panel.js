@@ -12,6 +12,7 @@ import { rentalLink } from './layers.js';
 import { stationText } from './rentals.js';
 import { formatHours } from './route.js';
 import { createWayFacts, oldPlacesText, worksOnTheWay } from './way-facts.js';
+import { exactFirst, isNamed } from './find.js';
 import { nameAsker } from './names.js';
 import { stopFinder } from './stops-panel.js';
 import { departureTime, lateness } from './transit.js';
@@ -102,8 +103,8 @@ export function createDirectionsPanel({ app, bodies, button, linkButton, hint, o
     if (!name && app.trip.adding === 'start') return el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Start from' }, [app.home && { ...app.home, name: 'Home' }, ...app.targets].filter(Boolean).map((place) => chip(place.name, () => app.chooseTarget(place))));
     if (name.length < 3) return null;
     const known = app.targetsLike(name);
-    const named = (namesFor(name, app.center).list || []).filter((one) => !known.some(({ place }) => distance(place, one) < 60)).slice(0, 4);
-    return el('ul', { class: 'rows' }, [...known, ...named.map((one) => ({ place: { lat: one.lat, lon: one.lon, name: one.name }, about: `${one.kind}, ${formatDistance(one.distance)}` }))].map(({ place, about }) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name), el('span', { class: 'dim' }, about))), el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.findTarget(name, true) }, `Search everywhere for “${name}”`)));
+    const named = (namesFor(name, app.center).list || []).filter((one) => !known.some(({ place }) => distance(place, one) < 60 && !(isNamed(name, one.name) && !isNamed(name, place.name))));
+    return el('ul', { class: 'rows' }, exactFirst(name, [...known, ...named.map((one) => ({ place: { lat: one.lat, lon: one.lon, name: one.name }, about: `${one.kind}, ${formatDistance(one.distance)}` }))], ({ place, about }) => ({ name: place.name, kind: about })).slice(0, 9).map(({ place, about }) => el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.chooseTarget(place) }, place.name), el('span', { class: 'dim' }, about))), el('li', {}, el('button', { type: 'button', class: 'link', onclick: () => app.findTarget(name, true) }, `Search everywhere for “${name}”`)));
   }
 
   const chip = (label, go, more = {}) => el('button', { type: 'button', class: 'chip', onclick: go, ...more }, label);

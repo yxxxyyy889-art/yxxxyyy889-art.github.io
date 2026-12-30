@@ -48,7 +48,7 @@ import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
 import { createAnswers, examplesFor, questionsNow, wordsFor } from './answers.js';
-import { findFeatures, findThings } from './find.js';
+import { exactFirst, findFeatures, findThings, isNamed } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
 import { fetchRentals, takeable } from './rentals.js';
@@ -663,7 +663,22 @@ L.Marker.mergeOptions({ autoPanOnFocus: false });
 // The map may stand between two zoom levels, and there redraw() would ask for pictures that do not exist.
 const { _clampZoom: clampZoom } = L.GridLayer.prototype;
 L.GridLayer.include({ _clampZoom(zoom) { return clampZoom.call(this, Math.round(zoom)); } });
+const MIN_ROOM = 30;
 const map = L.map('map', { tapHold: false, zoomControl: false, maxZoom: 20, worldCopyJump: true }).setView(app.center, 11);
+// What is fitted with some room around it, such as a route, also stays clear of the round buttons at the side.
+const fitBounds = map.fitBounds.bind(map);
+map.fitBounds = (bounds, { padding, ...options } = {}) => {
+  if (!padding || padding[0] < MIN_ROOM) return fitBounds(bounds, { ...options, ...(padding && { padding }) });
+  const [whole, tools] = [map.getContainer(), document.querySelector('.map-tools')].map((box) => box.getBoundingClientRect());
+  const [x, y] = padding;
+  const side = { left: x, right: x, top: y };
+  if (tools.width > tools.height) side.top = Math.max(y, tools.bottom - whole.top + 10); // they are in a row on a low map
+  else if (tools.width) {
+    const isLeft = tools.left - whole.left < whole.width / 2;
+    side[isLeft ? 'left' : 'right'] = Math.max(x, (isLeft ? tools.right - whole.left : whole.right - tools.left) + 10);
+  }
+  return fitBounds(bounds, { ...options, paddingTopLeft: [side.left, side.top], paddingBottomRight: [side.right, y] });
+};
 // The scale stacks above the credits, which can be several lines high on a phone.
 L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map);
 L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -3886,17 +3901,17 @@ function buildControls() {
     const found = findFeatures(query, features()).filter((item) => !whole || item.id !== `places/${whole}`).map((item) => [item.rank, line(item.label, item.where, () => run(item))]);
     const things = findThings(query, thingsHere(), 12).filter((thing) => !shown.has(thing.where.id) && !(whole && thing.where.category === whole))
       // Several toilets of one building are one answer.
-      .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)), thing.where]);
-    const byName = answered ? [] : (namesFor(query, app.center).list || []).filter((place) => !things.some(([, , at]) => distance(at, place) < 60))
-      .map((place) => line(place.name, `${place.kind}, ${formatDistance(place.distance)}`, () => see(place, false)));
+      .filter((thing, i, all) => thing.name || !all.slice(0, i).some((other) => !other.name && other.kind === thing.kind && Math.abs(other.distance - thing.distance) < 60 && direction(app.center, other) === direction(app.center, thing))).slice(0, 4).map((thing) => [thing.inside, line(thing.name || thing.kind, `${thing.name ? `${thing.kind}, ` : ''}${formatDistance(thing.distance)} ${direction(app.center, thing.where)}`, () => run(thing)), thing.where, thing]);
+    const byName = answered ? [] : (namesFor(query, app.center).list || []).filter((place) => !things.some(([, , at, { name }]) => distance(at, place) < 60 && !(isNamed(query, place.name) && !isNamed(query, name))))
+      .map((place) => [false, line(place.name, `${place.kind}, ${formatDistance(place.distance)}`, () => see(place, false)), null, place]);
     const townsNamed = findTowns(towns, query, answered ? 1 : 3).filter((town) => town.exact || !answered);
     // A small one far away is less likely than what is around here.
     const placeOf = (town) => (town.exact ? 0 : town.weight >= 2 ? 1 : 2);
     const townsWhere = (order) => townsNamed.filter((town) => placeOf(town) === order).map(townLine);
-    const thingsWhere = (inside) => things.filter(([is]) => is === inside).map(([, node]) => node);
+    const thingsWhere = (inside) => (inside ? things.filter(([is]) => is) : exactFirst(query, [...things.filter(([is]) => !is), ...byName], ([, , , thing]) => thing)).map(([, node]) => node);
     // A feature that has the word in its name comes before the things, one that only has it as a keyword after them. Last, names
     // with the word in the middle of another.
-    return show(direct, townsWhere(0), found.filter(([rank]) => rank < 3).map(([, node]) => node), townsWhere(1), thingsWhere(false), byName, townsWhere(2).slice(0, 2), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
+    return show(direct, townsWhere(0), found.filter(([rank]) => rank < 3).map(([, node]) => node), townsWhere(1), thingsWhere(false), townsWhere(2).slice(0, 2), found.filter(([rank]) => rank >= 3).map(([, node]) => node), thingsWhere(true), line(`Search places for “${query}”`, 'Everywhere', () => searchEverywhere(query)));
   };
   /** New data for the question that is still in the box. Not while somebody is choosing from the list, or it would move under them. */
   answerAgain = () => { if (results.childElementCount && document.activeElement === $('query')) suggest(); };

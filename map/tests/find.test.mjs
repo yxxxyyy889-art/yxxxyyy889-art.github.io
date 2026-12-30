@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ACTIVITIES, DATA_OVERLAYS, FEATURE_WORDS, PLACE_CATEGORIES, PLACE_WORDS, SHORTCUTS, TILE_OVERLAYS } from '../js/config.js';
-import { findFeatures, findThings } from '../js/find.js';
+import { exactFirst, findFeatures, findThings, isNamed } from '../js/find.js';
 import { coordinates } from '../js/report.js';
 import { LAYOUT } from '../js/panel.js';
 import { direction } from '../js/util.js';
@@ -70,4 +70,11 @@ test('no search words are lost to a second entry with the same key', async () =>
   }
   assert.match(FEATURE_WORDS.saved, /vertaa alueita/);
   assert.match(FEATURE_WORDS.daily, /koulu/);
+});
+
+test('what has exactly the name that was typed comes first, bus stops after places', () => {
+  const list = [['Nallikari Camping', 'Camp site'], ['Nallikarin kuntoilupaikka', 'Gym'], ['Nallikari', 'Bus stop, 3.3 km'], ['Nallikari', 'Beach']];
+  assert.deepEqual(exactFirst('nallikari ', list, ([name, kind]) => ({ name, kind })).map(([name, kind]) => `${name} ${kind.split(' ')[0]}`),
+    ['Nallikari Beach', 'Nallikari Bus', 'Nallikari Camping Camp', 'Nallikarin kuntoilupaikka Gym']);
+  assert.ok(isNamed('Ähtäri', 'ähtäri') && !isNamed('raatti', 'Raatti E'));
 });

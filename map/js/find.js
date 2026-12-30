@@ -23,6 +23,14 @@ export function findFeatures(text, items, limit = 6) {
 
 const NEAREST = /^(nearest|closest|nearby|lahin|lahimmat|lahella)\s+/;
 
+/** Whether that is the whole name of it. */
+export const isNamed = (text, name) => plain(name || '').trim() === plain(text).trim();
+/** Those with exactly that name before the others, whoever knows them; the order is kept otherwise. A bus stop has the name of what it is beside. */
+export function exactFirst(text, list, read) {
+  const orderOf = (one) => { const { name, kind } = read(one); return !isNamed(text, name) ? 2 : /^(bus|tram) stop/i.test(kind || '') ? 1 : 0; };
+  return list.map((one) => ({ one, order: orderOf(one) })).sort((a, b) => a.order - b.order).map(({ one }) => one);
+}
+
 /**
  * Things in the area whose name or kind fits, nearest first. things: [{name, kind, words, distance}].
  * A Finnish name is often one long word, so its inside counts too, as `inside`, after the others. "Nearest" in front is left out.
