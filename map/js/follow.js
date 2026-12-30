@@ -2,6 +2,7 @@
 import { bearing } from './measure.js';
 import { turnArrow, turnIn, turnText } from './directions.js';
 import { clockValue, limitText, nextTime, timeLimit } from './reroute.js';
+import { climbAhead, climbSoon, climbStory, climbsIn, createClimbChart } from './climbs.js';
 import { climb, formatHours, routeLength, simplifyRoute, travelHours } from './route.js';
 import { rainAlong, rainWords, createRainWatch, spotsAhead } from './rain-ahead.js';
 import { closedWords, heardFrom } from './street-works.js';
@@ -211,7 +212,9 @@ export function createFollower({ bar, layer, hooks }) {
   const ready = el('span', { class: 'dim' });
   const early = button('Go back the way I came', () => newWay('home'));
   const finds = el('div', { class: 'follow-row', role: 'group', 'aria-label': 'Find ahead' });
-  const more = el('div', { class: 'follow-more', hidden: true },
+  const slopes = el('div', { class: 'follow-climbs', hidden: true });
+  const slopeWords = el('span', {});
+  const more = el('div', { class: 'follow-more', hidden: true }, slopes,
     el('div', { class: 'follow-row' }, goal, clockTime, sunset),
     el('div', { class: 'follow-row' }, el('label', { class: 'check' }, mute, 'Sound'), el('label', { class: 'check' }, itself, 'Find a new way by itself')),
     finds, early, dry, open, ready);
@@ -224,7 +227,28 @@ export function createFollower({ bar, layer, hooks }) {
     more.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     toggle.textContent = open ? 'Less' : 'More';
+    if (open && found) drawClimbs(hooks.route().samples);
     if (open) finds.replaceChildren('Find ahead', ...hooks.finds().map(([label, find]) => button(label, find)));
+    // It begins right under what matters now, not half scrolled away.
+    const scroller = bar.parentElement;
+    scroller.scrollTop = 0;
+    if (open) scroller.scrollTop += more.getBoundingClientRect().top - bar.firstElementChild.getBoundingClientRect().bottom;
+  }
+  let climbing = {}; // {samples, climbs, view}: worked out once for each route
+  /** The climbs of the route. Drawn only while somebody looks. */
+  function drawClimbs(samples) {
+    if (climbing.samples !== samples) climbing = { samples, climbs: samples ? climbsIn(samples) : [] };
+    slopes.hidden = !samples || arrived;
+    const ahead = samples && !arrived ? climbAhead(climbing.climbs, samples, found.at) : {};
+    if (slopes.hidden || more.hidden) return climbSoon(ahead);
+    if (!climbing.view) {
+      climbing.view = createClimbChart(samples, climbing.climbs);
+      slopes.replaceChildren(climbing.view.chart, slopeWords);
+    }
+    climbing.view.move(found.at);
+    const words = climbStory(ahead);
+    if (slopeWords.textContent !== words) slopeWords.textContent = words;
+    return climbSoon(ahead);
   }
   function setLimit() {
     const { set } = sunTimes(Date.now(), hooks.route().points[0]);
@@ -401,10 +425,11 @@ export function createFollower({ bar, layer, hooks }) {
     const arrival = Date.now() + left.hours * HOUR;
     const { set } = sunTimes(Date.now(), points.at(-1));
     const next = hooks.next(found.at);
+    const uphill = drawClimbs(samples);
     main.textContent = arrived ? 'You are there' : `${formatDistance(left.metres)} left, there at ${formatClock(arrival)}`;
     facts.textContent = arrived ? '' : [
       `about ${formatHours(left.hours)}${pace.known ? ' at your pace' : ''}`,
-      left.up >= 10 && `${Math.round(left.up / 10) * 10} m to climb`,
+      uphill || left.up >= 10 && `${Math.round(left.up / 10) * 10} m to climb`,
       Number.isFinite(set) && Date.now() < set && arrival > set && `after sunset (${formatClock(set)})`,
       next && `${next.name} in ${formatDistance(next.at - found.at)}`,
     ].filter(Boolean).join(' · ');

@@ -3116,7 +3116,7 @@ const meLayer = createFollowLayer(map);
 let keepInView = true;
 let lastPlace = null;
 const recordButton = el('button', { type: 'button', class: 'btn', onclick: () => app.record('start') }, 'Record track');
-$('follow-bar').querySelector('.follow-more').prepend(recordButton);
+$('follow-bar').querySelector('.follow-climbs').after(recordButton);
 /** The one that moves the map with you now, if any. */
 const guiding = () => [follower, ride].find((one) => one.active) || (recorder.active ? recorder : null);
 
