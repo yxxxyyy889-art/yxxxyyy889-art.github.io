@@ -1583,6 +1583,8 @@ function gotMessage(item) {
   if (teamTabOpen() || Date.now() - item.at > 120000) return;
   setUnread(unread + 1);
   if (item.help) return; // It has its own window.
+  const { me, sharing } = app.teamwork;
+  if (item.ask === me.id && !sharing.until) return flash([`${item.name} asks where you are. `, el('button', { type: 'button', class: 'btn', onclick: () => { sharing.start(60); flash('Your team sees where you are for 1 hour.'); } }, 'Share for 1 hour')]);
   flash(`${item.name}: ${item.text.slice(0, 140)}`);
 }
 

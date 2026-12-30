@@ -1,5 +1,6 @@
 // Everything drawn on the map. Leaflet is loaded as a classic script and exposes the global `L`.
 import { HARM_TEXT } from './accidents.js';
+import { initials } from './log.js';
 import { hasOulu, spacesText } from './oulu.js';
 import { pathAge } from './upkeep.js';
 import { createCrowd } from './crowd.js';
@@ -714,7 +715,7 @@ export function createTeamLayer(map) {
         const { place, name } = person;
         const icon = L.divIcon({
           className: `person${person.online && Date.now() - place.time < 120000 ? '' : ' person-old'}`, iconSize: [30, 30],
-          html: el('span', { style: `background:${personColor(person.id)}` }, [...name].slice(0, 2).join('')),
+          html: el('span', { style: `background:${personColor(person.id)}` }, initials(name)),
         });
         const content = () => popup(name, `Here ${formatAgo(place.time)}, within ${formatDistance(Math.max(10, place.accuracy))}`, !person.online && 'Not connected now');
         // Moving a marker instead of replacing it keeps its popup open.

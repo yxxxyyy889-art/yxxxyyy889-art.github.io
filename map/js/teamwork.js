@@ -132,6 +132,8 @@ export function createTeamwork(hooks) {
     notes: () => team?.log.list('note') || [],
     routes: () => team?.log.list('route') || [],
     say: (text, area) => team?.add({ id: newId(), type: 'msg', text, area }),
+    /** Asks one of the team to share where they are. Only they can turn it on. */
+    askPlace: (person) => team?.add({ id: newId(), type: 'msg', text: `${person.name}, where are you?`, ask: person.id }),
     calls: () => openCalls(self.messages()),
     /** Goes out at once. The place follows in the same message when it is found, as that can take a while. */
     async askHelp() {

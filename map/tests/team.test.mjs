@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readBackup, writeBackup } from '../js/backup.js';
-import { OK_NOW, TeamLog, cleanItem, openCalls } from '../js/log.js';
+import { OK_NOW, TeamLog, cleanItem, initials, lastAsk, openCalls } from '../js/log.js';
 import { notesToGpx } from '../js/route.js';
 import { isSecret, newSecret, unlock } from '../js/secret.js';
 import { Team, readPerson } from '../js/team.js';
@@ -142,4 +142,16 @@ test('a call for help stands until its sender is OK, and only the newest of each
   assert.deepEqual(openCalls(list, now + 7 * 3600000), []);
   assert.equal(cleanItem(list[0]).help, true);
   assert.equal(Object.hasOwn(cleanItem({ ...list[4], help: 'yes' }), 'help'), false);
+});
+
+test('asking somebody where they are: the newest question counts, for half an hour', () => {
+  const now = Date.now();
+  const said = (id, ago, ask) => ({ id, type: 'msg', from: 'a', name: 'Anna', at: now - ago, text: 'Ben, where are you?', ...(ask && { ask }) });
+  const list = [said('1', 9000, 'ben'), said('2', 5000, 'ben'), said('3', 1000, 'cleo'), said('4', 500)];
+  assert.deepEqual([lastAsk(list, 'ben', now)?.id, lastAsk(list, 'dan', now), lastAsk(list, 'ben', now + 31 * 60000)], ['2', null, null]);
+  assert.deepEqual([cleanItem(list[0])?.ask, Object.hasOwn(cleanItem({ ...list[0], ask: { id: 'ben' } }), 'ask')], ['ben', false]);
+});
+
+test('guests are told apart by their number', () => {
+  assert.deepEqual(['Guest 40', 'Guest 93', 'Anna', 'Guest', 'Åsa'].map(initials), ['40', '93', 'An', 'Gu', 'Ås']);
 });

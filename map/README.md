@@ -197,7 +197,7 @@ needs a line in `SECTIONS`, `LAYERS` or `SOURCES`, and in `EXTRAS` if it is spec
 
 ## Team
 
-One browser hosts and the others connect to it; when it goes, another takes over. The design follows `msgroom` in aleksiklasila.github.io. The secret in the invite link gives both the meeting point's name and the AES-GCM key, so PeerJS's public connection server never sees anything readable.
+Asking where somebody is (`ask` in a message) only shows them a button: nobody's location is shared without a tap of their own. One browser hosts and the others connect to it; when it goes, another takes over. The design follows `msgroom` in aleksiklasila.github.io. The secret in the invite link gives both the meeting point's name and the AES-GCM key, so PeerJS's public connection server never sees anything readable.
 
 - Anyone with the link is fully trusted: they can read everything, and could pose as another member.
 - There is no relay (TURN) server, so two strict networks may not reach each other. Add one to `ICE_SERVERS` in `js/config.js`.
