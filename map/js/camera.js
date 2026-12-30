@@ -1,4 +1,5 @@
 // The camera window: every view of one station, its last 24 hours to drag through or play, and the cameras around it in a row of small pictures.
+import { createLens } from './pinch.js';
 import { cameraImage, fetchCameraHistory, fetchCameraViews } from './sources.js';
 import { svg } from './profile.js';
 import { distance, el, formatDistance, formatTemp, formatTime } from './util.js';
@@ -45,6 +46,8 @@ export function createCameraViewer(hooks) {
   const title = el('h2', {});
   const views = el('div', { class: 'chips' });
   const image = el('img', { class: 'camera-picture', alt: '' });
+  const frame = el('div', { class: 'camera-lens' }, image);
+  const lens = createLens(frame, image);
   const caption = el('p', { class: 'hint', 'aria-live': 'polite' });
   const slider = el('input', { type: 'range', min: '0', 'aria-label': 'Time of the image' });
   const source = el('p', { class: 'hint' });
@@ -59,7 +62,7 @@ export function createCameraViewer(hooks) {
   larger.append(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7' })));
   const dialog = el('dialog', { class: 'camera has-picture', tabindex: '-1' },
     el('div', { class: 'camera-head' }, title, el('div', { class: 'actions' }, star, button('Share', () => hooks.share()), button('Close', () => dialog.close()))),
-    el('div', { class: 'camera-frame' }, image, larger), el('div', { class: 'camera-side' }, weather, time, caption, views, el('div', { class: 'foot' }, source, el('button', { type: 'button', class: 'link', onclick: () => { dialog.close(); hooks.showOnMap(shown); } }, 'Show on the map'))), others);
+    el('div', { class: 'camera-frame' }, frame, larger), el('div', { class: 'camera-side' }, weather, time, caption, views, el('div', { class: 'foot' }, source, el('button', { type: 'button', class: 'link', onclick: () => { dialog.close(); hooks.showOnMap(shown); } }, 'Show on the map'))), others);
   hooks.pages.add(dialog, () => { stop(); request?.abort(); });
 
   let request = null;
@@ -78,13 +81,14 @@ export function createCameraViewer(hooks) {
     if (camera) open(camera, undefined, 0, list);
   }
   let from = null;
-  image.addEventListener('touchstart', ({ touches }) => { from = touches.length === 1 ? { x: touches[0].clientX, y: touches[0].clientY } : null; }, { passive: true });
+  image.addEventListener('touchstart', ({ touches }) => { from = touches.length === 1 && !lens.isZoomed ? { x: touches[0].clientX, y: touches[0].clientY } : null; }, { passive: true });
   image.addEventListener('touchend', ({ changedTouches: [to] }) => {
     const [across, down] = from ? [to.clientX - from.x, to.clientY - from.y] : [0, 0];
     if (Math.abs(across) > SWIPE && Math.abs(across) > 2 * Math.abs(down)) turn(across < 0 ? 'after' : 'before');
     from = null;
   });
   dialog.addEventListener('keydown', (event) => {
+    if (['+', '-'].includes(event.key)) return lens.by(event.key === '+' ? 1.5 : 1 / 1.5);
     if (event.target === slider || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
     turn(event.key === 'ArrowLeft' ? 'before' : 'after');
@@ -127,6 +131,7 @@ export function createCameraViewer(hooks) {
 
   function selectView(id, at0 = 0) {
     stop();
+    if (preset !== id) lens.whole();
     preset = id;
     for (const button of views.children) button.setAttribute('aria-pressed', String(button.dataset.preset === id));
     const count = (history[id] || []).length;
@@ -163,6 +168,7 @@ export function createCameraViewer(hooks) {
   async function open(camera, presetId = camera.presets[0], at = 0, cameras = []) {
     const hadFocus = others.contains(document.activeElement);
     [shown, list] = [camera, cameras];
+    lens.whole();
     drawStar();
     weather.textContent = hooks.measured(camera);
     weather.hidden = !weather.textContent;

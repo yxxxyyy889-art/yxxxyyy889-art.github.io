@@ -160,6 +160,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - The back button of Android closes what is on top (`js/back.js`).
 - A tap on the empty map does nothing; holding it, or a right click, opens the spot. One-handed zooming is in `js/gestures.js`.
 - Settings (`js/settings.js`, in the Area tab): the first choice of each is the usual one, and only what differs is stored. Whatever people may want otherwise belongs there.
+- Two fingers outside the map (`js/pinch.js`): the page itself is not enlarged (`touch-action` on `html`), because every swipe would then move it about. A pinch makes the text one step larger or smaller instead, and "The whole page is enlarged" is a choice in the settings. Camera pictures are zoomed inside their frame: pinch, two taps or a double click, or the keys + and −.
 - Sizes for fingers are in the last block of `style.css` (`pointer: coarse`): whole rows of a list answer to a tap, controls are about 40 px high, and fields use 16 px text, as an iPhone zooms in on smaller ones.
 - What each tab shows, and in which order: `LAYOUT` in `js/panel.js`. Long lists go through `shortList()` there: a few rows and "Show all". Where everything is normal (traffic speed, road conditions, radiation) one sentence says so, and the list stays closed
 - Rain radar timeline: `js/radar.js`

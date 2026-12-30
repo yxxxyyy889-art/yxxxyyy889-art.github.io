@@ -5,7 +5,7 @@ import { SETTINGS, cleanSettings, createSettings } from '../js/settings.js';
 
 test('the usual settings are the first ones, and only what differs is kept', () => {
   const settings = createSettings(() => {});
-  assert.deepEqual(Object.keys(SETTINGS).map(settings.get), ['usual', 'dark', 'free', 'stay', 'panel', 'panel', 'hold', 'exact', 'on', 'off', 'right']);
+  assert.deepEqual(Object.keys(SETTINGS).map(settings.get), ['usual', 'dark', 'free', 'stay', 'panel', 'text', 'panel', 'hold', 'exact', 'on', 'off', 'right']);
   assert.deepEqual(cleanSettings({ sheet: 'snap', pins: 'panel', hand: 'up', other: 'x', zoom: 3 }), { sheet: 'snap' });
   assert.deepEqual([cleanSettings(null), cleanSettings('x')], [{}, {}]);
 });

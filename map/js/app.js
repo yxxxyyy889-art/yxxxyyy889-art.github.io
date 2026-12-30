@@ -27,7 +27,8 @@ import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadReg
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createGestures } from './gestures.js';
-import { createSettings } from './settings.js';
+import { createTextPinch } from './pinch.js';
+import { SETTINGS, createSettings } from './settings.js';
 import { HALF, TABS, createSheet } from './sheet.js';
 import { fetchPrices } from './power.js';
 import { createWatch } from './watch.js';
@@ -3633,8 +3634,8 @@ const inSheet = () => (sideways.matches && sheetState() !== 'map') || onPhone.ma
 // The rain timeline, legends, radio and what is being drawn, measured or followed: along the bottom of the panel, so that nothing lies on the map.
 // Only beside a panel that is put away on a wide screen they have no other place.
 const dock = $('dock');
-const settings = createSettings(() => {
-  map.closePopup();
+const settings = createSettings((key) => {
+  if (key !== 'size') map.closePopup();
   applySettings();
   panel.render('settings');
 });
@@ -3658,8 +3659,10 @@ function applySettings() {
   document.body.classList.toggle('left-hand', left);
   // Beside the buttons on the map.
   Object.assign(L.Popup.prototype.options, { autoPanPaddingTopLeft: [left ? 66 : 8, POPUP_TOP], autoPanPaddingBottomRight: [left ? 8 : 66, 8] });
+  keepScale();
   document.body.classList.toggle('with-zoom', settings.get('zoomButtons') === 'on');
 }
+function keepScale() { document.documentElement.classList.toggle('page-zoom', settings.get('pinch') === 'page' || window.visualViewport?.scale > 1.01); }
 const barsHeight = () => (dock.parentElement === $('panel') ? dock.offsetHeight : 0);
 new ResizeObserver(() => document.body.style.setProperty('--bars', `${barsHeight()}px`)).observe(dock);
 function placeDock() {
@@ -3754,6 +3757,13 @@ onPhone.addEventListener('change', () => { if (sheetState() === 'full') setSheet
 sideways.addEventListener('change', placeMenus);
 applySettings();
 createReveal(document);
+createTextPinch(document, {
+  size: () => (settings.get('pinch') === 'text' ? settings.get('size') : null),
+  set(size) { settings.set('size', size); flash(`Text size: ${SETTINGS.size.options[size].toLowerCase()}`); },
+  except: '#map, .look, .model, .camera-lens, .xr-overlay, #compare-bar',
+});
+// A page that is enlarged after all, by the browser itself, can be made small again.
+window.visualViewport?.addEventListener('resize', () => keepScale());
 createGestures(map, () => settings.get('gestures') === 'on' && !app.route.drawing && !measure.active(), openSpot);
 /** Where the tabs end: what opens in the panel begins there. */
 const tabRow = document.querySelector('.tab-row');
