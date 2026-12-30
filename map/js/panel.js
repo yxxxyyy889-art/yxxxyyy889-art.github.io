@@ -47,7 +47,7 @@ import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
 import { topStory } from './security.js';
 import { compassPoint, direction, distance, el, formatDay, formatClock, formatAgo, formatDistance, formatReach, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
-import { distanceToOutline, zonesInArea } from './zones.js';
+import { KIND_TEXT, distanceToOutline, nearestOn, zoneHeights, zoneVerdict, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
 const LONGEST = 100;
@@ -500,7 +500,14 @@ export function createPanel(app) {
       return [
         el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())), old(age(forecast)))),
         el('button', { type: 'button', class: `brief-row brief-good is-${level}`, 'data-pick': 'Good', onclick: go('weather', 'conditions') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, text)),
-      ];
+        isFlying && flyLine(),
+      ].filter(Boolean);
+    };
+    /** Whether one may fly here at all comes with the weather for it. */
+    const flyLine = () => {
+      const zone = mayFly();
+      const words = zone ? `${zone.title}${zone.detail ? `, ${zone.detail}` : ''}` : { loading: 'loading…', error: 'did not load', none: 'see the official map of the country' }[zoneState()];
+      return el('button', { type: 'button', class: `brief-row brief-good is-${zone?.level ?? 1}`, 'data-pick': 'Zones', onclick: go('drone', 'flying') }, el('span', { class: 'dim' }, 'Drone zones'), ' ', el('span', {}, words));
     };
     const snowMonth = app.center.lat > 59 && [10, 11, 0, 1, 2, 3].includes(new Date().getMonth());
     const snowText = () => {
@@ -1257,11 +1264,17 @@ export function createPanel(app) {
   /** Where the zone maps of the European countries are found. */
   const zoneMaps = () => app.center.lat > 34 && app.center.lat < 72 && app.center.lon > -25 && app.center.lon < 40
     && outside('https://www.easa.europa.eu/en/light/topics/geo-zones-know-where-fly-your-drone', 'EASA on zone maps in Europe');
+  /** Which zones are known here: 'ready', 'loading', 'error' or 'none' where there is only the map of the country. */
+  const zoneState = () => (!inFinland(app.center) ? (app.ownZones.length ? 'ready' : 'none') : ['ready', 'error'].includes(app.sources.zones.state) || app.zones.length ? (app.zones.length ? 'ready' : 'error') : 'loading');
+  const officialZones = () => app.sources.zones.data?.[0]?.properties.official;
+  const OLD_COPY = 60 * 86400000;
+  /** The answer to "may I fly here", or null when no zones are known. */
+  const mayFly = () => (zoneState() === 'ready' ? zoneVerdict(zonesInArea(app.zones, app.center, Math.max(app.radius, 1000)), formatDistance) : null);
   /** What to know of the place itself before flying, from what has been read so far. */
   function placeChecks() {
     const { places: osm, protected: guarded, military } = app.sources;
     const airfields = near(osm.data?.airfields || [], airfieldRadius());
-    return flightChecks({ center: app.center, zones: zonesInArea(app.zones, app.center, app.radius), airfields, military: military.data || [], reserves: guarded.data?.areas || [] });
+    return flightChecks({ center: app.center, airfields, military: military.data || [], reserves: guarded.data?.areas || [] });
   }
   /** The same in one line under the verdict on the weather. */
   function flightRules() {
@@ -1279,12 +1292,21 @@ export function createPanel(app) {
     const clear = read.map((one) => `no ${one[2]}`).join(', ').replace(/, ([^,]+)$/, ' and $1');
     const official = inFinland(app.center) ? outside('https://www.droneinfo.fi/', 'Droneinfo') : ['the official map of the country', zoneMaps() && [' (', zoneMaps(), ')']];
     // A check that failed must not look like one that found nothing.
+    const zone = mayFly();
+    const state = zoneState();
+    const edition = inFinland(app.center) && officialZones();
     return el('div', { class: 'fly-rules' },
+      zone && zone.level < 2 && el('p', {}, el('strong', { class: zone.level ? 'warn' : 'open' }, zone.title), zone.detail && `, ${zone.detail}`, '. ', zone.zone && linkButton('See the zone', () => showZone(zone.zone))),
+      state === 'loading' && el('p', { class: 'dim' }, 'Still reading: drone zones…'),
+      state === 'error' && el('p', { class: 'error' }, 'The drone zones did not load, so check them on the official map. ', button('Try again', () => app.load('zones'))),
       first ? el('p', {}, el('strong', { class: 'warn' }, first), others.length > 0 && `, and ${plural(others.length, 'other thing')} to check`, '. ') : clear && el('p', {}, `On the map there is ${clear} here.`),
       lost.length > 0 && el('p', { class: 'error' }, `Not read: ${names(lost)}. `, button('Try again', () => lost.forEach(([key]) => app.load(key)))),
       waiting.length > 0 && el('p', { class: 'dim' }, `Still reading: ${names(waiting)}…`),
-      el('p', {}, app.zones.length ? 'Check ' : 'Flight zones are only on ', ...[official].flat(3).filter(Boolean), app.zones.length ? ' before you fly. ' : '. ', linkButton('More to check', () => app.jump('drone', 'drone'))));
+      edition && Date.now() - Date.parse(edition) > OLD_COPY && el('p', { class: 'warn' }, `The zones are from ${formatDay(Date.parse(edition))} and may have changed.`),
+      el('p', {}, state === 'ready' ? `${edition ? `Zones of ${formatDay(Date.parse(edition))}. ` : ''}Temporary ones are only on ` : 'Drone zones are only on ', ...[official].flat(3).filter(Boolean), '. ', linkButton('More to check', () => app.jump('drone', 'drone'))));
   }
+
+  const showZone = (zone) => app.showZone({ ...zone, ...(zone.distance ? nearestOn(app.center, zone.geometry) : app.center) });
 
   function drone() {
     const wait = pending('places');
@@ -1292,16 +1314,24 @@ export function createPanel(app) {
     const airfields = wait ? [] : near(app.sources.places.data.airfields || [], radius);
     const unknown = !wait && !app.sources.places.data.airfields && (app.sources.places.data.waiting ? hint('Loading…')
       : el('p', { class: 'error' }, 'OpenStreetMap did not answer, so nearby airfields are unknown. ', button('Try again', () => app.load('places'))));
-    const zones = zonesInArea(app.zones, app.center, app.radius);
+    const zones = zonesInArea(app.zones, app.center, app.radius).filter(({ kind }) => kind !== 'free');
+    const may = mayFly();
+    const edition = inFinland(app.center) && officialZones();
     const file = el('input', { type: 'file', accept: '.json,.geojson,application/json', hidden: true, id: 'zone-file', onchange: () => file.files[0] && app.importZones(file.files[0]) });
     const { protected: guarded, military } = app.sources;
     const reserves = guarded.data?.areas || [];
-    const checks = placeChecks();
+    const checks = [...(may?.level ? [`${may.title}${may.detail ? `, ${may.detail}` : ''}`] : []), ...placeChecks()];
     const month = new Date().getMonth();
     return bodies.drone(checks.length ? `${plural(checks.length, 'thing')} to check` : '',
       checks.length > 0 && el('ul', { class: 'checks' }, checks.map((line) => el('li', {}, line))),
       el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight',
         inFinland(app.center) ? [': ', outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'] : ['. Each country has its own', zoneMaps() && ': ', zoneMaps(), '.'].filter(Boolean)),
+      el('h3', {}, 'Drone zones'),
+      zoneState() === 'loading' ? hint('Loading…') : zoneState() === 'error' ? el('p', { class: 'error' }, 'The drone zones did not load. ', button('Try again', () => app.load('zones')))
+        : zones.length ? shortList('drone', zones, (zone) => row(linkButton(zone.name, () => showZone(zone)), `${KIND_TEXT[zone.kind]}. ${zoneHeights(zone)}, ${zone.distance ? `${formatDistance(zone.distance)} away` : 'here'}`), { limit: 4, id: 'drone-zones' })
+          : hint(app.zones.length ? `None within ${formatReach(app.radius)}.` : 'No zones are known here. You can open the zone file of the country below.'),
+      edition && finePrint(`Official zones of Traficom, ${formatDay(Date.parse(edition))}. Changes and temporary zones since then are only on the official map.`),
+      app.ownZones.length > 0 && hint(`${plural(app.ownZones.length, 'zone')} from ${app.zoneFile.name}, opened ${formatTime(app.zoneFile.time)}.`),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
         ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.name && a.kind, a.code, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')))
@@ -1319,18 +1349,8 @@ export function createPanel(app) {
         ? shortList('drone', military.data, (a) => row(linkButton(a.name, () => app.showMoving('military', a)), [a.what !== a.name && a.what, `${a.km2} km²`, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')), { limit: 3, id: 'drone-military' })
         : hint('None on OpenStreetMap in this area.')),
       easternBorder(app.center) && hint('Along the eastern border every drone flight needs a flight plan in the ADIZ border zone, and the border zone itself needs a permit. Look up on the official map whether you are in one. ', outside('https://www.fintraffic.fi/en/ansfinland/lomakkeet/rpas', 'Fintraffic on drone flights'), '.'),
-      el('h3', {}, 'Drone zones'),
-      app.zones.length
-        ? [
-          hint(`${plural(app.zones.length, 'zone')} from ${app.zoneFile.name}, imported ${formatTime(app.zoneFile.time)}.`),
-          zones.length
-            ? el('ul', { class: 'rows' }, zones.map((z) => row(z.name, `${z.restriction}, ${z.lower || 'ground'} to ${z.upper || 'no stated limit'}, ${z.distance ? formatDistance(z.distance) : 'covers the centre'}`)))
-            : hint('No zone in that file touches this area.'),
-        ]
-        : hint(`No zones loaded, so none are shown. ${inFinland(app.center) ? 'Import the current file from Droneinfo.' : 'You can import the zone file of the country.'}`),
-      !app.zones.length && finePrint(`Download the current UAS zone file${inFinland(app.center) ? ' from Droneinfo' : ''} (ED-269 or GeoJSON). It stays in this browser.`),
       app.zoneError && el('p', { class: 'error', role: 'alert' }, app.zoneError),
-      el('div', { class: 'actions' }, file, button('Import zone file', () => file.click()), app.zones.length > 0 && button('Remove zones', () => app.clearZones())));
+      el('div', { class: 'actions' }, file, button('Open a zone file', () => file.click()), app.ownZones.length > 0 && button('Remove the zones of the file', () => app.clearZones())));
   }
 
   function space() {
@@ -1601,7 +1621,7 @@ export function createPanel(app) {
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState, steady });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
-  const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules });
+  const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules, mayFly, showZone });
   const ways = createDirectionsPanel({ app, bodies, button, linkButton, hint, outside });
   // The summary is a part of “Send the trip”.
   const companions = el('div');

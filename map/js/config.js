@@ -150,7 +150,7 @@ export const DATA_OVERLAYS = {
   mapfiles: { label: 'My map files', group: 'Area' },
   team: { label: 'Team: people and routes', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },
-  zones: { label: 'Imported drone zones', group: 'Drone' },
+  zones: { label: 'Drone zones (Finland, or your own file)', group: 'Drone' },
   imagery: { label: 'Open aerial imagery (Finland)', group: 'Drone' },
 };
 
@@ -163,7 +163,7 @@ export const EMERGENCY_NUMBERS = [
 ];
 
 /** Besides those of the activity. Few, so that the map can be read: the rest is a tap away. */
-export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team', 'zones'];
+export const DEFAULT_LAYERS = ['cameras', 'stations', 'notes', 'team'];
 
 export const NOTE_KINDS = {
   note: { label: 'Note', badge: 'N' },
@@ -307,7 +307,7 @@ export const FEATURE_WORDS = {
   nearby: 'lahin lahimmat nearest closest', places: 'paikat filter suodata open now auki free ilmainen maksuton wheelchair accessible esteeton pyoratuoli', articles: 'history sights nahtavyydet', news: 'uutiset yle', events: 'tapahtumat tapahtuma kalenteri menovinkit calendar happenings events whats on tonight tanaan illalla tana iltana concerts konsertti lapsille lapset children kids elokuva cinema festivaali festival ralli rally rallicross drifting motorsport kisat markkinat tori markets fair teatteri theatre sports today weekend viikonloppu ics ticketmaster liput', posts: 'mastodon social', images: 'satellite photos kuvat nature luonto street',
   sports: 'latu ladut latutilanne hiihto luistelu luistelukentta jaakentta tekojaa pulkkamaki uimavesi avanto talviuinti ski track groomed ice rink skating sledding winter swimming water temperature',
   garages: 'parkkihalli pysakointihalli parkkitalo vapaat paikat pysakointi parking garage car park free spaces',
-  street: 'katukuva panoramax', radio: 'music musiikki listen kuuntele yle radiokanavat paikallisradio local stations', drone: 'airfields lentokentta uas zones luonnonsuojelualue kansallispuisto sotilasalue rajavyohyke nature reserve national park military border adiz permit', flying: 'drone dji wind height altitude tuuli korkeus icing jaatyminen visibility nakyvyys cloud base pilvikorkeus lennatys', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', loops: 'round trip loop circular lenkki rengasreitti kierros suggest ehdota', tracks: 'record tallenna jalki lenkki walk history', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
+  street: 'katukuva panoramax', radio: 'music musiikki listen kuuntele yle radiokanavat paikallisradio local stations', drone: 'airfields lentokentta uas zones no-fly geozone kieltoalue lennatyskielto ilmatilavyohyke traficom luonnonsuojelualue kansallispuisto sotilasalue rajavyohyke nature reserve national park military border adiz permit', flying: 'drone dji wind height altitude tuuli korkeus icing jaatyminen visibility nakyvyys cloud base pilvikorkeus lennatys', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', loops: 'round trip loop circular lenkki rengasreitti kierros suggest ehdota', tracks: 'record tallenna jalki lenkki walk history', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
   directions: 'reittiohje ajo-ohje navigate route drive tietyot roadworks road closed tie suljettu ajokeli matkalla', along: 'reitti', tripplan: 'trip plan summary text yhteenveto print report retkisuunnitelma safety contact emergency overdue return time paluu lahtoilmoitus', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
   team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva',
 };

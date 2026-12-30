@@ -23,7 +23,7 @@ import { readBackup, writeBackup } from './backup.js';
 import { changeTo, cleanSets, createLayerSets, isShown, readySets, withSet } from './layer-sets.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
-import { createMapFileLayer, notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { createMapFileLayer, zonePopup, notePin, assignColors, createAirfieldLayer, createAllLinesLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchFinland, languagesRead, setLanguagesRead } from './headlines.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
@@ -102,7 +102,7 @@ import { createTeamPanel, secretFrom } from './team-panel.js';
 import { createTeamwork } from './teamwork.js';
 import { noonSun } from './sun.js';
 import { boxAround, calendarDayKey, debounce, direction, distance, el, fetchJson, finnishOffset, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, parseCoordinates, store, validPoint, widen, within } from './util.js';
-import { parseZones } from './zones.js';
+import { parseZones, readOfficial } from './zones.js';
 import { countItems, dropFile, freeColor, isMapFile, itemsAround, keepFile, keepList, openFiles, readMapFile } from './map-files.js';
 
 const $ = (id) => document.getElementById(id);
@@ -127,6 +127,10 @@ function readState() {
   if (!store.get('calm', false)) {
     store.set('calm', true);
     if (!hash.has('l') || hash.get('l') === saved.l) layers.splice(0, Infinity, ...layers.filter((key) => key !== 'places'));
+  }
+  if (!store.get('zonesOff', false)) {
+    store.set('zonesOff', true);
+    if ((!hash.has('l') || hash.get('l') === saved.l) && !store.get('zones', null)) layers.splice(0, Infinity, ...layers.filter((key) => key !== 'zones'));
   }
   return {
     center: area,
@@ -172,6 +176,7 @@ const ON_DEMAND = {
   nowcast: { tab: 'weather', every: 300 * SECOND, wanted: () => tabOpen('area'), fetch: (signal) => fetchNowcast(app.center, signal) },
   aloft: { tab: 'drone', every: 3600 * SECOND, wanted: () => app.activity === 'drone', fetch: (signal) => fetchAloft(app.center, signal) },
   imagery: { tab: 'drone', wide: true, fetch: fetchImagery },
+  zones: { tab: 'drone', wide: true, wanted: () => app.activity === 'drone', fetch: async () => readOfficial(await fetchJson(new URL('../data/zones.json', import.meta.url).href), new Date().toISOString().slice(0, 10)) },
   changes: { tab: 'roads', every: 300 * SECOND, wanted: () => app.layers.has('stops'), fetch: (signal) => fetchBusNotices(app.center, app.radius, signal) },
   departures: { tab: 'roads', every: 60 * SECOND, fetch: readDepartures },
   widerRides: { every: 60 * SECOND, fetch: (signal) => fetchWiderRides(app.center, signal) },
@@ -261,7 +266,16 @@ let placesWereOn = false; // were the places on the map before somebody looked f
 const app = {
   ...readState(),
   sources: Object.fromEntries(Object.keys({ ...NATIONAL, ...LOCAL, ...ON_DEMAND }).map((key) => [key, { state: 'idle', data: null, error: null }])),
-  zones: savedZones?.zones || [],
+  ownZones: savedZones?.zones || [], // from a file somebody opened
+  /** Those of the file, and the official ones of Finland unless the file has them. */
+  get zones() {
+    const official = inFinland(app.center) && !app.ownZones.some(({ geometry }) => { const [lon, lat] = geometry.coordinates.flat(geometry.type === 'Polygon' ? 1 : 2)[0]; return inFinland({ lat, lon }); });
+    return official ? [...app.ownZones, ...(app.sources.zones.data || [])] : app.ownZones;
+  },
+  showZone(zone) {
+    if (!app.layers.has('zones')) setLayer('zones', true);
+    app.showHere('zone', zone);
+  },
   zoneFile: savedZones?.file || null,
   zoneError: null,
   get shownImage() { return imagery.shownId; },
@@ -491,7 +505,7 @@ const app = {
         L.popup().setLatLng(way.stops.at(-1)).setContent(runEndPopup(item, way.stops.at(-1))).on('remove', () => runLayer.clear()).openOn(map);
       },
     };
-    const contents = { cameras: () => el('div', { class: 'popup' }, el('strong', {}, item.name), el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(item) }, 'See the pictures'))), accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
+    const contents = { zone: () => zonePopup(item), cameras: () => el('div', { class: 'popup' }, el('strong', {}, item.name), el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => app.openCamera(item) }, 'See the pictures'))), accidents: () => accidentsPopup(item), heritage: () => heritagePopup(item), departure: () => runPopup(item, fetchRun, run), traffic: () => trafficPopup(item), flow: () => flowPopup(item), maintenance: () => maintenancePopup(item), station: () => stationPopup(item), lake: () => lakePopup(item), sea: () => seaPopup(item), air: () => airPopup(item), airfield: () => airfieldPopup(item), radiation: () => radiationPopup(item), stroke: () => strokePopup(item), garage: () => garagePopup(item) };
     focus(item);
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
     if (kind === 'traffic') outlineNotice(item, box, map);
@@ -1141,6 +1155,7 @@ const draw = {
   services: () => drawPlaces(),
   charging: () => drawPlaces(),
   imagery: (data) => imagery.set(data.images),
+  zones: () => zones.set(app.zones),
   flow: (data) => flow.set(flowLabels(data)),
   lights: (data) => lights.set(data || []),
   ice: (data) => ice.set(iceLabels(data)),
@@ -3627,10 +3642,10 @@ addEventListener('drop', async (event) => {
 async function importZones(file) {
   try {
     const parsed = parseZones(JSON.parse(await file.text()));
-    app.zones = parsed;
+    app.ownZones = parsed;
     app.zoneFile = { name: file.name, time: Date.now() };
     app.zoneError = store.set('zones', { zones: parsed, file: app.zoneFile }) ? null : 'The zones are shown now, but the file is too big for this browser to remember. Import it again next time.';
-    zones.set(parsed);
+    zones.set(app.zones);
     setLayer('zones', true);
   } catch (error) {
     app.zoneError = `Could not import ${file.name}: ${error instanceof SyntaxError ? 'it is not a JSON file' : error.message}.`;
@@ -3639,9 +3654,9 @@ async function importZones(file) {
 }
 
 function clearZones() {
-  Object.assign(app, { zones: [], zoneFile: null, zoneError: null });
+  Object.assign(app, { ownZones: [], zoneFile: null, zoneError: null });
   store.set('zones', null);
-  zones.set([]);
+  zones.set(app.zones);
   panel.render('drone', 'flying');
 }
 

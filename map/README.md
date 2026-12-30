@@ -78,7 +78,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Kp index | NOAA | World |
 | Wind, temperature and icing at 30, 60 and 120 m, visibility and cloud base | Harmonie model of the Finnish Meteorological Institute, 66 hours ahead (`js/aloft.js`) | Nordic countries |
 | Open drone and aerial imagery | OpenAerialMap, saved in `data/imagery.json` | Finland |
-| Drone zones | A GeoJSON or ED-269 file the user imports | The file |
+| Drone zones | [Traficom, UAS geographical zones](https://www.traficom.fi/fi/miehittamaton-ilmailu/uas-ilmatilavyohykkeet-koneluettavassa-muodossa), a saved copy with its date in `data/zones.json`; elsewhere a GeoJSON or ED-269 file the user opens | Finland, or the file |
 
 - Map modes, layers, place types and activity limits: `js/config.js`
 - The activity limits are rules of thumb. The heat limits lean on the steps FMI warns at, the cold ones on wind chill, and the drone ones on what makers of small drones state
@@ -115,6 +115,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Sets of layers (`js/layer-sets.js`): three ready ones and up to 12 of one’s own, kept in the browser and in the backup file. Notes, team, routes and tracks are left as they are.
 - How strongly picture layers show (`js/strengths.js`): one slider for each that is on, kept in the browser. Only what differs from the usual strength is stored.
 - Directions with the location blocked: they start from the centre of the area and say so, instead of only an error. Not for the way home, back to the car or to a teammate who needs help, which only make sense from where you are. The next destination asks for the location again.
+- May one fly here (`zoneVerdict` in `js/zones.js`): forbidden or permission needed from the ground up comes before the weather, zones that begin below 120 m give a highest height, and those from 120 m up do not matter to an ordinary flight. A zone within a kilometre is told too. The copy leaves out the zones that only let club members fly higher, and the names, numbers and addresses of people. After 60 days the page says that the copy may be out of date.
 - When to go out (`goodText` in `js/panel.js`): when it is good already it says until when, and then the longest time that comes later. The coming hour or two are judged by the rain radar where there is one. Times more than 12 hours ahead name their day (`dayClock` in `js/nowcast.js`).
 - Driving and the next bus (Traffic tab): the driving line and its dot tell how the roads are now, and in words what gets worse later (`js/roads-now.js`). Right under it are the next departures; the card of one also has the later ones of that line, asked from the stop itself where the list of the area ends too soon (`fetchLater` in `js/transit.js`).
 - What is measured near you for a warning (`js/evidence.js`): a flood warning shows how the gauges within 40 km have changed in a week (the nearest one and the two that rose the most), wind the strongest gust, cold and heat the most extreme reading, and bad driving conditions how many main roads are poor now. Only for warnings that hold here. It is read before the alert is opened, and never changes its level.
@@ -208,6 +209,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - The camera view, the tools and the 3D view are read a few seconds after the start, or at once for whoever opens them earlier (`later()` in `js/app.js`). A module that only they need gets no `modulepreload` in `index.html`.
 - Names of towns and villages in the search box: `js/towns.js` with `data/towns.json`, from OpenStreetMap (ODbL). `node map/tools/update-towns.mjs` makes the file anew. The web search (Nominatim) is asked only on Enter or a tap, as its rules forbid asking while somebody types.
 - Refresh the imagery list: `node map/tools/update-imagery.mjs`
+- Refresh the drone zones, at least every two months: `node map/tools/update-zones.mjs`
 - Refresh the list of happenings, a few times a year: `node map/tools/update-happenings.mjs`. Add what it does not know to `BY_HAND` in it.
 - Add new walkways and cycleways of Oulu: `node map/tools/update-paths.mjs` (once a winter is enough)
 - Name new traffic lights of Oulu: `node map/tools/update-lights.mjs` (once a year is enough; an unnamed one is shown as "Traffic lights")
@@ -298,6 +300,7 @@ These sources do not let web pages read them (no CORS header), or need a key tha
 | List of happenings | Finland Festivals, AKK, by hand | Monthly | `tools/update-happenings.mjs` does this by hand now |
 | Event calendars of Oulu, Tampere and Kerava | LocalHub, their provider | Daily | They have no published interface and turn away automated readers, so the page only links to them. The cities could be asked for one |
 | Open drone imagery list | OpenAerialMap | Monthly | `tools/update-imagery.mjs` does this by hand now |
+| Drone zones | Traficom | Daily | Its service does not let web pages of others read it. `tools/update-zones.mjs` does this by hand now |
 | Shapes of Oulu's maintained paths | Oulunliikenne | Once a winter | `tools/update-paths.mjs` does this by hand now |
 | Aircraft positions | adsb.fi (works, no CORS), airplanes.live (key) | - | Too live for saved files: would need a small server |
 | Finnish photo and museum archives | Finna | - | Refused automated requests when tried |

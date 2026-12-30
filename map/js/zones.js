@@ -1,5 +1,5 @@
 // Reads drone zone files the user imports: plain GeoJSON or ED-269 (the EU format for UAS zones).
-import { nearestOnSegment } from './util.js';
+import { distance as apart, nearestOnSegment } from './util.js';
 
 function circleRing([lon, lat], radius, steps = 64) {
   const dLat = radius / 111320;
@@ -9,6 +9,14 @@ function circleRing([lon, lat], radius, steps = 64) {
     return [lon + dLon * Math.sin(angle), lat + dLat * Math.cos(angle)];
   });
 }
+
+const HIGHEST = 120; // metres: as high as one may fly without a permit
+const METRES = { M: 1, FT: 0.3048 };
+/** From how high up a zone matters. Heights above the sea are not known above the ground, so those count from the ground up. */
+const startOf = (value, unit, reference) => (value > 0 && !/MSL/i.test(reference || '') ? value * (METRES[String(unit || 'M').toUpperCase()] || 1) : 0);
+/** What the codes of ED-269 and ED-318 mean for somebody without a permit. */
+const kindOf = (restriction) => { const code = String(restriction).toUpperCase(); return /PROHIB/.test(code) ? 'forbidden' : /^NO_RESTRICTION/.test(code) ? 'free' : /AUTHORI/.test(code) ? 'permit' : /CONDITION/.test(code) ? 'conditions' : 'other'; };
+export const KIND_TEXT = { forbidden: 'Drones are forbidden', permit: 'Only with permission', conditions: 'Only on conditions', free: 'No restriction', other: 'A restriction' };
 
 const limitText = (value, unit, reference) => (value == null ? null : `${value} ${(unit || 'm').toLowerCase()}${reference ? ` ${reference}` : ''}`);
 
@@ -26,6 +34,8 @@ function fromEd269(feature) {
       properties: {
         name: String(feature.name || feature.identifier || 'Unnamed zone'),
         restriction: String(feature.restriction || 'not stated'),
+        kind: kindOf(feature.restriction),
+        start: startOf(part.lowerLimit, unit, part.lowerVerticalReference),
         lower: limitText(part.lowerLimit, unit, part.lowerVerticalReference),
         upper: limitText(part.upperLimit, unit, part.upperVerticalReference),
         message: feature.message ? String(feature.message) : null,
@@ -43,6 +53,8 @@ function fromGeoJson(feature) {
     properties: {
       name: String(p.name || p.identifier || p.id || feature.id || 'Unnamed zone'),
       restriction: String(p.restriction || p.type || 'not stated'),
+      kind: kindOf(p.restriction || p.type),
+      start: startOf(p.lowerLimit, p.uomDimensions, p.lowerVerticalReference),
       lower: p.lower != null ? String(p.lower) : limitText(p.lowerLimit, p.uomDimensions, p.lowerVerticalReference),
       upper: p.upper != null ? String(p.upper) : limitText(p.upperLimit, p.uomDimensions, p.upperVerticalReference),
       message: p.message ? String(p.message) : null,
@@ -92,10 +104,44 @@ export function distanceToOutline(point, geometry) {
   return nearest;
 }
 
+/** The corner of an outline that is the nearest: a place to put a card. */
+export const nearestOn = (point, geometry) => rings(geometry).flat().map(position).reduce((a, b) => (apart(point, b) < apart(point, a) ? b : a));
+
 /** Zones that touch the circle, nearest first; distance 0 means the centre is inside. */
 export function zonesInArea(zones, center, radius) {
   return zones
-    .map((zone) => ({ ...zone.properties, distance: distanceToOutline(center, zone.geometry) }))
+    .map((zone) => ({ ...zone.properties, geometry: zone.geometry, distance: distanceToOutline(center, zone.geometry) }))
     .filter((zone) => zone.distance <= radius)
     .sort((a, b) => a.distance - b.distance);
+}
+
+/** The saved copy of the official zones of Finland (tools/update-zones.mjs) as features, with those of today only. today: "2026-12-30" */
+export function readOfficial({ edition, texts, zones }, today) {
+  const height = (limit) => limit && limitText(limit[0], limit[1], { AGL: 'above the ground', AMSL: 'above the sea' }[limit[2]]);
+  return zones.filter(({ from, until }) => (!from || from <= today) && (!until || until >= today)).map((zone) => ({
+    type: 'Feature',
+    geometry: { type: 'Polygon', coordinates: zone.rings },
+    properties: { name: zone.name, kind: zone.kind, restriction: KIND_TEXT[zone.kind], start: zone.lower ? startOf(...zone.lower) : 0, lower: height(zone.lower), upper: height(zone.upper), message: texts[zone.text] ?? null, official: edition },
+  }));
+}
+
+export const zoneHeights = ({ lower, upper }) => (!lower && !upper ? 'At any height' : !lower ? `From the ground to ${upper}` : `From ${lower} ${upper ? `to ${upper}` : 'up'}`);
+const NEXT_TO = 1000; // metres: a drone is soon there
+/**
+ * May one fly here without a permit? zones: from zonesInArea. -> {level: 0 yes, 1 with care, 2 no, title, detail, zone}
+ * formatDistance(m) names a distance.
+ */
+export function zoneVerdict(zones, formatDistance) {
+  const strict = zones.filter((zone) => zone.kind !== 'free' && zone.start < HIGHEST);
+  const here = strict.filter((zone) => zone.distance === 0).sort((a, b) => (b.kind === 'forbidden') - (a.kind === 'forbidden') || a.start - b.start);
+  const others = here.length > 1 ? `, and ${here.length - 1} more` : '';
+  const ground = here.find((zone) => zone.start === 0);
+  if (ground) return { level: 2, title: { forbidden: 'Drones are forbidden here', permit: 'Permission needed here', conditions: 'Conditions apply here' }[ground.kind] || 'A drone zone covers this spot', detail: `${ground.name}${others}`, zone: ground };
+  if (here.length) {
+    const lowest = here.reduce((a, b) => (b.start < a.start ? b : a));
+    return { level: 1, title: `Stay below ${Math.floor(lowest.start)} m here`, detail: `higher up ${lowest.kind === 'forbidden' ? 'drones are forbidden' : 'needs permission'}: ${lowest.name}`, zone: lowest };
+  }
+  const [next] = strict.filter((zone) => zone.distance <= NEXT_TO && zone.start === 0);
+  if (next) return { level: 1, title: `A drone zone begins ${formatDistance(next.distance)} away`, detail: `${KIND_TEXT[next.kind].toLowerCase()}: ${next.name}`, zone: next };
+  return { level: 0, title: `No drone zone here up to ${HIGHEST} m`, detail: '', zone: null };
 }

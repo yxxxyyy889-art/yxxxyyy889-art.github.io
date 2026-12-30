@@ -9,7 +9,7 @@ const HOUR = 3600000;
 const AHEAD = 72; // hours looked through for a better time
 const MARKS = ['✓', '!', '✕'];
 
-export function createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules }) {
+export function createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules, mayFly, showZone }) {
   const { limits } = ACTIVITIES.drone;
   let chosen = null; // ms, or null for now
   let byHeight = false; // is the table open
@@ -61,8 +61,13 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const better = next && !(isNow && next.from <= hour.t && next.level === level);
     const strip = () => bodies.flying.body.querySelector('.fly-hours');
     const swiped = strip()?.scrollLeft;
-    bodies.flying(`${LEVELS[assessHour(hours[0], limits).level].toLowerCase()} now`,
-      el('p', { class: `verdict fly-verdict fit-${level}` }, `${LEVELS[level]} ${level > 1 ? '' : 'weather '}for flying ${isNow ? 'now' : clock(hour.t)}`),
+    // Good weather is no answer where one may not fly at all.
+    const zone = mayFly();
+    const stop = zone?.level === 2;
+    bodies.flying(stop ? zone.title.replace(/ here$/, '').toLowerCase() : `${LEVELS[assessHour(hours[0], limits).level].toLowerCase()} now`,
+      stop && el('p', { class: 'verdict fly-verdict fit-2' }, zone.title),
+      stop && el('p', { class: 'fly-why' }, `${zone.detail}. `, linkButton('See the zone', () => showZone(zone.zone))),
+      el('p', { class: `verdict ${stop ? '' : 'fly-verdict '}fit-${level}` }, `${LEVELS[level]} ${level > 1 ? '' : 'weather '}for flying ${isNow ? 'now' : clock(hour.t)}`),
       level > 0 && el('p', { class: 'fly-why' }, `${whyNot(reasons)}.`),
       next ? better && next.from !== hour.t && el('p', { class: 'flight-next' }, `Longest ${next.level ? 'marginal' : 'good'} time within ${Math.round(hours.length / 24)} days: `, linkButton(`${clock(next.from)} to ${clock(next.to, next.from)}`, () => pick(next.from)))
         : el('p', {}, `Poor all through the next ${hours.length} hours.`),
@@ -86,5 +91,5 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const on = strip().querySelector('[aria-pressed="true"]').parentNode;
     if (chosen !== null && (on.offsetLeft < strip().scrollLeft || on.offsetLeft + on.offsetWidth > strip().scrollLeft + strip().clientWidth)) strip().scrollLeft = on.offsetLeft - 60;
   }
-  return { renderers: { flying }, uses: { aloft: ['flying', 'conditions', 'glance'], forecast: ['flying'], kp: ['flying'], places: ['flying'], protected: ['flying'], military: ['flying'] } };
+  return { renderers: { flying }, uses: { aloft: ['flying', 'conditions', 'glance'], forecast: ['flying'], kp: ['flying'], places: ['flying'], protected: ['flying'], military: ['flying'], zones: ['flying', 'drone', 'glance'] } };
 }

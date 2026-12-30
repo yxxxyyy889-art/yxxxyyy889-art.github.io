@@ -21,6 +21,7 @@ import { noteOwner } from './share.js';
 import { paintCurves } from './contours.js';
 import { LIGHT_COLORS, LIGHT_WORDS, waitText } from './lights.js';
 import { stationText } from './rentals.js';
+import { KIND_TEXT, zoneHeights } from './zones.js';
 import { departureTime, lateness, rideName, trackOf, walkMinutes } from './transit.js';
 import { metresPerPixel, paintShade, paintSteepness, TERRAIN_ZOOM, terrainTile } from './terrain.js';
 import { direction, distance, el, fetchJson, formatAgo, formatClock, formatDay, formatDistance, formatReach, formatTemp, formatTime, formatWind, safeUrl, formatComing } from './util.js';
@@ -783,11 +784,13 @@ export function createAirfieldLayer() {
   };
 }
 
+export const zonePopup = (p) => popup(p.name, lead(p.official || KIND_TEXT[p.kind] ? KIND_TEXT[p.kind] : `Restriction: ${p.restriction}`, p.kind === 'forbidden' ? 'bad' : 'warn'), zoneHeights(p),
+  p.message && el('span', { class: 'dim', lang: p.official ? 'fi' : null }, p.message), small(p.official && `Traficom, ${formatDay(Date.parse(p.official))}`));
 export function createZoneLayer() {
   const layer = L.geoJSON(null, {
-    style: { color: '#ff6b6b', weight: 1.5, fillOpacity: 0.12 },
-    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => popup(p.name, `Restriction: ${p.restriction}`,
-      (p.lower || p.upper) && `From ${p.lower || 'ground'} to ${p.upper || 'no stated limit'}`, p.message)),
+    // Those that begin high up are fainter: they do not stop an ordinary flight.
+    style: ({ properties: p }) => ({ color: p.kind === 'forbidden' ? '#ef4444' : '#fb923c', weight: 1.5, fillOpacity: p.start >= 120 ? 0.03 : 0.14, dashArray: p.start > 0 ? '4 4' : null }),
+    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => zonePopup(p)),
   });
   return {
     layer,
