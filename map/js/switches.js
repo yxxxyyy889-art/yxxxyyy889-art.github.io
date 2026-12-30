@@ -3,7 +3,7 @@
 import { DATA_OVERLAYS, STATION_METRICS, TILE_OVERLAYS } from './config.js';
 import { hasLayer } from './coverage.js';
 import { isSlow } from './live.js';
-import { el, within } from './util.js';
+import { distance, el, formatDistance, within } from './util.js';
 import { isFresh, stepsAhead } from './nowcast.js';
 
 export const OVERLAYS = { ...DATA_OVERLAYS, ...TILE_OVERLAYS };
@@ -61,7 +61,23 @@ export function factOf(key, sources, { center, radius, metric = 'air', now = nul
   return count == null ? '' : number(count);
 }
 
-/** hooks: {fact(key), layers, used, center, radius, metric, isBusy(key), hidden: how many can be shown again, toggle(key), drawn(any on, any hidden)} */
+const LISTS = ['points', 'warnings', 'faults', 'vehicles', 'stations', 'images'];
+/**
+ * What a layer that is on says when it draws nothing in the area, or '' when it does or that is not known:
+ * "did not load", "none here", "nearest 34 km". Without it the switch would look broken.
+ */
+export function lackOf(key, sources, { center, radius }) {
+  const source = sources[key === 'airfields' ? 'places' : key];
+  if (source?.state === 'error') return 'did not load';
+  if (source?.state !== 'ready' || !source.data) return '';
+  const list = key === 'airfields' ? source.data.airfields : Array.isArray(source.data) ? source.data : LISTS.some((name) => source.data[name]) ? LISTS.flatMap((name) => source.data[name] || []) : null;
+  if (!list) return '';
+  if (!list.length) return 'none here';
+  const away = Math.min(...list.map((item) => (Number.isFinite(item.lat) && Number.isFinite(item.lon) ? distance(center, item) : 0)));
+  return away <= radius ? '' : `nearest ${formatDistance(away)}`;
+}
+
+/** hooks: {fact(key), lack(key), layers, used, center, radius, metric, isBusy(key), hidden: how many can be shown again, toggle(key), drawn(any on, any hidden)} */
 export function createSwitches(root, hooks) {
   let drawn = '';
   const button = (key, props) => el('button', { type: 'button', class: 'switch', 'data-layer': key, ...props });
@@ -79,7 +95,7 @@ export function createSwitches(root, hooks) {
       const on = hooks.layers().has(key);
       // Outside Finland the worldwide ones stand in for the Finnish ones, under the same name.
       const plain = { grid: 'Temperature', rainWorld: 'Rain' }[key];
-      const fact = hooks.fact(key);
+      const fact = (on && hooks.lack(key)) || hooks.fact(key);
       one.replaceChildren(...[plain && !keys.includes(key === 'grid' ? 'stations' : 'radar') ? plain : shortName(key, hooks.metric()), fact && el('span', { class: 'fact' }, fact)].filter(Boolean));
       one.classList.toggle('empty', fact === '0' && !on);
       one.setAttribute('aria-pressed', String(on));

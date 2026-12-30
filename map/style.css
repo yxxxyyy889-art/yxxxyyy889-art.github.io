@@ -509,7 +509,7 @@ legend { padding: 0 4px; font-weight: 700; }
 .switch[aria-pressed="true"], .layer-chip input:checked + span { background: var(--on-bg); border-color: var(--link); color: var(--strong); }
 .switch[aria-pressed="true"]::before, .layer-chip input:checked + span::before { background: var(--good); border-color: var(--good); }
 #basemaps { margin-bottom: 10px; }
-.switch .fact { color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
+#overlays .fact, .switch .fact { color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
 .switch[aria-pressed="true"] .fact { color: var(--on-dim); }
 .switch.empty { border-style: dashed; }
 .switch.busy::before { background: none; border-color: var(--strong) var(--strong) var(--strong) transparent; }
@@ -690,7 +690,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .drawing { cursor: crosshair; }
 /* While drawing, clicks go through everything on the map except the route's own points. */
 .drawing .leaflet-marker-icon:not(.route-handle), .drawing .leaflet-overlay-pane path { pointer-events: none !important; }
-.area-handle { background: rgba(139, 184, 255, 0.35); border: 3px solid #1f5fc4; border-radius: 50%; box-shadow: 0 0 0 1px #fff; cursor: grab; }
+/* Hollow, so that a number under it can be read. */
+.area-handle { background: none; border: 3px solid #1f5fc4; border-radius: 50%; box-shadow: 0 0 0 1px #fff, inset 0 0 0 1px #fff; cursor: grab; }
 
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--box-bg); color: var(--text); border-radius: 0; }
 .leaflet-popup-content { margin: 10px 14px; font-size: calc(12px * var(--size, 1)); line-height: 1.45; }

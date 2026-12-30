@@ -792,15 +792,23 @@ export function createZoneLayer() {
 }
 
 /** Outlines of open imagery, plus at most one image shown on the map at a time. */
-export function createImageryLayer(map) {
+/** toggle(image) is what the button in the card of a picture does. */
+export function createImageryLayer(map, toggle) {
   const outlines = L.geoJSON(null, {
     style: ({ properties: p }) => ({ color: p.drone ? '#f0abfc' : '#a5b4fc', weight: 1.5, fillOpacity: 0.04 }),
-    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => popup(p.title, `${p.drone ? 'Drone' : p.platform || 'Unknown source'}, ${p.date}`, p.provider)),
+    onEachFeature: ({ properties: p }, shape) => shape.bindPopup(() => {
+      const image = p.tiles && all.find(({ id }) => id === p.id);
+      const words = () => (shown?.id === p.id ? 'Hide from map' : 'Show on map');
+      return popup(p.title, `${p.drone ? 'Drone' : p.platform || 'Unknown source'}, ${p.date}`, p.provider,
+        image && el('div', { class: 'actions' }, el('button', { type: 'button', class: 'btn', onclick: ({ currentTarget }) => { toggle(image); currentTarget.textContent = words(); } }, words())));
+    }),
   });
   let shown = null;
+  let all = [];
   return {
     layer: outlines,
     set(images) {
+      all = images;
       outlines.clearLayers();
       if (images.length) outlines.addData({ type: 'FeatureCollection', features: images.map(({ outline, ...properties }) => ({ type: 'Feature', geometry: outline, properties })) });
     },
@@ -842,7 +850,12 @@ export function createAreaLayer(map, onMove) {
   const rings = [ring('#fff', 5), ring('#1f5fc4', 3, '8 6')];
   const handle = L.marker([0, 0], {
     draggable: true, zIndexOffset: 1000, title: 'Drag to move the area', alt: 'Centre of the area',
-    icon: L.divIcon({ className: 'area-handle', iconSize: [22, 22] }),
+    icon: L.divIcon({ className: 'area-handle', iconSize: [30, 30] }),
+  });
+  // It lies on top of everything. A tap is meant for what is under it.
+  handle.on('click', ({ originalEvent: { clientX, clientY } }) => {
+    const under = document.elementsFromPoint(clientX, clientY).map((one) => one.closest('.leaflet-interactive')).find((one) => one && one !== handle.getElement());
+    under?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY, view: window }));
   });
   handle.on('drag', () => rings.forEach((circle) => circle.setLatLng(handle.getLatLng())));
   handle.on('dragend', () => {

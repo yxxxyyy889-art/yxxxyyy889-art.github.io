@@ -62,7 +62,7 @@ import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchT
 import { MAX_TEXT, cleanNote, newId } from './log.js';
 import { KINDS, REACHES, addDays, addMonths, chosenOnes, comingNear, dayStart, fromCity, isLong, monthStart, normalizeTickets, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
 import { keepClear } from './crowd.js';
-import { createSwitches, factOf, keepUsed, shortName } from './switches.js';
+import { lackOf, createSwitches, factOf, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
 import { fetchArticles, fetchEvents, fetchNature, fetchNews, fetchPosts, fetchScenes, fetchStreet } from './media.js';
 import { fetchRadio, listenButton } from './radio.js';
@@ -704,7 +704,7 @@ const grid = createLabelLayer(map, '', 76);
 const places = createPlacesLayer(() => ({ center: app.center, offset: app.localOffset() }));
 const airfields = createAirfieldLayer();
 const zones = createZoneLayer();
-const imagery = createImageryLayer(map);
+const imagery = createImageryLayer(map, (image) => app.toggleImage(image));
 const notesLayer = createNotesLayer(noteActions);
 const teamLayer = createTeamLayer(map);
 const radar = createRadar(map, ({ time, index, playing, state }) => {
@@ -863,11 +863,28 @@ function chooseBasemap(key) {
 function tellReach(key) {
   if (!hasLayer(key, app.center, app.radius)) flash(`${{ ...DATA_OVERLAYS, ...TILE_OVERLAYS }[key].label.replace(/ \(.*\)$/, '')}: known only ${whereLayer(key)}, not in this area.${['radar', 'rainDay'].includes(key) ? ' Try “Rain radar, worldwide”.' : ''}`);
 }
+const lackHere = (key) => ($('layer-menu').hidden ? '' : lackOf(key, app.sources, app));
+/** The same in the long list of layers, for those that are on. */
+function tellLacks() {
+  for (const box of $('overlays').querySelectorAll('input[id^="layer-"]')) {
+    const key = box.id.slice('layer-'.length);
+    const lack = box.checked ? lackHere(key) : '';
+    const name = box.nextElementSibling;
+    if ((name.querySelector('.fact')?.textContent || '') === lack) continue;
+    name.querySelector('.fact')?.remove();
+    if (lack) name.append(el('span', { class: 'fact' }, lack));
+  }
+}
 let hiddenLayers = []; // those that "Hide all" turned off
 const updateSwitches = createSwitches($('switches'), {
   layers: () => app.layers, used: () => store.get('switches', []), center: () => app.center, radius: () => app.radius, metric: () => app.metric, hidden: () => hiddenLayers.length > 0,
-  drawn(any, hidden) { $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again'; $('layers-none').disabled = !any && !hidden; },
+  drawn(any, hidden) {
+    $('layers-none').textContent = any || !hidden ? 'Hide all' : 'Show again';
+    $('layers-none').disabled = !any && !hidden;
+    tellLacks();
+  },
   isBusy: (key) => app.sources[key]?.state === 'loading',
+  lack: (key) => lackHere(key),
   // Only while somebody can read it.
   fact: (key) => ($('layer-menu').hidden ? '' : factOf(key, app.sources, {
     center: app.center, radius: app.radius, metric: app.metric, now: panel.weatherNow(),
