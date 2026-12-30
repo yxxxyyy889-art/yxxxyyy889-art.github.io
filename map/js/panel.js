@@ -923,18 +923,21 @@ export function createPanel(app) {
   }
 
   function measured() {
-    const waiting = ['stations', 'observations'].map(pending);
     const list = stations();
+    const known = { stations: 'The roadside stations', observations: 'The weather stations of the Finnish Meteorological Institute' };
+    // One of the two is enough to tell something. What is missing is said below it.
+    const waiting = Object.keys(known).map((key) => (list.length && app.sources[key].state === 'error' ? el('p', { class: 'dim' }, `${known[key]} did not load. `, linkButton('Try again', () => app.load(key))) : pending(key)));
     if (!list.length) return bodies.measured(waiting.some(Boolean) ? '' : none('none'), waiting.find(Boolean) || hint('No measurements available.'));
     const inside = near(list);
     const shown = inside.length ? inside : near(list, 100000).slice(0, 1);
     const [first] = shown;
-    return bodies.measured(calm(first ? `${formatTemp(first.air)}, ${formatDistance(first.distance)} away${Date.now() - new Date(first.time) > 2 * 3600000 ? `, ${formatTime(first.time)}` : ''}` : 'none near'), waiting,
+    return bodies.measured(calm(first ? `${formatTemp(first.air)}, ${formatDistance(first.distance)} away${Date.now() - new Date(first.time) > 2 * 3600000 ? `, ${formatTime(first.time)}` : ''}` : 'none near'),
       !shown.length && hint('No weather station within 100 km. These cover Finland only.'),
       shown.length > 0 && !inside.length && hint('None inside the area. The nearest one is:'),
       shortList('measured', shown, (s) => row(linkButton(s.name, () => app.showHere('station', s)),
         el('span', {}, [`air ${formatTemp(s.air)}`, Number.isFinite(s.road) && `road ${formatTemp(s.road)}`, Number.isFinite(s.wind) && `wind ${formatWind(s.wind)}`, Number.isFinite(s.snow) && `snow ${s.snow.toFixed(0)} cm`, s.onPath > 0 && `${Math.round(s.onPath)} mm of snow on the cycleway`].filter(Boolean).join(', ')),
-        `${s.fmi ? 'Weather station' : s.city ? 'Cycleway station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`)));
+        `${s.fmi ? 'Weather station' : s.city ? 'Cycleway station' : 'Road station'}, ${formatDistance(s.distance)}, ${formatTime(s.time)}`)),
+      waiting);
   }
 
   // --- Roads ---

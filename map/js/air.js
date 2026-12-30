@@ -65,3 +65,25 @@ export async function fetchSea(signal) {
   if (!found.length) throw results.find((r) => r.reason)?.reason || new Error('there are no readings now');
   return found;
 }
+
+/** Where MET Norway's sea forecast may have something. On land far from the sea it comes back empty. */
+const hasSeaForecast = ({ lat, lon }) => lat > 53.5 && lat < 72 && lon > -1 && lon < 33;
+/** -> {lat, lon, hours: [{t, waves, from, water}]} for the nearest water, or null */
+export function normalizeSeaForecast({ geometry, properties }) {
+  const [lon, lat] = geometry.coordinates;
+  const hours = properties.timeseries.map(({ time, data }) => {
+    const now = data.instant.details;
+    return { t: Date.parse(time), waves: now.sea_surface_wave_height ?? null, from: now.sea_surface_wave_from_direction ?? null, water: now.sea_water_temperature ?? null };
+  }).filter((hour) => Number.isFinite(hour.t) && (hour.waves !== null || hour.water !== null));
+  return hours.length ? { lat, lon, hours } : null;
+}
+export const fetchSeaForecast = async (point, signal) => (hasSeaForecast(point)
+  ? normalizeSeaForecast(await fetchJson(`https://api.met.no/weatherapi/oceanforecast/2.0/complete?lat=${point.lat.toFixed(3)}&lon=${point.lon.toFixed(3)}`, { signal }))
+  : null);
+/** What it is like now and how high the waves get on each of the coming days: {now, days: [{date, waves}]}, or null when the forecast is over. dateOf: time -> '2026-12-30' */
+export function seaAhead(forecast, dateOf, now = Date.now(), most = 5) {
+  const ahead = (forecast?.hours || []).filter((hour) => hour.t > now - HOUR);
+  if (!ahead.length) return null;
+  const days = Map.groupBy(ahead.filter((hour) => hour.waves !== null), (hour) => dateOf(hour.t));
+  return { now: ahead[0], days: [...days].slice(0, most).map(([date, hours]) => ({ date, waves: Math.max(...hours.map((hour) => hour.waves)) })) };
+}

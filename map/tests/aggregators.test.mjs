@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { airStep, normalizeAir, normalizeAirStations, normalizeSea } from '../js/air.js';
+import { airStep, normalizeAir, normalizeAirStations, normalizeSea, normalizeSeaForecast, seaAhead } from '../js/air.js';
 import { hasEvents, normalizeEvents, normalizeStreet, normalizeWikidata } from '../js/media.js';
 import { fromPostpass, normalizePlaces, placesSql } from '../js/sources.js';
 
@@ -70,4 +70,18 @@ test('a kind there is more of than was asked for is named', () => {
   const data = normalizePlaces({ elements: [...Array.from({ length: 150 }, (_, i) => node(i, { amenity: 'toilets' })), node(999, { amenity: 'bbq' })] });
   assert.deepEqual([data.capped, data.truncated], [['toilet'], true]);
   assert.deepEqual(normalizePlaces({ elements: [node(1, { amenity: 'bbq' })] }).capped, []);
+});
+
+test('the sea forecast: what it is like now and the highest waves of each day; nothing far from the sea', () => {
+  const step = (time, waves, water) => ({ time, data: { instant: { details: { sea_surface_wave_height: waves, sea_surface_wave_from_direction: 218, sea_water_temperature: water } } } });
+  const answer = (timeseries) => ({ geometry: point(24.95, 60.09), properties: { timeseries } });
+  const forecast = normalizeSeaForecast(answer([step('2026-12-30T04:00:00Z', 3, 5), step('2026-12-30T10:00:00Z', 1.1, 4.8), step('2026-12-30T20:00:00Z', 1.6, 4.8), step('2026-12-31T06:00:00Z', 0.4, 4.7), step('2026-12-31T07:00:00Z')]));
+  assert.deepEqual([forecast.lat, forecast.lon, forecast.hours.length], [60.09, 24.95, 4]);
+  const dateOf = (t) => new Date(t).toISOString().slice(0, 10);
+  const said = seaAhead(forecast, dateOf, Date.parse('2026-12-30T10:20:00Z'));
+  assert.deepEqual([said.now.waves, said.now.water, said.now.from], [1.1, 4.8, 218]);
+  assert.deepEqual(said.days, [{ date: '2026-12-30', waves: 1.6 }, { date: '2026-12-31', waves: 0.4 }]);
+  assert.equal(seaAhead(forecast, dateOf, Date.parse('2027-01-02T00:00:00Z')), null);
+  assert.equal(normalizeSeaForecast(answer([])), null);
+  assert.equal(seaAhead(null, dateOf), null);
 });

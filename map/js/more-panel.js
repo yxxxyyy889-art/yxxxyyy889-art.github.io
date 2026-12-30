@@ -11,12 +11,13 @@ import { BOATING_REACH } from './boating.js';
 import { HERITAGE, HERITAGE_REACH, heritageText, ofHeritage } from './heritage.js';
 import { facilitiesText, inSeason } from './facilities.js';
 import { SPORTS, isOn, sportWords, sportsText } from './sports.js';
-import { STATION_AIR, airStep } from './air.js';
+import { STATION_AIR, airStep, seaAhead } from './air.js';
 import { CHARGING_REACH, POWERS, toPlace } from './charging.js';
 import { createHappeningsSection, whenParts } from './happenings-panel.js';
 import { calm, none } from './folds.js';
 import { shortReading } from './camera.js';
-import { cameraImage } from './sources.js';
+import { cameraImage, localText } from './sources.js';
+import { dayLabel } from './conditions.js';
 import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS, roadsAt, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
@@ -28,7 +29,7 @@ import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
 import { myRides, rideKey, ridesHere } from './kept.js';
 import { departureTime, groupRides, inReach, lateness, leavesIn, linesOf, nextRide, nextRides, trackOf, walkMinutes } from './transit.js';
-import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
+import { compassPoint, direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
 const USUAL_AIR = 60; // the European index; up to here, moderate, everybody can be outdoors as usual
 /** Activities for which the state of lakes and the sea is a main thing. */
@@ -593,15 +594,33 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
       finePrint('Source: ', outside('https://www.syke.fi/en-US/Open_information', 'Finnish Environment Institute (Syke)'), ', CC BY 4.0.'));
   }
 
+  /** The gauges and buoys tell what was measured, and the forecast fills in where or when there are none. */
   function sea() {
+    const { sea: measured, seaAhead: forecast } = app.sources;
     const wait = pending('sea');
-    if (wait) return bodies.sea('', wait);
-    const inside = near(app.sources.sea.data, 100000).slice(0, 3);
+    const dateOf = (t) => localText(t, app.localOffset()).slice(0, 10);
+    const ahead = seaAhead(forecast.data, dateOf);
+    // Far from the sea there is nothing to miss.
+    if (measured.state === 'error' && forecast.state === 'ready' && !forecast.data) return bodies.sea(none('none near'), hint('No sea near enough for a forecast.'));
+    if (wait && !ahead) return bodies.sea('', wait);
+    const inside = wait ? [] : near(measured.data, 100000).slice(0, 3);
     const water = inside.find((s) => Number.isFinite(s.water));
-    const summary = water ? `water ${formatTemp(water.water)}, ${formatDistance(water.distance)} away` : inside.length ? plural(inside.length, 'gauge') : 'none within 100 km';
-    return bodies.sea(!inside.length ? none(summary) : ON_WATER.includes(app.activity) ? summary : calm(summary), inside.length ? el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.showHere('sea', s)),
-      el('span', {}, seaWords(s).join(', ')),
-      `${formatDistance(s.distance)}, ${formatTime(s.time)}`))) : hint('No tide gauge or wave buoy within 100 km. These cover the Finnish coast.'));
+    const height = (metres) => `${metres.toFixed(1)} m`;
+    // What was measured close by is truer than the forecast.
+    const close = (key) => inside.find((s) => s.distance < 15000 && Number.isFinite(s[key]))?.[key];
+    const words = (waves, water) => [Number.isFinite(waves) && `waves ${height(waves)}`, Number.isFinite(water) && `water ${formatTemp(water)}`].filter(Boolean).join(', ');
+    const here = ahead && words(ahead.now.waves, ahead.now.water);
+    const best = words(close('waves') ?? ahead?.now.waves, close('water') ?? ahead?.now.water);
+    const summary = best || (water ? `water ${formatTemp(water.water)}, ${formatDistance(water.distance)} away` : inside.length ? plural(inside.length, 'gauge') : 'none near');
+    return bodies.sea(!ahead && !inside.length ? none(summary) : ON_WATER.includes(app.activity) ? summary : calm(summary),
+      inside.length > 0 && [el('h3', {}, 'Measured'), el('ul', { class: 'rows' }, inside.map((s) => row(linkButton(s.name, () => app.showHere('sea', s)), el('span', {}, seaWords(s).join(', ')), `${formatDistance(s.distance)}, ${formatTime(s.time)}`)))],
+      ahead && el('h3', {}, 'Forecast'),
+      ahead && el('p', {}, el('strong', {}, `${here[0].toUpperCase()}${here.slice(1)}`), ` now${ahead.now.waves !== null && ahead.now.from !== null ? `, waves from the ${compassPoint(ahead.now.from)}` : ''}. The point is at sea, ${formatDistance(distance(app.center, forecast.data))} to the ${direction(app.center, forecast.data)}.`),
+      ahead?.days.length > 1 && el('p', {}, `Highest waves: ${ahead.days.map(({ date, waves }) => `${dayLabel(date, dateOf(Date.now())).replace(/^T/, 't')} ${height(waves)}`).join(', ')}.`),
+      wait && (measured.state === 'error' ? el('p', { class: 'dim' }, 'The tide gauges and wave buoys did not load. ', linkButton('Try again', () => app.load('sea'))) : wait),
+      !wait && !inside.length && hint(ahead ? 'No tide gauge or wave buoy within 100 km. They are on the Finnish coast.' : 'No sea near enough for a forecast, and no tide gauge or wave buoy within 100 km.'),
+      ahead && hint('The forecast is for open water. It does not know about ice or sheltered bays.'),
+      finePrint(...(ahead ? ['Forecast by ', outside('https://www.met.no/en', 'MET Norway'), ' (CC BY 4.0). '] : []), 'Measured by the ', outside('https://en.ilmatieteenlaitos.fi/open-data', 'Finnish Meteorological Institute'), ' (CC BY 4.0).'));
   }
 
   const happenings = createHappeningsSection(app, bodies, { hint, button, linkButton, row, outside, shortList });
@@ -735,6 +754,6 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
 
   return {
     renderers: { air, lakes, sea, ...happenings.renderers, roadsnow, departures, rentals, garages, sports, heritage, charging, flow, signs, roadcond, maintenance, transit, boating, residents, daily, accidents, articles, newsnow, news, posts, radio, images },
-    uses: { departures: ['departures', 'roadsnow'], trainRides: ['departures'], changes: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow', 'glance'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts', 'newsnow'], radio: ['radio'], scenes: ['images', 'newsnow'], nature: ['images', 'newsnow'], street: ['images', 'newsnow'], ...happenings.uses, air: ['air'], sea: ['sea'], ice: ['lakes'], levels: ['lakes'] },
+    uses: { departures: ['departures', 'roadsnow'], trainRides: ['departures'], changes: ['departures', 'roadsnow'], rentals: ['rentals'], garages: ['garages'], sports: ['sports', 'glance'], heritage: ['heritage'], residents: ['residents'], accidents: ['accidents'], boating: ['boating'], charging: ['charging', 'places'], flow: ['flow', 'roadsnow'], lights: ['flow', 'roadsnow'], signs: ['signs', 'roadsnow'], roadcond: ['roadcond', 'roadsnow', 'glance'], maintenance: ['maintenance'], paths: ['maintenance', 'glance'], trains: ['transit'], ships: ['transit'], articles: ['articles'], news: ['news', 'posts', 'newsnow'], radio: ['radio'], scenes: ['images', 'newsnow'], nature: ['images', 'newsnow'], street: ['images', 'newsnow'], ...happenings.uses, air: ['air'], sea: ['sea'], seaAhead: ['sea'], ice: ['lakes'], levels: ['lakes'] },
   };
 }

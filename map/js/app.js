@@ -18,7 +18,7 @@ import { locationProblem } from './position.js';
 import { createRetries, isPartial, lost } from './retry.js';
 import { findTowns, loadTowns, townAt } from './towns.js';
 import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LAYER_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
-import { fetchAir, fetchSea } from './air.js';
+import { fetchAir, fetchSea, fetchSeaForecast } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
@@ -183,6 +183,7 @@ const ON_DEMAND = {
   ships: { tab: 'roads', every: 60 * SECOND, fetch: (signal) => fetchShips(app.center, app.radius, signal) },
   air: { tab: 'weather', every: 1800 * SECOND, fetch: (signal) => fetchAir(app.center, signal) },
   sea: { tab: 'weather', every: 1800 * SECOND, wide: true, fetch: fetchSea },
+  seaAhead: { tab: 'weather', every: 3600 * SECOND, fetch: (signal) => fetchSeaForecast(app.center, signal) },
   ice: { tab: 'weather', wide: true, fetch: fetchIce },
   levels: { tab: 'weather', fetch: (signal) => fetchLevels(app.center, app.radius, signal) },
   rescue: { tab: 'safety', fetch: (signal) => fetchRescue(app.center, app.radius, signal) },

@@ -10,7 +10,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Hill shading, steep slopes | Mapterhorn, painted in the browser by `js/terrain.js` | World |
 | Weather stations, rain radar | Finnish Meteorological Institute | Finland |
 | Air quality and pollen | Open-Meteo with CAMS data, and FMI's stations | World, Finland |
-| Sea level, waves, water temperature | Finnish Meteorological Institute | Finnish coast |
+| Sea level, waves, water temperature | Measured: Finnish Meteorological Institute. Forecast: MET Norway (oceanforecast), CC BY 4.0 | Finnish coast. Forecast: Nordic coasts |
 | Weather, sea, wildfire and flood warnings | Finnish Meteorological Institute and the Flood Centre, from the map server behind FMI's warnings page | Finland |
 | Warnings in Norway and Sweden, with outlines | MET Norway (metalerts) and SMHI (ibww), both CC BY 4.0, read by `js/nordic.js` | Norway, Sweden |
 | Warnings in Germany and Austria (`js/spot-warnings.js`): at the centre of the area, in saved areas and along a route or trip. Germany has outlines, from the map server of Deutscher Wetterdienst; Austria is asked about up to ten places on a route | Deutscher Wetterdienst through [Bright Sky](https://brightsky.dev/), and GeoSphere Austria (CC BY 4.0). Both say themselves when a place is not theirs, and an answer that is not understood counts as not read | Germany, Austria |
