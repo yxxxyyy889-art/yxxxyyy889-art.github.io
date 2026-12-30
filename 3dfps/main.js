@@ -1,5 +1,5 @@
-import { Game, MAPS, MOST, ranking } from './sim.js'
-import { Nav } from './nav.js'
+import { Game, MOST, ranking } from './sim.js'
+import { SITES, prepare, settle, seeds, codeOf, mapOf } from './maps.js'
 import { Brain, NAMES, botKit } from './bot.js'
 import { View } from './view.js'
 import { Input, LAYOUT, unit } from './input.js'
@@ -18,7 +18,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 // ---- settings
 
 const FIRST = {
-  mode: 'tdm', goal: { tdm: 40, ffa: 20 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
+  mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', hand: 'right', fire2: true, opacity: .7, layout: {},
   gyro: 'off', gyroSens: 1, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0
 }
@@ -26,13 +26,14 @@ let set = { ...FIRST }
 try { const s = JSON.parse(localStorage.rigops); for (const k in FIRST) if (typeof s[k] === typeof FIRST[k]) set[k] = s[k] } catch { }
 set.kit = kitOf(set.kit)
 if (!MODES[set.mode]) set.mode = 'tdm'
+if (!SITES[set.site]) set.site = 'any'
 set.goal = { ...FIRST.goal, ...set.goal }
 const save = () => { try { localStorage.rigops = JSON.stringify(set) } catch { } }
 
 // ---- the parts
 
 const view = new View($('screen')), hud = new Hud(), input = new Input($('touch'), $('screen'), set)
-let game = null, nav = null, room = null, ready = false, paused = false, away = false, ended = 0, page = 'match', lobbyText = ''
+let game = null, next = null, busy = false, room = null, ready = false, paused = false, away = false, ended = 0, page = 'match', lobbyText = ''
 const guest = () => !!room && !room.host
 const others = () => room?.host ? [...room.links].filter(l => l.info) : []
 const alone = () => !room || room.host && !others().length
@@ -58,18 +59,17 @@ function begin(g) {
   input.place()
   lag = 0
   lastLife = 0
-  if (!input.touch) input.capture()
+  if (!input.touch) { input.capture(); setTimeout(() => { if (game === g && !paused && !g.over && !document.pointerLockElement) hud.news('Click to look around with the mouse', 3000) }, 1200) }
   view.fov = set.fov
   play('go')
   const rules = g.rules
-  hud.call(rules.name, rules.teams ? `You are ${TEAMS[g.me.team].name}. First team to ${g.goal}` : g.mode === 'race' ? 'A kill gives the next gun' : `First to ${g.goal}`)
+  hud.call(rules.name, g.mode === 'hold' ? `You are ${TEAMS[g.me.team].name}. Hold the ${g.map.middle.name.toLowerCase()}` : rules.teams ? `You are ${TEAMS[g.me.team].name}. First team to ${g.goal}` : g.mode === 'race' ? 'A kill gives the next gun' : `First to ${g.goal}`)
   if (input.touch && set.told < 2) { set.told++; save(); setTimeout(() => hud.news(set.hand === 'left' ? 'Right thumb walks, left thumb looks around. Push far ahead to run.' : 'Left thumb walks, right thumb looks around. Push far ahead to run.', 5200), 2200); setTimeout(() => hud.news('Hold the red button to shoot, and move the same thumb to aim.', 5200), 7800) }
 }
 
 function bot(g, team) {
   const used = new Set(g.soldiers.map(p => p.name)), names = NAMES.filter(n => !used.has(n)), p = g.add({ name: names[g.dice() * names.length | 0] || 'Bot', bot: true, team, kit: botKit(g.dice), look: g.dice() * 8 | 0 })
-  nav ??= new Nav(g.world, g.map)
-  p.brain = new Brain(p, nav, g.level)
+  p.brain = new Brain(p, settle(g.map), g.level)
   return p
 }
 // Bots fill up what people leave free, and make teams even.
@@ -88,12 +88,47 @@ function fill(g) {
   }
 }
 
-function start() {
+// The place and layout of the coming match. A new one each time.
+let lastSite = ''
+function choose(site = set.site) {
+  const all = Object.keys(SITES), free = all.filter(k => k !== lastSite)
+  if (site === 'any') site = free[Math.random() * free.length | 0]
+  lastSite = site
+  const l = seeds(site)
+  next = { site, seed: l[Math.random() * l.length | 0] }
+}
+// Builds it, for the match or to be seen behind the menu.
+const soon = () => new Promise(r => setTimeout(r, 30))
+async function build(o) {
+  // A slow phone does not wait for all of the light, it comes in on the way.
+  const lit = () => Promise.race([view.loading, new Promise(r => setTimeout(r, 6000))])
+  if (view.map?.site === o.site && view.map.seed === o.seed) { await lit(); return view.map }
+  await soon()
+  const map = prepare(o.site, o.seed)
+  view.load(map)
+  await lit()
+  return map
+}
+async function show() {
+  if (game && !ended) return
+  if (!next) choose()
+  lobby()
+  if (!game) { const n = next; busy = true; buttons(); try { await build(n) } finally { if (next === n || game) busy = false; buttons() } }
+}
+
+async function start() {
   unlock()
-  if (!ready) return
+  if (!ready || busy) return
   if (guest()) return
   if (input.touch && !document.fullscreenElement) wide(true)
-  const g = new Game({ mode: set.mode, goal: set.goal[set.mode], level: set.level, limit: 600 })
+  if (!input.touch) input.capture()
+  if (!next) choose()
+  busy = true
+  buttons()
+  let map
+  try { map = await build(next); settle(map) } finally { busy = false; buttons() }
+  next = null
+  const g = new Game({ map, mode: set.mode, goal: set.goal[set.mode], level: set.level, limit: 600 })
   g.me = g.add({ ...mine(), team: set.team })
   if (room) for (const l of others()) admit(g, l)
   fill(g)
@@ -109,12 +144,15 @@ const mine = () => ({ name: set.name || 'You', kit: set.kit, look: set.look })
 function admit(g, l) {
   const p = l.soldier = g.add({ ...l.info, bot: false })
   p.link = l
+  // Comes in when their phone has built the map.
+  p.away = true
   p.carry = carry
   return p
 }
 
 function quit() {
   game = null
+  ended = 0
   input.active = false
   paused = false
   if (document.pointerLockElement) document.exitPointerLock()
@@ -126,7 +164,7 @@ function quit() {
   $('menu').hidden = false
   if (room?.host) { for (const l of others()) l.soldier = null; room.tell({ t: 'menu' }) }
   open(page === 'score' ? 'match' : page)
-  lobby()
+  if (guest()) lobby(); else { next = null; show() }
 }
 
 function pause(yes) {
@@ -149,6 +187,7 @@ function finish() {
   input.rest()
   const o = game.over, me = game.me, won = game.rules.teams ? o.team === me.team : o.p === me.id, none = game.rules.teams ? !o.team : !o.p
   play('over')
+  if (!guest()) choose()
   hud.call(none ? 'Draw' : won ? 'Victory' : game.rules.teams ? 'Defeat' : `${game.find(o.p)?.name || 'Someone'} wins`)
   const g = game
   setTimeout(() => {
@@ -190,15 +229,16 @@ function happen(e) {
     } else play('die', .5, p)
   } else if (e.e === 'spawn') {
     if (mineIs) { input.yaw = e.yaw; input.pitch = 0; me.pitch = 0; input.aims = input.lows = false; input.show(); $('dead').hidden = true; play('swap') }
-  } else if (e.e === 'took') { if (mineIs) { play('take'); hud.news('Bullets, a grenade and health', 1200) } }
+  } else if (e.e === 'took') { if (mineIs) { play('take'); hud.news(e.big ? 'Supply crate: 150 health, all bullets' : 'Bullets, a grenade and health', 1200) } }
   else if (['load', 'loaded', 'dry', 'swap'].includes(e.e)) play(e.e, mineIs ? 1 : .7, mineIs ? null : p)
   else if (e.e === 'join') { if (e.info && !e.info.bot && !mineIs) hud.news(`${p?.name} joined`) }
+  else if (e.e === 'hold') { if (e.t === 1 || e.t === 2) { hud.news(e.t === me.team ? 'Your team holds the middle' : `${TEAMS[e.t].name} holds the middle`, 1400); play('tap') } }
   else if (e.e === 'over') finish()
 }
 
 function fallen(e) {
   const by = game.find(e.by), p = $('dead').querySelector('p')
-  p.textContent = e.w === 'sea' ? 'Overboard' : by === game.me ? 'Your own grenade' : `${by?.name || 'Someone'} · ${e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name}${e.head ? ', headshot' : ''}${by?.alive ? ` · ${Math.ceil(by.hp)} health left` : ''}`
+  p.textContent = e.w === 'sea' ? 'Overboard' : e.w === 'fall' ? 'A long way down' : by === game.me ? 'Your own grenade' : `${by?.name || 'Someone'} · ${e.w === 'nade' ? 'Grenade' : WEAPONS[e.w].name}${e.head ? ', headshot' : ''}${by?.alive ? ` · ${Math.ceil(by.hp)} health left` : ''}`
   $('again').replaceChildren(...game.mode === 'race' ? [] : PRIMARY.map(k => { const b = el('button', { textContent: WEAPONS[k].name, className: k === set.kit[0] ? 'on' : '' }); b.addEventListener('pointerdown', ev => { ev.preventDefault(); equip(0, k); for (const o of $('again').children) o.classList.toggle('on', o === b) }); return b }))
   $('dead').hidden = false
 }
@@ -304,7 +344,8 @@ function host() {
           }
         }
         lobby()
-      } else if (l.soldier && game) heard(game, l.soldier, m)
+      } else if (m.t === 'built') { if (l.soldier?.away && game && m.key === codeOf(game.map)) { l.soldier.away = false; l.soldier.back = 0 } }
+      else if (l.soldier && game) heard(game, l.soldier, m)
     }
   })
   lobby()
@@ -321,9 +362,9 @@ function join(code) {
     message(l, m) {
       heardAt = performance.now()
       if (m.t === 'start') {
-        if (!ready) { pending = [m]; return }
-        try { enter(m) } catch (e) { console.error(e); room.close(); room = null; note('That did not work. Reload the page on both phones.') }
-      } else if (m.t === 'lobby') party(m.list.map(n => String(n).slice(0, 14)), String(m.text).slice(0, 200))
+        pending = [m]
+        if (ready) enter()
+      } else if (m.t === 'lobby') { party(m.list.map(n => String(n).slice(0, 14)), String(m.text).slice(0, 200)); const o = mapOf(m.map); if (o && ready && !game && !pending) build(o).catch(() => { }) }
       else if (m.t === 'menu') { pending = null; if (game) quit(); party([], 'The host is choosing the next match') }
       else if (m.t === 'wait') party([], 'This match just ended, the next one is yours too')
       else if (m.t === 'away') { away = !!m.yes; if (game && away) hud.news('The host is away for a moment', 60000); else if (game) hud.news('The host is back', 1200) }
@@ -335,9 +376,24 @@ function join(code) {
   party([], 'Connecting…')
 }
 let pending = null
-function enter(m) {
+async function enter() {
+  const mine = pending, m = mine[0]
   away = false
-  const g = new Mirror(m, t => { for (const l of room?.links || []) l.send(t) }, t => { for (const l of room?.links || []) l.quick(t) })
+  if (!SITES[m.site] || !Number.isInteger(m.seed)) { pending = null; return }
+  if (game) quit()
+  note('')
+  party([], `Building the ${SITES[m.site].name.toLowerCase()}…`)
+  try {
+    const map = await build({ site: m.site, seed: m.seed })
+    if (pending !== mine || !room) return
+    pending = null
+    come(m, map)
+    for (const e of mine.slice(1)) game?.hear(e)
+    room.tell({ t: 'built', key: codeOf(map) })
+  } catch (e) { console.error(e); pending = null; room?.close(); room = null; note('That did not work. Reload the page on both phones.'); lobby() }
+}
+function come(m, map) {
+  const g = new Mirror(m, t => { for (const l of room?.links || []) l.send(t) }, t => { for (const l of room?.links || []) l.quick(t) }, map)
   if (!g.me) throw Error('no soldier')
   const was = game
   begin(g)
@@ -347,8 +403,8 @@ function enter(m) {
 function lobby() {
   if (!room) { party(null); buttons(); return }
   if (room.host) {
-    const list = [set.name || 'Host', ...others().map(l => l.info.name)], text = game ? 'In a match' : `The host starts the match: ${MODES[set.mode].name}, bots ${LEVELS[set.level].toLowerCase()}`
-    for (const l of others()) l.send(JSON.stringify({ t: 'lobby', list, text }))
+    const list = [set.name || 'Host', ...others().map(l => l.info.name)], text = game ? 'In a match' : `The host starts the match: ${MODES[set.mode].name}${next ? ` on the ${SITES[next.site].name.toLowerCase()}` : ''}, bots ${LEVELS[set.level].toLowerCase()}`
+    for (const l of others()) l.send(JSON.stringify({ t: 'lobby', list, text, map: next && codeOf(next) }))
     party(list, others().length ? 'You start the match' : 'Room open, no one here yet')
   }
   buttons()
@@ -377,8 +433,8 @@ function invite(text) {
 
 function buttons() {
   const b = $('play')
-  b.disabled = !ready || guest() && !game || guest() && !!ended
-  b.textContent = !ready ? 'Loading' : game && !ended ? 'Continue' : guest() ? 'Host starts' : ended ? 'Next match' : 'Play'
+  b.disabled = !ready || busy || guest() && !game || guest() && !!ended
+  b.textContent = !ready ? 'Loading' : busy ? 'Building' : game && !ended ? 'Continue' : guest() ? 'Host starts' : ended ? 'Next match' : 'Play'
   $('leave').hidden = !game || guest()
   $('friends').hidden = guest()
 }
@@ -431,6 +487,16 @@ function arms(slot, keys) {
   return box
 }
 
+// The coming layout: its code, another one, or one that a friend told.
+function layout(draw) {
+  if (!next) choose()
+  const s = SITES[next.site], i = el('input', { id: 'layout', value: codeOf(next), maxLength: 6, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, enterKeyHint: 'done' }), b = el('button', { textContent: 'New layout' })
+  const go = () => { play('tap'); show().then(draw); draw() }
+  b.addEventListener('click', () => { choose(); go() })
+  i.addEventListener('change', () => { const o = mapOf(i.value); if (o) { next = o; lastSite = o.site; go() } else i.value = codeOf(next) })
+  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.` }))
+}
+
 const MAKE = {
   match() {
     const modes = el('div', { className: 'modes', role: 'group', 'aria-label': 'Mode' }), rest = el('div', { className: 'page two', style: 'grid-column:1/-1' })
@@ -438,6 +504,7 @@ const MAKE = {
       modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', {}, el('span', { textContent: m.name }), el('small', { textContent: m.about })); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { set.mode = k; play('tap'); changed(); draw() }); return b }))
       const m = MODES[set.mode]
       rest.replaceChildren(
+        choice('Map', 'site', [['any', 'Any'], ...Object.entries(SITES).map(([k, s]) => [k, s.name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw),
         ...m.goals.length ? [choice('Kills to win', 'goal', m.goals.map(v => [v, v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
         choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
         choice('Bots', 'level', LEVELS.map((t, i) => [i, t])),
@@ -455,7 +522,7 @@ const MAKE = {
   controls() {
     if (!input.touch) return pageOf(true,
       range('Mouse speed', 'mouse', .2, 3, .05), range('In the sights', 'adsSens', .3, 2, .05), yes('Invert up and down', 'invert'),
-      help([['W A S D', 'Walk. Shift runs, Space jumps, C crouches'], ['Mouse', 'Left shoots, right looks through the sights'], ['1 2 3, Q, wheel', 'Guns'], ['R, G, V', 'Reload, grenade, knife'], ['Tab, Esc', 'Score, pause'], ['Gamepad', 'Sticks walk and look, triggers aim and shoot, A jumps, B crouches, X reloads, Y changes the gun, LB grenade, RB knife']]))
+      help([['W A S D', 'Walk. Shift runs, Space jumps, C crouches, or slides while running'], ['Mouse', 'Left shoots, right looks through the sights'], ['1 2 3, Q, wheel', 'Guns'], ['R, G, V', 'Reload, grenade, knife'], ['Tab, Esc', 'Score, pause'], ['Gamepad', 'Sticks walk and look, triggers aim and shoot, A jumps, B crouches, X reloads, Y changes the gun, LB grenade, RB knife']]))
     return pageOf(true,
       choice('Shooting', 'shooting', [['button', 'By button'], ['auto', 'By itself']], { note: 'By itself: shoots when someone is in the cross. The button works too.' }),
       choice('Aim help', 'assist', [[0, 'Off'], [1, 'Low'], [2, 'Mid'], [3, 'High']], { note: 'The view slows down on others and follows them a little.' }),
@@ -473,7 +540,7 @@ const MAKE = {
     (() => { const i = el('input', { id: 'name', maxLength: 12, value: set.name, placeholder: 'You', autocomplete: 'nickname', enterKeyHint: 'done' }); i.addEventListener('change', () => { set.name = i.value.trim(); save(); if (guest()) introduce(); else lobby() }); return el('div', { className: 'field' }, el('label', { textContent: 'Your name', htmlFor: 'name' }), i) })(),
     yes('Sound', 'sound', { then: tune }), range('Loudness', 'loud', 0, 1, .05, v => Math.round(v * 100) + '%', tune), range('Field of view', 'fov', 60, 110, 1, v => v + '°', () => { view.fov = set.fov }),
     choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto uses fewer pixels when the phone cannot keep up.' }),
-    help([['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['The sea', 'Is a long way down'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]))
+    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]))
 }
 const help = l => el('dl', { className: 'help' }, ...l.map(([a, b]) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }))))
 
@@ -559,12 +626,13 @@ open('match')
 document.documentElement.style.setProperty('--u', unit())
 const code = tidy(location.hash.slice(1))
 if (valid(code)) join(code)
-view.load(MAPS.oilrig()).then(() => {
+choose()
+view.load(prepare(next.site, next.seed)).then(() => {
   ready = true
   tune()
   buttons()
   open(page)
-  if (pending) { const [m, ...rest] = pending; pending = null; if (room) { enter(m); for (const e of rest) game.hear(e) } }
+  if (pending && room) enter()
   requestAnimationFrame(t => { then = t; frame(t) })
 }).catch(e => { console.error(e); note('This browser cannot show 3D pictures. Another one may.'); $('play').textContent = 'Not possible' })
 // For looking at things from the console, and for the tests in a browser.

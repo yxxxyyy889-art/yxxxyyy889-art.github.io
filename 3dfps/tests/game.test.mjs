@@ -2,42 +2,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game, ranking } from '../sim.js'
-import { Nav } from '../nav.js'
+import { prepare, settle, seeds } from '../maps.js'
+import { arena } from './arena.mjs'
 import { Brain, botKit } from '../bot.js'
 import { walk, tall } from '../physics.js'
 import { WEAPONS, RACE } from '../weapons.js'
 import { yawTo, STEP } from '../shared.js'
 
-const first = new Game({ mode: 'tdm' }), nav = new Nav(first.world, first.map)
-const match = (o, n) => {
-  const g = new Game(o)
-  for (let i = 0; i < n; i++) { const p = g.add({ name: 'Bot ' + i, bot: true, kit: botKit(g.dice) }); p.brain = new Brain(p, nav, o.level) }
+const map = prepare('rig', 0), nav = settle(map), plain = arena()
+const match = (o, n, on = map) => {
+  settle(on)
+  const g = new Game({ map: on, ...o })
+  for (let i = 0; i < n; i++) { const p = g.add({ name: 'Bot ' + i, bot: true, kit: botKit(g.dice) }); p.brain = new Brain(p, on.nav, o.level) }
   return g
 }
 const still = { x: 0, z: 0, yaw: 0, pitch: 0 }
 const duel = (mode = 'ffa') => {
-  const g = new Game({ mode }), a = g.add({ name: 'A', kit: ['mako', 'stub'] }), b = g.add({ name: 'B', kit: ['mako', 'stub'] })
+  const g = new Game({ map: plain, mode }), a = g.add({ name: 'A', kit: ['mako', 'stub'] }), b = g.add({ name: 'B', kit: ['mako', 'stub'] })
   g.me = a
   b.link = {}
   g.step(still); a.back = b.back = 0; g.step(still)
-  g.place(a, -24, 0, -9, 0); g.place(b, -24, 0, -13, 0)
+  g.place(a, 0, 0, 2, 0); g.place(b, 0, 0, -2, 0)
   a.safe = b.safe = 0
   a.up = 0
   return { g, a, b }
 }
 
-test('one can stand where the map says, and get everywhere', () => {
-  const { map, world } = first
-  for (const l of [...map.starts, map.spots, map.nests]) for (const [x, y, z] of l) {
-    assert.ok(world.free(x, y, z), `${x} ${y} ${z} is taken`)
-    assert.ok(Math.abs(world.under(x, y, z) - y) < .01, `${x} ${y} ${z} has no floor`)
-    assert.ok(nav.closest(x, y, z, 2, true) >= 0, `${x} ${y} ${z} cannot be reached`)
-  }
-  assert.equal(nav.lost, undefined)
-})
-
 test('a bot alone walks to every spot and nest, over stairs and ladders', () => {
-  const g = match({ mode: 'ffa', level: 1 }, 1), p = g.soldiers[0]
+  for (const [site, seed] of ['rig', 'bridge', 'yard'].map(k => [k, seeds(k)[0]])) {
+  const g = match({ mode: 'ffa', level: 1 }, 1, prepare(site, seed)), p = g.soldiers[0]
   g.step()
   p.back = 0
   g.step()
@@ -50,12 +43,13 @@ test('a bot alone walks to every spot and nest, over stairs and ladders', () => 
       assert.ok(p.alive, `fell on the way to ${x} ${y} ${z}`)
       t += STEP
     }
-    assert.ok(t < 60, `did not get to ${x} ${y} ${z}, is at ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)}`)
+    assert.ok(t < 60, `did not get to ${x} ${y} ${z}, is at ${p.x.toFixed(1)} ${p.y.toFixed(1)} ${p.z.toFixed(1)} on ${site}`)
+  }
   }
 })
 
 test('every mode comes to an end with bots alone', () => {
-  for (const [mode, level] of [['tdm', 1], ['ffa', 2], ['race', 3]]) {
+  for (const [mode, level] of [['tdm', 1], ['ffa', 2], ['race', 3], ['hold', 2]]) {
     const g = match({ mode, level, limit: 900 }, 8)
     while (!g.over && g.time < 901) { g.step(); for (const e of g.events) for (const k in e) assert.ok(!Number.isNaN(e[k])); g.events.length = 0 }
     assert.ok(g.over, mode)
@@ -64,17 +58,78 @@ test('every mode comes to an end with bots alone', () => {
   }
 })
 
-test('a jump gets onto a crate, walking does not', () => {
-  for (const [jumps, high] of [[true, 1.2], [false, 0]]) {
-    const p = { x: -24.9, y: 0, z: -21.4, vx: 0, vy: 0, vz: 0, yaw: 0, low: 0, ground: true }
+const alone = (x, y, z, yaw) => ({ x, y, z, vx: 0, vy: 0, vz: 0, yaw, low: 0, ground: true })
+
+test('a jump climbs a crate and a ledge, but not a wall, and walking climbs nothing', () => {
+  for (const [x, z, jumps, high] of [[-9, -4, true, 1.1], [6, -3, true, 1.45], [0, 10, true, 0], [-9, -4, false, 0]]) {
+    const p = alone(x, 0, z, z > 0 ? Math.PI : 0)
     let top = 0
-    for (let i = 0; i < 40; i++) { walk(first.world, p, { x: 0, z: 1, jump: jumps && i === 5 }, STEP); if (p.ground) top = Math.max(top, p.y) }
-    assert.ok(Math.abs(top - high) < .01, `up to ${top}`)
+    for (let i = 0; i < 90; i++) { walk(plain.world, p, { x: 0, z: 1, jump: jumps && i >= 20 && i % 20 < 3 }, STEP); if (p.ground) top = Math.max(top, p.y) }
+    assert.ok(Math.abs(top - high) < .01, `up to ${top}, not ${high}`)
   }
 })
 
+test('crouching while running slides, far but not forever', () => {
+  const go = low => {
+    const p = alone(0, 0, 11, 0)
+    for (let i = 0; i < 40; i++) walk(plain.world, p, { x: 0, z: 1, sprint: true }, STEP)
+    const z = p.z
+    let fast = 0
+    for (let i = 0; i < 40; i++) { walk(plain.world, p, { x: 0, z: 1, sprint: !low, low }, STEP); fast = Math.max(fast, -p.vz) }
+    for (let i = 0; i < 60; i++) walk(plain.world, p, { x: 0, z: 1, low }, STEP)
+    return { fast, end: -p.vz, far: z - p.z }
+  }
+  const slide = go(true)
+  assert.ok(slide.fast > go(false).fast + .5, `${slide.fast}`)
+  assert.ok(slide.end < 3, `still ${slide.end}`)
+})
+
+test('one storey is nothing, two hurt, and off the bridge one is barely alive', () => {
+  const hurt = [4, 8, 14].map(high => {
+    const g = new Game({ map: arena(), mode: 'ffa' }), a = g.me = g.add({ name: 'A', kit: ['mako', 'stub'] })
+    a.back = 0; g.step(still); g.place(a, 0, high, 0, 0); a.ground = false; a.safe = 0
+    for (let i = 0; i < 200 && a.alive; i++) { g.step(still); if (a.ground) break }
+    return a.alive ? 100 - a.hp : 100
+  })
+  assert.equal(hurt[0], 0)
+  assert.ok(hurt[1] > 5 && hurt[1] < 80, `${hurt}`)
+  assert.ok(hurt[2] > 70 && hurt[2] < 95, `${hurt}`)
+})
+
+test('who is alone in the middle gets the points', () => {
+  const g = new Game({ map: arena(), mode: 'hold', goal: 3 }), [a, b] = [1, 2].map(team => g.add({ name: 'x', team, kit: ['mako', 'stub'] }))
+  g.me = a; b.link = {}
+  a.back = b.back = 0; g.step(still)
+  g.place(a, 0, 0, 0, 0); g.place(b, 2, 0, 0, 0)
+  for (let i = 0; i < 130; i++) g.step(still)
+  assert.deepEqual([g.holds, g.score], [3, [0, 0, 0]])
+  g.place(b, 15, 0, 0, 0)
+  for (let i = 0; i < 130; i++) g.step(still)
+  assert.equal(g.holds, 1)
+  assert.ok(g.score[1] === 2 && !g.score[2])
+  g.hurt(b, 200, a, 'mako')
+  assert.equal(g.score[1], 2, 'kills are no points here')
+  for (let i = 0; i < 70; i++) g.step(still)
+  assert.equal(g.over.team, 1)
+})
+
+test('a supply crate gives more than full health, and comes back', () => {
+  const m = arena(); m.supplies = [[-4, 0, -4]]
+  const g = new Game({ map: m, mode: 'ffa' }), a = g.me = g.add({ name: 'A', kit: ['mako', 'stub'] })
+  a.back = 0; g.step(still)
+  g.place(a, -4, 0, -4, 0); a.guns[0].spare = 0
+  g.step(still)
+  assert.equal(a.hp, 150)
+  assert.ok(a.guns[0].spare > 0)
+  assert.equal(g.packs[0].away, true)
+  g.place(a, 9, 0, 0, 0); g.step(still)
+  assert.equal(a.hp, 100)
+  for (let i = 0; i < 29 / STEP; i++) g.step(still)
+  assert.ok(!g.packs[0].away)
+})
+
 test('no one falls through or gets stuck, whatever they press', () => {
-  const { world, map } = first
+  const { world } = map
   let a = 7
   const rnd = () => (a = a * 16807 % 2147483647) / 2147483647
   for (let n = 0; n < 60; n++) {
@@ -92,7 +147,7 @@ test('bullets hurt more in the head, less far away, and not through walls', () =
   const { g, a, b } = duel()
   const hp = (dx, y, dz, w = 'mako') => {
     b.hp = 100; b.alive = true
-    g.place(a, -24, 0, -9, 0); a.safe = 0
+    g.place(a, 0, 0, 2, 0); a.safe = 0
     Object.assign(b, { x: a.x + dx, y: 0, z: a.z + dz, safe: 0 })
     const o = [a.x, 1.6, a.z], v = [b.x - o[0], y - o[1], b.z - o[2]], l = Math.hypot(...v)
     g.shoot(a, WEAPONS[w], o, [v.map(q => q / l)])
@@ -102,13 +157,13 @@ test('bullets hurt more in the head, less far away, and not through walls', () =
   assert.equal(hp(0, 1.62, -4), 52)
   assert.ok(hp(0, .3, -4) < 26)
   b.past.length = 0
-  assert.equal(hp(-10, 1.1, 12), 0)
+  assert.equal(hp(0, 1.1, 14), 0)
 })
 
 test('a shot from an older picture hits where the other one was', () => {
   const { g, a, b } = duel()
-  for (let i = 0; i < 30; i++) { b.x = -24 + i * .1; g.step(still) }
-  const at = g.time - 20 * STEP, x = -24 + 9 * .1, o = [a.x, 1.6, a.z], v = [x - o[0], -.5, b.z - o[2]], l = Math.hypot(...v)
+  for (let i = 0; i < 30; i++) { b.x = i * .1; g.step(still) }
+  const at = g.time - 20 * STEP, x = 9 * .1, o = [a.x, 1.6, a.z], v = [x - o[0], -.5, b.z - o[2]], l = Math.hypot(...v)
   b.hp = 100
   g.shoot(a, WEAPONS.mako, o, [v.map(q => q / l)])
   assert.equal(b.hp, 100)
@@ -117,7 +172,7 @@ test('a shot from an older picture hits where the other one was', () => {
 })
 
 test('teams do not hurt their own, and kills count for the team', () => {
-  const g = new Game({ mode: 'tdm', goal: 2 }), l = [1, 1, 2].map(team => g.add({ name: 'x', team, kit: ['mako', 'stub'] }))
+  const g = new Game({ map: plain, mode: 'tdm', goal: 2 }), l = [1, 1, 2].map(team => g.add({ name: 'x', team, kit: ['mako', 'stub'] }))
   for (const p of l) { g.spawn(p); p.safe = 0 }
   assert.equal(g.foes(l[0], l[1]), false)
   g.hurt(l[2], 200, l[0], 'mako', true)
@@ -132,8 +187,8 @@ test('a knife in the back is enough, in the front it is not', () => {
   const { g, a, b } = duel()
   for (const [yaw, dead] of [[Math.PI, false], [0, true]]) {
     b.hp = 100; b.alive = true; b.safe = 0; b.back = 9
-    Object.assign(b, { x: -24, y: 0, z: -10.4, yaw })
-    g.place(a, -24, 0, -9, 0)
+    Object.assign(b, { x: 0, y: 0, z: .6, yaw })
+    g.place(a, 0, 0, 2, 0)
     g.stab(a, WEAPONS.knife)
     assert.equal(!b.alive, dead)
   }

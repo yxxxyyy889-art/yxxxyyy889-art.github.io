@@ -82,7 +82,7 @@ export class World {
   }
 }
 
-const RUN = 5.2, SPRINT = 1.42, CROUCH = .5, AIM = .55, GRAVITY = 19, JUMP = 6.4, CLIMB = 3.6
+const RUN = 5.2, SLIDE = 9, SLIDES = .7, REACH = 1.5, SPRINT = 1.42, CROUCH = .5, AIM = .55, GRAVITY = 19, JUMP = 6.4, CLIMB = 3.6
 
 export const tall = p => TALL - (TALL - LOW) * p.low
 export const eye = p => 1.62 - .56 * p.low
@@ -122,14 +122,24 @@ export function walk(world, p, want, dt, pace = 1) {
   const was = p.low
   p.low = want.low ? Math.min(1, p.low + dt * 7) : Math.max(0, p.low - dt * 7)
   if (p.low < was && !world.free(p.x, p.y, p.z, tall(p))) p.low = was
+  // Down while running: a slide, that goes on by itself for a moment.
+  p.slid = Math.max(0, (p.slid || 0) - dt)
+  if (want.low && !p.wasLow && p.ran && p.ground && p.slid <= 0) {
+    const v = Math.hypot(p.vx, p.vz) || 1, k = Math.max(v, SLIDE * pace) / v
+    p.slide = SLIDES; p.slid = 1.5; p.vx *= k; p.vz *= k
+  }
+  p.ran = p.running && p.ground
+  p.wasLow = want.low
+  p.slide = p.ground && want.low ? Math.max(0, (p.slide || 0) - dt) : 0
   const speed = RUN * pace * (p.running ? SPRINT : 1) * (want.aim && !p.running ? AIM : 1) * (1 - (1 - CROUCH) * p.low)
   const gx = (wx * cos - wz * sin) * speed, gz = (-wx * sin - wz * cos) * speed
-  const grip = Math.min(1, dt * (p.ground ? 13 : 3.2))
+  const grip = Math.min(1, dt * (p.slide > 0 ? 1.1 : p.ground ? 13 : 3.2))
   if (p.ground || gx || gz) { p.vx += (gx - p.vx) * grip; p.vz += (gz - p.vz) * grip }
 
   let l = null
   for (const o of world.ladders) if (p.x > o.x1 && p.x < o.x2 && p.z > o.z1 && p.z < o.z2 && p.y > o.y1 - .2 && p.y < o.y2 + .1) { l = o; break }
   p.climbs = false
+  p.rung = l
   if (l && !p.off) {
     const to = (gx * l.dx + gz * l.dz) / (speed || 1)
     if (to > .25 && p.y < l.y2) { p.vy = CLIMB; p.climbs = true }
@@ -138,6 +148,8 @@ export function walk(world, p, want, dt, pace = 1) {
       p.vy = to < -.25 ? -CLIMB : 0
       if (l.dx) p.vx = 0; else p.vz = 0
     }
+    // One keeps to the middle of it.
+    if (p.climbs && !p.ground) { if (l.dx) p.vz = Math.max(-2.5, Math.min(2.5, (l.z - p.z) * 7)); else p.vx = Math.max(-2.5, Math.min(2.5, (l.x - p.x) * 7)) }
     if (p.climbs && want.jump) { p.vy = 3; p.vx = -l.dx * 4; p.vz = -l.dz * 4; p.climbs = false; p.off = .4 }
   }
   p.off = Math.max(0, (p.off || 0) - dt)
@@ -147,7 +159,12 @@ export function walk(world, p, want, dt, pace = 1) {
     if (want.jump) p.asks = .12; else p.asks = Math.max(0, (p.asks || 0) - dt)
     if (p.asks > 0 && p.air < .1 && p.vy <= .1) { p.vy = JUMP; p.asks = 0; p.air = 1; p.ground = false; p.leapt = true }
     p.vy = Math.max(-21, p.vy - GRAVITY * dt)
-  }
+    if ((want.jump || !p.ground) && wz > .3 && !(p.pulls > 0)) pullUp(world, p, -sin, -cos)
+    if (p.pulls > 0) {
+      p.pulls -= dt
+      if (p.y < p.top + .02) { p.vy = 5.6; p.ground = false } else { p.pulls = 0; p.vy = 0; p.vx = -sin * 3.4; p.vz = -cos * 3.4 }
+    }
+  } else p.pulls = 0
 
   const h = tall(p)
   if (p.vx) side(world, p, 'x', p.vx * dt, h)
@@ -171,6 +188,16 @@ export function walk(world, p, want, dt, pace = 1) {
     if (roof < Infinity) { p.y = Math.max(p.y, roof - h - .001); p.vy = 0 } else p.y = y
     p.ground = false
   }
+}
+
+// Hands on a ledge ahead that is too high to step on, but not too high to climb.
+function pullUp(world, p, fx, fz) {
+  const x = p.x + fx * .6, z = p.z + fz * .6
+  let top = -Infinity
+  world.touch(x - .16, p.y + LEDGE, z - .16, x + .16, p.y + 3, z + .16, b => { if (!b.thin && b.y2 > top) top = b.y2; return false })
+  const h = top - p.y
+  if (h < LEDGE + .05 || h > (p.ground ? REACH : REACH - .3) || !world.free(x, top, z, LOW, .3) || !world.free(p.x, p.y, p.z, h + LOW, .3)) return
+  p.pulls = .5; p.top = top
 }
 
 // One step of a thrown grenade.

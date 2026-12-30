@@ -3,16 +3,18 @@
 import { World, walk, fly, eye, tall } from './physics.js'
 import { WEAPONS, NADE, RACE, damage } from './weapons.js'
 import { MODES, STEP, MOST, RAD, clamp, ahead, dice } from './shared.js'
-import { oilrig } from './oilrig.js'
+import { prepare } from './maps.js'
 
-export const MAPS = { oilrig }
 const RESPAWN = 3, SAFE = 1.6, HEAL_AFTER = 5, HEAL = 14, KEPT = 48
 const BACK = 60
+// Falls hurt from this speed on, which is a little more than one storey.
+const HARD = 13.6, CRATE = 28
 
 export class Field {
+  // map: from prepare(), or its place and seed.
   constructor(o) {
-    this.map = MAPS[o.map || 'oilrig']()
-    this.world = new World(this.map)
+    this.map = o.map?.solids ? o.map : prepare(o.site || 'rig', o.seed || 0)
+    this.world = this.map.world ??= new World(this.map)
     this.mode = o.mode
     this.rules = MODES[o.mode]
     this.goal = o.goal || this.rules.goal
@@ -25,6 +27,7 @@ export class Field {
     this.over = null
     this.events = []
     this.me = null
+    this.holds = 0
     this.dice = dice(Math.random() * 1e9)
   }
 
@@ -55,7 +58,7 @@ export class Field {
   }
 
   place(p, x, y, z, yaw) {
-    Object.assign(p, { x, y, z, yaw, pitch: 0, vx: 0, vy: 0, vz: 0, low: 0, ground: true, lift: 0, alive: true, hp: 100, safe: SAFE, off: 0, air: 0, cook: 0 })
+    Object.assign(p, { x, y, z, yaw, pitch: 0, vx: 0, vy: 0, vz: 0, low: 0, ground: true, lift: 0, alive: true, hp: 100, safe: SAFE, off: 0, air: 0, slide: 0, slid: 0, pulls: 0, ran: false })
     p.past.length = 0
     this.arm(p)
   }
@@ -67,9 +70,10 @@ export class Field {
     p.yaw = want.yaw
     p.pitch = clamp(want.pitch, -1.5, 1.5)
     let w = this.gun(p)
-    const firing = want.fire && !p.running
+    const firing = want.fire && !p.running && !(p.pulls > 0)
     walk(this.world, p, { ...want, sprint: want.sprint && !want.fire && !(p.load > 0 && w.scope), aim: p.aim > .5 }, STEP, w.slow)
     if (p.y < this.map.drowned) { this.drown(p); return }
+    if (p.fell > HARD) { this.lands(p, p.fell); if (!p.alive) return }
 
     p.safe = Math.max(0, p.safe - STEP)
     p.wait = Math.max(0, p.wait - STEP)
@@ -218,6 +222,19 @@ export class Game extends Field {
     this.level = o.level ?? 1
     this.packId = 0
     this.nadeId = 0
+    this.tick = 0
+    // Crates in the middle, on the ground and on another way.
+    if (this.mode !== 'race') for (const [x, y, z] of this.map.supplies || []) this.packs.push({ id: ++this.packId, x, y, z, big: 1, from: 0, until: Infinity })
+  }
+
+  inside(p) { const m = this.map.middle; return p.alive && Math.abs(p.x) < m.x && Math.abs(p.z) < m.z && p.y > (m.low ?? -1) && p.y < 9 }
+  // Who is in the middle: a team, 0 for no one, 3 for both.
+  hold() {
+    let has = 0
+    for (const p of this.soldiers) if (this.inside(p)) has |= p.team
+    if (has !== this.holds) { this.holds = has; this.say({ e: 'hold', t: has }) }
+    if (++this.tick % 60 || has !== 1 && has !== 2) return
+    if (++this.score[has] >= this.goal) this.finish()
   }
 
   add(info) {
@@ -278,23 +295,26 @@ export class Game extends Field {
     }
     this.nades = this.nades.filter(n => n.left > 0 && n.y > this.map.sea || (n.left <= 0 && this.boom(n), false))
     for (const k of this.packs) {
-      for (const p of this.soldiers) if (p.alive && Math.hypot(p.x - k.x, p.z - k.z) < 1.1 && Math.abs(p.y - k.y) < 1.4 && this.time > k.from) {
-        k.gone = true
-        this.take(p)
-        this.say({ e: 'took', id: k.id, p: p.id })
+      for (const p of this.soldiers) if (p.alive && !k.away && Math.hypot(p.x - k.x, p.z - k.z) < 1.1 && Math.abs(p.y - k.y) < 1.4 && this.time > k.from) {
+        this.take(p, k)
+        this.say({ e: 'took', id: k.id, p: p.id, big: k.big || 0 })
+        if (k.big) { k.from = this.time + CRATE; k.away = true } else k.gone = true
         break
       }
+      if (k.away && this.time > k.from) { k.away = false; this.say({ e: 'pack', id: k.id, x: k.x, y: k.y, z: k.z, big: 1 }) }
       if (this.time > k.until && !k.gone) { k.gone = true; this.say({ e: 'took', id: k.id, p: 0 }) }
     }
     this.packs = this.packs.filter(k => !k.gone)
+    if (this.mode === 'hold' && !this.over) this.hold()
     if (!this.over && this.limit && this.time >= this.limit) this.finish()
   }
 
   // A pack that a fallen one left: bullets, a grenade, some health.
-  take(p) {
-    p.hp = Math.min(100, p.hp + 30)
-    refill(p, this.mode)
+  take(p, k) {
+    p.hp = k.big ? 150 : Math.max(p.hp, Math.min(100, p.hp + 30))
+    refill(p, this.mode, k.big)
   }
+  lands(p, v) { this.hurt(p, (v - HARD) * 11, p, 'fall', false) }
 
   // at: the time that the shooter's picture was from.
   shoot(p, w, o, dirs, at) {
@@ -353,7 +373,7 @@ export class Game extends Field {
   noise(p, far) { for (const q of this.soldiers) if (q.brain && q.alive && this.foes(p, q)) q.brain.hears(p, far) }
 
   hurt(p, sum, by, w, head) {
-    if (!p.alive || p.safe > 0 && by !== p || this.over) return
+    if (!p.alive || p.safe > 0 || this.over) return
     const had = p.hp
     p.hp -= sum
     p.hurtAt = this.time
@@ -375,8 +395,8 @@ export class Game extends Field {
       if (head) by.heads++
       by.multi = this.time - by.killAt < 4 ? by.multi + 1 : 1
       by.killAt = this.time
-      if (this.rules.teams) this.score[by.team]++
-    } else if (this.mode !== 'race') { p.frags--; if (this.rules.teams) this.score[p.team] = Math.max(0, this.score[p.team] - 1) }
+      if (this.mode === 'tdm') this.score[by.team]++
+    } else if (this.mode !== 'race') { p.frags--; if (this.mode === 'tdm') this.score[p.team] = Math.max(0, this.score[p.team] - 1) }
     let up = false
     if (this.mode === 'race') {
       if (by !== p && w === RACE[by.rank]) { by.rank++; up = by.rank < RACE.length }
@@ -391,7 +411,7 @@ export class Game extends Field {
     }
     this.say({ e: 'kill', p: p.id, by: by.id, w, head, row: by.row, multi: by.multi, list: this.tally(), score: this.score.slice(), up: up ? by.rank : 0 })
     if (up && by.alive) this.arm(by)
-    const top = this.rules.teams ? Math.max(...this.score) : by.frags
+    const top = this.mode === 'hold' ? 0 : this.rules.teams ? Math.max(...this.score) : by.frags
     if (this.mode === 'race' ? by.rank >= RACE.length : top >= this.goal) this.finish(by)
   }
 
@@ -405,9 +425,9 @@ export class Game extends Field {
   }
 }
 
-export function refill(p, mode) {
-  for (const g of p.guns) { const w = WEAPONS[g.key]; if (!w.melee) g.spare = Math.min(w.spare, g.spare + w.mag * 2) }
-  if (mode !== 'race') p.nades = Math.min(NADE.count, p.nades + 1)
+export function refill(p, mode, big) {
+  for (const g of p.guns) { const w = WEAPONS[g.key]; if (!w.melee) g.spare = Math.min(w.spare, g.spare + w.mag * (big ? 9 : 2)) }
+  if (mode !== 'race') p.nades = Math.min(NADE.count, p.nades + (big ? 2 : 1))
 }
 export const ranking = g => g.soldiers.toSorted((a, b) => g.mode === 'race' && b.rank - a.rank || b.frags - a.frags || a.deaths - b.deaths || a.id - b.id)
 // What the others have to know about someone once.

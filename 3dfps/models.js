@@ -205,6 +205,7 @@ function soldierShape(team, look) {
 
 export class Soldier {
   constructor(p, material) {
+    this.skin = material
     const s = soldierShape(p.team, p.look), m = g => new Mesh(g, material)
     this.root = new Group()
     this.lean = new Group()

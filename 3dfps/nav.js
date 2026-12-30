@@ -2,12 +2,21 @@
 // one can stand on, and links between them by walking, jumping, falling, climbing.
 import { LEDGE, TALL } from './physics.js'
 
-const GAP = 1, HOP = 1.3, DROP = 5
+const GAP = 1, HOP = 1.42, DROP = 4.7
 export const WALK = 0, LEAP = 1, FALL = 2, LADDER = 3
+
+// Not the top of a railing or a low wall: one can stand there, but who hurries
+// along it, or over it, ends up far below.
+function broad(world, x, y, z) {
+  let a = 0, b = 0
+  for (const d of [-.3, -.15, 0, .15, .3]) { if (world.under(x + d, y, z, LEDGE, .01) > y - .35) a++; if (world.under(x, y, z + d, LEDGE, .01) > y - .35) b++ }
+  return a > 2 && b > 2
+}
 
 export class Nav {
   constructor(world, map) {
     this.world = world
+    this.home = map.starts[1][map.starts[1].length >> 1]
     const x1 = this.x1 = Math.ceil(world.x1), z1 = this.z1 = Math.ceil(world.z1)
     this.w = Math.floor(world.x2) - x1 + 1
     this.d = Math.floor(world.z2) - z1 + 1
@@ -19,7 +28,7 @@ export class Nav {
       world.touch(x - .05, map.drowned, z - .05, x + .05, 100, z + .05, b => { if (!b.thin) tops.add(b.y2); return false })
       // On a stair the feet are on the highest step under them.
       const feet = new Set([...tops].map(y => world.under(x, y, z, LEDGE)))
-      for (const y of feet) if (y < 9 && world.free(x, y, z, TALL, .34)) { this.at[j * this.w + i].push(xs.length); xs.push(x); ys.push(y); zs.push(z) }
+      for (const y of feet) if (y < 9 && world.free(x, y, z, TALL, .34) && broad(world, x, y, z)) { this.at[j * this.w + i].push(xs.length); xs.push(x); ys.push(y); zs.push(z) }
     }
     this.x = Float32Array.from(xs); this.y = Float32Array.from(ys); this.z = Float32Array.from(zs)
     const n = this.n = xs.length, links = Array.from({ length: n }, () => [])
@@ -35,8 +44,11 @@ export class Nav {
         else if (dy > .3 && dy <= HOP && !(di && dj) && world.free(this.x[a], y, this.z[a], TALL + dy) && world.free(this.x[a] + di * .5, this.y[b], this.z[a] + dj * .5, TALL, .3)) links[a].push([b, LEAP, len + 2.5])
       }
     }
+    // Who drops past a ladder would grab it: that way is for climbing.
+    const by = (x, z, l) => Math.abs(x - l.x) < 1 && Math.abs(z - l.z) < 1
+    for (let a = 0; a < n; a++) if (links[a].some(k => k[1] === FALL)) links[a] = links[a].filter(([b, kind]) => kind !== FALL || !map.ladders.some(l => (by(this.x[b], this.z[b], l) || by(this.x[a], this.z[a], l)) && this.y[a] > l.y1 + .5 && this.y[b] < l.y2 - .5))
     for (const l of map.ladders) {
-      const low = this.closest(l.x, l.y1, l.z, 1.5), high = this.closest(l.x + l.dx * 1.2, l.y2, l.z + l.dz * 1.2, 1.6)
+      const low = this.closest(l.x - l.dx * .6, l.y1, l.z - l.dz * .6, 1.3), high = this.closest(l.x + l.dx * 1.2, l.y2, l.z + l.dz * 1.2, 1.6)
       if (low < 0 || high < 0) { (this.lost ??= []).push(l); continue }
       links[low].push([high, LADDER, (l.y2 - l.y1) * 1.6 + 1, l]); links[high].push([low, LADDER, (l.y2 - l.y1) * 1.6 + 2, l])
     }
@@ -84,7 +96,7 @@ export class Nav {
       while (todo.length) for (const b of next(todo.pop())) if (!seen[b]) { seen[b] = 1; todo.push(b) }
       return seen
     }
-    const s = this.closest(-50, 0, 0, 3), a = go(s, v => to.subarray(first[v], first[v + 1])), b = go(s, v => back[v])
+    const h = this.home, s = h ? this.closest(...h, 4) : 0, a = go(s, v => to.subarray(first[v], first[v + 1])), b = go(s, v => back[v])
     this.main = a.map((v, i) => v & b[i])
   }
 

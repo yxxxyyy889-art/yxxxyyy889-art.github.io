@@ -12,19 +12,19 @@ export const EVERY = 3
 const LATE = .1, KEYS = Object.keys(WEAPONS)
 const ALIVE = 1, LOW = 2, RUNS = 4, GROUND = 8, AIMS = 16, LOADS = 32, CLIMBS = 64, SAFE = 128
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000
-const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over'])
+const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold'])
 
 // ---- the host
 
 const flags = p => p.alive * ALIVE + (p.low > .5) * LOW + !!p.running * RUNS + !!p.ground * GROUND + (p.aim > .5) * AIMS + (p.load > 0 || !!p.loads) * LOADS + !!p.climbs * CLIMBS + (p.safe > 0) * SAFE
 const row = p => [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), flags(p), Math.ceil(p.hp), KEYS.indexOf(p.guns[p.held]?.key || 'mako'), r2(p.vx), r2(p.vz)]
 
-export const state = g => JSON.stringify({ t: 's', k: r3(g.time), p: g.soldiers.map(row) })
+export const state = g => JSON.stringify({ t: 's', k: r3(g.time), p: g.soldiers.map(row), ...g.mode === 'hold' && { z: g.score } })
 
 export function welcome(g, you) {
   return JSON.stringify({
-    t: 'start', mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
-    list: g.tally(), score: g.score, packs: g.packs.map(({ id, x, y, z }) => ({ id, x, y, z })), over: g.over
+    t: 'start', site: g.map.site, seed: g.map.seed, holds: g.holds, mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
+    list: g.tally(), score: g.score, packs: g.packs.filter(k => !k.away).map(({ id, x, y, z, big }) => ({ id, x, y, z, big })), over: g.over
   })
 }
 
@@ -59,6 +59,7 @@ export function heard(g, p, m) {
     return
   }
   const near = o => three(o) && Math.hypot(o[0] - p.x, o[1] - p.y - 1.5, o[2] - p.z) < 4, at = num(m.k) ? clamp(m.k, g.time - .6, g.time) : g.time
+  if (m.t === 'l') { if (num(m.v)) g.lands(p, clamp(m.v, 0, 21)); return }
   if (m.t === 'f') {
     const w = WEAPONS[m.w]
     if (!w || w.melee || !p.guns.some(q => q.key === m.w) || !near(m.o) || !Array.isArray(m.d) || m.d.length !== w.pellets || !m.d.every(three)) return
@@ -92,8 +93,9 @@ export function carry(p) {
 // ---- a guest
 
 export class Mirror extends Field {
-  constructor(m, send, quick) {
-    super({ mode: MODES[m.mode] ? m.mode : 'ffa', goal: m.goal, limit: m.limit })
+  // map: the same one that the host has, from prepare().
+  constructor(m, send, quick, map) {
+    super({ map, site: m.site, seed: m.seed, mode: MODES[m.mode] ? m.mode : 'ffa', goal: m.goal, limit: m.limit })
     this.send = send
     this.quick = quick
     this.time = m.k
@@ -104,6 +106,7 @@ export class Mirror extends Field {
     for (const s of m.all) { const p = this.enter(s); p.life = s.life; p.rank = s.rank }
     this.me = this.find(m.you)
     this.score = m.score
+    this.holds = m.holds || 0
     this.count_(m.list)
     this.packs = m.packs
     this.over = m.over
@@ -129,6 +132,7 @@ export class Mirror extends Field {
       // The clock of the host, by the messages that were the least late.
       const gap = m.k - performance.now() / 1000
       this.gap = this.gap === null ? gap : gap > this.gap ? this.gap + (gap - this.gap) * .3 : this.gap + (gap - this.gap) * .015
+      if (m.z) this.score = m.z
       for (const r of m.p) { const p = this.find(r[0]); if (p) { if (p !== this.me || p.alive) p.hp = r[7]; if (p === this.me) p.safe = r[6] & SAFE ? Math.max(p.safe, .1) : 0 } }
     } else if (m.t === 'e') for (const e of m.l) this.happened(e)
   }
@@ -149,8 +153,9 @@ export class Mirror extends Field {
       this.count_(e.list)
       this.score = e.score
       if (e.up && by === this.me && by.alive) this.arm(by)
-    } else if (e.e === 'pack') this.packs.push({ id: e.id, x: e.x, y: e.y, z: e.z })
-    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p && p === this.me) refill(p, this.mode) }
+    } else if (e.e === 'pack') this.packs.push({ id: e.id, x: e.x, y: e.y, z: e.z, big: e.big })
+    else if (e.e === 'hold') this.holds = e.t
+    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p && p === this.me) refill(p, this.mode, e.big) }
     else if (e.e === 'nade') { const n = { id: e.id, by: e.p, x: e.o[0], y: e.o[1], z: e.o[2], vx: e.v[0], vy: e.v[1], vz: e.v[2], left: e.left }; for (let t = 0; t < LATE; t += STEP) fly(this.world, n, STEP); this.nades.push(n) }
     else if (e.e === 'boom') this.nades = this.nades.filter(n => n.id !== e.id)
     else if (e.e === 'over') { this.over = { team: e.team, p: e.p }; this.score = e.score; this.count_(e.list) }
@@ -206,4 +211,5 @@ export class Mirror extends Field {
   stab(p) { this.send(JSON.stringify({ t: 'm', life: p.life, k: r3(this.seen) })); this.say({ e: 'stab', p: p.id, hit: 0 }) }
   toss(p, o, v) { this.send(JSON.stringify({ t: 'n', life: p.life, o: o.map(r3), v: v.map(r3) })) }
   drown() { }
+  lands(p, v) { this.send(JSON.stringify({ t: 'l', life: p.life, v: r2(v) })) }
 }

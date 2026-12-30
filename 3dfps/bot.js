@@ -105,12 +105,15 @@ export class Brain {
       if (foes.length && g.dice() < .6) { const f = foes[g.dice() * foes.length | 0]; l = l.toSorted((a, b) => Math.hypot(a[0] - f.x, a[2] - f.z) - Math.hypot(b[0] - f.x, b[2] - f.z)).slice(0, 7) }
       to = pick(g, l, p)
     }
+    if (g.mode === 'hold' && !(this.spot && this.spot.old < 2) && (!g.inside(p) || g.dice() < .4) && g.dice() < .8) { const m = g.map.middle, l = g.map.spots.filter(s => Math.abs(s[0]) < m.x && Math.abs(s[2]) < m.z && s[1] > (m.low ?? -1)); if (l.length) to = pick(g, l, p) }
     const a = nav.closest(p.x, p.y, p.z, 3), b = nav.closest(to.x, to.y, to.z, 3, true)
-    const salt = g.dice() * 1000 | 0
-    this.way = a === b ? [] : nav.path(a, b, u => (Math.imul(u >> 3, 2654435761) >>> 20) + salt & 7 ? 0 : .8)
+    // Not all the same way: each time another lane, on the ground, over the
+    // roofs or below, if there is some way to go.
+    const far = Math.hypot(to.x - p.x, to.z - p.z) > 26, r = g.dice(), W = g.map.wide * .8, z = (g.dice() * 2 - 1) * W, L = g.map.levels, y = L[Math.min(L.length - 1, r < .18 ? 0 : r < .3 ? 1 : r < .72 ? L.indexOf(0) : L.indexOf(0) + 1)]
+    this.way = a === b ? [] : nav.path(a, b, far ? u => Math.min(1.6, Math.abs(nav.z[u] - z) * .06) + (Math.abs(nav.y[u] - y) > 1.6 ? .95 : 0) : undefined)
     this.k = 0
     if (!this.way) { this.way = null; this.spot = null; return }
-    this.camp = w.scope && !this.spot ? 4 + g.dice() * 6 : 0
+    this.camp = g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : w.scope && !this.spot ? 4 + g.dice() * 6 : 0
   }
 
   // Which way to go along the path. False at the end of it.
@@ -118,7 +121,7 @@ export class Brain {
     const { p, nav } = this
     let q = this.way[this.k]
     if (!q) return false
-    if (q.kind !== LADDER && Math.hypot(q.x - p.x, q.z - p.z) < (q.kind === LEAP ? .3 : .55) && Math.abs(q.y - p.y) < .7) { q = this.way[++this.k]; if (!q) return false }
+    if (q.kind !== LADDER && Math.hypot(q.x - p.x, q.z - p.z) < (q.kind === LEAP ? .3 : .55) && q.y - p.y < .7 && p.y - q.y < 1.3) { q = this.way[++this.k]; if (!q) return false }
     // Straight on, if nothing is in between.
     if (this.tick % 10 === 0 && q.kind === 0 && p.ground) for (let n = 0; n < 5; n++) {
       const r = this.way[this.k + 1]
@@ -127,22 +130,31 @@ export class Brain {
     }
     let tx = q.x, tz = q.z
     want.sprint = !this.foe
+    if (this.slides > 0) { this.slides -= STEP; want.low = true } else if (this.foe && p.running && g.dice() < .02 * this.s.side) this.slides = .6
     if (q.kind === LADDER) {
-      const l = q.ladder, up = q.y > p.y + .3 || q.y === l.y2, on = Math.hypot(l.x - p.x, l.z - p.z)
+      const l = q.ladder, up = q.y > p.y + .3 || Math.abs(q.y - l.y2) < .05, on = Math.hypot(l.x - p.x, l.z - p.z)
       want.sprint = false
       if (up ? p.y >= l.y2 - .15 : p.y <= l.y1 + .1 && on < 1) {
         if (up && Math.hypot(q.x - p.x, q.z - p.z) > .5) { /* onto the platform */ } else { this.k++; return true }
       } else if (up) {
-        if (on > .4 && p.y < l.y1 + .3) { tx = l.x; tz = l.z } else { tx = p.x + l.dx; tz = p.z + l.dz }
-      } else if (p.y > l.y2 - .3 && on > .35) { tx = l.x; tz = l.z } else { tx = p.x - l.dx; tz = p.z - l.dz }
+        // From behind: first around it.
+        const back = (p.x - l.x) * l.dx + (p.z - l.z) * l.dz, side = (p.x - l.x) * l.dz + (p.z - l.z) * l.dx, s = side < 0 ? -1 : 1
+        if (back > .05 && p.y < l.y1 + .6) { const f = Math.abs(side) > .78 ? -.5 : back; tx = l.x + l.dz * s * 1 + l.dx * f; tz = l.z + l.dx * s * 1 + l.dz * f }
+        else if (on > .3 && p.y < l.y1 + .3) { tx = l.x - l.dx * .1; tz = l.z - l.dz * .1 } else { tx = p.x + l.dx; tz = p.z + l.dz }
+      } else if (p.y > l.y2 - .3 && on > .35) { const k = Math.abs((p.x - l.x) * l.dz + (p.z - l.z) * l.dx) > .3 ? 1.1 : 0; tx = l.x + l.dx * k; tz = l.z + l.dz * k } else { tx = p.x - l.dx; tz = p.z - l.dz }
     }
+    // On a ladder that is not the way: let go.
+    if (p.climbs && q.kind !== LADDER && p.rung && p.y < p.rung.y2 - .5 && q.y < p.y + .5) want.jump = true
     if (q.kind === LEAP && p.ground && Math.hypot(q.x - p.x, q.z - p.z) < 1.15) want.jump = true
     const a = yawTo(tx - p.x, tz - p.z), d = turn(p.yaw, a)
-    want.x = -Math.sin(d); want.z = Math.cos(d)
-    if (face) { this.goYaw = q.kind === LADDER && this.climbing !== undefined ? a : a; this.goPitch = q.kind === LADDER ? 0 : clamp((q.y - p.y) * .12, -.4, .4) }
+    // Slowly over the edge, onto the top of a ladder.
+    const calm = q.kind === LADDER && q.y < p.y - 1 && p.y > q.ladder.y2 - .3 && Math.hypot(q.ladder.x - p.x, q.ladder.z - p.z) < 1.2 ? .38 : 1
+    want.x = -Math.sin(d) * calm; want.z = Math.cos(d) * calm
+    if (face) { this.goYaw = a; this.goPitch = q.kind === LADDER ? 0 : clamp((q.y - p.y) * .12, -.4, .4) }
 
     // No headway: jump, then look for another way.
-    if (Math.hypot(p.x - this.bx, p.z - this.bz) + Math.abs(p.y - (this.by || 0)) > .5) { this.bx = p.x; this.by = p.y; this.bz = p.z; this.stuck = 0 }
+    // A jump on the spot is none.
+    if (Math.hypot(p.x - this.bx, p.z - this.bz) + (p.ground || p.climbs ? Math.abs(p.y - (this.by || 0)) : 0) > .5) { this.bx = p.x; this.by = p.y; this.bz = p.z; this.stuck = 0 }
     else {
       this.stuck += STEP
       if (this.stuck > .7 && p.ground && this.tick % 30 === 0) want.jump = true
@@ -227,6 +239,8 @@ export class Brain {
         else if (this.way?.length) { if ((this.lookFor -= STEP) <= 0) { this.lookFor = 1.2 + g.dice() * 2; this.look = g.dice() < .35 ? (g.dice() - .5) * 1.7 : 0 } if (this.look && !p.climbs) { this.goYaw += this.look; want.sprint = want.sprint && Math.abs(this.look) < .4 } }
       }
     }
+    // No way from the middle of a ladder: let go of it.
+    if (p.climbs && !this.way && (this.hangs = (this.hangs || 0) + STEP) > .8) { want.jump = true; this.hangs = 0 } else if (this.way) this.hangs = 0
     // Turning keeps the direction of walking.
     const t = turn(p.yaw, this.goYaw), go = clamp(t * 9, -speed, speed) * STEP
     want.yaw = p.yaw + go
