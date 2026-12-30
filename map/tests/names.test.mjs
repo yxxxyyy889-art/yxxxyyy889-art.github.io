@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressFirst, addressSql, nameAsker, nameWords, namesSql, normalizeAddresses, normalizeNamed, normalizeSpot, normalizeStreets, readAddress } from '../js/names.js';
+import { addressFirst, addressSql, nameAsker, nameWords, namesSql, normalizeAddresses, normalizeNamed, normalizeSpot, normalizeStreets, readAddress, whereWords } from '../js/names.js';
 
 const center = { lat: 65, lon: 25.5 };
 
@@ -70,4 +70,17 @@ test('what is at a spot: the house, or near it, or what it lies in', () => {
   assert.equal(normalizeSpot([house(72)]).name, 'Near Raatintie 7');
   assert.deepEqual(normalizeSpot([{ what: 'in', size: 2e6, tags: { name: 'Forest', landuse: 'forest' } }, isle]), { name: 'Kuusisaari', inside: 'Kuusisaari, islet' });
   assert.deepEqual(normalizeSpot([]), { name: '', inside: '' });
+});
+
+test('where somebody is, to say on the phone', () => {
+  const town = (name, level) => ({ what: 'town', tags: { name, level } });
+  const house = (north) => ({ what: 'house', size: north, lat: 65 + north / 111320, lon: 25.5, tags: { 'addr:street': 'Linnunrata', 'addr:housenumber': '21', 'addr:city': 'Post town' } });
+  const road = (size, tags) => ({ what: 'road', size, tags });
+  const towns = [town('Region', '7'), town('Kempele', '8')];
+  assert.equal(whereWords([house(10), ...towns, road(8, { name: 'Linnunrata' })], center), 'Linnunrata 21, Kempele');
+  assert.equal(whereWords([house(720), ...towns, road(8, { ref: '4', name: 'Pohjantie' })], center), 'By road 4 (Pohjantie), 720 m south of Linnunrata 21, Kempele');
+  assert.equal(whereWords([house(720), road(80, { ref: '4' })], center), '720 m south of Linnunrata 21, Post town');
+  assert.equal(whereWords([town('Luleå kommun', '7')], center), 'Luleå kommun');
+  assert.equal(whereWords([house(10), ...towns, road(8, { ref: '4' })], { ...center, accuracy: 150 }), 'Near Linnunrata 21, Kempele');
+  assert.equal(whereWords([], center), '');
 });

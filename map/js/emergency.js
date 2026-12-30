@@ -2,9 +2,11 @@
 import { EMERGENCY_NUMBERS } from './config.js';
 import { watchPosition } from './position.js';
 import { coordinates } from './report.js';
+import { fetchWhere } from './names.js';
 import { RESCUE_KINDS, addressAt, degreesMinutes, helpMessage, nearestHelp } from './safety.js';
-import { direction, distance, el, formatClock, formatDistance, inFinland } from './util.js';
+import { direction, distance, el, formatClock, formatDistance, inFinland, inTurn } from './util.js';
 
+const PATIENCE = 2500; // ms: somebody is waiting for this, so the second service is asked early
 const SURE = 200; // metres within which an address says something
 
 const outside = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
@@ -68,14 +70,17 @@ export function createEmergency(hooks) {
   }
   /** `sure`: this is where the device is, not only the chosen area. */
   function draw(point, sure) {
+    let said = '';
     const ask = async () => {
       request?.abort();
       request = new AbortController();
       const { signal } = request;
       address.textContent = 'Looking for the address…';
       try {
-        const found = await addressAt(point, signal);
-        address.replaceChildren(...(found ? [`Near ${found}`] : [el('span', { class: 'hint' }, 'No address near here. Say the coordinates.')]));
+        const found = await inTurn([(stopped) => fetchWhere(point, stopped), async (stopped) => { const near = await addressAt(point, stopped); return near && `Near ${near}`; }], signal, PATIENCE);
+        said = found;
+        if (text) text.href = textLink();
+        address.replaceChildren(...(found ? [found] : [el('span', { class: 'hint' }, 'No address near here. Say the coordinates.')]));
       } catch (error) {
         if (!signal.aborted) address.replaceChildren(el('span', { class: 'hint' }, `No address: ${error.message}. Say the coordinates. `), button('Try again', ask));
       }
@@ -83,13 +88,14 @@ export function createEmergency(hooks) {
     title.textContent = sure ? 'Where you are' : 'The centre of the area you chose';
     main.textContent = degreesMinutes(point);
     other.textContent = coordinates(point);
-    const words = () => helpMessage({ ...point, time: point.time || Date.now() }, formatClock);
+    const words = () => helpMessage({ ...point, time: point.time || Date.now() }, formatClock, said);
+    const textLink = () => `sms:?&body=${encodeURIComponent(words())}`;
+    const text = sure && !navigator.share && el('a', { class: 'btn', href: textLink() }, 'Text to somebody');
     actions.replaceChildren(...[
       !(sure && point.accuracy <= SURE) && button('Find the address', ask),
       button('Show on the map', () => { dialog.close(); hooks.show(point); }),
       sure && button('Copy as a message', () => hooks.copy(words())),
-      sure && (navigator.share ? button('Send to somebody…', () => navigator.share({ text: words() }).catch((error) => { if (error.name !== 'AbortError') hooks.copy(words()); }))
-        : el('a', { class: 'btn', href: `sms:?&body=${encodeURIComponent(words())}` }, 'Text to somebody')),
+      sure && (navigator.share ? button('Send to somebody…', () => navigator.share({ text: words() }).catch((error) => { if (error.name !== 'AbortError') hooks.copy(words()); })) : text),
     ].filter(Boolean));
     // Who opens this in a hurry should not have to ask for what the centre asks first.
     if (sure && point.accuracy <= SURE) ask();

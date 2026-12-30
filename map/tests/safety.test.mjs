@@ -12,6 +12,7 @@ test('coordinates for the emergency centre', () => {
   assert.equal(degreesMinutes({ lat: 59.99999, lon: -0.05 }), 'N 60° 00.00′, W 0° 03.00′');
   const message = helpMessage({ lat: 60.2941, lon: 24.5567, accuracy: 12, time: 0 }, () => '19:05');
   assert.match(message, /60\.29410, 24\.55670 \(within 12 m\), 19:05\. Map: https:\/\/www\.openstreetmap\.org\/\?mlat=60\.29410&mlon=24\.55670#map=16\/60\.29410\/24\.55670$/);
+  assert.match(helpMessage({ lat: 60.2941, lon: 24.5567, time: 0 }, () => '19:05', 'Torikatu 12, Oulu'), /19:05\. Address: Torikatu 12, Oulu\. Map:/);
 });
 
 test('each number dials what it shows', () => {

@@ -4,7 +4,7 @@ import { readFacts } from './facts.js';
 import { findThings } from './find.js';
 import { normalizeServices } from './services.js';
 import { askMap, kindOf } from './sources.js';
-import { boxAround, distance, safeUrl, validPoint } from './util.js';
+import { boxAround, direction, distance, formatDistance, safeUrl, validPoint } from './util.js';
 
 /** How far around the centre, in metres. */
 export const NAMED_WITHIN = 30000;
@@ -152,6 +152,42 @@ export function normalizeSpot(rows) {
     inside: area ? `${words(area)}${sort ? `, ${kindOf(sort, area.tags[sort], sort)}` : ''}` : '',
   };
 }
+const EMERGENCY_HOUSE = 3000; // metres
+const ON_ROAD = 30;
+/** For somebody who needs help: the nearest house also when it is far, the municipality, and the nearest road with a name or number. */
+export function whereSql(point) {
+  const spot = spotOf(point);
+  const box = (radius) => { const { west, south, east, north } = boxAround(point, radius); return `geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)`; };
+  const away = `round(ST_Distance(geom::geography, ${spot}::geography)) AS size`;
+  return `SELECT * FROM ((SELECT 'house' AS what, tags, ${away}, ST_X(ST_PointOnSurface(geom)) AS lon, ST_Y(ST_PointOnSurface(geom)) AS lat FROM postpass_pointpolygon
+      WHERE ${box(EMERGENCY_HOUSE)} AND tags ? 'addr:housenumber' AND tags ? 'addr:street' ORDER BY geom <-> ${spot} LIMIT 1)
+    UNION ALL (SELECT 'town' AS what, jsonb_build_object('name', tags->>'name', 'level', tags->>'admin_level') AS tags, 0 AS size, 0 AS lon, 0 AS lat FROM postpass_polygon
+      WHERE geom && ${spot} AND tags->>'boundary' = 'administrative' AND tags->>'admin_level' IN ('7', '8') AND ST_Contains(geom, ${spot}))
+    UNION ALL (SELECT 'road' AS what, tags, ${away}, 0 AS lon, 0 AS lat FROM postpass_line
+      WHERE ${box(100)} AND tags ? 'highway' AND (tags ? 'name' OR tags ? 'ref') ORDER BY geom <-> ${spot} LIMIT 1)) AS found`;
+}
+/** In words for the phone: "Torikatu 12, Oulu" or "By road 4, 720 m south of Linnunrata 21, Kempele". Empty when nothing is known. */
+export function whereWords(rows, point) {
+  const [house, road] = ['house', 'road'].map((what) => rows.find((row) => row.what === what));
+  // Municipalities are of level 8 in most countries, and of 7 where there is no 8.
+  const town = rows.filter((row) => row.what === 'town' && row.tags.name).sort((a, b) => b.tags.level - a.tags.level)[0]?.tags.name;
+  const size = Number(house?.size);
+  const address = house && `${house.tags['addr:street']} ${house.tags['addr:housenumber']}`;
+  const at = size <= AT_HOUSE;
+  const sure = !(point.accuracy > AT_HOUSE); // a rough position names no house or road as the one
+  const name = [road?.tags.ref && `road ${road.tags.ref}`, road?.tags.name].filter(Boolean);
+  return [
+    !at && sure && road && Number(road.size) <= ON_ROAD && `By ${name[0]}${name[1] ? ` (${name[1]})` : ''}`,
+    house && (at ? `${sure ? '' : 'Near '}${address}` : `${formatDistance(size)} ${direction({ lat: Number(house.lat), lon: Number(house.lon) }, point)} of ${address}`),
+    town || house?.tags['addr:city'],
+  ].filter(Boolean).join(', ').slice(0, 200);
+}
+export async function fetchWhere(point, signal) {
+  const words = whereWords(await askMap(whereSql(point), signal), point);
+  if (!words) throw new Error('nothing is known about this spot');
+  return words;
+}
+
 export const fetchSpot = async (point, signal = AbortSignal.timeout(10000)) => normalizeSpot(await askMap(spotSql(point), signal));
 
 /** For a field: ask(query, center) gives {list, done}, where list is null until the typing has stopped and the answer is there. then: called at that moment. */

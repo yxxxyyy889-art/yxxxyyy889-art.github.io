@@ -213,9 +213,9 @@ export function degreesMinutes({ lat, lon }) {
   };
   return `${part(lat, 'NS')}, ${part(lon, 'EW')}`;
 }
-export function helpMessage({ lat, lon, accuracy, time }, clock) {
+export function helpMessage({ lat, lon, accuracy, time }, clock, address = '') {
   const at = `${lat.toFixed(5)},${lon.toFixed(5)}`;
-  return `I need help. I am at ${at.replace(',', ', ')}${accuracy ? ` (within ${accuracy} m)` : ''}, ${clock(time)}. Map: https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=16/${at.replace(',', '/')}`;
+  return `I need help. I am at ${at.replace(',', ', ')}${accuracy ? ` (within ${accuracy} m)` : ''}, ${clock(time)}.${address ? ` Address: ${address}.` : ''} Map: https://www.openstreetmap.org/?mlat=${lat.toFixed(5)}&mlon=${lon.toFixed(5)}#map=16/${at.replace(',', '/')}`;
 }
 /** The nearest street address or name, or an empty text. */
 export async function addressAt({ lat, lon }, signal) {
