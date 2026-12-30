@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chosenDay, comingWeekday, hoursWords, isHoliday, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, kindFromTags, apartPlaces } from '../js/facts.js';
+import { chosenDay, comingWeekday, hoursWords, isHoliday, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
 import { placeName } from '../js/config.js';
 import { isTrial, roadName } from '../js/util.js';
 
@@ -188,4 +188,19 @@ test('what services say about themselves', () => {
   assert.deepEqual(readFacts({ 'fuel:e10': 'yes', 'fuel:diesel': 'yes', 'fuel:e85': 'no', compressed_air: 'yes' }, 'fuel').facts, ['Sells 95 E10, diesel', 'Air for tyres']);
   assert.deepEqual(readFacts({ 'payment:credit_cards': 'no', 'payment:debit_cards': 'no' }, 'food').facts, ['Cash only']);
   assert.deepEqual(readFacts({ outdoor_seating: 'no', takeaway: 'no' }, 'food'), {});
+});
+
+test('only the filters that make a difference are offered for a kind of places', () => {
+  const now = Date.UTC(2026, 11, 30, 12, 0); // a Wednesday
+  const place = (tags) => ({ hours: tags.opening_hours, ...readFacts(tags, 'food') });
+  const places = [place({ cuisine: 'pizza', opening_hours: 'Mo-Fr 10:00-20:00' }), place({ cuisine: 'pizza;kebab', 'diet:vegan': 'yes' }), place({ cuisine: 'sushi', wheelchair: 'yes' })];
+  assert.deepEqual(usefulFilters(places, 'food', new Set(), now), ['open', 'wheelchair', 'has-pizza']);
+  assert.deepEqual(usefulFilters(places, 'food', new Set(['has-sushi']), now), ['open', 'wheelchair', 'has-pizza', 'has-sushi']); // can be turned off again
+  assert.deepEqual(usefulFilters([place({}), place({})], 'food', new Set(), now), []);
+  assert.deepEqual(usefulFilters([place({ cuisine: 'pizza' }), place({ cuisine: 'pizza' })], 'food', new Set(), now), []); // all of them
+  assert.deepEqual(places.map((one) => passes(one, new Set(['open']), now)), [true, false, false]);
+  assert.deepEqual(places.map((one) => isKnown(one, 'open')), [true, false, false]);
+  const filters = new Set(['open', 'has-pizza']);
+  switchFilter(filters, 'sun');
+  assert.deepEqual([...filters], ['has-pizza', 'sun']);
 });

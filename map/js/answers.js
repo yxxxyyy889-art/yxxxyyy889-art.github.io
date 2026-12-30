@@ -1,7 +1,7 @@
 // Direct answers in the search box: "weather tomorrow", "bussi 21", "apteekki auki", "sähkön hinta".
 import { PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
 import { hasSource } from './coverage.js';
-import { apartPlaces, stateNow } from './facts.js';
+import { OFFERS, apartPlaces, hasOffer, stateNow } from './facts.js';
 import { direction, formatDistance, within } from './util.js';
 
 import { SERVICES } from './services.js';
@@ -40,26 +40,15 @@ function dayOf(word, today, unfinished) {
   return weekday < 0 ? null : (weekday - today + 7) % 7;
 }
 
-/** What a place has, by its everyday names: what to call it, the group of services, and what its name or what it says about itself must have. */
-const OFFERS = new Map([
-  ['pizza pizzaa pizzeria', 'Pizza', /pizz/i], ['burger burgers burgeri hampurilainen hamburger hampurilaisia', 'Burgers', /burger|hampurila/i], ['kebab kebabia kebap', 'Kebab', /keba[bp]/i],
-  ['sushi sushia', 'Sushi', /sushi/i], ['chinese kiinalainen', 'Chinese food', /chinese/i], ['thai thaimaalainen thairuoka', 'Thai food', /\bthai/i], ['indian intialainen nepalese nepalilainen curry', 'Indian or Nepalese food', /indian|nepal/i],
-  ['italian italialainen pasta pastaa', 'Italian food', /italian|\bpasta/i], ['asian aasialainen', 'Asian food', /asian|chinese|\bthai|vietnam|japan|sushi|korea/i], ['mexican meksikolainen taco tacos burrito', 'Mexican food', /mexican|taco|burrito/i],
-  ['vietnamese vietnamilainen', 'Vietnamese food', /vietnam/i], ['japanese japanilainen ramen', 'Japanese food', /japan|sushi|ramen/i], ['greek kreikkalainen gyros', 'Greek food', /greek|gyros/i],
-  ['jaatelo jaateloa gelato icecream', 'Ice cream', /ice.?cream|jäätelö|gelato/i], ['vegan vegaani vegaaninen vegaanista', 'Vegan food', /\bvegan|vegaani/i], ['vegetarian kasvisruoka kasvisruokaa kasvis veggie', 'Vegetarian food', /\bvegan|vegaani|vegetarian|kasvis/i],
-  ['gluteeniton gluteenitonta glutenfree gluten', 'Gluten-free food', /gluten-free/i], ['halal', 'Halal food', /halal/i], ['takeaway noutoruoka', 'Takeaway', /takeaway/i], ['terassi terrace', 'Tables outside', /tables outside|terassi/i],
-  ['biokaasu biogas kaasutankkaus cng', 'Biogas', /biogas|natural gas/i, 'fuel'], ['e85 etanoli', 'E85', /e85/i, 'fuel'],
-].flatMap(([names, label, test, category = 'food']) => names.split(' ').map((name) => [name, { label, test, category }])));
-const has = (place, { test }) => test.test(`${place.name || ''} ${(place.facts || []).join(' ')}`);
-
+const OFFER_NAMES = new Map(OFFERS.flatMap((offer) => offer.names.map((name) => [name, offer])));
 /** The group of services and the kind in it that all the words fit, or null. offer: one of OFFERS, when that was asked for. */
 function serviceOf(words) {
   if (!words.length) return null;
-  const offer = OFFERS.get(words.find((word) => OFFERS.has(word)));
+  const offer = OFFER_NAMES.get(words.find((word) => OFFER_NAMES.has(word)));
   if (offer) {
-    const others = words.filter((word) => !OFFERS.has(word) && !['food', 'ruoka', 'ruokaa', 'free'].includes(word));
+    const others = words.filter((word) => !OFFER_NAMES.has(word) && !['food', 'ruoka', 'ruokaa', 'free'].includes(word));
     const more = others.length ? serviceOf(others) : { kind: null, category: offer.category };
-    return words.filter((word) => OFFERS.has(word)).length === 1 && more?.category === offer.category ? { ...more, offer } : null;
+    return words.filter((word) => OFFER_NAMES.has(word)).length === 1 && more?.category === offer.category ? { ...more, offer } : null;
   }
   const names = (key) => new Set(split([PLACE_WORDS[key], PLACE_CATEGORIES[key].label, ...Object.values(PLACE_CATEGORIES[key].service).flatMap(Object.values)].join(' ')));
   // The everyday words first: "shop" is a food shop, although second-hand shops have the word in their name.
@@ -153,7 +142,7 @@ export function createAnswers(app, facts) {
 
   function placesFor({ category, kind, open, offer }) {
     const now = local();
-    const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || has(place, offer))), app.center, app.radius)
+    const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || hasOffer(place, offer))), app.center, app.radius)
       .map((place) => ({ place, state: stateNow(place, now) }));
     const list = open ? all.filter(({ state }) => state?.open) : all;
     const name = offer?.label || kind || PLACE_CATEGORIES[category].label;

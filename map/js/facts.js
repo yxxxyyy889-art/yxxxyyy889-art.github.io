@@ -194,26 +194,50 @@ export function stateOn(place, weekday, local) {
   return { open: spans.length > 0, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}` };
 }
 
+/** What a place has, by its everyday names: what to call it, the group of services, and what its name or what it says about itself must have. */
+export const OFFERS = [
+  ['pizza pizzaa pizzeria', 'Pizza', /pizz/i], ['burger burgers burgeri hampurilainen hamburger hampurilaisia', 'Burgers', /burger|hampurila/i], ['kebab kebabia kebap', 'Kebab', /keba[bp]/i],
+  ['sushi sushia', 'Sushi', /sushi/i], ['chinese kiinalainen', 'Chinese food', /chinese/i], ['thai thaimaalainen thairuoka', 'Thai food', /\bthai/i], ['indian intialainen nepalese nepalilainen curry', 'Indian or Nepalese food', /indian|nepal/i],
+  ['italian italialainen pasta pastaa', 'Italian food', /italian|\bpasta/i], ['asian aasialainen', 'Asian food', /asian|chinese|\bthai|vietnam|japan|sushi|korea/i], ['mexican meksikolainen taco tacos burrito', 'Mexican food', /mexican|taco|burrito/i],
+  ['vietnamese vietnamilainen', 'Vietnamese food', /vietnam/i], ['japanese japanilainen ramen', 'Japanese food', /japan|sushi|ramen/i], ['greek kreikkalainen gyros', 'Greek food', /greek|gyros/i],
+  ['jaatelo jaateloa gelato icecream', 'Ice cream', /ice.?cream|jäätelö|gelato/i], ['vegan vegaani vegaaninen vegaanista', 'Vegan food', /\bvegan|vegaani/i], ['vegetarian kasvisruoka kasvisruokaa kasvis veggie', 'Vegetarian food', /\bvegan|vegaani|vegetarian|kasvis/i],
+  ['gluteeniton gluteenitonta glutenfree gluten', 'Gluten-free food', /gluten-free/i], ['halal', 'Halal food', /halal/i], ['takeaway noutoruoka', 'Takeaway', /takeaway/i], ['terassi terrace', 'Tables outside', /tables outside|terassi/i],
+  ['biokaasu biogas kaasutankkaus cng', 'Biogas', /biogas|natural gas/i, 'fuel'], ['e85 etanoli', 'E85', /e85/i, 'fuel'],
+].map(([names, label, test, category = 'food']) => ({ names: names.split(' '), label, test, category }));
+export const hasOffer = (place, { test }) => test.test(`${place.name || ''} ${(place.facts || []).join(' ')}`);
+
 /** Ways to narrow the places down. Few places tell their hours, so the first one takes away what is known to be closed. */
 export const FILTERS = {
+  open: { label: 'Open now', test: (place, local) => !place.shut && Boolean(stateNow(place, local)?.open), missing: 'their hours' },
   usable: { label: 'Hide closed', test: (place, local) => !place.shut && stateNow(place, local)?.open !== false },
   free: { label: 'Free', test: (place, local) => Boolean(place.facts?.includes('Free') || payNow(place, local)?.open), missing: 'the price' },
   wheelchair: { label: 'Wheelchair access', test: (place) => Boolean(place.facts?.includes('Wheelchair access')), missing: 'wheelchair access' },
-  // One at a time, and not with the first one, which is about now.
+  // Only for one kind of places. The key is the first of its names: "has-pizza".
+  ...Object.fromEntries(OFFERS.map((offer) => [`has-${offer.names[0]}`, { label: offer.label, offer: offer.category, test: (place) => hasOffer(place, offer) }])),
+  // One at a time, and not with the first ones, which are about now.
   ...Object.fromEntries(LONG_DAYS.map((name, weekday) => [name.slice(0, 3).toLowerCase(), { label: `Open on ${name}`, weekday, test: (place, local) => !place.shut && stateOn(place, weekday, local)?.open !== false }])),
 };
 /** Turns one on or off, and off what does not go with it. */
 export function switchFilter(filters, key) {
   if (filters.delete(key)) return;
-  const aboutTime = (one) => one === 'usable' || FILTERS[one].weekday !== undefined;
+  const aboutTime = (one) => ['open', 'usable'].includes(one) || FILTERS[one].weekday !== undefined;
   if (aboutTime(key)) for (const one of [...filters]) if (aboutTime(one)) filters.delete(one);
   filters.add(key);
+}
+const FEW = 2;
+const MOST = 8;
+/** The filters that make a difference to a list of one kind of places: a filter that is on, and what some but not all of them have. */
+export function usefulFilters(places, category, filters, local) {
+  const offers = Object.keys(FILTERS).filter((key) => FILTERS[key].offer === category).map((key) => ({ key, count: places.filter((place) => FILTERS[key].test(place, local)).length }))
+    .filter(({ key, count }) => filters.has(key) || (count >= FEW && count < places.length)).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).filter(({ key }, i) => i < MOST || filters.has(key)).map(({ key }) => key);
+  const plain = ['open', 'free', 'wheelchair'].filter((key) => filters.has(key) || (places.some((place) => FILTERS[key].test(place, local) || (key === 'open' && place.hours)) && !places.every((place) => FILTERS[key].test(place, local))));
+  return [...plain, ...(filters.has('usable') ? ['usable'] : []), ...offers];
 }
 /** The weekday that was chosen, or null. */
 export const chosenDay = (filters) => [...filters].map((key) => FILTERS[key].weekday).find((weekday) => weekday !== undefined) ?? null;
 export const passes = (place, filters, local) => [...filters].every((key) => FILTERS[key].test(place, local));
 /** Does the map say anything about it? */
-export const isKnown = (place, key) => (place.facts || []).some((fact) => (key === 'free' ? /^(Free$|Costs )/ : /wheelchair/i).test(fact));
+export const isKnown = (place, key) => (key === 'open' ? Boolean(place.hours) : (place.facts || []).some((fact) => (key === 'free' ? /^(Free$|Costs )/ : /wheelchair/i).test(fact)));
 
 // --- Opening hours: the common part of the notation. Whatever is not understood gives null. ---
 

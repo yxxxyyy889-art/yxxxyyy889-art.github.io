@@ -523,6 +523,8 @@ const app = {
   lookFor(key) {
     if (!app.kind) placesWereOn = app.layers.has('places');
     app.kind = key === app.kind ? null : key;
+    // What another kind had on offer would leave nothing of this one.
+    for (const filter of [...app.filters]) if (FILTERS[filter].offer && FILTERS[filter].offer !== app.kind) app.filters.delete(filter);
     if (app.layers.has('places') !== (app.kind ? true : placesWereOn)) setLayer('places', Boolean(app.kind) || placesWereOn);
     saveState();
     placesChanged();
@@ -553,13 +555,13 @@ const app = {
     places.show(place.id);
   },
 };
-app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key)));
 const sharedKinds = shared.categories?.filter((key) => Object.hasOwn(PLACE_CATEGORIES, key));
 if (sharedKinds?.length === 1) {
   [app.kind] = sharedKinds;
   placesWereOn = app.layers.has('places');
   app.layers.add('places');
 }
+app.filters = new Set(shared.filters.filter((key) => Object.hasOwn(FILTERS, key) && (!FILTERS[key].offer || FILTERS[key].offer === app.kind)));
 app.categories = new Set(app.kind || !sharedKinds ? ACTIVITIES[app.activity].places : sharedKinds);
 const pages = createPages({
   home: () => (inSheet() ? $('panel') : null),

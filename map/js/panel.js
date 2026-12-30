@@ -10,7 +10,7 @@ import { ACTIVITIES, DEFAULT_SPEED, NOTE_KINDS, OTHER_TOOLS, SHORT_KINDS, START_
 import { LEVELS, addKp, assessHour, bestWindow, describeLimits, groundNote, hourText, kpNeeded, needsLamp, summarizeDays, summarizeHours, dayLabel, whyNot, windowText } from './conditions.js';
 import { canWorkOffline, storedMaps } from './offline.js';
 import { badge } from './alert-list.js';
-import { FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces } from './facts.js';
+import { FILTERS, chosenDay, comingWeekday, isKnown, payNow, stateNow, stateOn, nearestOfKinds, apartPlaces, usefulFilters } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
 import { firstGood, lightText, wetWord } from './brief.js';
@@ -995,14 +995,49 @@ export function createPanel(app) {
       change();
       (bodies.nearby.body.querySelector(`[data-chip="${id}"]`) || bodies.nearby.body.querySelector('[data-chip]'))?.focus({ preventScroll: true });
     } }, label);
-    // A filter is chosen further down, but holds here too: so it is seen here and can be taken off.
-    const filters = [...app.filters].map((key) => chip(`on-${key}`, `${FILTERS[key].label} ✕`, () => app.toggleFilter(key), { 'aria-pressed': 'true', title: 'Take this filter off' }));
+    // For all kinds a filter is chosen further down, but holds here too: so it is seen here and can be taken off.
+    const filters = app.kind ? [] : [...app.filters].map((key) => chip(`on-${key}`, `${FILTERS[key].label} ✕`, () => app.toggleFilter(key), { 'aria-pressed': 'true', title: 'Take this filter off' }));
     const group = (keys, label, ...rest) => el('div', { class: more ? 'chips' : 'chips kind-chips', role: 'group', 'aria-label': label || 'Kinds of places' }, label && el('h3', { class: 'chips-label' }, label), keys === offered || keys[0] === offered[0] ? filters : null,
       keys.filter((key) => !isCounted(key) || totals[key]?.length || key === app.kind).map((key) => chip(key,
         [(!more && SHORT_KINDS[key]) || PLACE_CATEGORIES[key].label, isCounted(key) && el('span', { class: 'dim' }, ` ${howMany(key, totals[key]?.length || 0)}`), key === app.kind && ' ✕'].filter(Boolean),
         () => { opened.delete('kinds'); app.lookFor(key); }, { 'aria-pressed': String(key === app.kind), title: key === app.kind ? 'Back to all kinds' : null })), ...rest);
     const turner = chip('kinds', more ? 'Fewer kinds' : 'More kinds', () => { opened[more ? 'delete' : 'add']('kinds'); nearby(); }, { 'aria-expanded': String(more) });
     return { none, chips: more ? [group(offered.filter((key) => !isService(key)), 'Outdoors'), group(offered.filter(isService), 'Everyday', turner)] : [group(offered, null, turner)] };
+  }
+
+  /** For one kind of places: the filters that make a difference, in a row above the list. */
+  function filterChips(kind, local) {
+    const places = near(app.allPlaces()).filter((place) => place.category === kind);
+    const again = (id) => bodies.nearby.body.querySelector(`[data-chip="${id}"]`)?.focus({ preventScroll: true });
+    const chips = usefulFilters(places, kind, app.filters, local).map((key) => {
+      const on = app.filters.has(key);
+      return el('button', { type: 'button', class: 'chip', 'data-chip': `filter-${key}`, 'aria-pressed': String(on), onclick: () => { app.toggleFilter(key); again(`filter-${key}`); } }, FILTERS[key].label);
+    });
+    const days = (places.some((place) => place.hours) || chosenDay(app.filters) !== null) && dayPicker(local, () => again('day'));
+    return (chips.length > 0 || days) && el('div', { class: 'chips kind-chips filter-chips', role: 'group', 'aria-label': 'Filters' }, chips, days);
+  }
+  /** What the filters took away besides what they are for. */
+  function filterNote(places, local) {
+    const day = chosenDay(app.filters);
+    const name = day !== null && comingWeekday(day, local);
+    // Prices and access are only known for some places. Say so, or "no toilets" could be read as a fact.
+    const silent = [...app.filters].filter((key) => FILTERS[key].missing).map((key) => [FILTERS[key].missing, places.filter((p) => !isKnown(p, key)).length]).filter(([, n]) => n);
+    const parts = [
+      app.filters.has('usable') && 'Hidden: known to be closed now, out of season, broken or private. Most places do not tell their hours, and stay.',
+      name && `Hidden: known to be closed ${name.ahead > 1 ? 'on ' : ''}${name.name}, or out of season. Those that do not tell their hours stay.`,
+      [...app.filters].some((key) => FILTERS[key].offer) && 'Only those known to have it.'].filter(Boolean);
+    if (silent.length) parts.push(`${parts.some((part) => part.startsWith('Hidden')) ? 'Also hidden' : 'Hidden'}: ${silent.map(([what, n]) => `${n} that say nothing about ${what}`).join(' and ')}.`);
+    return parts.length > 0 && hint(parts.join(' '));
+  }
+  function dayPicker(local, done) {
+    const day = chosenDay(app.filters);
+    const picker = el('select', { 'aria-label': 'Open on a day', 'data-chip': 'day', class: day === null ? '' : 'on', onchange: () => {
+      app.toggleFilter(picker.value || Object.keys(FILTERS).find((key) => FILTERS[key].weekday === day));
+      done();
+    } }, el('option', { value: '' }, 'Open on any day'),
+    Object.entries(FILTERS).filter(([, { weekday }]) => weekday !== undefined).map(([key, { weekday }]) => ({ key, weekday, ...comingWeekday(weekday, local) })).sort((a, b) => a.ahead - b.ahead)
+      .map(({ key, weekday, ahead, name }) => el('option', { value: key, selected: weekday === day }, `Open ${ahead > 1 ? 'on ' : ''}${name}`)));
+    return picker;
   }
 
   const mapButton = (n) => button(app.layers.has('places') ? 'Hide from the map' : `Show ${n > 1 ? `all ${n}` : 'it'} on the map`, () => app.toggleLayer('places'), { 'aria-pressed': String(app.layers.has('places')) });
@@ -1022,15 +1057,19 @@ export function createPanel(app) {
     const far = (services.data?.beyond || []).filter((p) => app.kinds().has(p.category) && !has.has(p.category) && !(p.category === 'charging' && app.officialCharging()));
     const farRow = (p) => placeRow(p, app.showBeyond, local, 'none nearer');
     const { chips, none } = kindChips();
-    const swiped = bodies.nearby.body.querySelector('.kind-chips')?.scrollLeft || 0;
+    const swiped = [...bodies.nearby.body.querySelectorAll('.kind-chips')].map((strip) => strip.scrollLeft);
     const focused = bodies.nearby.body.contains(document.activeElement) && document.activeElement.dataset.chip;
     const isAsking = [...app.kinds()].some((key) => isService(key) && !has.has(key)) && services.state === 'loading';
-    const onTheMap = wanted.length > 0 && el('div', { class: 'actions' }, mapButton(wanted.length), kind && button('Open now and other filters', () => app.jump('places', 'places')));
+    const onTheMap = wanted.length > 0 && el('div', { class: 'actions' }, mapButton(wanted.length));
     if (kind) {
       const what = PLACE_CATEGORIES[kind].label;
       const failed = isService(kind) ? services.state === 'error' && [what, services.error, 'services'] : osmError && ['OpenStreetMap', osmError, 'places'];
-      bodies.nearby('', chips, shortList('nearby', apartPlaces(wanted), ({ place, beside }) => el('li', {}, placeRow(place, app.showPlace, local, beside > 0 && `${beside} more beside it`)), { limit: 6 }),
-        failed && readAgain(...failed),
+      const { saved } = services.data || {};
+      const reach = isService(kind) && services.data && reachOf(services.data.places, app.center)[kind];
+      const notes = [filterNote(near(app.allPlaces()).filter((place) => place.category === kind), local), reach && hint(`Only the nearest ${SERVICE_CAP}, up to ${formatDistance(reach)} away.`),
+        isService(kind) && saved && hint(`They did not load now, so these are from ${formatTime(saved)}.`)];
+      bodies.nearby('', chips, filterChips(kind, local), shortList('nearby', apartPlaces(wanted), ({ place, beside }) => el('li', {}, placeRow(place, app.showPlace, local, beside > 0 && `${beside} more beside it`)), { limit: 6 }),
+        ...notes, failed && readAgain(...failed),
         !wanted.length && (isAsking || (waiting && !isService(kind)) ? hint(`Looking for ${what.toLowerCase()}…`)
           : far.length ? far.map(farRow) : !failed && hint(app.filters.size ? 'None passes the filters.' : `${what}: none mapped within ${formatDistance(app.radius)}.`)),
         onTheMap);
@@ -1050,7 +1089,9 @@ export function createPanel(app) {
     }
     const strip = bodies.nearby.body.querySelector('.kind-chips');
     if (strip) {
-      strip.scrollLeft = swiped;
+      strip.scrollLeft = swiped[0] || 0;
+      const filters = bodies.nearby.body.querySelector('.filter-chips');
+      if (filters) filters.scrollLeft = swiped[1] || 0;
       // One that was chosen elsewhere can be out of sight.
       const chosen = kind && strip.querySelector(`[data-chip="${kind}"]`);
       if (chosen) {
@@ -1080,19 +1121,11 @@ export function createPanel(app) {
     const picker = el('select', { 'aria-label': 'Which kinds to list', 'data-chip': 'listed', onchange: () => { listed = picker.value || null; places(); bodies.places.body.querySelector('[data-chip="listed"]')?.focus({ preventScroll: true }); } },
       el('option', { value: '' }, `All kinds (${chosen.length})`), Object.entries(counts).sort(([a], [b]) => PLACE_CATEGORIES[a].label.localeCompare(PLACE_CATEGORIES[b].label)).map(([key, some]) => el('option', { value: key, selected: key === listed }, `${PLACE_CATEGORIES[key].label} (${some.length})`)));
     const local = Date.now() + app.localOffset();
-    const day = chosenDay(app.filters);
-    const dayPicker = el('select', { 'aria-label': 'Open on a day', 'data-chip': 'day', onchange: () => {
-      app.toggleFilter(dayPicker.value || Object.keys(FILTERS).find((key) => FILTERS[key].weekday === day));
-      bodies.places.body.querySelector('[data-chip="day"]')?.focus({ preventScroll: true });
-    } }, el('option', { value: '' }, 'Open on any day'),
-    Object.entries(FILTERS).filter(([, { weekday }]) => weekday !== undefined).map(([key, { weekday }]) => ({ key, weekday, ...comingWeekday(weekday, local) })).sort((a, b) => a.ahead - b.ahead)
-      .map(({ key, weekday, ahead, name }) => el('option', { value: key, selected: weekday === day }, `Open ${ahead > 1 ? 'on ' : ''}${name}`)));
+    const days = dayPicker(local, () => bodies.places.body.querySelector('[data-chip="day"]')?.focus({ preventScroll: true }));
     // Services are only counted once they have been asked for.
     const official = app.officialCharging();
     const isCounted = (key) => !isService(key) || (key === 'charging' && official ? app.sources.charging : services).state === 'ready';
     const isMapped = (key) => !(key === 'charging' && official); // told by the operators instead
-    // Prices and access are only known for some places. Say so, or "no toilets" could be read as a fact.
-    const silent = [...app.filters].filter((key) => FILTERS[key].missing).map((key) => [FILTERS[key].missing, ofKinds.filter((p) => !isKnown(p, key)).length]).filter(([, n]) => n);
     // Everything here is drawn anew after a press, so the focus goes back to what was pressed.
     const chip = (id, label, change, props) => el('button', { type: 'button', class: 'chip', 'data-chip': id, ...props, onclick: () => {
       change();
@@ -1100,18 +1133,16 @@ export function createPanel(app) {
     } }, label);
     const beyond = (services.data?.beyond || []).filter((p) => app.kinds().has(p.category) && isMapped(p.category));
     const nothingFar = services.data?.beyond && !services.data.saved ? [...app.kinds()].filter((key) => isService(key) && isMapped(key) && !totals[key] && !beyond.some((p) => p.category === key)) : [];
+    // One kind has its own list and filters at the top. The same again here would only be in the way.
+    if (app.kind) return bodies.places(`only ${PLACE_CATEGORIES[app.kind].label.toLowerCase()} now`, el('div', { class: 'actions' }, button('Show all chosen kinds', () => app.lookFor(null))));
     return bodies.places(app.filters.size && ofKinds.length ? `${chosen.length} of ${ofKinds.length}` : String(chosen.length),
-      app.kind ? el('p', { class: 'dim' }, `Only ${PLACE_CATEGORIES[app.kind].label.toLowerCase()} now. `, linkButton('Show all chosen kinds', () => app.lookFor(null)))
-        : el('details', { class: 'fold-out', open: choosing, ontoggle: (event) => { choosing = event.target.open; } }, el('summary', {}, `Kinds in this list: ${app.categories.size}`),
+      el('details', { class: 'fold-out', open: choosing, ontoggle: (event) => { choosing = event.target.open; } }, el('summary', {}, `Kinds in this list: ${app.categories.size}`),
           el('div', { class: 'chips', role: 'group', 'aria-label': 'Kinds in this list' }, Object.entries(PLACE_CATEGORIES).map(([key, { label }]) => chip(`choose-${key}`, label, () => app.toggleCategory(key), { 'aria-pressed': String(app.categories.has(key)) })))),
       el('div', { class: 'chips filters', role: 'group', 'aria-label': 'Filters' }, el('span', { class: 'dim' }, 'Filters'),
-        Object.entries(FILTERS).filter(([, { weekday }]) => weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
+        Object.entries(FILTERS).filter(([key, { offer, weekday }]) => key !== 'open' && !offer && weekday === undefined).map(([key, { label }]) => chip(`filter-${key}`, label, () => app.toggleFilter(key), { 'aria-pressed': String(app.filters.has(key)) })),
         app.filters.size > 0 && linkButton('Clear', () => app.toggleFilter(null))),
-      ofKinds.length > 0 && el('div', { class: 'list-kind' }, Object.keys(counts).length > 1 && picker, dayPicker),
-      app.filters.size > 0 && hint([
-        app.filters.has('usable') && 'Hidden: known to be closed now, out of season, broken or private. Most places do not tell their hours, and stay.',
-        day !== null && `Hidden: known to be closed ${comingWeekday(day, local).ahead > 1 ? 'on ' : ''}${comingWeekday(day, local).name}, or out of season. Those that do not tell their hours stay.`,
-        silent.length > 0 && `Also hidden: ${silent.map(([what, n]) => `${n} that say nothing about ${what}`).join(' and ')}.`].filter(Boolean).join(' ')),
+      ofKinds.length > 0 && el('div', { class: 'list-kind' }, Object.keys(counts).length > 1 && picker, days),
+      filterNote(ofKinds, local),
       (waiting || services.state === 'loading') && hint('Some places are still loading…'),
       services.state === 'error' && [...app.kinds()].some(isService) && el('p', {}, `Shops and other services did not load (${services.error}). `, button('Try again', () => app.load('services'))),
       services.data?.saved && hint(`Shops and other services did not load now, so they are from ${formatTime(services.data.saved)}.`),
