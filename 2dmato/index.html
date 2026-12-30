@@ -85,7 +85,7 @@
         <div class="keys"><dt>1–5, Q E</dt><dd>Weapons</dd></div>
         <div><dt>Gamepad</dt><dd>Sticks walk and aim, right trigger shoots, left throws the rope, A jumps, X and Y change weapon, ☰ pauses. It works in the menus too: A picks, B goes back.</dd></div>
         <div><dt>Split screen</dt><dd>Up to four on one screen, each with a gamepad, or one with keys and mouse. Bots and friends in a room can play along.</dd></div>
-        <div><dt>Xbox</dt><dd>Open the page in Edge, hold ☰ and pick “Use game controls”. Then every controller works.</dd></div>
+        <div><dt>Xbox</dt><dd>Open the page in Edge, hold ☰ and pick “Use game controls”. Then every controller works. Controller setup in the menu shows what arrives of it.</dd></div>
         <div><dt>Modes</dt><dd>First to the kills, last one with lives, or longest in the zone. Forever never ends: crates and dirt come back, and friends come and go. More options can turn the dirt off.</dd></div>
         <div><dt>Teams</dt><dd>Two teams, or people together against the bots. Shots go past your own team. Scores count together.</dd></div>
         <div><dt>Dirt</dt><dd>Push into it to dig. Rock stays.</dd></div>
@@ -98,6 +98,7 @@
       <footer>
         <a href="../">Front page</a>
         <small id="version"></small>
+        <button id="setupOpen">Controller setup</button>
         <button class="tool" data-tool="help" aria-label="How to play" aria-expanded="false" aria-controls="help"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.1"/></svg></button>
         <button class="tool" data-tool="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9zM16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
         <button class="tool" data-tool="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
@@ -129,15 +130,16 @@
 
   <div id="setup" class="panel" hidden>
     <div class="card" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
-      <header><h2 id="setupTitle">Set up the controller</h2></header>
+      <header><h2 id="setupTitle">Set up the controller</h2><button id="setupClose">Close</button></header>
       <ol>
         <li id="setupFull"><p>Click this with the pointer</p><button id="setupFullButton" class="main">Full screen</button></li>
         <li id="setupMode"><p><b>Hold ☰</b> on the controller until a menu opens, and pick <b>Use game controls</b>. Until then it is only a mouse: the right stick zooms and B leaves the game. A controller that does not show up below needs the same.</p></li>
         <li><p>Press <b>A</b>. If the game hears it, this closes.</p></li>
       </ol>
+      <p id="setupSays" role="status"></p>
       <ul id="setupPads" aria-label="Controllers"></ul>
       <p class="way"><b>Left stick</b> walk <b>Right stick</b> aim <b>RT</b> shoot <b>A</b> jump <b>LT</b> rope <b>X Y</b> weapon <b>☰</b> pause</p>
-      <footer><small id="setupAbout"></small><button id="setupSkip">Skip, I use a mouse</button></footer>
+      <footer><small id="setupAbout"></small><button id="setupSkip">Skip, I use touch or a mouse</button></footer>
     </div>
   </div>
 

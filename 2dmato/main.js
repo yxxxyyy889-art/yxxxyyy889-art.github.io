@@ -5,7 +5,7 @@ import { CRATE } from './view.js'
 import { Pane } from './pane.js'
 import { Couch, KEYS, MOST as COUCH } from './couch.js'
 import { Input } from './input.js'
-import { Pads, tv, mouse, wander, press, A, B, X, Y, LB, LT, MENU, LEFT, RIGHT } from './pads.js'
+import { Pads, mouse, wander, press, A, B, X, Y, LB, LT, MENU, LEFT, RIGHT } from './pads.js'
 import { play, sound, unlock } from './sound.js'
 import { icon } from './icons.js'
 import { Editor } from './editor.js'
@@ -14,6 +14,7 @@ import { Room, tidy, valid } from './net.js'
 import { Mirror, welcome, news as changes, take, feed, rest, joined, EVERY, PRESS } from './sync.js'
 import { qr, qrPath } from './qr.js'
 import { Tv } from './tv.js'
+import { tv, phone, maybe, plays, touched } from './wire.js'
 
 const $ = id => document.getElementById(id)
 const make = (tag, more = {}, ...inside) => { const el = Object.assign(document.createElement(tag), more); el.append(...inside); return el }
@@ -49,9 +50,10 @@ const CHOICES = {
   zoom: ['Zoom', [[.75, 'Near'], [1, 'Normal'], [1.35, 'Far']]],
   // For fingers.
   keys: ['Buttons', [[.86, 'Small'], [1, 'Normal'], [1.1, 'Large']]],
-  hand: ['Stick', [['left', 'Left'], ['right', 'Right']]]
+  hand: ['Stick', [['left', 'Left'], ['right', 'Right']]],
+  buzz: ['Vibration', [[false, 'Off'], [true, 'On']]]
 }
-const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, friendly: false, refill: false, mix: 'usual', grow: false, regrow: true, zoom: 1, keys: 1, hand: 'left' }
+const USUAL = { hp: 100, reload: 1, gravity: 1, respawn: 130, lottery: false, friendly: false, refill: false, mix: 'usual', grow: false, regrow: true, zoom: 1, keys: 1, hand: 'left', buzz: false }
 // How much of each kind is in the crates, next to the usual.
 const AMOUNTS = [[0, 'Off'], [.3, 'Less'], [1, 'Usual'], [3, 'More']]
 const blend = (other, more = {}) => ({ ...Object.fromEntries(Object.keys(CRATES).map(k => [k, other])), ...more })
@@ -59,7 +61,7 @@ const MIXES = {
   usual: blend(1), weapons: blend(.3, { gun: 3 }), boosts: blend(3, { health: 1, gun: 1, ammo: 1 }),
   healthy: blend(1, { health: 3 }), harsh: blend(1, { health: 0 })
 }
-const PERSONAL = ['zoom', 'keys', 'hand']
+const PERSONAL = ['zoom', 'keys', 'hand', 'buzz']
 const settings = { mode: 'kills', goal: 1, bots: 2, level: 1, teams: 0, side: 0, ground: 'caves', size: 'normal', crates: 1, ...USUAL, kinds: blend(1), bonus: [], banned: [], look: 0, name: '', own: '', best: 0, sound: true, map: true, weapons: STARTERS.slice(), couch: [1, 2, 3].map(look => ({ look, side: 0, weapons: STARTERS.slice() })) }
 // The weapons in a list from outside, five at most.
 const named = list => Array.isArray(list) ? [...new Set(list)].filter(k => typeof k === 'string' && Object.hasOwn(WEAPONS, k)).slice(0, SLOTS) : []
@@ -95,7 +97,7 @@ const touch = yes => {
 }
 // What is on screen: one pane, or with a split screen one for each player.
 let solo = null, panes = []
-touch(!tv && matchMedia('(pointer: coarse)').matches)
+touch(phone || maybe && plays() === 'other')
 solo = new Pane({ screen: $('screen'), map: $('map'), health: $('health'), slots: $('slots'), news: $('news'), vignette: $('vignette') })
 panes = [solo]
 const split = () => panes.length > 1
@@ -108,14 +110,24 @@ function fit() {
 document.body.classList.toggle('tv', tv)
 mouse(false)
 fit()
+// A new size makes every picture anew. Zooming would do that many times in a
+// row, and only the last one counts.
+let sized = 0, size = ''
+function resized() {
+  clearTimeout(sized)
+  sized = setTimeout(() => {
+    const now = [innerWidth, innerHeight, devicePixelRatio].join()
+    if (now !== size) { size = now; fit() }
+  }, 150)
+}
 const input = new Input($('hud')), pads = new Pads()
 addEventListener('keydown', e => {
   // An Xbox may send keys for the gamepad as well.
   if (tv && pads.busy) { e.preventDefault(); e.stopImmediatePropagation() } else unlock()
 }, true)
-addEventListener('pointerdown', e => { unlock(); if (e.pointerType === 'touch') touch(true) }, true)
+addEventListener('pointerdown', e => { unlock(); if (e.pointerType !== 'touch' || tv) return; touched(); if (phone || plays() === 'other') touch(true) }, true)
 addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && (e.movementX || e.movementY)) touch(false) }, true)
-addEventListener('resize', fit)
+addEventListener('resize', resized)
 // iOS zooms on a pinch whatever the viewport says.
 addEventListener('gesturestart', e => e.preventDefault())
 
@@ -170,6 +182,7 @@ const here = () => shared() ? couch.list.map(s => ({ ...taste(s.slot), name: `Pl
 
 async function start() {
   if (room && !room.host) return
+  if (box.asks(start)) return
   if (shared()) couch.settle()
   const { mode } = settings, own = settings.ground === 'mine' ? await chosen() : null
   if (settings.ground === 'mine' && !own) return edit(null)
@@ -333,6 +346,7 @@ function fell(who, by, kind) {
 
 // Felt in the hands: the phone, or the gamepad if that is what one plays with.
 function shiver(p, strong, ms) {
+  if (!settings.buzz) return
   const pad = split() ? p.seat.pad : document.body.classList.contains('touch') ? null : pads.last
   if (Number.isInteger(pad)) pads.rumble(pad, strong, ms)
   else if (!split()) navigator.vibrate?.(ms / 3)
@@ -492,7 +506,10 @@ const box = new Tv($('setup'), {
   playing: () => state === 'play',
   lost() { if (state === 'play') show('pause') },
   // Without a cursor there is nothing else to say where one is.
-  done() { if (!couch.open) $(state === 'pause' ? 'resume' : 'start').focus({ preventScroll: true }) },
+  done(yes) {
+    if (yes) { document.body.classList.toggle('tv', tv); touch(!tv && (phone || maybe)); fit() }
+    if (!couch.open) $(state === 'pause' ? 'resume' : 'start').focus({ preventScroll: true })
+  },
   leaving: () => note('Press B once more to leave the game')
 })
 
@@ -1050,6 +1067,8 @@ arsenal()
 apply()
 demo()
 seated()
-box.show()
+if (tv) box.asks()
+$('setupOpen').hidden = phone
+$('setupOpen').addEventListener('click', () => { box.skipped = false; box.show() })
 arrive()
 requestAnimationFrame(frame)

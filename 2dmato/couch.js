@@ -3,7 +3,8 @@
 import { LOOKS, TEAMS } from './shared.js'
 import { WEAPONS, SLOTS } from './weapons.js'
 import { icon } from './icons.js'
-import { tv, A, B, X, Y, MENU } from './pads.js'
+import { A, B, X, Y, MENU } from './pads.js'
+import { tv } from './wire.js'
 
 export const MOST = 4, KEYS = 'keys'
 const make = (tag, more = {}, ...inside) => { const el = Object.assign(document.createElement(tag), more); el.append(...inside); return el }
