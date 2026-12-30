@@ -51,7 +51,7 @@ export function createTextPinch(root, { size, set, except }) {
 }
 
 /** Zooming of the picture inside `lens`: pinch, tap twice, or the keys + and −. Then it can be dragged. */
-export function createLens(lens, picture) {
+export function createLens(lens, picture, tapped = () => {}) {
   let view = WHOLE;
   let last = null; // the fingers at the last move: {x, y, d}
   let tap = null;
@@ -83,7 +83,7 @@ export function createLens(lens, picture) {
     if (event.touches.length) { last = at(event.touches); return; }
     if (view.scale < 1.05) show(WHOLE);
     if (!start) { tap = null; return; }
-    if (isSecond(tap, event.timeStamp, start.x, start.y)) { toggle(start); tap = null; } else tap = start;
+    if (isSecond(tap, event.timeStamp, start.x, start.y)) { toggle(start); tap = null; } else { tap = start; tapped(); }
     if (event.cancelable) event.preventDefault(); // no double click after it
   }, { passive: false });
   // With a mouse.

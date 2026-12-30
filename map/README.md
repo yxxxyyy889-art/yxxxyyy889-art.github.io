@@ -20,7 +20,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 | Rain radar outside Finland | RainViewer: personal use only, with a link, up to zoom 7 | World |
 | Fires seen from space | NASA GIBS (VIIRS). Also shows factories and flares | World |
 | Fire danger today | EFFIS, Copernicus | Europe |
-| Wind and temperature grid | Open-Meteo | World |
+| Wind and temperature grid | Open-Meteo, then the Finnish Meteorological Institute (Nordic area) | World |
 | Security news | The same two sources as News, matched by words in `js/security.js`. Leads to read, never counted as alerts | World |
 | Military areas | OpenStreetMap (Postpass) | World |
 | Defibrillators, hospitals, pharmacies, rescue points | OpenStreetMap (Postpass, then Overpass at Private.coffee) | World |

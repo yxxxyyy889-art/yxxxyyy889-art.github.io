@@ -47,7 +47,9 @@ export function createCameraViewer(hooks) {
   const views = el('div', { class: 'chips' });
   const image = el('img', { class: 'camera-picture', alt: '' });
   const frame = el('div', { class: 'camera-lens' }, image);
-  const lens = createLens(frame, image);
+  // In the panel a tap on the picture is a wish to see it larger.
+  const enlarge = () => { if (hooks.pages.isInside(dialog) && !lens.isZoomed) hooks.pages.show(dialog, null); };
+  const lens = createLens(frame, image, enlarge);
   const caption = el('p', { class: 'hint', 'aria-live': 'polite' });
   const slider = el('input', { type: 'range', min: '0', 'aria-label': 'Time of the image' });
   const source = el('p', { class: 'hint' });
@@ -80,6 +82,7 @@ export function createCameraViewer(hooks) {
     const camera = besides(shown, list)[way];
     if (camera) open(camera, undefined, 0, list);
   }
+  image.addEventListener('click', enlarge); // with a mouse
   let from = null;
   image.addEventListener('touchstart', ({ touches }) => { from = touches.length === 1 && !lens.isZoomed ? { x: touches[0].clientX, y: touches[0].clientY } : null; }, { passive: true });
   image.addEventListener('touchend', ({ changedTouches: [to] }) => {

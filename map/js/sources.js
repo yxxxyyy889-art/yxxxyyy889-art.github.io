@@ -343,16 +343,28 @@ async function fetchMeteoHeights(points, signal) {
   return elevation;
 }
 
-/** Current temperature at several points at once. */
-export async function fetchTemperatures(points, signal) {
+/** Current temperature and wind at several points at once, also from FMI for the Nordic area. */
+export const fetchTemperatures = (points, signal) => firstOf([meteoTemperatures, fmiTemperatures].map((source) => (fresh, stop) => source(points, stop, fresh)), signal);
+async function meteoTemperatures(points, signal, fresh) {
   const query = new URLSearchParams({
     latitude: points.map((p) => p.lat).join(','), longitude: points.map((p) => p.lon).join(','), current: 'temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m', wind_speed_unit: 'ms',
   });
-  const data = [await fetchJson(`${METEO}?${query}`, { signal })].flat();
+  const data = [await fetchJson(`${METEO}?${query}`, { signal, fresh })].flat();
   return points.map((point, i) => {
     const now = data[i]?.current || {};
     return { ...point, temp: now.temperature_2m, wind: now.wind_speed_10m, from: now.wind_direction_10m, gust: now.wind_gusts_10m };
   });
+}
+/** Every point with what the coverage has for it, without those it does not know. */
+export function normalizeFmiTemperatures(xml, points) {
+  const known = new Map(parseCoverage(xml, FMI_HOURLY).filter((row) => row.temp != null).map((row) => [`${row.lat.toFixed(3)},${row.lon.toFixed(3)}`, row]));
+  const found = points.flatMap((point) => { const row = known.get(`${point.lat.toFixed(3)},${point.lon.toFixed(3)}`); return row ? [{ ...point, temp: row.temp, wind: row.wind, from: row.from, gust: row.gust }] : []; });
+  if (!found.length) throw new Error('no forecast for this place');
+  return found;
+}
+async function fmiTemperatures(points, signal, fresh) {
+  const hour = `${new Date().toISOString().slice(0, 13)}:00:00Z`;
+  return normalizeFmiTemperatures(await fetchText(`${FMI}forecast::edited::weather::scandinavia::point::multipointcoverage&timestep=60&starttime=${hour}&endtime=${hour}&parameters=Temperature,WindSpeedMS,WindDirection,HourlyMaximumGust${points.map(({ lat, lon }) => `&latlon=${lat},${lon}`).join('')}`, { signal, fresh }), points);
 }
 
 // --- Geomagnetic activity -----------------------------------------------------------------------

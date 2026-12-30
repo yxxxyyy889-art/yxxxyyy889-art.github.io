@@ -4,7 +4,7 @@ import test from 'node:test';
 import { when } from '../js/alerts.js';
 import { addKp, assessHour, whyNot, groundNote, windChill, bestWindow, kpNeeded, summarizeDays, needsLamp, summarizeHours, windowText } from '../js/conditions.js';
 import { ACTIVITIES } from '../js/config.js';
-import { normalizeCameras, normalizeFmiForecast, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
+import { normalizeCameras, normalizeFmiForecast, normalizeFmiTemperatures, normalizeForecast, normalizeImagery, normalizeKp, normalizeObservations, normalizePlaces, normalizeStations, normalizeTraffic, placesQuery } from '../js/sources.js';
 import { alongRoute, climb, decodeRoute, encodeRoute, formatHours, routeCircle, routeLength, sampleRoute, toGpx, travelHours } from '../js/route.js';
 import { radarTimes } from '../js/radar.js';
 import { sunTimes } from '../js/sun.js';
@@ -324,4 +324,10 @@ test('a helipad that is drawn twice counts once, and one with a name is kept', (
   const ids = (elements) => normalizePlaces({ elements }).airfields.map((a) => a.id);
   assert.deepEqual(ids([pad(1, 60.184), pad(2, 60.1841), pad(3, 60.19)]), ['way/1', 'way/3']);
   assert.deepEqual(ids([pad(1, 60.184), pad(2, 60.1841, 'Hospital')]), ['way/2']);
+});
+
+test('the weather grid from the second source: only the points it knows', () => {
+  const xml = `<gmlcov:positions>\n65.01000 25.47000 1798621200\n48.85000 2.35000 1798621200\n</gmlcov:positions><gml:doubleOrNilReasonTupleList>\n0.55 1.5 154.0 3.2\nNaN NaN NaN NaN\n</gml:doubleOrNilReasonTupleList>${['Temperature', 'WindSpeedMS', 'WindDirection', 'HourlyMaximumGust'].map((name) => `<swe:field name="${name}"/>`).join('')}`;
+  assert.deepEqual(normalizeFmiTemperatures(xml, [{ lat: 65.01, lon: 25.47 }, { lat: 48.85, lon: 2.35 }]), [{ lat: 65.01, lon: 25.47, temp: 0.55, wind: 1.5, from: 154, gust: 3.2 }]);
+  assert.throws(() => normalizeFmiTemperatures(xml, [{ lat: 48.85, lon: 2.35 }]), /no forecast/);
 });

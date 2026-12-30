@@ -1400,6 +1400,7 @@ section.is-none { display: none; }
 #panel > .camera[open] { position: absolute; inset: var(--tabs, 107px) 0 var(--bars, 0px); z-index: 2; box-sizing: border-box; width: auto; max-width: none; height: auto; max-height: none; margin: 0; padding: 8px 12px 12px; border: 0; overflow-y: auto; overscroll-behavior: contain; }
 #panel > .camera:focus { outline: 0; }
 #panel > .camera .larger { display: block; }
+#panel > .camera .camera-picture { cursor: zoom-in; }
 /* One on top of another: only the last shows. */
 #panel > .camera[open]:has(~ .camera[open]), #panel:has(> .camera[open]) > .leaflet-card-pane { visibility: hidden; }
 /* The code and the buttons side by side, so that both are in sight at once. */
