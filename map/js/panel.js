@@ -23,7 +23,7 @@ import { worksOnTheWay } from './way-facts.js';
 import { withAloft } from './aloft.js';
 import { createFlightSection } from './flight-panel.js';
 import { createMoreSections } from './more-panel.js';
-import { HOLD_MS, createHolds, isWaiting } from './hold.js';
+import { HOLD_MS, createHolds, createSteady, isWaiting } from './hold.js';
 import { calm, createFolds, none } from './folds.js';
 import { createNones } from './nones.js';
 import { createTripPlan } from './trip-plan-panel.js';
@@ -97,6 +97,8 @@ export function createPanel(app) {
   // Lists from before there were two of them hold what was folded.
   const before = store.get('folded', []);
   const holds = createHolds(store.get('heights', {}), (saved) => store.set('heights', saved));
+  const PART_OF = { pictures: 'newsnow', coming: 'newsnow', nearest: 'glance' }; // rows of a section with more than one
+  const steady = createSteady((key, ms) => setTimeout(() => renderers[PART_OF[key] || key](), ms));
   /** Keeps a section as high as it will be, until its answers are there. The first tab has a place for each of its rows instead. */
   function hold(key) {
     if (key === 'glance') return;
@@ -550,11 +552,13 @@ export function createPanel(app) {
     /** The nearest place of each chosen kind, as buttons of their own. */
     const nearest = () => {
       if (found.state === 'error') return line('Nearest places', 'did not load', 'places');
-      if (found.state !== 'ready') return swipe('Nearest', [el('span', { class: 'dim' }, 'loading…')]);
+      const { services } = app.sources;
+      if (steady.waits('nearest', app.center, found.state === 'loading' || found.data?.waiting || services.state === 'loading', app.isTab('area')) || found.state !== 'ready') return swipe('Nearest', [el('span', { class: 'dim' }, 'loading…')]);
       const chosen = near(app.allPlaces()).filter(app.isChosen);
       if (!chosen.length) return app.filters.size ? line('Nearest places', 'None passes the filters', 'places') : null;
-      const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).slice(0, NEAREST_KINDS).map(({ place }) => place);
-      return swipe('Nearest', [...first.map((p) => chip(`${placeKind(p)} ${formatDistance(p.distance)}`, () => app.showPlace(p), { title: p.name || null })),
+      const first = nearestOfKinds(chosen, Date.now() + app.localOffset()).map(({ place }) => place);
+      const shown = steady.order('nearest', first.slice(0, NEAREST_KINDS), ({ category }) => category, app.isTab('area'), first);
+      return swipe('Nearest', [...shown.map((p) => chip(`${placeKind(p)} ${formatDistance(p.distance)}`, () => app.showPlace(p), { title: p.name || null })),
         chip(`All ${chosen.length}${app.filters.size ? ' that pass the filters' : ''}`, () => app.openTab('places'))]);
     };
     const airfieldText = ({ airfields, waiting: loading }) => (airfields ? `${plural(near(airfields, airfieldRadius()).length, 'airfield')} within ${airfieldRadius() / 1000} km` : loading ? 'loading…' : 'did not load');
@@ -1568,7 +1572,7 @@ export function createPanel(app) {
   }
 
   const renderers = { nearby, glance, offline, settings, about, extras, saved, elsewhere, data, notes, tracks, now, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
-  const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState });
+  const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState, steady });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
   const flight = createFlightSection(app, bodies, { hint, button, linkButton, outside, pending, allHours, flightRules });

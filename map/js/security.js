@@ -31,12 +31,6 @@ export function firstStories(own, country, count = 3, now = Date.now()) {
   return [...both, ...byEffect([...own, ...country].filter((story) => !both.includes(story)), now)].slice(0, count);
 }
 
-/** The same when more has been found since: what somebody may be about to press keeps its place, and the rest follows. shown: addresses. */
-export function keepPlaces(shown, next, all) {
-  const kept = shown.map((url) => all.find((story) => story.url === url)).filter(Boolean);
-  return [...kept, ...next.filter((story) => !kept.some(({ url }) => url === story.url))].slice(0, Math.max(kept.length, next.length));
-}
-
 /** Headlines about security, most relevant first. The same story from several papers counts once. */
 export const normalizeSecurity = (data, now) => pickSecurity(normalizeNews(data), now);
 export function pickSecurity(articles, now = Date.now()) {

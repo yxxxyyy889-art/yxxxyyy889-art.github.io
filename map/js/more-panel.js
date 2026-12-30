@@ -23,8 +23,8 @@ import { isSlow, CONDITIONS, roadsAt, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
 import { closuresText, drivingText, pathsText, isMuch, poorRoads, poorTimes, sortNotices, speedText } from './roads-now.js';
-import { byEffect, firstStories, keepPlaces } from './security.js';
-import { newsLinks, tagOf } from './media.js';
+import { byEffect, firstStories } from './security.js';
+import { hasEvents, newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
 import { airOn, groupSigns, limitsOn, signsText } from './road-signs.js';
 import { myRides, rideKey, ridesHere } from './kept.js';
@@ -36,7 +36,7 @@ const USUAL_AIR = 60; // the European index; up to here, moderate, everybody can
 const ON_WATER = ['swimming', 'skiing'];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export function createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState }) {
+export function createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState, steady }) {
   /** Outside Finland nobody has looked. */
   const nothing = () => (inFinland(app.center) ? 'none here' : 'not shown here');
   const dot = (color) => el('i', { class: 'dot', style: `background:${color}` });
@@ -137,6 +137,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
   /** The place of a row to swipe through while it is on its way. */
   const emptyRow = (name, one) => el('div', { class: `${name} empty-row`, 'aria-hidden': 'true' }, [one(), one(), one()]);
 
+  const emptyThumb = () => el('span', { class: 'thumb' }, el('img', { alt: '' }), el('span', {}, 'Picture'), el('span', { class: 'dim' }, 'loading…'));
+
   function roadsnow() {
     const { roadcond: roads, traffic: notices, signs: screens, flow: counters, departures: rides } = app.sources;
     const line = (label, section, source, read) => {
@@ -170,12 +172,14 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const again = () => new Set(broken.map((one) => Object.keys(app.sources).find((key) => app.sources[key] === one.failed))).forEach((key) => app.load(key));
     const first = lines[0]?.label === 'Driving' && !lines[0].failed && (lines[0].waits || !(lines[0].quiet && lines.filter((one) => one.quiet).length > 1)) ? lines.shift().node() : null;
     const waits = lines.filter((one) => one.waits);
+    // Until the quick ones have answered, one row says what is on its way.
+    if (steady.waits('roadsnow', app.center, waits.length > 0, app.isTab('roads'))) lines.forEach((one) => { if (!one.failed && !one.waits) { one.waits = true; one.quiet = false; waits.push(one); } });
     const quiet = lines.filter((one) => one.quiet);
     const together = quiet.length > 1 || (quiet.length === 1 && waits.length > 0);
-    const cams = camerasNow() || (app.sources.cameras.state === 'loading' && local && emptyRow('camera-strip road-strip', () => el('span', { class: 'thumb' }, el('img', { alt: '' }), el('span', {}, 'Camera'), el('span', { class: 'dim' }, 'loading…'))));
+    const cams = camerasNow() || (app.sources.cameras.state === 'loading' && local && emptyRow('camera-strip road-strip', emptyThumb));
     redraw('roadsnow', () => bodies.roadsnow('', el('div', { class: 'brief' }, first, cams, soon.length > 0 ? rideRow(soon) : ridesWait && emptyRow('next-rides', () => el('button', { type: 'button', disabled: true }, el('span', {}, 'Bus'), el('span', { class: 'to' }, 'loading…'), el('span', { class: 'dim' }, '…'))),
       broken.length > 0 && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, 'Missing'), el('span', {}, `${broken.map((one) => one.label).join(', ')} did not load. `, button('Try again', again))),
-      lines.filter((one) => !one.waits && !one.failed && (!together || !one.quiet)).map((one) => one.node()),
+      steady.order('roadsnow', lines.filter((one) => !one.waits && !one.failed && (!together || !one.quiet)), ({ label }) => label, app.isTab('roads')).map((one) => one.node()),
       // One row for what is fine and what has not answered, so that a name moves over to the other side and nothing else does.
       (together || waits.length > 0) && el('div', { class: 'brief-row' }, el('span', { class: 'dim' }, together ? 'All fine' : 'Loading'),
         el('span', {}, together && [dot(Object.values(CONDITIONS)[0].color), quiet.flatMap(({ label, open }, i) => [i > 0 && ', ', button(label, open, { class: 'link' })])].flat(),
@@ -650,20 +654,12 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const date = new Date(time);
     return Number.isFinite(date.getTime()) ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC', year: date.getUTCFullYear() === new Date().getUTCFullYear() ? undefined : 'numeric' }) : String(time);
   };
-  const SETTLE_MS = 2500; // most sources have answered by then
-  let headlines = { of: null, since: 0, shown: [] };
-  /** The sources answer one after the other. The quick ones are waited for, and from then on a headline stays where it is. */
+  /** The first headlines. */
   function steadyStories(own, wide, waiting) {
-    if (headlines.of !== app.center) {
-      headlines = { of: app.center, since: Date.now(), shown: [] };
-      setTimeout(() => newsnow(), SETTLE_MS + 50);
-    }
-    if (waiting && Date.now() - headlines.since < SETTLE_MS) return [];
+    if (steady.waits('newsnow', app.center, waiting, app.isTab('news'))) return [];
     // While there is nothing from here yet, its place is kept free.
     const next = firstStories(own, wide).slice(0, waiting && !own.length ? 1 : undefined);
-    const top = keepPlaces(headlines.shown, next, [...own, ...wide]);
-    headlines.shown = app.isTab('news') ? top.map(({ url }) => url) : [];
-    return top;
+    return steady.order('newsnow', next, ({ url }) => url, app.isTab('news'), [...own, ...wide]);
   }
   /** The first screen of the News tab: a few headlines, what is on next and the latest pictures. Everything else is folded below. */
   function newsnow() {
@@ -676,21 +672,25 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const top = steadyStories(own, [...(found.length ? from(nearby, region?.name) : []), ...from(wide, 'Finland')], isLooking);
     const more = (words, section) => el('button', { type: 'button', class: 'link', onclick: () => app.jump('news', section) }, words);
     const quiet = isLooking ? 'Looking for news…' : stories.state === 'error' || (error && linksError) ? 'The news did not load.' : `Nothing found about ${place?.name || 'this area'} this week.`;
-    const coming = app.happeningsNear().filter((item) => !item.cancelled).slice(0, 8);
     const lists = ['happenings', 'events'].map((key) => app.sources[key].state);
+    const ahead = app.happeningsNear().filter((item) => !item.cancelled);
+    // Always by date, also when a slow list comes later: today's would otherwise be missing.
+    const comingWait = steady.waits('coming', app.center, lists.includes('loading') || (hasEvents(app.center) && lists[1] === 'idle'), app.isTab('news'), Date.now(), 5000);
+    const coming = comingWait ? [] : ahead.slice(0, 8);
     const day = dayTaken;
     const species = (nature.data || []).filter((n, i, all) => all.findIndex((other) => other.name === n.name) === i);
     const pictures = [...(scenes.data || []).slice(0, 2).map((s) => ({ src: s.picture, title: `Satellite, ${day(s.time)}`, detail: app.scene.loading === s.id ? 'Loading…' : app.scene.id === s.id ? 'On the map' : `${s.cloud} % cloud`, run: () => app.toggleScene(s) })),
       ...species.slice(0, 5).map((n) => ({ src: n.picture, title: n.name, detail: `Seen ${day(n.date)}`, href: n.url, credit: n.credit })),
       ...(street.data || []).slice(0, 3).map((s) => ({ src: s.picture, title: 'Street photo', detail: day(s.date), credit: s.credit, run: () => app.showMoving('street', s) }))];
+    const picturesWait = steady.waits('pictures', app.center, [scenes, nature, street].some(({ state }) => state === 'loading' || state === 'idle'), app.isTab('news'));
     redraw('newsnow', () => bodies.newsnow('', el('div', { class: 'brief latest' },
       el('ul', { class: `headlines${isLooking && top.length < 2 ? ' waiting' : ''}` }, top.map((a) => el('li', {}, el('a', { class: 'story', href: a.url, target: '_blank', rel: 'noopener' }, a.title), el('span', { class: 'dim' }, [a.from, a.site, Number.isFinite(a.time) && formatAgo(a.time)].filter(Boolean).join(', ')))),
         el('li', {}, found.length === 0 && el('span', { class: 'dim' }, `${quiet} `), more('All news and searches', 'news'))),
       el('div', { class: 'next-rides next-events', role: 'group', 'aria-label': 'What’s on next' }, coming.map((item) => {
         const { top: over, big, rest } = whenParts(item);
         return el('button', { type: 'button', 'data-ride': item.id || item.name, onclick: () => (item.lat === undefined ? app.jump('news', 'events') : app.showHappening(item)) }, el('b', {}, [over, big].filter(Boolean).join(' ')), el('span', { class: 'to' }, item.name), el('span', { class: 'dim' }, [rest, item.distance != null && !(item.rough && item.distance < 10000) ? formatDistance(item.distance) : item.place].filter(Boolean).join(', ')));
-      }), el('button', { type: 'button', 'data-ride': 'all', onclick: () => app.jump('news', 'events') }, el('b', {}, 'What’s on'), el('span', { class: 'to' }, coming.length ? 'All, day by day' : lists.includes('loading') ? 'Loading…' : lists.includes('error') ? 'Did not load' : 'Nothing listed ahead'), el('span', { class: 'dim' }, 'Calendar'))),
-      pictureRow('latest', 'Latest pictures', pictures))));
+      }), el('button', { type: 'button', 'data-ride': 'all', onclick: () => app.jump('news', 'events') }, el('b', {}, 'What’s on'), el('span', { class: 'to' }, coming.length ? 'All, day by day' : comingWait || lists.includes('loading') ? 'Loading…' : lists.includes('error') ? 'Did not load' : 'Nothing listed ahead'), el('span', { class: 'dim' }, 'Calendar'))),
+      picturesWait ? emptyRow('camera-strip road-strip', emptyThumb) : pictureRow('latest', 'Latest pictures', steady.order('pictures', pictures, ({ src }) => src, app.isTab('news'))))));
   }
   function news() {
     const wait = pending('news');

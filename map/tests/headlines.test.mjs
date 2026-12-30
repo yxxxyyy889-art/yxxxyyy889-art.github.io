@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { byEffect, firstStories, keepPlaces, topStory } from '../js/security.js';
+import { byEffect, firstStories, topStory } from '../js/security.js';
 import { joinStories, normalizeLinks, siteOf } from '../js/headlines.js';
 import { formatAgo } from '../js/util.js';
 
@@ -43,12 +43,4 @@ test('what matters for the country is on the first screen, beside something from
   assert.equal(firstStories([], country, 3, NOW)[0].title, 'Suomi ampui alas ohjuksen');
   assert.equal(firstStories([story('Vanha', 100)], [story('Liian vanha', 90)], 1, NOW)[0].title, 'Vanha', 'something from here even when it is old');
   assert.equal(topStory([story('Vanha', 80, 9)], NOW), null);
-});
-
-test('a headline on the screen keeps its place when more is found', () => {
-  const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((url) => ({ url }));
-  assert.deepEqual(keepPlaces([], [a, b], [a, b]), [a, b]);
-  assert.deepEqual(keepPlaces(['b'], [a, b, c], [a, b, c, d]), [b, a, c], 'the new one comes after it, however important');
-  assert.deepEqual(keepPlaces(['d', 'a'], [b, c], [a, b, c, d]), [d, a], 'nothing is pushed out');
-  assert.deepEqual(keepPlaces(['gone'], [a], [a]), [a]);
 });
