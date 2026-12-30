@@ -59,7 +59,7 @@ import { allNotices, alongDrive, driveAlerts, drivesInFinland, fetchDrive, lineO
 import { fetchTrainRides } from './trains.js';
 import { fetchFlow, fetchMaintenance, fetchRoads, fetchShips, fetchTrain, fetchTrains } from './live.js';
 import { MAX_TEXT, cleanNote, newId } from './log.js';
-import { KINDS, REACHES, addDays, addMonths, comingNear, fromCity, isLong, monthStart, normalizeTickets, onDay, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
+import { KINDS, REACHES, addDays, addMonths, chosenOnes, comingNear, fromCity, isLong, monthStart, normalizeTickets, readCalendarFile, readHappenings, ticketUrl } from './happenings.js';
 import { keepClear } from './crowd.js';
 import { createSwitches, factOf, keepUsed, shortName } from './switches.js';
 import { whenText } from './happenings-panel.js';
@@ -1423,9 +1423,7 @@ function happeningsNear() {
 }
 /** The pins are what the list shows. */
 function drawHappenings() {
-  const { day, until, kind } = app.calendar;
-  const wanted = happeningsNear().filter((item) => item.lat !== undefined && (!kind || item.kind === kind));
-  events.set(day ? onDay(wanted, day, until) : wanted);
+  events.set(chosenOnes(happeningsNear().filter((item) => item.lat !== undefined), app.calendar));
 }
 /** The next one worth a trip, in the coming two weeks, for the overview. */
 function nextHappening() {
@@ -1435,7 +1433,7 @@ function nextHappening() {
 /** change: {month, day, until, kind, reach}. Asks again only where the answer depends on it. */
 function chooseCalendar(change) {
   const before = { ...app.calendar };
-  Object.assign(app.calendar, 'day' in change && { until: null }, change);
+  Object.assign(app.calendar, 'day' in change && { until: null, evening: false }, change);
   if (change.reach) store.set('reach', change.reach);
   const { day, until, month, reach } = app.calendar;
   if ((day !== before.day || until !== before.until) && hasSource('events', app.center, app.radius)) load('events');
@@ -1456,9 +1454,8 @@ function setTicketKey(key) {
 }
 function showHappening(item) {
   if (!app.happeningsNear().some(({ id }) => id === item.id)) return;
-  const { day, until, kind } = app.calendar;
   // Found by a search, it may be hidden by what is chosen in the calendar.
-  if ((kind && kind !== item.kind) || (day && (item.first > (until || day) || item.last < day))) chooseCalendar({ day: null, kind: '' });
+  if (!chosenOnes([item], app.calendar).length) chooseCalendar({ day: null, kind: '' });
   app.showMoving('events', item);
 }
 function keepHappening(item) {

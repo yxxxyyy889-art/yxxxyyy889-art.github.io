@@ -208,7 +208,7 @@ export function normalizeEvents(data, now = Date.now()) {
     const key = `${name}@${event.location?.id}`;
     if (!name || !validPoint(lat, lon) || !Number.isFinite(start) || (end || start) < now || seen.has(key) || ['EventCancelled', 'EventPostponed'].includes(event.event_status)) return [];
     seen.add(key);
-    return [{ id: text(event.id), lat, lon, name, start, end: end || null, place: say(event.location.name), free: Boolean(event.offers?.some((offer) => offer.is_free)), url: safeUrl(say(event.info_url)) }];
+    return [{ id: text(event.id), lat, lon, name, start, end: end || null, place: say(event.location.name), about: [event.keywords, event.audience].map((words) => (words || []).map((word) => text(word['@id']).split('/').at(-2)).filter(Boolean)), free: Boolean(event.offers?.some((offer) => offer.is_free)), url: safeUrl(say(event.info_url)) }];
   });
 }
 /** From one day to another, or today and the next two. Exhibitions and other things that last longer than a day are left out. -> {items, total: how many there are, read: how many of them came} */

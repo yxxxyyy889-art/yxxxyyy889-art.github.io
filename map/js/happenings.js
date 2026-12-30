@@ -2,9 +2,9 @@
 import { calendarDayKey, distance, inFinland, safeUrl, validPoint } from './util.js';
 
 export const KINDS = {
-  festival: { label: 'Festivals', one: 'Festival', badge: 'F' }, music: { label: 'Music', one: 'Concert', badge: 'Mu' }, stage: { label: 'Theatre and arts', one: 'Theatre and arts', badge: 'A' },
+  festival: { label: 'Festivals', one: 'Festival', badge: 'F' }, music: { label: 'Music', one: 'Music', badge: 'Mu' }, stage: { label: 'Theatre and arts', one: 'Theatre and arts', badge: 'A' },
   sport: { label: 'Sports', one: 'Sports', badge: 'S' }, motor: { label: 'Motorsport', one: 'Motorsport', badge: 'R' }, market: { label: 'Markets', one: 'Market', badge: 'M' },
-  city: { label: 'City events', one: 'City event', badge: 'E' }, other: { label: 'Other', one: 'Event', badge: 'E' }, own: { label: 'My calendars', one: 'From my calendar', badge: 'C' },
+  kids: { label: 'For children', one: 'For children', badge: 'K' }, city: { label: 'City events', one: 'City event', badge: 'E' }, other: { label: 'Other', one: 'Event', badge: 'E' }, own: { label: 'My calendars', one: 'From my calendar', badge: 'C' },
 };
 /** key: [label, metres]. The size of the area itself is filled in by whoever asks. */
 export const REACHES = { area: ['In this area', null], near: ['50 km', 50000], far: ['100 km', 100000], all: ['All', Infinity] };
@@ -37,8 +37,24 @@ export const readHappenings = ({ updated, events }) => ({ updated, items: events
 }] : [])) });
 
 const MARKET = /markkina|kirppis|kirpputori|joulutori|\bmarkets?\b|flea/i;
+/** What the cities tag their events with (Finnish ontology, YSO). Fine arts and well-being are on nearly everything, so they are left out. */
+const TAGS = {
+  kids: 'p13050 p4354 p20513 p15937 p16485 p6915 p316 p8105', grown: 'p5590', old: 'p2433', concert: 'p11185', shown: 'p5121 p6889 p16866 p2625 p401 p7637 p1278 p22193 p1235', music: 'p1808', sport: 'p965 p917 p916 p1930 p12697',
+};
+const TAGGED_ALL = 7; // with this many, the tags say what may come up and not what it is
+/** topics, audience: ids such as 'yso:p1808' */
+export function cityKind(name, [topics = [], audience = []] = []) {
+  const has = (key, words) => TAGS[key].split(' ').some((id) => words.includes(`yso:${id}`));
+  const all = [...topics, ...audience];
+  if (MARKET.test(name)) return 'market';
+  if (has('concert', topics)) return 'music';
+  if (has('kids', all) && !has('grown', all) && !has('old', all) && !topics.includes('yso:p5121')) return 'kids';
+  // Weekly groups for older people are many, and not what somebody means by music or sports.
+  if (topics.length >= TAGGED_ALL || (has('old', all) && !has('grown', all))) return 'city';
+  return has('shown', topics) ? 'stage' : has('music', topics) ? 'music' : has('sport', topics) ? 'sport' : 'city';
+}
 /** From the cities' shared list, as js/media.js reads it. */
-export const fromCity = (e) => ({ id: `city/${e.id}`, name: e.name, kind: MARKET.test(e.name) ? 'market' : 'city', lat: e.lat, lon: e.lon, place: e.place, about: e.free ? 'Free entry' : '', url: e.url, cancelled: false, rough: false, ...byTimes(e.start, e.end) });
+export const fromCity = (e) => ({ id: `city/${e.id}`, name: e.name, kind: cityKind(e.name, e.about), lat: e.lat, lon: e.lon, place: e.place, about: e.free ? 'Free entry' : '', url: e.url, cancelled: false, rough: false, ...byTimes(e.start, e.end) });
 
 // --- Ticketmaster, with the user's own key ----------------------------------------------------------
 
@@ -135,7 +151,7 @@ function once(items) {
 export function comingNear(items, center, metres, now = Date.now()) {
   const today = midnight(calendarDayKey(now));
   const dayOf = (item) => (item.start >= today ? midnight(item.first) : isLong(item) ? Infinity : today);
-  const isSmall = ({ kind }) => kind === 'city';
+  const isSmall = ({ kind }) => ['city', 'kids'].includes(kind);
   return once(items).filter((item) => !isOver(item, now)).map((item) => ({ ...item, distance: item.lat === undefined ? null : distance(center, item) }))
     .filter((item) => item.distance === null || item.distance <= metres)
     .sort((a, b) => dayOf(a) - dayOf(b) || isSmall(a) - isSmall(b) || a.start - b.start || (a.distance ?? 0) - (b.distance ?? 0));
@@ -145,8 +161,16 @@ export function weekendFrom(today) {
   const weekday = new Date(midnight(today)).getDay();
   return weekday === 0 ? { day: today, until: today } : { day: addDays(today, 6 - weekday), until: addDays(today, 7 - weekday) };
 }
+const EVENING = 18;
+/** Does it still go on after six in the evening? What lasts whole days may. */
+export const isEvening = ({ allDay, start, end, last }) => allDay || (end ?? start + 2 * HOUR) > midnight(last) + EVENING * HOUR;
 /** Those on a day, or on any of the days up to the last one. */
 export const onDay = (items, day, until = day) => items.filter(({ first, last }) => first <= (until || day) && last >= day).sort((a, b) => isLong(a) - isLong(b) || b.allDay - a.allDay || a.start - b.start);
+/** Those of the days, the time of day and the kind that somebody chose. */
+export const chosenOnes = (items, { day, until, evening, kind }) => {
+  const ofKind = kind ? items.filter((item) => item.kind === kind) : items;
+  return day ? onDay(ofKind, day, until || day).filter((item) => !evening || isEvening(item)) : ofKind;
+};
 /** -> Map of day -> how many, without the long ones and the cancelled */
 export function countByDay(items) {
   const counts = new Map();
