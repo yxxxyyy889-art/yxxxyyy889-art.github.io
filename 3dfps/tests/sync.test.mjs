@@ -1,0 +1,74 @@
+// The host and a guest without a network between them.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Game } from '../sim.js'
+import { Mirror, welcome, state, told, heard, carry, infoOf } from '../sync.js'
+import { WEAPONS } from '../weapons.js'
+
+const still = { x: 0, z: 0, yaw: 0, pitch: 0 }
+const pair = (mode = 'ffa') => {
+  const g = new Game({ mode })
+  g.me = g.add({ name: 'Host', kit: ['mako', 'stub'] })
+  const p = g.add({ ...infoOf({ name: 'Guest', kit: ['ridge', 'stub'] }), bot: false })
+  p.link = {}; p.carry = carry
+  for (const q of g.soldiers) q.back = 0
+  g.step(still)
+  g.events.length = 0
+  const m = new Mirror(JSON.parse(welcome(g, p.id)), t => heard(g, p, JSON.parse(t)), t => heard(g, p, JSON.parse(t)))
+  const pass = (want = still, n = 1) => {
+    for (let i = 0; i < n; i++) {
+      g.step(still)
+      const e = told(g.events.splice(0), p.id)
+      if (e) m.hear(JSON.parse(e))
+      m.hear(JSON.parse(state(g)))
+      m.step(want)
+      m.events.length = 0
+    }
+  }
+  return { g, p, m, pass }
+}
+
+test('a guest is in at once, where the host put them', () => {
+  const { p, m } = pair()
+  assert.equal(m.me.alive, true)
+  assert.equal(m.me.life, p.life)
+  assert.ok(Math.hypot(m.me.x - p.x, m.me.y - p.y, m.me.z - p.z) < .02)
+  assert.equal(m.me.guns[0].key, 'ridge')
+})
+
+test('the host follows a guest that walks', () => {
+  const { g, p, m, pass } = pair()
+  g.place(p, -24, 0, -8.5, 0); m.place(m.me, -24, 0, -8.5, 0)
+  pass({ ...still, x: 1 }, 40)
+  assert.ok(m.me.x > -22.6)
+  pass(still, 40)
+  assert.ok(Math.hypot(m.me.x - p.x, m.me.z - p.z) < .1)
+})
+
+test('a guest hits the host, the host falls, and both know the count', () => {
+  const { g, p, m, pass } = pair()
+  g.goal = m.goal = 1
+  g.place(g.me, -24, 0, -13, Math.PI); g.me.safe = 0
+  g.place(p, -24, 0, -8.5, 0); m.place(m.me, -24, 0, -8.5, 0)
+  pass(still, 60)
+  g.me.safe = p.safe = m.me.safe = 0
+  pass({ ...still, pitch: -.06, fire: true }, 90)
+  assert.equal(p.frags, 1)
+  assert.equal(m.me.frags, 1)
+  assert.equal(m.find(g.me.id).deaths, 1)
+  assert.ok(g.over && m.over)
+})
+
+test('what makes no sense is left aside', () => {
+  const { g, p } = pair()
+  const was = [p.x, p.y, p.z], u = { t: 'u', n: 1, life: p.life, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, a: 0, b: 0, f: 0, g: 0 }
+  for (const bad of [{ x: 'a' }, { x: 1e9 }, { a: null }, { life: 99 }]) heard(g, p, { ...u, ...bad })
+  assert.deepEqual([p.x, p.y, p.z], was)
+  const f = { t: 'f', life: p.life, w: 'ridge', o: [p.x, p.y + 1.6, p.z], d: [[0, 0, -1]], k: 0 }
+  for (const bad of [{ w: 'longline' }, { w: 'toString' }, { o: [0, 90, 0] }, { d: [] }, { d: [[1, 2]] }, { d: [[0, 0, -1], [0, 0, -1]] }]) heard(g, p, { ...f, ...bad })
+  assert.equal(p.shots, 0)
+  for (let i = 0; i < 100; i++) heard(g, p, f)
+  assert.ok(p.shots <= 8)
+  assert.equal(infoOf({ name: '<b>x</b>', kit: ['nope'], team: 7 }).name, 'bxb')
+  assert.ok(WEAPONS[infoOf({ kit: 5 }).kit[0]])
+})
