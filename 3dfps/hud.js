@@ -25,6 +25,7 @@ export class Hud {
     this.size = size
     this.at.signs.style.zoom = size
     this.high = innerHeight * h
+    this.across = 0
   }
 
   start(f, me) {
@@ -51,7 +52,7 @@ export class Hud {
   }
 
   map(f, look) {
-    const c = this.radar, d = Math.min(2, devicePixelRatio || 1), size = Math.round(c.clientWidth * this.size * d)
+    const c = this.radar, d = Math.min(2, devicePixelRatio || 1), size = Math.round((this.across ||= c.clientWidth) * this.size * d)
     if (!size) return
     if (c.width !== size) c.width = c.height = size
     const g = c.getContext('2d'), p = this.me, r = size / 2, k = r / 26, { c: plan, s, x1, z1 } = this.plan
@@ -109,7 +110,7 @@ export class Hud {
     for (const h of this.harms) { h.t += dt; h.e.style.rotate = turn(yawTo(h.x - p.x, h.z - p.z), input.yaw) + 'rad'; h.e.style.opacity = clamp(1.4 - h.t, 0, .9) }
     this.harms = this.harms.filter(h => h.t < 1.4 || (h.e.remove(), false))
     this.score(f)
-    if ((this.odd = !this.odd)) this.map(f, input)
+    this.map(f, input)
   }
 
   score(f) {

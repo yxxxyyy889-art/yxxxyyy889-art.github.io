@@ -39,6 +39,8 @@ export class Menu {
     const was = this.was, hit = i => b[i] && !was[i]
     this.was = b
     if (!all.length || !this.live) { this.live = !!all.length; this.dir = ''; return }
+    // Someone waits for a button, to give it something to do.
+    if (this.grab) { const i = b.findIndex((v, n) => v && !was[n]); if (i >= 0) { const f = this.grab; this.grab = null; f(i) } return }
     const x = b[15] || a[0] > .6 ? 1 : b[14] || a[0] < -.6 ? -1 : 0, y = b[13] || a[1] > .6 ? 1 : b[12] || a[1] < -.6 ? -1 : 0, dir = y ? `0,${y}` : x ? `${x},0` : ''
     if (dir !== this.dir) { this.dir = dir; this.next = now + 40; this.first = true }
     if (dir && now >= this.next) {

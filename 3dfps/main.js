@@ -4,6 +4,7 @@ import { Brain, NAMES, botKit } from './bot.js'
 import { View } from './view.js'
 import { Input, LAYOUT, unit, pads } from './input.js'
 import { Menu } from './pads.js'
+import { DOES, WALKS, PADS, KEYS, CURVES, bind, padMap, keyMap, buttonName, keyName } from './binds.js'
 import { Hud, table } from './hud.js'
 import { Room, LETTERS, tidy, valid } from './net.js'
 import { Mirror, welcome, state, told, heard, carry, partyOf, kitOf, EVERY } from './sync.js'
@@ -21,8 +22,9 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const FIRST = {
   mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
-  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0,
-  split: 1, wide: false, others: [2, 3, 4].map(n => ({ name: `Player ${n}`, kit: ['mako', 'stub'], look: Math.random() * 8 | 0, side: 'same', sens: 1, invert: false }))
+  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, full: true,
+  buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
+  split: 1, wide: false, others: [2, 3, 4].map(n => ({ name: `Player ${n}`, kit: ['mako', 'stub'], look: Math.random() * 8 | 0, side: 'same', sens: 1, invert: false, buttons: 'usual' }))
 }
 let set = { ...FIRST }
 try { const s = JSON.parse(localStorage.rigops); for (const k in FIRST) if (typeof s[k] === typeof FIRST[k]) set[k] = s[k] } catch { }
@@ -43,7 +45,7 @@ const xbox = /xbox/i.test(navigator.userAgent) || 'gamepadInputEmulation' in nav
 if (xbox) { document.documentElement.classList.add('tv'); try { navigator.gamepadInputEmulation = 'gamepad' } catch { } }
 // Those who play at this screen. The first can use anything, others a gamepad.
 const seats = [0, 1, 2, 3].map(i => {
-  const over = $('seat').content.firstElementChild.cloneNode(true), under = $('below').content.firstElementChild.cloneNode(true), own = i ? Object.create(set, Object.fromEntries(['sens', 'invert'].map(k => [k, { get: () => set.others[i - 1][k] }]))) : set
+  const over = $('seat').content.firstElementChild.cloneNode(true), under = $('below').content.firstElementChild.cloneNode(true), own = i ? Object.create(set, Object.fromEntries(['sens', 'invert', 'buttons'].map(k => [k, { get: () => set.others[i - 1][k] }]))) : set
   $('hud').prepend(over); $('under').append(under)
   return { i, me: null, input: i ? new Input(null, null, own) : input, hud: new Hud(over, under), get kit() { return i ? set.others[i - 1].kit : set.kit }, set kit(v) { if (i) set.others[i - 1].kit = v; else set.kit = v } }
 })
@@ -115,6 +117,8 @@ function begin(g) {
   const pad = xbox || input.pad.used || menu.uses
   if (!input.touch && !xbox) { input.capture(); if (!pad) setTimeout(() => { if (game === g && !paused && !g.over && !document.pointerLockElement && !input.pad.used) hud.news('Click to look around with the mouse', 3000) }, 1200) }
   view.fov = set.fov
+  view.pace.reset()
+  awake()
   play('go')
   const rules = g.rules
   for (const s of here()) s.hud.call(rules.name, g.mode === 'hold' ? `You are ${TEAMS[s.me.team].name}. Hold the ${g.map.middle.name.toLowerCase()}` : rules.teams ? `You are ${TEAMS[s.me.team].name}. First team to ${g.goal}` : g.mode === 'race' ? 'A kill gives the next gun' : `First to ${g.goal}`)
@@ -185,8 +189,7 @@ async function start() {
   unlock()
   if (!ready || busy) return
   if (guest()) return
-  if ((input.touch || xbox) && !document.fullscreenElement) wide(true)
-  if (!input.touch && !xbox) input.capture()
+  seize(!input.touch && !xbox)
   if (!next) choose()
   busy = true
   buttons()
@@ -229,6 +232,7 @@ function quit() {
   ended = 0
   for (const s of seats) { s.input.active = false; s.me = null }
   paused = false
+  awake()
   if (document.pointerLockElement) document.exitPointerLock()
   view.clear()
   document.body.classList.add('menu')
@@ -251,7 +255,8 @@ function pause(yes) {
   $('hud').hidden = yes
   $('table').hidden = true
   if (yes) { if (document.pointerLockElement) document.exitPointerLock(); open('score') }
-  else { unlock(); if (!input.touch && !xbox && !menu.uses) input.capture() }
+  else { unlock(); seize(!input.touch && !xbox && !menu.uses) }
+  awake()
 }
 
 function finish() {
@@ -346,7 +351,7 @@ function frame(now) {
   if (!ready) return
   const ms = now - then, dt = clamp(ms / 1000, 0, .1)
   // Behind the menu every second picture is enough.
-  if (!game && ms < 30) return
+  if (!game && ms < 30 && !view.stale) return
   then = now
   const g = game, runs = g && !(paused && alone()) && !(guest() && away)
   if (runs) {
@@ -366,7 +371,7 @@ function frame(now) {
     while (lag >= STEP) {
       lag -= STEP
       steps++
-      for (const p of g.soldiers) if (!guest() || p.here) { p.ox = p.x; p.oy = p.y; p.oz = p.z }
+      for (const p of g.soldiers) if (!guest() || p.here) { p.ox = p.x; p.oy = p.y; p.oz = p.z; if (p.here) { p.okx = p.kx; p.oky = p.ky; p.olow = p.low; p.oaim = p.aim } }
       const l = here()
       for (const { me, input: i } of l) { me.want = i.active ? i.want(g, me) : { x: 0, z: 0, yaw: i.yaw, pitch: i.pitch }; me.flew = !me.ground }
       g.step(g.me.want)
@@ -381,11 +386,12 @@ function frame(now) {
   }
   const l = here()
   view.frame(g, l.length ? l.map(s => s.input) : [input], g && !guest() || runs ? lag / STEP : 1, dt)
+  if (g && !paused && set.toldPad < 1 && input.pad.used && !input.touch) { set.toldPad++; save(); const m = input.map, n = k => buttonName(m[k][0], input.pad.id); hud.news(`${n('aim')} sights, ${n('fire')} shoots, push ${n('run')} in to run, ${n('low')} crouches or slides, ${n('nade')} grenade, ${n('stab')} knife`, 7000) }
   if (g) {
     listen(view.cams.map((c, i) => ({ x: c.camera.position.x, y: c.camera.position.y, z: c.camera.position.z, yaw: l[i]?.input.yaw || 0 })))
     if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s)) })
   }
-  if (set.sharp === 'auto') view.keepUp(ms)
+  if (set.sharp === 'auto' && !document.hidden) view.keepUp(ms)
 }
 // Steps of everyone, by how far they went.
 function sounds(g) {
@@ -537,6 +543,7 @@ const PAGES = [['match', 'Match'], ['score', 'Score'], ['guns', 'Loadout'], ['se
 function open(name) {
   if (name === 'match' && game && !ended) name = 'score'
   if (name === 'score' && !game) name = 'match'
+  document.querySelector('.binds .waits')?.stop()
   page = name
   $('tabs').replaceChildren(...PAGES.filter(([k]) => k === 'score' ? game : k === 'match' ? !game || ended && !guest() : true).map(([k, t]) => { const b = el('button', { textContent: t, role: 'tab' }); b.setAttribute('aria-selected', k === page); b.addEventListener('click', () => { play('tap'); open(k) }); return b }))
   $('tabs').setAttribute('role', 'tablist')
@@ -591,6 +598,40 @@ function layout(draw) {
   return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.` }))
 }
 
+let kind = null
+const learn = () => { for (const s of seats) s.input.learn() }
+// What does what. A click on one waits for another button or key.
+function table2(rows, map, name, from, put) {
+  const box = el('div', { className: 'binds' })
+  box.append(...rows.map(([k, text]) => {
+    const show = () => map[k].map(name).join(', ') || 'None', b = el('button', { textContent: show() })
+    b.setAttribute('aria-label', `${text}: ${show()}`)
+    b.addEventListener('click', () => {
+      box.querySelector('.waits')?.stop()
+      b.classList.add('waits')
+      b.textContent = from === 'pad' ? 'Press a button' : 'Press a key'
+      const end = v => { b.stop(); if (v !== undefined) { put(k, v); learn(); save(); play('tap') } const at = $('pages').scrollTop, n = [...box.querySelectorAll('button')].indexOf(b); open('controls'); $('pages').scrollTop = at; $('pages').querySelectorAll('.binds button')[n]?.focus({ preventScroll: true }) }
+      const key = e => { if (e.repeat) return; e.preventDefault(); e.stopPropagation(); if (from === 'pad' || e.code === 'Escape' && k !== 'pause') end(); else end(e.code) }
+      // The left button counts on this field only: elsewhere it means something else.
+      const mouse = e => { if (!e.button && !b.contains(e.target) || from === 'pad') { b.stop(true); return } e.preventDefault(); e.stopPropagation(); end('Mouse' + e.button) }
+      const none = e => { e.preventDefault(); e.stopPropagation() }
+      const more = ['click', 'contextmenu', 'auxclick']
+      addEventListener('keydown', key, true); addEventListener('mousedown', mouse, true)
+      if (from !== 'pad') for (const t of more) addEventListener(t, none, true)
+      if (from === 'pad') menu.grab = end
+      // The click that belongs to the answer is still on its way.
+      b.stop = now => {
+        menu.grab = null; b.classList.remove('waits'); b.textContent = show()
+        removeEventListener('keydown', key, true); removeEventListener('mousedown', mouse, true)
+        const off = () => { for (const t of more) removeEventListener(t, none, true) }
+        if (now) off(); else setTimeout(off, 250)
+      }
+    })
+    return el('div', {}, el('span', { textContent: text }), b)
+  }))
+  return box
+}
+
 const MAKE = {
   match() {
     const modes = el('div', { className: 'modes', role: 'group', 'aria-label': 'Mode' }), rest = el('div', { className: 'page two', style: 'grid-column:1/-1' })
@@ -630,6 +671,7 @@ const MAKE = {
           other('Team', i, 'side', [['same', 'With player 1'], ['other', 'Against']]),
           el('div', { className: 'field' }, el('label', { textContent: 'Turning speed', htmlFor: speed.id }), el('div', { className: 'slide' }, speed, out)),
           other('Invert up and down', i, 'invert', [[true, 'On'], [false, 'Off']]),
+          other('Buttons', i, 'buttons', [...Object.entries(PADS).map(([k, p]) => [k, p.name]), ['own', 'Own']], { then: learn, wide: true }),
           gun('Gun', i, 0, PRIMARY), gun('Second gun', i, 1, SIDE))
       })])
     }
@@ -641,11 +683,22 @@ const MAKE = {
       box, el('small', { textContent: 'Everyone needs a controller. On a computer one can use the keyboard and the mouse. It works alone with bots, and online with friends too, as host or as guest.', style: 'color:var(--dim);grid-column:1/-1' }))
   },
   controls() {
-    if (!input.touch) return pageOf(true,
+    kind ??= input.touch ? 'touch' : xbox || menu.uses || pads().length ? 'pad' : 'keys'
+    const top = choice('Controls for', '', [...input.touch ? [['touch', 'Touch']] : [], ['pad', 'Controller'], ['keys', 'Keyboard and mouse']], { wide: true, get: () => kind, put: v => { kind = v }, then: () => open('controls') })
+    if (kind === 'pad') return pageOf(true, top,
+      choice('Buttons', 'buttons', [...Object.entries(PADS).map(([k, p]) => [k, p.name]), ['own', 'Own']], { wide: true, then: () => { learn(); open('controls') }, note: PADS[set.buttons]?.about }),
+      table2(DOES, padMap(set.buttons, set.own), b => buttonName(b, pads()[0]?.id), 'pad', (what, b) => { set.own = bind(padMap(set.buttons, set.own), what, b); set.buttons = 'own' }),
+      range('Turning speed', 'sens', .3, 2.5, .05), range('In the sights', 'adsSens', .3, 2, .05),
+      choice('Stick response', 'curveOf', Object.entries(CURVES).map(([k, c]) => [k, c.name]), { note: 'Standard is fine near the middle. Dynamic starts quicker. Linear is even.' }),
+      range('Dead zone', 'dead', .02, .35, .01, v => Math.round(v * 100) + '%'),
+      choice('Aim help', 'assist', [[0, 'Off'], [1, 'Low'], [2, 'Mid'], [3, 'High']]), choice('Sights', 'padTap', [[false, 'Hold'], [true, 'Press']]),
+      yes('Run by itself', 'padSprint', { note: 'Runs when the stick is pushed all the way ahead.' }), yes('Swap the sticks', 'swapSticks'), yes('Invert up and down', 'invert'), yes('Rumble', 'buzz'))
+    if (kind === 'keys') return pageOf(true, top,
       range('Mouse speed', 'mouse', .2, 3, .05), range('In the sights', 'adsSens', .3, 2, .05), yes('Invert up and down', 'invert'),
-      range('Controller speed', 'sens', .3, 2.5, .05), choice('Controller aim help', 'assist', [[0, 'Off'], [1, 'Low'], [2, 'Mid'], [3, 'High']]), yes('Rumble', 'buzz'),
-      help([['W A S D', 'Walk. Shift runs, Space jumps, C crouches, or slides while running'], ['Mouse', 'Left shoots, right looks through the sights'], ['1 2 3, Q, wheel', 'Guns'], ['R, G, V', 'Reload, grenade, knife'], ['Tab, Esc', 'Score, pause'], ['Controller', 'Sticks walk and look, push the left one in to run. Triggers aim and shoot, A jumps, B crouches, X reloads, Y changes the gun, LB grenade, RB knife. Cross: left and right for the guns, down for the knife. View shows the score. Menu pauses, or push both sticks in']]))
-    return pageOf(true,
+      choice('Sights', 'mouseTap', [[false, 'Hold'], [true, 'Press']]), choice('Crouch', 'lowTap', [[false, 'Hold'], [true, 'Press']]),
+      table2([...WALKS, ...DOES], keyMap(set.keys), keyName, 'keys', (what, c) => { set.keys = bind(keyMap(set.keys), what, c) }),
+      (() => { const b = el('button', { textContent: 'Usual keys' }); b.addEventListener('click', () => { set.keys = {}; learn(); save(); play('tap'); open('controls') }); return el('div', { className: 'field wide' }, b) })())
+    return pageOf(true, top,
       choice('Shooting', 'shooting', [['button', 'By button'], ['auto', 'By itself']], { note: 'By itself: shoots when someone is in the cross. The button works too.' }),
       choice('Aim help', 'assist', [[0, 'Off'], [1, 'Low'], [2, 'Mid'], [3, 'High']], { note: 'The view slows down on others and follows them a little.' }),
       range('Turning speed', 'sens', .3, 2.5, .05), range('In the sights', 'adsSens', .3, 2, .05),
@@ -661,8 +714,10 @@ const MAKE = {
   more: () => pageOf(true,
     (() => { const i = el('input', { id: 'name', maxLength: 12, value: set.name, placeholder: 'You', autocomplete: 'nickname', enterKeyHint: 'done' }); i.addEventListener('change', () => { set.name = i.value.trim(); save(); if (guest()) introduce(); else lobby() }); return el('div', { className: 'field' }, el('label', { textContent: 'Your name', htmlFor: 'name' }), i) })(),
     yes('Sound', 'sound', { then: tune }), range('Loudness', 'loud', 0, 1, .05, v => Math.round(v * 100) + '%', tune), range('Field of view', 'fov', 60, 110, 1, v => v + '°', () => { view.fov = set.fov }),
+    ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
     choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto uses fewer pixels when the phone cannot keep up.' }),
-    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]))
+    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
+    el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
 }
 const help = l => el('dl', { className: 'help' }, ...l.map(([a, b]) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }))))
 
@@ -713,10 +768,48 @@ function edit() {
   layer.addEventListener('pointerdown', down); $('edit').addEventListener('click', act)
 }
 
+// Full screen, if one wants it, and if the browser lets us: it asks for a real
+// click or key, and a gamepad is none to it. Then the next click does it.
+const root = document.documentElement, whole = () => !!(document.fullscreenElement || document.webkitFullscreenElement)
+const canWide = !!(root.requestFullscreen || root.webkitRequestFullscreen), installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone
+let wants = false
+// The mouse first: full screen uses the click up, and the mouse needs one too.
+async function seize(mouse) {
+  if (mouse) await input.capture()
+  await wide(true)
+}
+addEventListener('keydown', e => {
+  if (e.code !== 'Escape' || e.repeat || e.defaultPrevented || !paused || ended || e.target.closest?.('input')) return
+  e.preventDefault()
+  if (!$('together').hidden) $('together').hidden = true
+  else pause(false)
+})
 async function wide(on) {
+  if (!canWide || installed || on && (!set.full || whole())) return
+  wants = false
   try {
-    if (on ?? !document.fullscreenElement) { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation?.lock?.('landscape') } else await document.exitFullscreen()
-  } catch { }
+    if (!on) return void await (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+    if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' }); else root.webkitRequestFullscreen()
+  } catch { wants = !!on; return }
+  if (input.touch) try { await screen.orientation?.lock?.('landscape') } catch { }
+  // Escape then only pauses, and Ctrl with W does not close the page.
+  try { await navigator.keyboard?.lock?.(['Escape', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyR', 'KeyF', 'KeyG', 'KeyQ']) } catch { }
+}
+for (const t of ['pointerdown', 'keydown']) addEventListener(t, e => { if (wants && game && e.isTrusted && e.code !== 'Escape') wide(true) }, true)
+function widened() {
+  if (!whole()) navigator.keyboard?.unlock?.()
+  $('full').textContent = whole() ? 'Leave full screen' : 'Full screen'
+  $('grow').hidden = !canWide || installed || whole()
+  view.resize()
+}
+for (const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, widened)
+
+// Who plays with a gamepad does not touch the screen, and it would go dark.
+let lamp = null
+async function awake() {
+  const on = !!game && !paused && !document.hidden
+  if (!on) { lamp?.release?.().catch(() => { }); lamp = null; return }
+  if (!lamp || lamp.released) try { lamp = await navigator.wakeLock?.request('screen') } catch { }
 }
 
 // ---- buttons
@@ -730,13 +823,15 @@ $('closeRoom').addEventListener('click', closeRoom)
 $('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link()); $('copy').textContent = 'Copied'; setTimeout(() => { $('copy').textContent = 'Copy link' }, 1500) } catch { $('roomState').textContent = link() } })
 $('share').addEventListener('click', () => navigator.share({ title: 'Rig Ops', url: link() }).catch(() => { }))
 $('joinForm').addEventListener('submit', e => { e.preventDefault(); const c = tidy($('joinCode').value); if (!valid(c)) { $('roomState').textContent = 'A code has five letters.'; return } $('together').hidden = true; if (room?.host) closeRoom(); join(c) })
-$('full').addEventListener('click', () => wide())
-$('full').hidden = !document.documentElement.requestFullscreen
+for (const id of ['full', 'grow']) $(id).addEventListener('click', () => { const on = !whole(); set.full = on; save(); wide(on); if (page === 'more' && !$('menu').hidden) open('more') })
+$('full').hidden = !canWide || installed
+widened()
 addEventListener('resize', () => { document.documentElement.style.setProperty('--u', unit()); view.resize(); arrange(); input.place() })
 document.addEventListener('visibilitychange', () => {
   if (room?.host) room.tell({ t: 'away', yes: document.hidden })
   if (document.hidden && game && !ended && alone()) pause(true)
   then = performance.now()
+  awake()
 })
 addEventListener('pagehide', () => room?.close())
 document.addEventListener('pointerdown', unlock, { capture: true })
@@ -754,6 +849,8 @@ const menu = new Menu({
 })
 $('letters').append(...[...LETTERS, '⌫'].map(c => { const b = el('button', { textContent: c, type: 'button' }); if (c === '⌫') b.setAttribute('aria-label', 'Delete'); b.addEventListener('click', () => { const i = $('joinCode'); i.value = c === '⌫' ? i.value.slice(0, -1) : (i.value + c).slice(0, 5) }); return b }))
 
+// Another version came out while the page was open: not in the middle of a match.
+window.rigIdle = start => !game && (!room || start && !room.host)
 // ---- here it begins
 
 open('match')

@@ -5,6 +5,7 @@
 import { clamp, turn, yawTo } from './shared.js'
 import { eye, tall } from './physics.js'
 import { Tilt } from './tilt.js'
+import { padMap, keyMap, stick, Look } from './binds.js'
 
 // Where the buttons are at first: from the right (or left) edge and from the
 // bottom to the middle, and how wide. In units of a phone that is 390 high.
@@ -20,7 +21,15 @@ export const unit = () => clamp(Math.min(innerWidth, innerHeight) / 390, .82, 1.
 const HELP = [{ slow: 0, stay: 0, pull: 0 }, { slow: .25, stay: .25, pull: 1.6 }, { slow: .42, stay: .45, pull: 3 }, { slow: .55, stay: .7, pull: 5 }]
 
 // The gamepads that are there. Browsers only tell of them once a button was pressed.
-export const pads = () => { try { return [...navigator.getGamepads?.() || []].filter(g => g?.connected && g.mapping === 'standard') } catch { return [] } }
+// Asked for once for each picture, as each question makes new copies of them all.
+let known = [], asked = -1
+export function pads() {
+  const now = performance.now()
+  if (now - asked < 3) return known
+  asked = now
+  try { known = [...navigator.getGamepads?.() || []].filter(g => g?.connected && g.mapping === 'standard') } catch { known = [] }
+  return known
+}
 
 export class Input {
   // Without a layer for fingers only a gamepad counts: for all but the first of
@@ -33,12 +42,13 @@ export class Input {
     this.on = {}
     this.active = false
     this.fingers = new Map()
-    this.keys = new Set()
     this.held = {}
     this.stick = { x: 0, y: 0, id: null }
     this.aims = this.lows = this.runs = false
     this.once = {}
     this.pad = { was: [], x: 0, y: 0 }
+    this.look = new Look()
+    this.learn()
     this.zoom = 1
     this.slow = 1
     this.touch = !!layer && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
@@ -50,13 +60,22 @@ export class Input {
     this.keysOn()
   }
 
+  // What the buttons and keys do, from the settings.
+  learn() {
+    this.map = padMap(this.set.buttons, this.set.own)
+    this.codes = {}
+    for (const [k, l] of Object.entries(keyMap(this.set.keys))) for (const c of l) this.codes[c] = k
+    this.down = {}
+  }
+
   // After a new start or a pause nothing is pressed.
   rest() {
-    this.keys.clear(); this.fingers.clear(); this.held = {}; this.once = {}
+    this.down = {}; this.fingers.clear(); this.held = {}; this.once = {}
+    this.padRuns = this.mouseAim = false
     this.aims = this.lows = this.runs = false
-    this.mouseFire = this.mouseAim = false
     // What was pressed in the menu does not count in the match.
     this.pad = { ...this.pad, was: Array(17).fill(true), x: 0, y: 0, fire: false, aim: false }
+    this.look.held = 0
     if (!this.layer) return
     this.letGo()
     for (const b of this.layer.querySelectorAll('.held')) b.classList.remove('held')
@@ -220,67 +239,95 @@ export class Input {
 
   // ---- keys, mouse, gamepad
 
+  // A key or a button of the mouse. False if it means nothing.
+  key(code, on) {
+    const what = this.codes[code], o = this.once
+    if (!what) return false
+    this.down[code] = on
+    if (what === 'score') this.on.table?.(on)
+    if (!on) return true
+    if (what === 'load' || what === 'nade' || what === 'stab' || what === 'swap' || what === 'jump') o[what] = true
+    else if (what === 'pause') this.on.pause?.()
+    else if (/^gun/.test(what)) o.slot = what[3] - 1
+    else if (what === 'aim' && this.set.mouseTap) this.mouseAim = !this.mouseAim
+    else if (what === 'low' && this.set.lowTap) { this.lows = !this.lows; this.lowAt = performance.now() }
+    if (what === 'jump' && this.set.lowTap && this.lows && !this.slides) { this.lows = false; o.jump = false }
+    return true
+  }
+  // Whether something is held on the keys or the mouse.
+  does(what) { for (const c in this.down) if (this.down[c] && this.codes[c] === what) return 1; return 0 }
+
   keysOn() {
+    const typing = e => e.target.closest?.('input')
     addEventListener('keydown', e => {
-      if (e.code === 'Tab' && this.active) { e.preventDefault(); this.on.table?.(true) }
-      if (!this.active || e.repeat || e.target.closest?.('input')) return
+      if (!this.active || typing(e) || !this.codes[e.code]) return
+      // Not the menus of the browser, and no scrolling.
+      if (!e.metaKey) e.preventDefault()
+      if (e.repeat) return
       this.typed = true
-      this.keys.add(e.code)
-      const once = { KeyR: 'load', KeyG: 'nade', KeyV: 'stab', KeyF: 'stab', KeyQ: 'swap', Space: 'jump' }[e.code]
-      if (once) this.once[once] = true
-      if (/^Digit[1-3]$/.test(e.code)) this.once.slot = +e.code[5] - 1
-      if (e.code === 'Escape' || e.code === 'KeyP') this.on.pause?.()
-      if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault()
+      this.key(e.code, true)
     })
-    addEventListener('keyup', e => { this.keys.delete(e.code); if (e.code === 'Tab') this.on.table?.(false) })
-    addEventListener('blur', () => this.keys.clear())
+    addEventListener('keyup', e => this.key(e.code, false))
+    addEventListener('blur', () => { this.down = {} })
     // The layer for fingers is above the picture, so both can be clicked.
     for (const el of [this.screen, this.layer]) el.addEventListener('mousedown', e => {
       if (!this.active || this.touch && !matchMedia('(pointer: fine)').matches) return
       if (this.touch) { this.touch = false; this.on.touch?.() }
+      e.preventDefault()
       if (document.pointerLockElement !== this.screen) { this.capture(); return }
       this.typed = true
-      if (e.button === 0) this.mouseFire = true
-      if (e.button === 2) { if (this.set.aim === 'tap' && this.set.mouseTap) this.mouseAim = !this.mouseAim; else this.mouseAim = true }
+      this.key('Mouse' + e.button, true)
     })
-    addEventListener('mouseup', e => { if (e.button === 0) this.mouseFire = false; if (e.button === 2) this.mouseAim = false })
+    // The buttons at the side would leave the page.
+    addEventListener('mouseup', e => { if (this.active && e.button > 2) e.preventDefault(); this.key('Mouse' + e.button, false) })
     addEventListener('mousemove', e => {
-      if (!this.active || document.pointerLockElement !== this.screen || Math.abs(e.movementX) > 500) return
+      if (!this.active || document.pointerLockElement !== this.screen || Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return
       const k = .0021 * this.set.mouse * (this.zoom > 1.02 ? this.set.adsSens / this.zoom : 1)
       this.turn(-e.movementX * k, -e.movementY * k)
     })
     addEventListener('wheel', e => { if (this.active && document.pointerLockElement) this.once.wheel = e.deltaY > 0 ? 'next' : 'prev' }, { passive: true })
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.active && this.locked) this.on.pause?.(); this.locked = !!document.pointerLockElement })
   }
-  capture() { try { this.screen.requestPointerLock()?.catch?.(() => { }) } catch { } }
+  // The bare moves of the mouse, without what the system adds to them, where the
+  // browser can do that.
+  async capture() {
+    if (document.pointerLockElement === this.screen) return
+    if (!this.plain) try { return await this.screen.requestPointerLock({ unadjustedMovement: true }) } catch (e) { if (e?.name !== 'NotSupportedError') return; this.plain = true }
+    try { await this.screen.requestPointerLock() } catch { }
+  }
 
   gamepad(dt) {
     const all = pads(), p = this.port === undefined ? all.find(g => g.buttons.some(b => b.pressed)) || all.find(g => g.index === this.last) || all[0] : all.find(g => g.index === this.port)
-    this.pad.x = this.pad.y = 0
-    if (!p) { this.pad.fire = this.pad.aim = false; return }
-    if (this.last !== p.index) { this.last = p.index; this.pad.was = p.buttons.map(o => o.value > .35) }
-    const dead = v => Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84, b = p.buttons.map(o => o.value > .35), was = this.pad.was, hit = i => b[i] && !was[i]
-    this.pad.x = dead(p.axes[0]); this.pad.y = -dead(p.axes[1])
-    const x = dead(p.axes[2]), y = dead(p.axes[3]), k = dt * 3.6 * this.set.sens * this.fine() * this.slow
-    if (x || y) { this.turn(-x * Math.abs(x) * k, -y * Math.abs(y) * k * .7); this.moved = performance.now() }
-    if (hit(0)) this.once.jump = true
-    if (hit(1)) { this.lows = !this.lows; this.lowAt = performance.now() }
-    if (hit(2)) this.once.load = true
-    if (hit(3)) this.once.swap = true
-    if (hit(4)) this.once.nade = true
-    if (hit(5) || hit(11)) this.once.stab = true
-    if (hit(10)) this.runs = !this.runs
-    // The browser of an Xbox may keep the menu button, so both sticks pause too.
-    if (hit(9) || b[10] && b[11] && !(was[10] && was[11])) { this.pad.was = b; this.runs = false; this.on.pause?.(); return }
-    if (b[8] !== !!was[8]) this.on.table?.(b[8])
-    for (const [i, n] of [[14, 0], [15, 1], [13, 2]]) if (hit(i)) this.once.slot = n
-    if (hit(14) || hit(15)) this.on.pick?.(hit(14) ? -1 : 1)
-    if (b[6] && !was[6]) this.pulls = .22
-    this.pad.fire = b[7]; this.pad.aim = b[6]
-    this.pad.used ||= b.some(v => v) || !!(x || y || this.pad.x || this.pad.y)
-    this.pad.was = b
+    const o = this.pad, set = this.set, map = this.map
+    o.x = o.y = 0
+    if (!p) { o.fire = o.aim = false; this.padRuns = false; return }
+    o.id = p.id
+    // A trigger counts early, and lets go a little later than it began.
+    const b = p.buttons.map((v, i) => v.value > (o.was[i] ? .12 : .2) || v.pressed && i !== 6 && i !== 7)
+    if (this.last !== p.index) { this.last = p.index; o.was = b }
+    const was = o.was, on = k => map[k].some(i => b[i]), hit = k => map[k].some(i => b[i] && !was[i]), [L, R] = set.swapSticks ? [2, 0] : [0, 2]
+    const go = stick(p.axes[L], p.axes[L + 1], set.dead)
+    o.x = go.x * go.m; o.y = -go.y * go.m
+    const v = this.look.turn(p.axes[R], p.axes[R + 1], set.dead, set.curveOf, dt, this.zoom > 1.02 || !!this.target), k = dt * set.sens * this.fine() * this.slow
+    if (v.m) { this.turn(-v.x * k, -v.y * k); this.moved = performance.now() }
+    // Both sticks pause too: the browser of an Xbox may keep the menu button.
+    if (hit('pause') || b[10] && b[11] && !(was[10] && was[11])) { o.was = b; this.padRuns = false; this.on.pause?.(); return }
+    if (hit('jump')) { if (this.lows && !this.slides) this.lows = false; else { this.lows = false; this.once.jump = true } }
+    this.held.jumpPad = on('jump')
+    if (hit('low')) { this.lows = !this.lows; this.lowAt = performance.now() }
+    for (const a of ['load', 'swap', 'nade', 'stab']) if (hit(a)) this.once[a] = true
+    for (const n of [0, 1, 2]) if (hit('gun' + (n + 1))) this.once.slot = n
+    // Runs as long as the stick is pushed ahead.
+    if (hit('run')) { this.padRuns = !this.padRuns; if (this.padRuns && this.lows && !this.slides) this.lows = false }
+    if (o.y < .55) this.padRuns = false
+    if (on('score') !== !!o.score) { o.score = on('score'); this.on.table?.(o.score) }
+    for (const [i, by] of [[14, -1], [15, 1]]) if (b[i] && !was[i]) this.on.pick?.(by)
+    if (hit('aim')) { this.pulls = .22; this.padRuns = false }
+    if (set.padTap) { if (hit('aim')) o.taps = !o.taps } else o.taps = false
+    o.fire = on('fire'); o.aim = set.padTap ? o.taps : on('aim')
+    o.used ||= b.some(v => v) || !!(v.m || go.m)
+    o.was = b
   }
-
   rumble(much, time) {
     if (!this.set.buzz || !this.pad.used || this.last === undefined) return
     try { pads().find(g => g.index === this.last)?.vibrationActuator?.playEffect('dual-rumble', { duration: time, strongMagnitude: much, weakMagnitude: Math.min(1, much * 1.5) })?.catch?.(() => { }) } catch { }
@@ -325,11 +372,10 @@ export class Input {
   // ---- all of it together, for one step of the game
 
   want(f, p) {
-    const k = this.keys, o = this.once, s = this.stick, w = f.gun(p)
-    const down = (...l) => l.some(c => k.has(c)) ? 1 : 0
-    let x = s.x + this.pad.x + down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), z = s.y + this.pad.y + down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown')
+    const o = this.once, s = this.stick, w = f.gun(p), does = k => this.does(k)
+    let x = s.x + this.pad.x + does('right') - does('left'), z = s.y + this.pad.y + does('ahead') - does('back')
     if (this.runs) { if (z < -.2) { this.runs = false; this.show() } else z = 1 }
-    let fire = !!(this.held.fire || this.held.fire2 || this.mouseFire || this.pad.fire), aim = this.aims || this.mouseAim || this.pad.aim
+    let fire = !!(this.held.fire || this.held.fire2 || does('fire') || this.pad.fire), aim = !!(this.aims || (this.set.mouseTap ? this.mouseAim : does('aim')) || this.pad.aim)
     const thumb = this.held.fire || this.held.fire2
     // With a scope: hold to look through it, let go to shoot.
     if (w.scope && this.touch && this.set.release && !aim) {
@@ -345,13 +391,13 @@ export class Input {
     // Shoots by itself when someone is in the sights.
     if (this.set.shooting === 'auto' && this.touch && this.onTarget && (!w.scope || p.aim > .9) && (w.auto || Math.floor(performance.now() / 90) % 2)) fire = true
     this.slides = p.slide > 0
-    const run = this.runs || s.runs || down('ShiftLeft', 'ShiftRight') || this.pad.y > .95 && this.set.sprint
+    const run = this.runs || s.runs || does('run') || this.padRuns || this.set.padSprint && this.pad.y > .92
     const want = {
-      x, z, yaw: this.yaw, pitch: this.pitch, jump: !!o.jump || !!this.held.jump && p.climbs || down('Space') && p.climbs, low: this.lows || !!down('KeyC', 'ControlLeft'),
+      x, z, yaw: this.yaw, pitch: this.pitch, jump: !!o.jump || p.climbs && !!(this.held.jump || this.held.jumpPad || does('jump')), low: this.lows || !this.set.lowTap && !!does('low'),
       sprint: !!run && !aim, fire, aim, load: !!o.load, throws: !!o.nade, stab: !!o.stab, swap: o.slot ?? (o.wheel || (o.swap ? 'swap' : undefined))
     }
     if (want.swap === 'swap') want.swap = p.held === 0 ? Math.min(1, p.guns.length - 1) : 0
-    if (want.swap !== undefined || !p.alive) { this.aims = false; this.show() }
+    if (want.swap !== undefined || !p.alive) { this.aims = this.mouseAim = this.pad.taps = false; this.show() }
     if (this.lows && run && z > .9 && !(p.slide > 0) && performance.now() - (this.lowAt || 0) > 350) { this.lows = false; this.show() }
     this.once = {}
     return want

@@ -7,6 +7,7 @@ import { mood } from './mood.js'
 import { materials, sign, label, blob } from './textures.js'
 import { Soldier, gunMesh } from './models.js'
 import { Cam } from './cam.js'
+import { Pace } from './pace.js'
 import { Fx } from './fx.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
@@ -37,13 +38,54 @@ export class View {
     this.wide = false
     this.ratio = 1
     this.scale = 1
-    this.pace = 16
+    this.pace = new Pace()
+    this.pixels = 0
+    this.stale = true
     this.fov = 80
     this.people = new Map()
     this.packs = new Map()
     this.balls = new Map()
     this.v = new Vector3()
     this.time = 0
+  }
+
+  // The map once without colors, a bit further away: then the costly surfaces are
+  // only worked out where they are seen.
+  depths(group) {
+    let n = 0, m = 0, a = 0, b = 0
+    for (const { geometry: g } of group.children) { n += g.attributes.position.count; m += g.index.count }
+    const pos = new Float32Array(n * 3), idx = new Uint32Array(m), g = new BufferGeometry()
+    for (const { geometry: q } of group.children) {
+      const l = q.index.array
+      pos.set(q.attributes.position.array, a * 3)
+      for (let i = 0; i < l.length; i++) idx[b + i] = l[i] + a
+      a += q.attributes.position.count; b += l.length
+    }
+    g.setAttribute('position', new BufferAttribute(pos, 3)); g.setIndex(new BufferAttribute(idx, 1))
+    const d = new Mesh(g, this.nothing ??= new MeshBasicMaterial({ colorWrite: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }))
+    d.renderOrder = -10
+    d.frustumCulled = false
+    return d
+  }
+
+  // Everything that comes up in a match is made ready before, or the first shot
+  // and the first grenade would stop the picture for a moment.
+  async warm() {
+    this.packLooks()
+    const g = this.kept = new Group(), shape = new BoxGeometry(.01, .01, .01), one = m => new Mesh(shape, m)
+    const s = new Soldier({ id: 0, team: 1, look: 0 }, this.cloth())
+    g.add(s.root, one(this.packLook), one(this.packMark), one(this.bigLook), one(this.ballLook), one(this.blob), one(this.ringLook), new Sprite(this.tag(label('.', '#ffffff'))), new Sprite(this.halo))
+    this.scene.add(g)
+    const c = this.cams[0], near = [gunMesh('mako', this.skin), one(this.skin)]
+    c.own.add(...near)
+    c.flash.visible = true
+    c.hands.add(c.flash, c.dot)
+    try { await Promise.all([this.renderer.compileAsync(this.scene, c.camera), this.renderer.compileAsync(c.own, c.ownCamera)]) } catch { }
+    // Stays, so that nothing of it is thrown away between two matches.
+    g.visible = false
+    c.own.remove(...near)
+    c.hands.remove(c.flash, c.dot)
+    c.flash.visible = false
   }
 
   // What stays the same for all maps.
@@ -82,6 +124,7 @@ export class View {
   }
   async raise(map) {
     const world = this.world = map.world ??= new World(map), all = shapes(map, world), scene = this.scene, air = this.air
+    const first = !this.stage
     if (this.stage) { scene.remove(this.stage); this.stage.traverse(m => { m.geometry?.dispose(); if (m.userData.own) { m.material.map?.dispose(); m.material.dispose() } }) }
     this.baked?.target.dispose(); this.baked?.high.dispose(); this.baked?.roof.dispose()
     this.baked = null
@@ -106,11 +149,12 @@ export class View {
       m.castShadow = m.receiveShadow = k !== 'glow'
       group.add(m)
     }
-    stage.add(group)
+    stage.add(group, this.depths(group))
     scene.add(stage)
     this.weather(map)
     this.details(map)
     this.sheet.position.y = map.sea
+    if (first) await this.warm()
     const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
     if (!mine) return
     this.baked = mine
@@ -223,7 +267,8 @@ export class View {
       vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: `varying vec3 d; uniform sampler2D map; void main() { vec3 n = normalize(d); float h = asin(clamp(n.y, 0., 1.)) / 1.5708; float a = atan(n.x, n.z) / 6.28318;
         vec2 u = vec2(fract(a + 1.), sqrt(h)); vec3 c = textureLod(map, u, 0.).rgb; gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` }))
-    dome.renderOrder = -5
+    // Last of what is not transparent: most of it is behind the map.
+    dome.renderOrder = 3
     dome.frustumCulled = false
     this.scene.add(dome)
   }
@@ -241,7 +286,7 @@ export class View {
         c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
     const m = new Mesh(new PlaneGeometry(2400, 2400), mat)
     m.rotation.x = -Math.PI / 2
-    m.renderOrder = -4
+    m.renderOrder = 2
     this.sheet = m
     this.scene.add(m)
   }
@@ -302,9 +347,15 @@ export class View {
     }
   }
 
-  resize() {
+  // A canvas is empty after its size has changed. So this only takes a note, and
+  // the change comes right before the next picture.
+  resize() { this.stale = true }
+  fit() {
+    this.stale = false
     const w = innerWidth, h = innerHeight
-    this.ratio = Math.min(devicePixelRatio || 1, 2) * this.scale
+    // Not more pixels than one sees: a TV far away, a phone, a large screen.
+    const most = this.pixels || 3.7e6, ratio = Math.min(devicePixelRatio || 1, 2)
+    this.ratio = Math.min(ratio, Math.sqrt(most / (w * h))) * this.scale
     this.renderer.setPixelRatio(this.ratio)
     this.renderer.setSize(w, h, false)
     const all = this.split(this.cams.length)
@@ -314,17 +365,6 @@ export class View {
       c.part = [x * w, (1 - y - b) * h, c.w, c.h]
       c.camera.aspect = c.ownCamera.aspect = c.w / c.h
     })
-  }
-  // Fewer pixels when a phone cannot keep up, and more again when it can.
-  keepUp(ms) {
-    if (ms > 200) return
-    this.pace += (ms - this.pace) * .04
-    this.calm = (this.calm || 0) + ms
-    if (this.calm < 2500) return
-    const was = this.scale
-    if (this.pace > 23 && this.scale > .5) this.scale = Math.max(.5, this.scale * .85)
-    else if (this.pace < 17.5 && this.scale < this.best) this.scale = Math.min(this.best, this.scale * 1.08)
-    if (this.scale !== was) { this.calm = 0; this.resize() }
   }
 
   // A picture of a gun from the side, for the menu.
@@ -381,7 +421,7 @@ export class View {
     s.shade = new Mesh(this.blobShape ??= new PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), this.blob)
     this.scene.add(s.shade)
     if (f.rules.teams) {
-      s.name = new Sprite(new SpriteMaterial({ map: label(p.name, TEAMS[p.team].color), depthTest: false, transparent: true, sizeAttenuation: false, fog: false }))
+      s.name = new Sprite(this.tag(label(p.name, TEAMS[p.team].color)))
       s.name.scale.set(.17, .0425, 1)
       s.name.renderOrder = 8
       this.scene.add(s.name)
@@ -422,6 +462,15 @@ export class View {
     }
   }
 
+  tag(map) { return new SpriteMaterial({ map, depthTest: false, transparent: true, sizeAttenuation: false, fog: false }) }
+  packLooks() {
+    this.packLook = new MeshLambertMaterial({ color: '#5c6b3c', emissive: '#a4e05a', emissiveIntensity: .16 })
+    this.packMark = new MeshBasicMaterial({ color: '#f3f0dd' })
+    this.bigLook = new MeshLambertMaterial({ color: '#c98a2a', emissive: '#ffb84d', emissiveIntensity: .35 })
+    this.ballLook = new MeshLambertMaterial({ color: '#4b5a34' })
+    this.ringLook = new ShaderMaterial({ transparent: true, depthWrite: false, side: 2, uniforms: { t: this.air.t, ink: { value: new Color() } }, vertexShader: 'varying vec2 at; varying vec3 p; void main() { at = uv; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 ink; uniform float t; varying vec2 at; varying vec3 p; void main() { float s = step(.5, fract((p.x + p.z) * .5 + p.y * .5 - t * .2)); float a = pow(1. - at.y, 2.6) * (.14 + .12 * s) + smoothstep(.04, .0, at.y) * .6; gl_FragColor = vec4(ink, a); }' })
+  }
+
   // The edge of the middle, in the color of who holds it.
   zone(f) {
     const { x, z } = f.map.middle
@@ -430,7 +479,7 @@ export class View {
       const c = [[-x, -z], [x, -z], [x, z], [-x, z]], idx = []
       c.forEach((a, i) => { const b = c[(i + 1) % 4], k = i * 4; p.push(a[0], .02, a[1], b[0], .02, b[1], b[0], 2.4, b[1], a[0], 2.4, a[1]); u.push(0, 0, 1, 0, 1, 1, 0, 1); idx.push(k, k + 1, k + 2, k, k + 2, k + 3) })
       g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(u), 2)); g.setIndex(idx)
-      this.ring = new Mesh(g, this.ringLook ??= new ShaderMaterial({ transparent: true, depthWrite: false, side: 2, uniforms: { t: this.air.t, ink: { value: new Color() } }, vertexShader: 'varying vec2 at; varying vec3 p; void main() { at = uv; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 ink; uniform float t; varying vec2 at; varying vec3 p; void main() { float s = step(.5, fract((p.x + p.z) * .5 + p.y * .5 - t * .2)); float a = pow(1. - at.y, 2.6) * (.14 + .12 * s) + smoothstep(.04, .0, at.y) * .6; gl_FragColor = vec4(ink, a); }' }))
+      this.ring = new Mesh(g, this.ringLook)
       this.ring.renderOrder = 3
       this.scene.add(this.ring)
     }
@@ -444,11 +493,11 @@ export class View {
       let m = this.packs.get(k.id)
       if (!m) {
         m = new Group()
-        const a = new Mesh(new BoxGeometry(.42, .26, .3), this.packLook ??= new MeshLambertMaterial({ color: '#5c6b3c', emissive: '#a4e05a', emissiveIntensity: .16 })), b = new Mesh(new BoxGeometry(.44, .07, .1), this.packMark ??= new MeshBasicMaterial({ color: '#f3f0dd' })), c = b.clone()
+        const a = new Mesh(new BoxGeometry(.42, .26, .3), this.packLook), b = new Mesh(new BoxGeometry(.44, .07, .1), this.packMark), c = b.clone()
         c.rotation.y = Math.PI / 2; c.scale.x = .7
         b.position.y = c.position.y = .1
         m.add(a, b, c)
-        if (k.big) { m.scale.setScalar(1.75); a.material = this.bigLook ??= new MeshLambertMaterial({ color: '#c98a2a', emissive: '#ffb84d', emissiveIntensity: .35 }) }
+        if (k.big) { m.scale.setScalar(1.75); a.material = this.bigLook }
         this.packs.set(k.id, m)
         this.scene.add(m)
       }
@@ -458,7 +507,7 @@ export class View {
     for (const [id, m] of this.packs) if (!packs.some(k => k.id === id)) { this.scene.remove(m); this.packs.delete(id) }
     for (const n of f.nades) {
       let m = this.balls.get(n.id)
-      if (!m) { m = new Mesh(this.ballShape ??= new SphereGeometry(.075, 10, 8), this.ballLook ??= new MeshLambertMaterial({ color: '#4b5a34' })); this.balls.set(n.id, m); this.scene.add(m) }
+      if (!m) { m = new Mesh(this.ballShape ??= new SphereGeometry(.075, 10, 8), this.ballLook); this.balls.set(n.id, m); this.scene.add(m) }
       m.position.set(n.x, n.y, n.z)
       if (Math.random() < .4) this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .8, g: .8, b: .8, a: .18, size: .04, grow: .2, life: .4 })
       if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
@@ -487,8 +536,14 @@ export class View {
     this.resize()
   }
 
+  keepUp(ms) {
+    const s = this.pace.add(ms, this.scale, this.best)
+    if (s) { this.scale = s; this.resize() }
+  }
+
   // looks: { yaw, pitch } of each who plays here, k: how far between two steps.
   frame(f, looks, k, dt) {
+    if (this.stale) this.fit()
     this.frames = (this.frames || 0) + 1
     this.time += dt
     this.air.t.value = this.time
