@@ -805,6 +805,7 @@ export function createImageryLayer(map, toggle) {
   });
   let shown = null;
   let all = [];
+  let opacity = 1;
   return {
     layer: outlines,
     set(images) {
@@ -813,6 +814,7 @@ export function createImageryLayer(map, toggle) {
       if (images.length) outlines.addData({ type: 'FeatureCollection', features: images.map(({ outline, ...properties }) => ({ type: 'Feature', geometry: outline, properties })) });
     },
     get shownId() { return shown?.id ?? null; },
+    setOpacity(value) { opacity = value; shown?.tiles.setOpacity(value); },
     toggle(image) {
       const wasShown = shown?.id === image.id;
       shown?.tiles.remove();
@@ -822,7 +824,7 @@ export function createImageryLayer(map, toggle) {
       shown = {
         id: image.id,
         tiles: L.tileLayer(image.tiles, {
-          maxZoom: MAX_ZOOM, zIndex: 3, bounds,
+          maxZoom: MAX_ZOOM, zIndex: 3, bounds, opacity,
           attribution: '&copy; <a href="https://openaerialmap.org">OpenAerialMap</a> contributors',
         }).addTo(map),
       };
@@ -834,11 +836,13 @@ export function createImageryLayer(map, toggle) {
 /** One satellite picture of the area, under routes and markers. */
 export function createSceneLayer(map) {
   let shown = null;
+  let opacity = 1;
   return {
+    setOpacity(value) { opacity = value; shown?.layer.setOpacity(value); },
     get id() { return shown?.id ?? null; },
     set(id, picture) {
       shown?.layer.remove();
-      shown = id ? { id, layer: L.imageOverlay(picture.url, picture.bounds, { pane: 'tilePane', zIndex: 3, attribution: 'Contains modified Copernicus Sentinel data' }).addTo(map) } : null;
+      shown = id ? { id, layer: L.imageOverlay(picture.url, picture.bounds, { pane: 'tilePane', zIndex: 3, opacity, attribution: 'Contains modified Copernicus Sentinel data' }).addTo(map) } : null;
     },
   };
 }

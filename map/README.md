@@ -113,6 +113,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - Kept lines and roads (`js/kept.js`): the ☆ on the card of a departure or a main road puts it first in "Now", also when all is well, so that one look tells whether the usual way works. In localStorage (`map_keptRides`, `map_keptRoads`) and in the backup file. The next departures of a kept line that is not in the list around the centre are read from its own stop.
 - Departures: `groupRides()` in `js/transit.js` makes one row of each line and direction, from its nearest stop. "Now" in the Traffic tab gathers what is normal (`quiet`) in one line.
 - Sets of layers (`js/layer-sets.js`): three ready ones and up to 12 of one’s own, kept in the browser and in the backup file. Notes, team, routes and tracks are left as they are.
+- How strongly picture layers show (`js/strengths.js`): one slider for each that is on, kept in the browser. Only what differs from the usual strength is stored.
 - Layers: a layer that is on and draws nothing in the area says why on its switch (`lackOf()` in `js/switches.js`).
 - Hour strip: `js/sky.js` draws the coming 24 hours to swipe through, and picks the sky from rain, temperature and clouds. In the hours that the radars cover to the end, their rain replaces the forecast's. A press on an hour of the strip on the Weather tab reads it out under the strip (`readOut()` in `js/panel.js`).
 - Each box of “Weather for flying” explains its limit and when it turns (`factorRules()` and `factorTurn()` in `js/aloft.js`).

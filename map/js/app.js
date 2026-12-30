@@ -72,6 +72,7 @@ import { clearStoredMaps, startOffline } from './offline.js';
 import { LAYOUT, NEED_ROUTE, createPanel, sectionsOnMap } from './panel.js';
 import { createPlayer } from './player.js';
 import { STEPS, createRadar } from './radar.js';
+import { cleanStrengths, createStrengths } from './strengths.js';
 import { addFix, createMeasure } from './measure.js';
 import { createPinKeys } from './pins.js';
 import { createCompare, unlikeDate } from './compare.js';
@@ -885,6 +886,7 @@ const updateSwitches = createSwitches($('switches'), {
     $('layers-none').disabled = !any && !hidden;
     tellLacks();
     updateSets();
+    updateStrengths();
   },
   isBusy: (key) => app.sources[key]?.state === 'loading',
   lack: (key) => lackHere(key),
@@ -934,6 +936,22 @@ function chooseSet(set) {
   on.forEach((key) => setLayer(key, true));
   updateSwitches();
 }
+const strengths = cleanStrengths(store.get('strengths', {}));
+function showStrength(key, strength) {
+  const layer = { radar, scene: sceneLayer, image: imagery }[key] || overlayLayers[key];
+  if (layer.setOpacity) layer.setOpacity(strength);
+  else layer.eachLayer((one) => one.setOpacity(strength)); // the fires of several days
+}
+for (const [key, strength] of Object.entries(strengths)) showStrength(key, strength);
+const updateStrengths = createStrengths($('strengths'), {
+  shown: () => [...app.layers, ...(sceneLayer.id ? ['scene'] : []), ...(imagery.shownId ? ['image'] : [])],
+  own: () => strengths,
+  set(key, strength, done) {
+    strengths[key] = strength;
+    showStrength(key, strength);
+    if (done) store.set('strengths', cleanStrengths(strengths));
+  },
+});
 /** An empty map, or what was on it before. */
 function hideLayers() {
   const hide = app.layers.size > 0;
@@ -3599,6 +3617,7 @@ function features() {
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
     { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },
     { label: 'Save this area', where: 'Area tab', aka: ['save'], words: 'tallenna alue bookmark favourite favorite suosikki kirjanmerkki', run: () => saveHere() },
+    { label: 'How strongly layers show', where: 'Layers', words: 'opacity transparency see-through transparent lapinakyvyys lapikuultava peittavyys', run() { setLayerMenu(true); if ($('strengths').hidden) flash('Turn on a picture layer first, such as rain, clouds or steep slopes.'); else requestAnimationFrame(() => { $('strengths').scrollIntoView({ block: 'center' }); $('strengths').querySelector('input').focus({ preventScroll: true }); }); } },
     { label: 'Share this view', where: 'Link or QR code', words: 'jaa qr link', run: () => openShare() },
     { label: 'Printable report', where: 'Print or PDF', words: 'tulosta raportti pdf print naapurusto asuminen neighbourhood report', run: () => report.open() },
     { label: 'Follow this route', where: 'Plan tab', words: 'navigate navigation seuraa reitti opastus gps', run: () => { if (app.route.points.length > 1) follower.start(); else { app.jump('plan', 'route'); flash('Draw a route or open a GPX file first.'); } } },

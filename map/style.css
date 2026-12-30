@@ -533,6 +533,9 @@ legend { padding: 0 4px; font-weight: 700; }
 #set-tools .link { min-height: 42px; }
 #set-tools form { display: flex; gap: 6px; }
 #set-tools input { flex: 1; min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; color: var(--text); font: inherit; }
+.strength { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr 3em 3.4em; gap: 8px; align-items: center; min-height: 36px; font-size: calc(12px * var(--size, 1)); }
+.strength [type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--link); }
+.strength output { text-align: right; font-variant-numeric: tabular-nums; }
 .mml { margin-bottom: 10px; padding: 8px; border: 1px solid var(--link); }
 .mml label, .field { display: grid; gap: 3px; margin-bottom: 6px; color: var(--text-muted); font-size: calc(11px * var(--size, 1)); }
 .mml input, .field input { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 1px solid var(--border); border-radius: 0; color: var(--text); font-size: calc(13px * var(--size, 1)); }
@@ -848,6 +851,8 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
   #query { min-height: 44px; font-size: max(16px, 14px * var(--size, 1)); }
   .bar-btn { padding: 9px 12px; }
   .map-tools button { width: 46px; height: 46px; }
+  .strength { min-height: 44px; font-size: calc(13px * var(--size, 1)); }
+  .strength :is([type="range"], .link) { min-height: 44px; }
   .set { min-height: 38px; font-size: calc(13px * var(--size, 1)); }
   .switch, .layer-chip span { min-height: 38px; font-size: calc(13px * var(--size, 1)); }
   /* The layers come up from below, so that what they change on the map above can be seen. */
