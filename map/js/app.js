@@ -87,7 +87,7 @@ import { measureSides } from './side-trips.js';
 import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
 import { createRecorder, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
-import { climb, flatten, notesToGpx, parseGpx, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
+import { climb, flatten, mergeStops, notesToGpx, parseGpx, pullStop, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
 import { readShare, writeShare } from './share.js';
 import { createPages } from './pages.js';
@@ -673,7 +673,7 @@ const radar = createRadar(map, ({ time, index, playing, state }) => {
 });
 const routeLayer = createRouteLayer(map, {
   move: (index, point) => moveStop(index, point),
-  add: (index, point, dragged) => insertStop(index, point, dragged),
+  add: (index, point, split) => insertStop(index, point, split),
   remove: (index) => removeStop(index),
   pick(index) { chosenStop = app.route.stops[index] === chosenStop ? null : app.route.stops[index]; drawRoute(); },
 });
@@ -1672,9 +1672,15 @@ function drawRoute() {
 const setRoute = (points, name, keep, indexes = null) => setStops(toStops(points, indexes), name, keep);
 
 /** guide: what the trip knows that the route was made of: {turns, speed, mode, named: stops with names, changed: on the way}. */
+/**
+ * Of a file with hundreds of points, some can be grasped: fewer with a finger, which would hit them when it moves the map.
+ * The line stays as it is, and between them more can be added.
+ */
+const inReach = (stops) => (stops.length > 80 ? mergeStops(stops, matchMedia('(pointer: coarse)').matches ? 15 : 40) : stops);
 const steps = createSteps(); // for Undo, until another route takes this one's place
 function setStops(stops, name = app.route.name, keep = true, straight = null, guide = null, mine = false) {
   if (!mine) steps.clear();
+  if (app.route.drawing && !mine) stops = inReach(stops);
   const points = flatten(stops);
   clearAhead();
   Object.assign(app.route, { points, stops, name, straight, guide, error: null, elevation: { state: points.length > 1 ? 'loading' : 'idle' }, ground: { state: 'idle' }, works: { state: 'idle' }, risks: { state: 'idle' }, past: { state: 'idle' }, ahead: { state: 'idle' } });
@@ -1729,22 +1735,27 @@ function addStop(point) {
   editStops([...app.route.stops, stop]);
   followPath(stop);
 }
+const inView = (point) => map.getBounds().contains(point);
 function moveStop(index, point) {
-  const moved = { ...point };
+  const { stops, moved, next } = pullStop(app.route.stops, index, point, inView);
   if (app.route.stops[index] === chosenStop) chosenStop = moved;
-  const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
-  editStops(app.route.stops.map((stop, i) => (i === index ? moved : i === index + 1 ? next : stop)));
-  followPath(moved);
-  if (next) followPath(next);
+  editStops(stops);
+  [moved, next].filter(Boolean).forEach(followPath);
 }
-/** A point between two others. Not dragged, it divides the way that is there. */
-function insertStop(index, { lat, lon, before = [], after = [] }, dragged) {
+/** A point between two others. Only tapped, not pulled out of the line (`split`), it divides the way that is there. */
+function insertStop(index, point, split) {
   const old = app.route.stops[index];
-  const search = dragged || seeking.has(old);
-  const stop = chosenStop = { lat, lon, leg: dragged ? [] : before };
-  const next = { ...old, leg: dragged ? [] : after };
+  if (split) {
+    const { stops, moved, next } = pullStop(app.route.stops, index, point, inView, split);
+    chosenStop = moved;
+    editStops(stops);
+    return [moved, next].forEach(followPath);
+  }
+  const { lat, lon, before, after } = point;
+  const stop = chosenStop = { lat, lon, leg: before };
+  const next = { ...old, leg: after };
   editStops([...app.route.stops.slice(0, index), stop, next, ...app.route.stops.slice(index + 1)]);
-  if (search) [stop, next].forEach(followPath);
+  return seeking.has(old) && [stop, next].forEach(followPath);
 }
 function removeStop(index) {
   const next = app.route.stops[index + 1] && { ...app.route.stops[index + 1], leg: [] };
@@ -2899,7 +2910,10 @@ function setDrawing(on) {
   app.route.drawing = on;
   map.closePopup();
   offerSpot();
-  if (on) wholeMap();
+  if (on) {
+    wholeMap();
+    app.route.stops = inReach(app.route.stops);
+  }
   drawRoute();
 }
 /** Takes back the last change. Of a route that was there before, its last point. */

@@ -20,15 +20,51 @@ export function toStops(points, indexes) {
   return indexes.map((at, i) => ({ ...points[at], leg: points.slice(i ? indexes[i - 1] + 1 : 0, at) }));
 }
 
-/** Halfway along the way from one stop to the next: {lat, lon, before, after}, with the leg in two parts. */
-export function middleOf(from, to) {
-  const line = flatten([from, to].map((stop, i) => (i ? stop : { lat: stop.lat, lon: stop.lon })));
+/** The way from one stop to the next, both included. */
+export const lineBetween = (from, to) => [{ lat: from.lat, lon: from.lon }, ...(to.leg || []), { lat: to.lat, lon: to.lon }];
+/** The place `part` (0–1) of the way between two points of such a line: {lat, lon, before, after}, with the leg in two parts. */
+export function divideAt(line, i, part) {
+  const between = (key) => line[i][key] + (line[i + 1][key] - line[i][key]) * part;
+  return { lat: between('lat'), lon: between('lon'), before: line.slice(1, i + 1), after: line.slice(i + 1, -1) };
+}
+/** Halfway along a line, as divideAt() gives it. */
+export function middleOf(line) {
   let left = routeLength(line) / 2;
   let i = 1;
   while (i < line.length - 1 && distance(line[i - 1], line[i]) < left) { left -= distance(line[i - 1], line[i]); i += 1; }
-  const part = left / (distance(line[i - 1], line[i]) || 1);
-  const between = (key) => line[i - 1][key] + (line[i][key] - line[i - 1][key]) * part;
-  return { lat: between('lat'), lon: between('lon'), before: line.slice(1, i), after: line.slice(i, -1) };
+  return divideAt(line, i - 1, left / (distance(line[i - 1], line[i]) || 1));
+}
+
+/** The same line with at most `max` stops, at its real corners. All other points stay in the legs. */
+export function mergeStops(stops, max) {
+  const kept = new Set(simplifyRoute(stops, max));
+  let leg = [];
+  return stops.flatMap((stop) => {
+    leg.push(...(stop.leg || []));
+    if (!kept.has(stop)) { leg.push({ lat: stop.lat, lon: stop.lon }); return []; }
+    const whole = { ...stop, leg };
+    leg = [];
+    return [whole];
+  });
+}
+
+/**
+ * A stop pulled to `point`, or with `split` ({before, after}) a new one pulled out of the leg that ends at `index`. The ways on
+ * both sides of it are straight then, but only as far as seen(point) says: the rest stays, with a stop where it begins.
+ * Returns {stops, moved, next}: ways are to be looked for to `moved` and to `next`.
+ */
+export function pullStop(stops, index, point, seen, split = null) {
+  const after = split ? stops[index] : stops[index + 1];
+  const head = split ? split.before : stops[index].leg || [];
+  const tail = split ? split.after : after?.leg || [];
+  const from = head.findLastIndex((spot) => !seen(spot));
+  const to = tail.findIndex((spot) => !seen(spot));
+  const moved = { lat: point.lat, lon: point.lon, leg: [] };
+  const rest = to >= 0 ? [{ ...tail[to], leg: [] }, { ...after, leg: tail.slice(to + 1) }] : after ? [{ ...after, leg: [] }] : [];
+  return {
+    stops: [...stops.slice(0, index), ...(from >= 0 ? [{ ...head[from], leg: head.slice(0, from) }] : []), moved, ...rest, ...stops.slice(index + (split ? 1 : 2))],
+    moved, next: rest[0],
+  };
 }
 
 /** Evenly spaced points along the route, ends included, each with its distance from the start. */

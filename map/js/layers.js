@@ -9,7 +9,7 @@ import { heritageText } from './heritage.js';
 import { loadSheets } from './charts.js';
 import { CONDITIONS, roadsAt, speedsText } from './live.js';
 import { BASEMAPS, NOTE_KINDS, PERSON_COLORS, PLACE_CATEGORIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, placeKind, placeName } from './config.js';
-import { decodeRoute, flatten, middleOf } from './route.js';
+import { decodeRoute, divideAt, flatten, lineBetween, middleOf, pullStop } from './route.js';
 import { LEVELS, when } from './alerts.js';
 import { readSeasons, stateNow, stateThen } from './facts.js';
 import { DOSE } from './safety.js';
@@ -845,47 +845,75 @@ export function createAreaLayer(map, onMove) {
   };
 }
 
-const MAX_HANDLES = 80;
-
 /**
  * The points of a line that is being made. A tap chooses one, and a small dot halfway along each stretch adds one there.
- * move(index, point), add(index, point, dragged), pick(index), remove(index); drag(index, point, added) runs on the way.
+ * move(index, point), add(index, point, split), pick(index), remove(index); drag(index, point, split) runs on the way.
+ * `split` is where the stretch was divided, as from divideAt(). Of add() it is null when the dot was tapped, so `point` is that.
  */
 function createHandles(map, { name, className = '', size, zIndexOffset, move, add, pick, remove, drag }) {
   const group = L.layerGroup().addTo(map);
   const between = L.layerGroup().addTo(map);
   const ROOM = 36; // px from a dot to the points beside it, so that a finger hits the right one
   let points = [];
-  let middles = [];
+  let lines = []; // the stretches between them
   let held = false; // a finger is dragging one: it is not taken away from it
   let grew = 0; // when a point was added: the second of two quick taps does not choose it
   const start = () => { held = true; };
   const drop = (done) => () => { held = false; done(); };
   const at = (marker) => { const { lat, lng } = marker.getLatLng(); return { lat, lon: lng }; };
   const marker = (point, title, classes, pixels, options) => L.marker(point, { icon: L.divIcon({ className: `route-handle ${className} ${classes}`, iconSize: [pixels, pixels] }), title, alt: title, ...options });
-  function drawMiddles() {
-    between.clearLayers();
-    const place = (point) => map.latLngToLayerPoint(point);
-    middles.forEach((middle, i) => {
-      if (Math.min(place(middle).distanceTo(place(points[i])), place(middle).distanceTo(place(points[i + 1]))) < ROOM) return;
-      const dot = marker(middle, `Add a point between ${i + 1} and ${i + 2}`, 'route-middle', 10, { draggable: true, zIndexOffset: zIndexOffset - 50 });
-      dot.on('click', () => add(i + 1, middle, false)).on('dragstart', start).on('drag', () => drag(i + 1, at(dot), true)).on('dragend', drop(() => add(i + 1, at(dot), true)));
-      between.addLayer(dot);
-    });
+  /** Where the dot of a stretch goes: halfway, or when that is out of sight, on the part that is in the middle of the view. */
+  function placeFor(line, view, centre) {
+    const place = (point) => map.latLngToContainerPoint(point);
+    const ends = [place(line[0]), place(line.at(-1))];
+    const fits = (spot) => view.contains(spot) && ends.every((end) => end.distanceTo(spot) >= ROOM);
+    const halfway = middleOf(line);
+    if (fits(place(halfway))) return halfway;
+    const spots = line.map(place);
+    let best = null;
+    for (let i = 0; i < spots.length - 1; i++) {
+      const [a, b] = [spots[i], spots[i + 1]];
+      const [from, to] = L.LineUtil.clipSegment(a, b, view) || [];
+      if (!from) continue;
+      const steps = Math.ceil(from.distanceTo(to) / 20) || 1;
+      for (let step = 0; step <= steps; step++) {
+        const spot = from.add(to.subtract(from).multiplyBy(step / steps));
+        const away = spot.distanceTo(centre);
+        if ((!best || away < best.away) && fits(spot)) best = { away, i, part: a.distanceTo(spot) / (a.distanceTo(b) || 1) };
+      }
+    }
+    return best && divideAt(line, best.i, best.part);
   }
-  map.on('zoomend', drawMiddles);
+  let dots = [];
+  function drawMiddles() {
+    if (held) return;
+    const focused = dots.findIndex((dot) => dot?.getElement() === document.activeElement);
+    between.clearLayers();
+    const size = map.getSize();
+    const view = L.bounds([12, 12], [size.x - 12, size.y - 12]);
+    dots = lines.map((line, i) => {
+      const spot = placeFor(line, view, size.divideBy(2));
+      if (!spot) return null;
+      const dot = marker(spot, `Add a point between ${i + 1} and ${i + 2}`, 'route-middle', 10, { draggable: true, zIndexOffset: zIndexOffset - 50 });
+      dot.on('click', () => add(i + 1, spot, null)).on('dragstart', start).on('drag', () => drag(i + 1, at(dot), spot)).on('dragend', drop(() => add(i + 1, at(dot), spot)));
+      between.addLayer(dot);
+      return dot;
+    });
+    dots[focused]?.getElement().focus({ preventScroll: true });
+  }
+  map.on('moveend', drawMiddles);
   return {
-    set(next, { editable, chosen = -1, middles: halfway = [] }) {
+    set(next, { editable, chosen = -1 }) {
       if (held) return;
       if (next.length > points.length) grew = performance.now();
       const focused = group.getLayers().findIndex((layer) => layer.getElement() === document.activeElement);
       const added = between.getLayers().some((layer) => layer.getElement() === document.activeElement);
       points = next;
-      middles = halfway;
+      lines = editable ? next.slice(1).map((stop, i) => lineBetween(next[i], stop)) : [];
       group.clearLayers();
       points.forEach((point, i) => {
         const handle = marker(point, `${name} ${i + 1}${i === chosen ? ', chosen' : ''}`, i === chosen ? 'chosen' : '', size, { draggable: editable, interactive: editable, zIndexOffset });
-        handle.on('click', () => performance.now() - grew > 350 && pick(i)).on('dragstart', start).on('drag', () => drag(i, at(handle), false)).on('dragend', drop(() => move(i, at(handle))));
+        handle.on('click', () => performance.now() - grew > 350 && pick(i)).on('dragstart', start).on('drag', () => drag(i, at(handle), null)).on('dragend', drop(() => move(i, at(handle))));
         group.addLayer(handle);
         if (editable) handle.getElement().addEventListener('keydown', (event) => { if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(i); } });
       });
@@ -896,7 +924,7 @@ function createHandles(map, { name, className = '', size, zIndexOffset, move, ad
   };
 }
 
-/** The planned route. Its stops can be dragged, unless there are too many of them, as in most GPX files. */
+/** The planned route. */
 export function createRouteLayer(map, edit) {
   const line = L.polyline([], { color: '#ff5fa2', weight: 4, interactive: false }).addTo(map);
   let preview = null;
@@ -909,13 +937,9 @@ export function createRouteLayer(map, edit) {
       marked.clearLayers();
       line.setLatLngs(flatten(stops));
       cursor.remove();
-      const editable = drawing && stops.length <= MAX_HANDLES;
       const ends = stops.length > 1 ? [stops[0], stops.at(-1)] : stops;
-      handles.set(editable ? stops : ends, { editable, chosen, middles: editable ? stops.slice(1).map((stop, i) => middleOf(stops[i], stop)) : [] });
-      // While a point is dragged, the stretches on both sides of it are straight.
-      preview = (index, point, added) => line.setLatLngs(flatten(added
-        ? [...stops.slice(0, index), point, { ...stops[index], leg: [] }, ...stops.slice(index + 1)]
-        : stops.map((stop, i) => (i === index ? point : i === index + 1 ? { ...stop, leg: [] } : stop))));
+      preview = (index, point, split) => line.setLatLngs(flatten(pullStop(stops, index, point, (spot) => map.getBounds().contains(spot), split).stops));
+      handles.set(drawing ? stops : ends, { editable: drawing, chosen });
     },
     /** Marks parts of the route: lines of points, in one colour. */
     mark(lines, color) {
@@ -1009,13 +1033,13 @@ export function createMeasureLayer(map, edit) {
   };
   const handles = createHandles(map, {
     name: 'Measuring point', className: 'measure-handle', size: 16, zIndexOffset: 1100, ...edit,
-    drag: (index, point, added) => drawLines(added ? current.toSpliced(index, 0, point) : current.with(index, point)),
+    drag: (index, point, split) => drawLines(split ? current.toSpliced(index, 0, point) : current.with(index, point)),
   });
   return {
     set(points, blocked, chosen) {
       current = points;
       drawLines(points);
-      handles.set(points, { editable: true, chosen, middles: points.slice(1).map((point, i) => middleOf(points[i], point)) });
+      handles.set(points, { editable: true, chosen });
       mark.clearLayers();
       if (blocked) mark.addLayer(L.circleMarker(blocked, { radius: 8, color: '#fff', weight: 2, fillColor: '#d92626', fillOpacity: 1, interactive: false }));
     },

@@ -1161,12 +1161,12 @@ export function createPanel(app) {
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       long && button('Show whole route', () => app.fitRoute()),
       long && !kept && !naming && button('Save', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }, { 'aria-label': 'Save this route' }),
-      (drawing || !long) && button(drawing ? 'Stop drawing' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
+      button(drawing ? 'Stop drawing' : long ? 'Change route' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       !long && importing,
       app.routeBefore && !app.isKept(app.routeBefore) && button('Bring back the route I had', () => app.restoreRoute()),
       points.length > 0 && button('Clear', () => app.clearRoute(), { 'aria-label': 'Clear the route' }));
-    const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `More: draw on, 3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),
-      el('div', { class: 'actions' }, !drawing && button('Continue drawing', () => app.setDrawing(true)), button('Fly along it in 3D', () => app.openModel({ flying: true })),
+    const more = long && el('details', { class: 'fold-out', open: moreOpen, ontoggle: (event) => { moreOpen = event.target.open; } }, el('summary', {}, `More: 3D flight, ${canWorkOffline() ? 'offline use, ' : ''}GPX files`),
+      el('div', { class: 'actions' }, button('Fly along it in 3D', () => app.openModel({ flying: true })),
         canWorkOffline() && button('Save for offline use', () => app.saveRouteOffline()),
         button('Export GPX', () => app.exportGpx()), importing));
     const problem = app.route.error && el('p', { class: 'error', role: 'alert' }, app.route.error);
