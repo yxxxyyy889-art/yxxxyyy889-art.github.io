@@ -1131,7 +1131,7 @@ function eventsIn(text, first, until, again) {
     return { items: comingNear([...(list?.items || []), ...(sold?.items || []), ...(city?.items || []).map(fromCity)], town, 50000), partial: city === null || sold === null };
   }, again);
 }
-/** One kind of service, while the whole list is still on its way or from further away than it reaches: null until it is there. */
+/** One kind of service, while the whole list is still on its way or from further away than it reaches: null until it is there, false when it did not load. */
 const firstKinds = new Map();
 function kindHere(kind, radius = app.radius) {
   const key = [kind, app.center.lat, app.center.lon, radius].join();
@@ -1139,7 +1139,7 @@ function kindHere(kind, radius = app.radius) {
     if (firstKinds.size > 9) firstKinds.clear();
     firstKinds.set(key, null);
     const keep = (places) => { firstKinds.set(key, places); if (radius > app.radius || !app.sources.services.data) answerAgain(); };
-    fetchKindHere(kind, app.center, radius).then(keep, () => { keep([]); setTimeout(() => firstKinds.delete(key), 60000); });
+    fetchKindHere(kind, app.center, radius).then(keep, () => { keep(false); setTimeout(() => firstKinds.delete(key), 60000); });
   }
   return firstKinds.get(key);
 }

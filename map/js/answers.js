@@ -282,17 +282,37 @@ export function createAnswers(app, facts) {
     const tracks = offer?.section && { title: `Ski tracks${there ? ` in ${there.town.name}` : ''}`, text: there ? `Go to ${there.town.name} to see them` : 'On the map and in the Places tab', run: () => app.goToSection(there?.town, 'places', offer.section) };
     if (!list.length && tracks) return [tracks];
     // None in the area: then the nearest there are, for exactly what was asked.
-    if (!all.length && !there && radius < FAR && isService(category) && !(category === 'charging' && app.officialCharging())) {
-      const far = app.kindHere(category, FAR);
-      if (!far) return [{ title: name, text: `None known within ${radius / 1000} km. Looking further away…`, stay: true, run: () => {} }];
+    const canGoOn = !there && radius < FAR && isService(category) && !(category === 'charging' && app.officialCharging());
+    const far = canGoOn && (!all.length || (open && !sure.length)) && app.kindHere(category, FAR);
+    if (canGoOn && !all.length) {
+      if (!far) return [{ title: name, text: `None known within ${radius / 1000} km`, note: far === null ? 'Looking further away…' : 'What is further away did not load', stay: far === null, run: () => (far === null ? null : inTab()) }];
       return placesFor({ category, kind, open: asked, offer, ...when }, null, far, FAR);
     }
-    if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${radius / 1000} km${there ? ' of the centre' : ''}`, note: there?.partial ? 'Part of the list did not load' : null, run: () => inTab() }];
-    // Several toilets of one building are one answer.
-    const first = new Set(apartPlaces(list.map(({ place }) => place)).map(({ place }) => place));
-    // "Tennis court 4", 5 and 6 are one answer as well.
-    const site = ({ name }) => name && name.replace(/[\s\d/]+$/, '');
-    const apart = list.filter(({ place }) => first.has(place)).filter(({ place }, i, all) => !/\d$/.test(place.name) || !all.slice(0, i).some((other) => site(other.place) === site(place) && distance(other.place, place) < 300));
+    const apartOf = (entries) => {
+      // Several toilets of one building are one answer.
+      const first = new Set(apartPlaces(entries.map(({ place }) => place)).map(({ place }) => place));
+      // "Tennis court 4", 5 and 6 are one answer as well.
+      const site = ({ name }) => name && name.replace(/[\s\d/]+$/, '');
+      return entries.filter(({ place }) => first.has(place)).filter(({ place }, i, all) => !/\d$/.test(place.name) || !all.slice(0, i).some((other) => site(other.place) === site(place) && distance(other.place, place) < 300));
+    };
+    const rowOf = ({ place, state }) => ({
+      ...(there ? { title: `${offer ? offer.label : place.kind || PLACE_CATEGORIES[category].one} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
+        : { title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind }), note: state?.text, open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
+    });
+    // There are some, but none is open: the nearest that is comes first, then those here with their hours, for an evening or a night those that close last.
+    if (open && !sure.length && (canGoOn || !list.length)) {
+      const none = (metres) => ({ title: name, text: `None known to be open ${later ? 'then' : 'now'} within ${metres / 1000} km${there ? ' of the centre' : ''}` });
+      const open30 = far ? placesFor({ category, kind, open: asked, offer, ...when }, null, far, FAR).filter((row) => row.open) : [];
+      const known = list.length ? [...list] : all.filter(({ state }) => state);
+      if (['evening', 'night'].includes(when.part)) known.sort((a, b) => b.state.until - a.state.until);
+      const rest = apartOf(known).slice(0, SHOWN - 1).map(rowOf);
+      if (canGoOn && far === null) return [{ ...none(radius), note: 'Looking further away…', stay: true, run: () => {} }, ...rest];
+      if (open30.length) return [...open30.slice(0, rest.length ? 1 : SHOWN), ...rest];
+      const note = there?.partial ? 'Part of the list did not load' : canGoOn && far === false ? 'What is further away did not load' : null;
+      return [...(list.length && !note ? [] : [{ ...none(far ? FAR : radius), note, run: () => inTab() }]), ...rest];
+    }
+    if (!list.length) return [{ title: name, text: `None known within ${radius / 1000} km${there ? ' of the centre' : ''}`, note: there?.partial ? 'Part of the list did not load' : null, run: () => inTab() }];
+    const apart = apartOf(list);
     const shown = apart.slice(0, SHOWN);
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
@@ -301,10 +321,7 @@ export function createAnswers(app, facts) {
     // What is further away is not in the Places tab.
     const whole = !there && reach > app.radius ? null : untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
       : (there || (when.day != null && !when.part)) && apart.length > SHOWN && [{ title: name, text: there ? `More: go to ${there.town.name}` : 'More in the Places tab', run: when.day != null && !when.part ? thatDay : () => inTab() }];
-    return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(({ place, state }) => ({
-      ...(there ? { title: `${offer ? offer.label : place.kind || PLACE_CATEGORIES[category].one} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
-        : { title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind }), note: state?.text, open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
-    })).concat(whole || [], tracks || []);
+    return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(rowOf).concat(whole || [], tracks || []);
   }
 
   /** The weather, the places or the events of another town, without going there. */

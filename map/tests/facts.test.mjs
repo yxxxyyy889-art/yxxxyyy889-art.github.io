@@ -222,3 +222,9 @@ test('on the eve of a holiday the usual hours may not hold', () => {
 test('a recycling point says what it takes', () => {
   assert.deepEqual(readFacts({ amenity: 'recycling', 'recycling:glass_bottles': 'yes', 'recycling:cans': 'yes', 'recycling:paper': 'no' }, 'recycling').facts, ['Takes glass, metal']);
 });
+
+test('what closes last is known for a part of the day', () => {
+  const at = (hours) => stateOn({ lat: 65, lon: 25.5, hours, seasons: '', facts: [] }, 2, Date.UTC(2026, 11, 8, 12), DAY_PARTS.night);
+  assert.deepEqual([at('Mo-Su 08:00-19:00').until, at('Mo-Su 08:00-23:00').until], [19 * 60, 23 * 60]);
+  assert.equal(at('Mo-Su 08:00-19:00').open, false);
+});
