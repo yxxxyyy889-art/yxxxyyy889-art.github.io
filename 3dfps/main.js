@@ -39,7 +39,7 @@ const save = () => { try { localStorage.rigops = JSON.stringify(set) } catch { }
 
 // ---- the parts
 
-const view = new View($('screen')), input = new Input($('touch'), $('screen'), set)
+const view = new View($('screen'), set.sharp === 'high' || !(far || !phone && set.plays === 'pad')), input = new Input($('touch'), $('screen'), set)
 // Played with controllers from far away: an Xbox, or whoever says so. A device
 // that is no phone but claims to have only a screen to touch may be a TV too.
 let maybe = !phone && !far && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
@@ -47,7 +47,12 @@ if (!phone && !far) addEventListener('pointerdown', e => { if (e.pointerType ===
 let xbox = false
 // A TV is far away: 1600 by 900 with smooth edges looks much the same from the
 // sofa, and there is far less to paint than in Full HD and more.
-function budget() { view.pixels = xbox && set.sharp !== 'high' ? 1.44e6 : 0; view.resize() }
+function budget() {
+  const small = xbox && set.sharp !== 'high'
+  view.pixels = small ? 1.44e6 : 0
+  if (small || set.sharp === 'low' || set.sharp === 'auto' && view.weak) view.slim(true); else if (set.sharp === 'high') view.slim(false)
+  view.resize()
+}
 function plays(how) {
   if (how) { set.plays = how; save() }
   xbox = far || !phone && set.plays === 'pad'
@@ -755,7 +760,7 @@ const MAKE = {
     yes('Sound', 'sound', { then: tune }), range('Loudness', 'loud', 0, 1, .05, v => Math.round(v * 100) + '%', tune), range('Field of view', 'fov', 60, 110, 1, v => v + '°', () => { view.fov = set.fov }),
     ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
     yes('Show the speed', 'speed', { then: () => tune() }),
-    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto uses fewer pixels when the device cannot keep up. Sharp always uses all of them.' }),
+    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler light and fewer pixels when the device cannot keep up. Sharp never does. Smooth edges on a console start with Sharp and a reload.' }),
     help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
     el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
 }

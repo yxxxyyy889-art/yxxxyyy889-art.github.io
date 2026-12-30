@@ -9,6 +9,7 @@ import { Soldier, gunMesh, melt, BONES } from './models.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
+import { Lean } from './lean.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
 // The sun's shadow with one look into its map instead of five: the chip mixes four
@@ -28,12 +29,16 @@ const SHINE = { deck: [.35, 40], plate: [.55, 46], grate: [.6, 30], panel: [.3, 
 const WET = { deck: 1, plate: .8, concrete: .8, dirt: .9, gravel: .5, planks: .5, grate: .3 }
 
 export class View {
-  constructor(canvas) {
+  // smooth: with smooth edges, which cost a third of the time where there is no
+  // real graphics chip.
+  constructor(canvas, smooth = true) {
     this.canvas = canvas
     // Nothing shines through the picture, so the browser need not mix it with the
     // page behind it.
-    const context = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: true, powerPreference: 'high-performance' })
-    const r = this.renderer = new WebGLRenderer(context ? { canvas, context } : { canvas, antialias: true })
+    const context = canvas.getContext('webgl2', { alpha: false, depth: true, stencil: false, antialias: smooth, powerPreference: 'high-performance' })
+    const r = this.renderer = new WebGLRenderer(context ? { canvas, context } : { canvas, antialias: smooth })
+    // Drawn by the processor alone.
+    this.weak = /swiftshader|basic render|llvmpipe|software|warp/i.test(this.about.name)
     r.toneMapping = ACESFilmicToneMapping
     r.toneMappingExposure = 1.35
     r.shadowMap.enabled = true
@@ -86,6 +91,7 @@ export class View {
     g.add(s.body, one(this.packLook), one(this.packMark), one(this.bigLook), one(this.ballLook), one(this.blob), one(this.ringLook), new Sprite(this.tag(label('.', '#ffffff'))), one(this.halo))
     this.scene.add(g)
     const c = this.cams[0], near = [gunMesh('mako', this.skin), one(this.skin)]
+    if (this.light_) near.push(one(c.lean ??= this.lean.hands()))
     c.own.add(...near)
     c.flash.visible = true
     c.hands.add(c.flash, c.dot)
@@ -114,6 +120,7 @@ export class View {
     scene.add(this.sun, this.sun.target, this.dome_)
     this.skin = new MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: .012 })
     this.surfaces = {}
+    this.lean = new Lean(this.air)
     this.heavens()
     this.sea()
     this.falling()
@@ -166,7 +173,7 @@ export class View {
       g.setAttribute('id', new BufferAttribute(id, 1))
       at += s.n
       g.setIndex(s.idx)
-      const m = new Mesh(g, this.surfaces[k] ??= this.surface(k, ...this.texture[k] || []))
+      const m = new Mesh(g, this.paintOf(k))
       m.name = k
       m.castShadow = m.receiveShadow = k !== 'glow'
       group.add(m)
@@ -233,6 +240,19 @@ export class View {
     return b
   }
 
+  // The big or the lean shader of a surface.
+  paintOf(k) { return this.light_ && k !== 'glow' ? this.lean.surface(k, this.texture[k]?.[0], (SHINE[k] || [.08])[0], WET[k] || 0, SKY) : this.surfaces[k] ??= this.surface(k, ...this.texture[k] || []) }
+  // Whether the lean shaders are used. Can change in a match.
+  slim(yes) {
+    if (!!this.light_ === yes) return
+    this.light_ = yes
+    if (!this.skin) return
+    this.sheet.material = yes ? this.lean.water : this.water
+    for (const m of this.solid?.children || []) m.material = this.paintOf(m.name)
+    for (const [id, s] of this.people) { this.drop(s); this.people.delete(id) }
+    for (const c of this.cams) c.held = null
+  }
+
   surface(kind, map, slopes) {
     if (kind === 'glow') return new MeshBasicMaterial({ color: '#fff3d2', toneMapped: false })
     const m = new MeshLambertMaterial({ map: map || null, normalMap: slopes || null, vertexColors: true }), [strong, sharp] = SHINE[kind] || [.08, 12], wet = WET[kind] || 0, air = this.air
@@ -273,7 +293,7 @@ export class View {
       void main() { float a = at.x * 6.28318, h = at.y * at.y * 1.5708; vec3 d = vec3(sin(a) * cos(h), sin(h), cos(a) * cos(h)); vec3 c = sky(d);
         vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = smoothstep(cloud, cloud + .34, n) * smoothstep(.0, .14, d.y); float lit = smoothstep(.9, .4, fbm(p + sun.xz * .35));
         vec3 cloud = mix(mix(skyLow, skyTop, .45) * .82, mix(skyLow, vec3(1.), .55) * (.6 + .5 * glow), lit); c = mix(c, cloud, k * .85);
-        float s = dot(d, sun); c += glow * smoothstep(.9994, .9998, s) * 2.4 * (1. - k); gl_FragColor = vec4(c, 1.); }` })
+        float s = dot(d, sun); c += glow * smoothstep(.9994, .9998, s) * 2.4 * (1. - k); gl_FragColor = sRGBTransferOETF(vec4(clamp(c, 0., 1.), 1.)); }` })
     const quad = new Mesh(new PlaneGeometry(2, 2), mat)
     quad.frustumCulled = false
     scene.add(quad)
@@ -286,10 +306,9 @@ export class View {
     this.renderer.toneMapping = tone
     }
     this.skyMap = target.texture
-    const dome = this.dome = new Mesh(new SphereGeometry(1100, 32, 24), new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { map: { value: target.texture } },
-      vertexShader: 'varying vec3 d; void main() { d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `varying vec3 d; uniform sampler2D map; void main() { vec3 n = normalize(d); float h = asin(clamp(n.y, 0., 1.)) / 1.5708; float a = atan(n.x, n.z) / 6.28318;
-        vec2 u = vec2(fract(a + 1.), sqrt(h)); vec3 c = textureLod(map, u, 0.).rgb; gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` }))
+    const dome = this.dome = new Mesh(new SphereGeometry(1100, 48, 24), new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { map: { value: target.texture } },
+      vertexShader: 'varying vec2 at; void main() { at = vec2(uv.x + .75, uv.y * 2. - 1.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'varying vec2 at; uniform sampler2D map; void main() { gl_FragColor = vec4(textureLod(map, vec2(at.x, sqrt(max(at.y, 0.))), 0.).rgb, 1.); }' }))
     // Last of what is not transparent: most of it is behind the map.
     dome.renderOrder = 3
     dome.frustumCulled = false
@@ -297,9 +316,9 @@ export class View {
   }
 
   sea() {
-    const mat = this.water = new ShaderMaterial({ uniforms: { ...this.air },
+    const paint = (more, noise) => new ShaderMaterial({ uniforms: { ...this.air, ...more },
       vertexShader: 'varying vec3 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; ${NOISE} ${SKY}
+      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; ${noise} ${SKY}
       float wave(vec2 q) { return noise(q * .16 + t * vec2(.22, .13)) * 1.7 + noise(q * .43 - t * vec2(.2, .34)) * .8 + noise(q * 1.25 + t * vec2(.5, -.3)) * .3; }
       void main() { vec3 v = cameraPosition - p; float far = length(v); v /= far; vec2 q = p.xz; float e = .25 + far * .006, h = wave(q);
         vec3 n = normalize(vec3((h - wave(q + vec2(e, 0.))) / e, 1.5 + far * .012, (h - wave(q + vec2(0., e))) / e));
@@ -307,7 +326,9 @@ export class View {
         vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); deep *= .35 + skyLow; vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
         c += glow * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
         c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
-    const m = new Mesh(new PlaneGeometry(2400, 2400), mat)
+    this.water = paint({}, NOISE)
+    this.lean.water = paint({ pools: { value: this.lean.pools } }, 'uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; }')
+    const m = new Mesh(new PlaneGeometry(2400, 2400), this.light_ ? this.lean.water : this.water)
     m.rotation.x = -Math.PI / 2
     m.renderOrder = 2
     this.sheet = m
@@ -433,6 +454,11 @@ export class View {
 
   // Each soldier has their own, with the light of where they stand.
   cloth() {
+    if (this.light_) {
+      const own = { sunny_: { value: 1 }, room: { value: 1 }, bones: { value: new Float32Array(BONES * 16) } }, m = this.lean.cloth(own, BONES)
+      m.userData = { sunny: own.sunny_, room: own.room, bones: own.bones }
+      return m
+    }
     const m = this.skin.clone(), u = m.userData = { sunny: { value: 1 }, room: { value: 1 }, bones: { value: new Float32Array(BONES * 16) } }
     m.onBeforeCompile = s => {
       cheaper(s)
@@ -589,7 +615,11 @@ export class View {
 
   keepUp(ms) {
     const s = this.pace.add(ms, this.scale, this.best)
-    if (s) { this.scale = s; this.resize() }
+    if (!s) return
+    // Cheaper light first, which is hardly seen, and only then fewer pixels.
+    if (s < this.scale && !this.light_) { this.slim(true); this.pace.reset(); return }
+    this.scale = s
+    this.resize()
   }
 
   // looks: { yaw, pitch } of each who plays here, k: how far between two steps.
@@ -603,6 +633,8 @@ export class View {
     const r = this.renderer, many = this.cams.length > 1, timed = this.measures && this.watch()
     r.info.autoReset = false
     r.info.reset()
+    // The first picture of a map also draws its shadow, which the lean ones need.
+    this.lean.weather(this.sun, this.dome_, this.scene.fog)
     this.cams.forEach((c, i) => {
       const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
       this.dome.position.copy(c.camera.position)
