@@ -58,7 +58,7 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
       el('div', { class: 'strip fly-hours', role: 'group', 'aria-label': 'Hours to choose from, with the wind higher up' }, el('ol', {}, shown.map(cell))),
       el('ul', { class: 'factors' }, flightFactors(hour, limits).map((one) => el('li', { class: one.level ? `is-${one.level}` : null },
         el('span', { class: 'dim' }, one.name), el('b', {}, one.value), one.level !== null && el('i', { class: `fit-${one.level}`, role: 'img', 'aria-label': LEVELS[one.level] }, MARKS[one.level])))),
-      el('details', { class: 'fold-out', open: byHeight, ontoggle: (event) => { byHeight = event.target.open; } }, el('summary', {}, 'Wind by height'), el('div', { class: 'hours' }, el('table', {}, el('caption', { class: 'unseen' }, 'Wind and temperature by height above the ground'),
+      hasAloft(app.center) && el('details', { class: 'fold-out', open: byHeight, ontoggle: (event) => { byHeight = event.target.open; } }, el('summary', {}, 'Wind by height'), el('div', { class: 'hours' }, el('table', {}, el('caption', { class: 'unseen' }, 'Wind and temperature by height above the ground'),
         el('thead', {}, el('tr', {}, ['Height', 'Wind', 'From', 'Temp'].map((name) => el('th', { scope: 'col' }, name)))),
         el('tbody', {}, levels.toReversed().map((one) => row(`${one.height} m`, one.wind, one.from, one.temp, isIcing(one))),
           !levels.length && Number.isFinite(hour.wind120) && row('120 m', hour.wind120, null, null), row('10 m', hour.wind, hour.from, hour.temp))))),

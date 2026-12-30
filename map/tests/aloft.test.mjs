@@ -51,6 +51,7 @@ test('each thing that decides about flying, and the worst of them is the level o
   assert.deepEqual(of({ ...fine, icing: 120 })['Clouds, ice'], ['Ice at 120 m', 1]);
   assert.deepEqual(of({ ...fine, gust: null }).Gusts, ['Not known', null]);
   assert.deepEqual(of({ ...fine, kp: 6 }).GPS, ['Kp 6', 2]);
+  assert.equal(of({ ...fine, kp: 4.67 }).GPS[0], 'Kp 4.7', 'not rounded up to the 5 of a storm');
   for (const change of [{}, { isDay: 0 }, { isDay: 0, isLight: false }, { rain: 0.4 }, { rainChance: 80 }, { visibility: 900 }, { wind: 7 }, { gust: 12 }, { wind120: 9 }, { temp: -20 }, { temp: 38 }, { cloudBase: 60 }, { icing: 60 }, { kp: 7 }]) {
     const hour = { ...fine, ...change };
     assert.equal(Math.max(...flightFactors(hour, limits).map(({ level }) => level)), assessHour(hour, limits).level, JSON.stringify(change));

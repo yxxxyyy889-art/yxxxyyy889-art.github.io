@@ -1,6 +1,6 @@
 // The air a drone flies in: wind, temperature and moisture at some heights, how far one can see and where the clouds
 // begin. From the Harmonie model of the Finnish Meteorological Institute, for the Nordic countries, 66 hours ahead.
-import { assessHour, bestWindow } from './conditions.js';
+import { assessHour, bestWindow, tenth } from './conditions.js';
 import { parseCoverage } from './sources.js';
 import { fetchText } from './util.js';
 
@@ -66,7 +66,7 @@ export function flightFactors(hour, limits) {
     ['Wind, 120 m', unit(hour.wind120, 0, 'm/s'), { wind120 }],
     ['Temperature', Number.isFinite(hour.temp) ? `${Math.round(hour.temp) + 0} °C` : '', { temp, ok, coldWhy }],
     ['Clouds, ice', clouds, { icing }],
-    ['GPS', Number.isFinite(hour.kp) ? `Kp ${hour.kp.toFixed(0)}` : '', { kp }],
+    ['GPS', Number.isFinite(hour.kp) ? `Kp ${tenth(hour.kp)}` : '', { kp }],
   ].map(([name, value, only]) => ({ name, value: value || 'Not known', level: value ? assessHour(hour, only).level : null }));
 }
 

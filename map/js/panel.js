@@ -1138,6 +1138,9 @@ export function createPanel(app) {
 
   // --- Drone ---
 
+  /** Where the zone maps of the European countries are found. */
+  const zoneMaps = () => app.center.lat > 34 && app.center.lat < 72 && app.center.lon > -25 && app.center.lon < 40
+    && outside('https://www.easa.europa.eu/en/light/topics/geo-zones-know-where-fly-your-drone', 'EASA on zone maps in Europe');
   /** What to know of the place itself before flying, from what has been read so far. */
   function placeChecks() {
     const { places: osm, protected: guarded, military } = app.sources;
@@ -1158,13 +1161,13 @@ export function createPanel(app) {
     const names = (list) => list.map((one) => one[1]).join(', ');
     const [read, lost, waiting] = ['ready', 'error', 'loading'].map(those);
     const clear = read.map((one) => `no ${one[2]}`).join(', ').replace(/, ([^,]+)$/, ' and $1');
-    const official = inFinland(app.center) ? outside('https://www.droneinfo.fi/', 'Droneinfo') : 'the official map of the country';
+    const official = inFinland(app.center) ? outside('https://www.droneinfo.fi/', 'Droneinfo') : ['the official map of the country', zoneMaps() && [' (', zoneMaps(), ')']];
     // A check that failed must not look like one that found nothing.
     return el('div', { class: 'fly-rules' },
       first ? el('p', {}, el('strong', { class: 'warn' }, first), others.length > 0 && `, and ${plural(others.length, 'other thing')} to check`, '. ') : clear && el('p', {}, `On the map there is ${clear} here.`),
       lost.length > 0 && el('p', { class: 'error' }, `Not read: ${names(lost)}. `, button('Try again', () => lost.forEach(([key]) => app.load(key)))),
       waiting.length > 0 && el('p', { class: 'dim' }, `Still reading: ${names(waiting)}…`),
-      el('p', {}, app.zones.length ? 'Check ' : 'Flight zones are only on ', official, app.zones.length ? ' before you fly. ' : '. ', linkButton('More to check', () => app.jump('drone', 'drone'))));
+      el('p', {}, app.zones.length ? 'Check ' : 'Flight zones are only on ', ...[official].flat(3).filter(Boolean), app.zones.length ? ' before you fly. ' : '. ', linkButton('More to check', () => app.jump('drone', 'drone'))));
   }
 
   function drone() {
@@ -1182,7 +1185,7 @@ export function createPanel(app) {
     return bodies.drone(checks.length ? `${plural(checks.length, 'thing')} to check` : '',
       checks.length > 0 && el('ul', { class: 'checks' }, checks.map((line) => el('li', {}, line))),
       el('p', { class: 'warning' }, 'This is not a flight clearance. Check the official map before every flight',
-        inFinland(app.center) ? [': ', outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'] : '. Each country has its own.'),
+        inFinland(app.center) ? [': ', outside('https://www.droneinfo.fi/', 'Droneinfo (Traficom)'), ' or ', outside('https://flyk.com/', 'Flyk'), '.'] : ['. Each country has its own', zoneMaps() && ': ', zoneMaps(), '.'].filter(Boolean)),
       el('h3', {}, `Airfields within ${radius / 1000} km`),
       wait || unknown || (airfields.length
         ? shortList('drone', airfields, (a) => row(linkButton(a.name || a.kind, () => app.showHere('airfield', a)), [a.name && a.kind, a.code, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')))
@@ -1190,14 +1193,14 @@ export function createPanel(app) {
       [
         el('h3', {}, 'Nature reserves'),
         pending('protected') || (reserves.length
-          ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!guarded.data.mapped && !app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? formatDistance(one.distance) : 'around the centre'}`), { limit: 4, id: 'nature' }),
+          ? [...shortList('drone', reserves, (one) => row(linkButton(one.name, () => { if (!guarded.data.mapped && !app.layers.has('reserves')) app.toggleLayer('reserves'); app.focus(one); }), `${one.type}, ${one.distance ? `${formatDistance(one.distance)} ${direction(app.center, one)}` : 'around the centre'}`), { limit: 4, id: 'nature' }),
             hint(inFinland(app.center) ? 'Many reserves allow flying if it disturbs nobody. Some have rules of their own, and strict nature reserves are mostly closed. ' : 'Many reserves ban drones or have rules of their own. Look them up before you go. ', month >= 3 && month < 7 ? 'Birds are nesting now, so keep far from them. ' : '', inFinland(app.center) && [outside('https://www.luontoon.fi/en/articles/flying-drone-nature-reserve', 'Metsähallitus on drones'), '.'])]
           : hint(`None within ${formatDistance(guarded.data.reach)}.`)),
         guarded.data?.mapped && hint(inFinland(app.center) ? 'The register of the Finnish Environment Institute did not answer, so these are from OpenStreetMap. Bird protection areas and some reserves are missing. ' : 'From OpenStreetMap, which does not have them all. ', inFinland(app.center) && button('Try again', () => app.load('protected'))),
       ],
       el('h3', {}, 'Military areas'),
       pending('military') || (military.data.length
-        ? shortList('drone', military.data, (a) => row(linkButton(a.name, () => app.showMoving('military', a)), [a.what !== a.name && a.what, `${a.km2} km²`, formatDistance(a.distance)].filter(Boolean).join(', ')), { limit: 3, id: 'drone-military' })
+        ? shortList('drone', military.data, (a) => row(linkButton(a.name, () => app.showMoving('military', a)), [a.what !== a.name && a.what, `${a.km2} km²`, `${formatDistance(a.distance)} ${direction(app.center, a)}`].filter(Boolean).join(', ')), { limit: 3, id: 'drone-military' })
         : hint('None on OpenStreetMap in this area.')),
       easternBorder(app.center) && hint('Along the eastern border every drone flight needs a flight plan in the ADIZ border zone, and the border zone itself needs a permit. Look up on the official map whether you are in one. ', outside('https://www.fintraffic.fi/en/ansfinland/lomakkeet/rpas', 'Fintraffic on drone flights'), '.'),
       el('h3', {}, 'Drone zones'),

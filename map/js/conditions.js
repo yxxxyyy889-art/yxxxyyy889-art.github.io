@@ -2,6 +2,9 @@
 
 import { wetWord } from './brief.js';
 
+/** Kp comes in thirds, and 4.7 is not yet the 5 of a solar storm. */
+export const tenth = (value) => String(Math.round(value * 10) / 10);
+
 export const LEVELS = ['Good', 'Marginal', 'Poor'];
 
 /** Wind chill index, °C, from the air temperature and the wind in m/s at 10 m. The air temperature where the index does not apply. */
@@ -62,10 +65,10 @@ export function assessHour(hour, limits) {
     if (hour.cloudBase != null && hour.cloudBase < 120) flag(1, `clouds from ${Math.round(hour.cloudBase / 10) * 10} m up`, 'low clouds');
   }
   // Kp is forecast for three days only, so a missing value says nothing about the hour.
-  if (limits.kp != null && hour.kp > limits.kp) flag(2, `Kp ${hour.kp.toFixed(0)} can disturb GPS`, 'GPS disturbance');
+  if (limits.kp != null && hour.kp > limits.kp) flag(2, `Kp ${tenth(hour.kp)} can disturb GPS`, 'GPS disturbance');
   if (limits.aurora && has('kp', 'Kp')) {
-    if (hour.kp < hour.kpNeeded - 1) flag(2, `Kp ${hour.kp.toFixed(0)}, needs about ${hour.kpNeeded.toFixed(0)}`, 'too little solar activity');
-    else if (hour.kp < hour.kpNeeded) flag(1, `Kp ${hour.kp.toFixed(0)}, needs about ${hour.kpNeeded.toFixed(0)}`, 'too little solar activity');
+    if (hour.kp < hour.kpNeeded - 1) flag(2, `Kp ${tenth(hour.kp)}, needs about ${hour.kpNeeded.toFixed(0)}`, 'too little solar activity');
+    else if (hour.kp < hour.kpNeeded) flag(1, `Kp ${tenth(hour.kp)}, needs about ${hour.kpNeeded.toFixed(0)}`, 'too little solar activity');
   }
   if (limits.dark && !hour.isDark) flag(2, 'not dark', DAYLIGHT);
   if (limits.daylight && !isLight(hour)) flag(limits.daylight === 'required' ? 2 : 1, 'dark', DARK);
