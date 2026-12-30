@@ -73,7 +73,7 @@ export const LAYOUT = {
   weather: [['now', 'Now'], ['conditions', 'Days and hours'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['rentals', 'Shared bikes and scooters'], ['garages', 'Free parking spaces'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['maintenance', 'Ploughs and maintenance'], ['accidents', 'Road accidents'], ['transit', 'Trains and ships'], ['boating', 'Boating']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
-  safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
+  safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['rescue', 'Help nearby'], ['security', 'Security and military', 'news, military areas'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
   drone: [['flying', 'Weather for flying'], ['drone', 'Before you fly'], ['space', 'Solar activity', 'disturbs GPS'], ['imagery', 'Open aerial imagery']],
   plan: [['route', 'Route'], ['onway', 'Weather on the way'], ['underfoot', 'Underfoot'], ['risks', 'Accidents on the way'], ['along', 'Along the route'], ['past', 'History on the way'], ['loops', 'Round trips', 'suggested walks and rides'], ['tripplan', 'Send the trip', 'a plan or a summary'], ['directions', 'Directions', 'to any place'], ['myroutes', 'Saved routes', 'none yet'], ['tracks', 'Recorded tracks', 'none yet'], ['notes', 'Notes', 'none yet']],
@@ -86,7 +86,7 @@ const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic:
 export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
 
 /** What stands above the first section of a group: what somebody made after what the page tells, and kinds of traffic. */
-const GROUPS = { residents: 'About this area', saved: 'Yours', settings: 'This page', myroutes: 'Yours', departures: 'Getting around', cameras: 'On the road', transit: 'Rail and sea' };
+const GROUPS = { emergency: 'Get help', security: 'Follow what happens', residents: 'About this area', saved: 'Yours', settings: 'This page', myroutes: 'Yours', departures: 'Getting around', cameras: 'On the road', transit: 'Rail and sea' };
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along', 'past'];
 

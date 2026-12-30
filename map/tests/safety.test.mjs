@@ -85,3 +85,12 @@ test('a psychiatric clinic is no emergency department for somebody who is hurt',
   assert.notEqual(kind({ 'healthcare:speciality': 'psychiatry' }), 'urgent');
   assert.equal(kind({ name: 'OYS', 'healthcare:speciality': 'emergency;psychiatry' }), 'urgent');
 });
+
+test('offices of the police where nobody helps a passer-by are left out', () => {
+  const kinds = (tags) => normalizeRescue([{ type: 'N', id: 7, lat: 65, lon: 25.5, tags }]).map((p) => p.kind);
+  assert.deepEqual(kinds({ amenity: 'police', name: 'Suojelupoliisi', 'name:en': 'Finnish Security Intelligence Service' }), []);
+  assert.deepEqual(kinds({ amenity: 'police', name: 'Keskusrikospoliisi, Oulun yksikkö' }), []);
+  assert.deepEqual(kinds({ amenity: 'fire_station', name: 'Stora Enso Oulun tehdaspalokunta' }), []);
+  assert.deepEqual(kinds({ amenity: 'police', name: 'Oulun pääpoliisiasema' }), ['station']);
+  assert.deepEqual(kinds({ amenity: 'fire_station' }), ['station']);
+});

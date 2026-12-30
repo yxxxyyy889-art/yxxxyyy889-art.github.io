@@ -9,13 +9,16 @@ const text = (value) => (value == null ? '' : String(value));
 /** A place belongs to the first kind that matches its OpenStreetMap tags. */
 /** A psychiatric clinic with its own emergency service is the wrong place for somebody who is hurt. */
 const isMental = (t) => /psychiatr/.test(t['healthcare:speciality'] || '') && !/;/.test(t['healthcare:speciality']) || /ps[yi][ck]h?iat/i.test(t.name || '');
+/** Offices of the police and a factory's own fire brigade, where nobody helps a passer-by. */
+const NOT_FOR_HELP = /security intelligence|suojelupoliisi|skyddspolisen|keskusrikospoliisi|centralkriminalpolisen|bureau of investigation|asetarkastus|poliisiammattikorkeakoulu|tehdaspalokunta/i;
+const helps = (t) => ![t.name, t['name:en'], t['name:fi']].some((name) => NOT_FOR_HELP.test(name || ''));
 export const RESCUE_KINDS = {
   aed: { label: 'Defibrillators', one: 'Defibrillator', badge: 'AE', is: (t) => t.emergency === 'defibrillator' },
   urgent: { label: 'Emergency departments', one: 'Emergency department', badge: 'ED', is: (t) => t.emergency === 'emergency_ward_entrance' || (t.amenity === 'hospital' && t.emergency === 'yes' && !isMental(t)) },
   health: { label: 'Hospitals and health stations', one: 'Hospital or health station', badge: 'H', is: (t) => ['hospital', 'clinic'].includes(t.amenity) },
   pharmacy: { label: 'Pharmacies', one: 'Pharmacy', badge: 'Rx', is: (t) => t.amenity === 'pharmacy' },
   gear: { label: 'Life rings, ladders and first aid kits', one: 'Rescue equipment', badge: 'LR', is: (t) => ['life_ring', 'rescue_ladder', 'first_aid_kit'].includes(t.emergency) },
-  station: { label: 'Police, fire and rescue stations', one: 'Station', badge: 'PF', is: (t) => ['police', 'fire_station'].includes(t.amenity) || ['water_rescue', 'mountain_rescue', 'lifeguard'].includes(t.emergency) },
+  station: { label: 'Police, fire and rescue stations', one: 'Station', badge: 'PF', is: (t) => (['police', 'fire_station'].includes(t.amenity) && helps(t)) || ['water_rescue', 'mountain_rescue', 'lifeguard'].includes(t.emergency) },
   point: { label: 'Emergency phones and meeting points', one: 'Emergency point', badge: 'EP', is: (t) => ['phone', 'assembly_point', 'access_point'].includes(t.emergency) || t.highway === 'emergency_access_point' },
 };
 const EMERGENCY = ['defibrillator', 'emergency_ward_entrance', 'life_ring', 'rescue_ladder', 'first_aid_kit', 'water_rescue', 'mountain_rescue', 'lifeguard', 'phone', 'assembly_point', 'access_point'];

@@ -66,7 +66,7 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
       !main.length && (ready || source.state === 'error') && el('p', {}, head.failed ? 'Not everything could be read, so there may be something here.' : covered ? 'Nothing serious in what this page reads.' : 'Nothing found, but this page reads no official warnings for this country.'),
       nothing, !covered && europe,
       ...(count ? [] : [looked && hint(looked)]), ...(parts || (main.length ? shortList('hazards', sortAlerts(main, sortKey()), card, { limit: 5, kind: 'alerts' }) : [])),
-      minor.length > 0 && foldedAlerts('minor', 'Good to know', sortAlerts(minor), card),
+      minor.length > 0 && foldedAlerts('minor', inFinland(app.center) || minor.some((a) => a.here) ? 'Good to know' : 'Good to know elsewhere', sortAlerts(minor), card),
       count > 0 && looked && hint(looked),
       el('div', { class: 'actions' }, button('Watch and alarm', () => app.startWatch(), { class: 'btn main' }), onMap('warnings'), button('All of Finland', () => app.showFinland())),
       main.length >= SORTABLE && el('label', { class: 'inline-choice' }, 'Order ', choose),
@@ -97,7 +97,8 @@ export function createSafetySections(app, bodies, { pending, near, hint, button,
     const newest = store.get('newsSort', 'weight') === 'sent';
     const articles = state === 'ready' ? (newest ? data.articles.toSorted((a, b) => b.time - a.time) : data.articles) : [];
     const areas = app.sources.military;
-    bodies.security('',
+    const latest = Math.max(...articles.map((a) => a.time).filter(Number.isFinite));
+    bodies.security(latest > 0 ? `news ${formatAgo(latest)}` : '',
       el('h3', {}, 'In the news, last 3 days'),
       state === 'error' ? el('p', { class: 'error' }, `The news did not load: ${error}. `, button('Try again', () => app.load('security'))) : state !== 'ready' && hint('Loading…'),
       state === 'ready' && data.partial && hint('Only a part of the sources has answered so far.'),
