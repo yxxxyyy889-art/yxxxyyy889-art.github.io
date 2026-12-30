@@ -106,7 +106,7 @@ export function createWatch(hooks) {
       tick('notify', 'Notifications', askNotify),
       tick('background', 'Try to go on with the screen off', setBackground)),
     el('div', { class: 'actions' }, button('Test the alarm', () => { ring(3); notify([{ id: 'test', level: 3, title: 'Test alarm', kind: 'other', regions: [], from: null, until: null }]); })),
-    el('p', { class: 'hint' }, 'The alarm works while this view is open and the screen is on, which it keeps on where the browser allows. “With the screen off” plays a sound too quiet to hear, because phones stop pages that make no sound. Many phones stop them anyway after a while, so do not rely on it for a night or for anything that matters: the 112 Suomi app and a radio do not depend on this page.'));
+    el('p', { class: 'hint' }, 'The alarm works while this view is open and the screen is on, which it keeps on where the browser allows. “Try to go on with the screen off” plays a sound too quiet to hear, because phones stop pages that make no sound. Many phones stop them anyway after a while, so do not rely on it for a night or for anything that matters: the 112 Suomi app and a radio do not depend on this page.'));
 
   const dialog = el('dialog', { class: 'watch', 'aria-labelledby': 'watch-title' },
     el('div', { class: 'watch-head' }, el('h2', { id: 'watch-title' }, 'Watching'), button('Map', () => dialog.close(), { title: 'Back to the map. The watch goes on.' }), button('Stop', stop)),

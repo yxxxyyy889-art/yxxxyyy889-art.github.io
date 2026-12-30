@@ -3012,6 +3012,13 @@ const instruments = later(() => import('./instruments.js'), ({ createInstruments
     ...thingsAround().filter((thing) => thing.kind === 'note' || thing.kind === 'person'),
   ].filter(Boolean),
   heights: (points) => fetchElevations(points),
+  /** The slopes around where one stands, or on the map as it is. */
+  slopes(at) {
+    if (at) map.setView(at, Math.max(map.getZoom(), 14));
+    else if (map.getZoom() < 12) map.setZoom(12);
+    setLayer('steep', true);
+    seeMap();
+  },
   async copy(text) {
     try { await navigator.clipboard.writeText(text); flash('Copied.'); } catch { prompt('Copy this', text); }
   },
