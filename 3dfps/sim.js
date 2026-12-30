@@ -9,6 +9,7 @@ const RESPAWN = 3, SAFE = 1.6, HEAL_AFTER = 5, HEAL = 14, KEPT = 48
 const BACK = 60
 // Falls hurt from this speed on, which is a little more than one storey.
 const HARD = 13.6, CRATE = 28
+const STILL = { x: 0, z: 0, yaw: 0, pitch: 0 }
 
 export class Field {
   // map: from prepare(), or its place and seed.
@@ -26,6 +27,7 @@ export class Field {
     this.score = [0, 0, 0]
     this.over = null
     this.events = []
+    // Who plays here: me is the first of them, with a split screen there are more.
     this.me = null
     this.holds = 0
     this.dice = dice(Math.random() * 1e9)
@@ -282,16 +284,17 @@ export class Game extends Field {
     this.say({ e: 'spawn', p: p.id, x, y, z, yaw: p.yaw, life: p.life, kit: p.kit, rank: p.rank })
   }
 
-  // want: what the one who plays here wants.
+  // want: what the one who plays here wants. More of them (here) bring their own.
   step(want) {
     this.common()
     for (const p of this.soldiers) {
       if (!p.alive) { if (!this.over && (p.back -= STEP) <= 0 && !p.away) this.spawn(p); continue }
       if (p === this.me) this.act(p, want)
+      else if (p.here) this.act(p, p.want || STILL)
       else if (p.brain) this.act(p, p.brain.think(this))
       else if (p.link) { p.carry?.(p); p.safe = Math.max(0, p.safe - STEP); if (p.y < this.map.drowned) this.drown(p) }
       if (p.alive && p.hp < 100 && this.time - p.hurtAt > HEAL_AFTER) p.hp = Math.min(100, p.hp + HEAL * STEP)
-      if (p.link || p.brain || p === this.me) { p.past.push({ t: this.time, x: p.x, y: p.y, z: p.z, low: p.low }); if (p.past.length > BACK) p.past.shift() }
+      if (p.link || p.brain || p.here || p === this.me) { p.past.push({ t: this.time, x: p.x, y: p.y, z: p.z, low: p.low }); if (p.past.length > BACK) p.past.shift() }
     }
     this.nades = this.nades.filter(n => n.left > 0 && n.y > this.map.sea || (n.left <= 0 && this.boom(n), false))
     for (const k of this.packs) {

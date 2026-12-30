@@ -1,7 +1,8 @@
 // A room: one host, and the others connected straight to it with PeerJS. Its
 // server only introduces them to each other. From 2dmato/net.js, with a second,
 // faster way for what is old a moment later anyway.
-const PREFIX = 'rig3d-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+export const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const PREFIX = 'rig3d-'
 export const PROTOCOL = 1
 export const MOST = 7
 // The relays that PeerJS brings along are gone, see xrscanner/src/room.ts. Two

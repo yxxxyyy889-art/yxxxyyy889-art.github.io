@@ -1,13 +1,14 @@
 // What one sees. Takes a Field and draws it, and changes nothing in it.
 import { Scene, PerspectiveCamera, WebGLRenderer, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, ACESFilmicToneMapping, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
-import { World, eye } from './physics.js'
+import { World } from './physics.js'
 import { shapes } from './mesh.js'
 import { Light, ROW } from './light.js'
 import { mood } from './mood.js'
 import { materials, sign, label, blob } from './textures.js'
-import { Soldier, gunMesh, gunShape, armShape } from './models.js'
+import { Soldier, gunMesh } from './models.js'
+import { Cam } from './cam.js'
 import { Fx } from './fx.js'
-import { dice, clamp, lerp, ahead, TEAMS, turn, yawTo } from './shared.js'
+import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -32,9 +33,8 @@ export class View {
     r.autoClear = false
     this.scene = new Scene()
     this.scene.fog = new Fog('#ffffff', 60, 420)
-    this.camera = new PerspectiveCamera(75, 1, .05, 1400)
-    this.own = new Scene()
-    this.ownCamera = new PerspectiveCamera(54, 1, .01, 8)
+    this.cams = []
+    this.wide = false
     this.ratio = 1
     this.scale = 1
     this.pace = 16
@@ -42,10 +42,6 @@ export class View {
     this.people = new Map()
     this.packs = new Map()
     this.balls = new Map()
-    this.shake = 0
-    this.bob = 0
-    this.kick = 0
-    this.sway = { x: 0, y: 0 }
     this.v = new Vector3()
     this.time = 0
   }
@@ -65,8 +61,6 @@ export class View {
     t.normalBias = .06
     this.dome_ = new HemisphereLight('#ffffff', '#888888', 3)
     scene.add(this.sun, this.sun.target, this.dome_)
-    this.own.add(this.ownSun = new DirectionalLight('#ffe2b8', 2.6), this.ownDome = new HemisphereLight('#c5dcea', '#6b6f6a', 2.2))
-    this.ownSun.position.set(-.5, 1, .6)
     this.skin = new MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: .012 })
     this.surfaces = {}
     this.heavens()
@@ -74,19 +68,15 @@ export class View {
     this.falling()
     this.fx = new Fx(scene)
     this.blob = new MeshBasicMaterial({ map: blob(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
-    this.hands = new Group()
-    this.own.add(this.hands)
-    this.dot = new Mesh(new SphereGeometry(.0017, 8, 6), new MeshBasicMaterial({ color: '#ff3a22', toneMapped: false, depthTest: false }))
-    this.dot.renderOrder = 9
-    this.flashOwn = new Sprite(new SpriteMaterial({ map: this.glowMap(), blending: AdditiveBlending, depthWrite: false, transparent: true, toneMapped: false }))
-    this.flashOwn.visible = false
     this.halo = new SpriteMaterial({ map: this.softMap(), blending: AdditiveBlending, depthWrite: false, transparent: true, color: '#ffe2ae', opacity: .32, fog: false })
   }
+
+  get camera() { return this.cams[0].camera }
 
   // Puts up another map. Can be done again and again.
   async load(map) {
     if (this.map === map) return this.loading
-    if (!this.skin) this.setup()
+    if (!this.skin) { this.setup(); this.seat([]) }
     this.map = map
     return this.loading = this.raise(map)
   }
@@ -139,7 +129,7 @@ export class View {
     s.color.set(m.glow); s.intensity = m.power
     s.position.copy(a.sun.value).multiplyScalar(130)
     this.dome_.color.set(m.above); this.dome_.groundColor.set(m.below); this.dome_.intensity = m.fill
-    this.ownSun.color.set(m.glow); this.ownDome.color.set(m.above); this.ownDome.groundColor.set(m.below)
+    for (const c of this.cams) c.weather(m)
     // The shadows get as sharp as the map allows.
     const cam = s.shadow.camera, v = this.v
     s.updateMatrixWorld(); s.target.updateMatrixWorld()
@@ -317,7 +307,13 @@ export class View {
     this.ratio = Math.min(devicePixelRatio || 1, 2) * this.scale
     this.renderer.setPixelRatio(this.ratio)
     this.renderer.setSize(w, h, false)
-    this.camera.aspect = this.ownCamera.aspect = w / h
+    const all = this.split(this.cams.length)
+    this.cams.forEach((c, i) => {
+      const [x, y, a, b] = all[i]
+      c.w = w * a; c.h = h * b
+      c.part = [x * w, (1 - y - b) * h, c.w, c.h]
+      c.camera.aspect = c.ownCamera.aspect = c.w / c.h
+    })
   }
   // Fewer pixels when a phone cannot keep up, and more again when it can.
   keepUp(ms) {
@@ -357,7 +353,7 @@ export class View {
     for (const m of [...this.packs.values(), ...this.balls.values()]) this.scene.remove(m)
     this.packs.clear(); this.balls.clear()
     this.fx.clear()
-    this.held = null
+    this.seat([])
     if (this.ring) { this.scene.remove(this.ring); this.ring.geometry.dispose(); this.ring = null }
   }
   drop(s) { this.scene.remove(s.root, s.shade); s.skin.dispose(); if (s.name) { this.scene.remove(s.name); s.name.material.map.dispose(); s.name.material.dispose() } }
@@ -384,7 +380,7 @@ export class View {
     this.scene.add(s.root)
     s.shade = new Mesh(this.blobShape ??= new PlaneGeometry(1.3, 1.3).rotateX(-Math.PI / 2), this.blob)
     this.scene.add(s.shade)
-    if (f.rules.teams && f.me && p.team === f.me.team && p !== f.me) {
+    if (f.rules.teams) {
       s.name = new Sprite(new SpriteMaterial({ map: label(p.name, TEAMS[p.team].color), depthTest: false, transparent: true, sizeAttenuation: false, fog: false }))
       s.name.scale.set(.17, .0425, 1)
       s.name.renderOrder = 8
@@ -396,14 +392,14 @@ export class View {
 
   crew(f, k, dt) {
     for (const p of f.soldiers) {
-      const s = this.person(f, p), me = p === f.me
+      const s = this.person(f, p)
       const x = lerp(p.ox ?? p.x, p.x, k), y = lerp(p.oy ?? p.y, p.y, k), z = lerp(p.oz ?? p.z, p.z, k)
-      if (!p.life) { s.root.visible = s.shade.visible = false; if (s.name) s.name.visible = false; continue }
+      s.shown = false
+      if (!p.life) continue
       s.gone = p.alive ? 0 : s.gone + dt
-      s.root.visible = me ? !p.alive && !p.drowned : s.gone < 2.9 && y > this.map.drowned
-      s.shade.visible = s.root.visible
-      if (s.name) s.name.visible = p.alive && f.me.alive
-      if (!s.root.visible) continue
+      const own = this.cams.some(c => c.me === p)
+      s.shown = own && !p.alive ? !p.drowned : s.gone < 2.9 && y > this.map.drowned
+      if (!s.shown || own && p.alive && this.cams.length < 2) continue
       this.roomy(p)
       const u = s.skin.userData, k2 = Math.min(1, dt * 8)
       u.sunny.value += (p.sunny - u.sunny.value) * k2; u.room.value += (p.room - u.room.value) * k2
@@ -415,6 +411,15 @@ export class View {
       if (s.gone > 2.2) s.root.position.y -= (s.gone - 2.2) * .8
     }
     for (const [id, s] of this.people) if (!f.soldiers.some(p => p.id === id)) { this.drop(s); this.people.delete(id) }
+  }
+
+  // For one of the views: not the own body, and the names of the own side.
+  seen(f, me) {
+    for (const p of f.soldiers) {
+      const s = this.people.get(p.id), own = p === me
+      s.root.visible = s.shade.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9)
+      if (s.name) s.name.visible = !own && p.life > 0 && p.alive && me.alive && p.team === me.team
+    }
   }
 
   // The edge of the middle, in the color of who holds it.
@@ -461,131 +466,58 @@ export class View {
     for (const [id, m] of this.balls) if (!f.nades.some(k => k.id === id)) { this.scene.remove(m); this.balls.delete(id) }
   }
 
-  // The own gun, held by the own hands.
-  gunner(f, p, dt, turned) {
-    const key = p.guns[p.held]?.key || 'knife', at = gunShape(key), who = `${key}/${p.team}/${p.look}`
-    if (this.held !== who) {
-      this.held = who
-      this.hands.clear()
-      this.gun = gunMesh(key, this.skin)
-      this.right = new Mesh(armShape(p.team, p.look, false), this.skin)
-      this.left = new Mesh(armShape(p.team, p.look, true), this.skin)
-      this.gun.add(this.right)
-      if (at.left) this.gun.add(this.left)
-      if (at.hole) { this.dot.position.set(...at.hole); this.gun.add(this.dot) }
-      this.flashOwn.position.set(...at.muzzle)
-      this.gun.add(this.flashOwn)
-      this.hands.add(this.gun)
-      this.shots = p.shots
-    }
-    const w = f.gun(p), speed = p.ground ? Math.hypot(p.vx, p.vz) : 0
-    this.bob += dt * (speed * 1.75 + .9)
-    if (p.shots !== this.shots) {
-      this.shots = p.shots
-      this.kick = Math.min(1.5, this.kick + (w.melee ? 0 : .55 + w.kick[0] * .3))
-      if (!w.melee) { this.flashFor = .045; this.flashOwn.material.rotation = Math.random() * 6; this.flashOwn.scale.setScalar((w.pellets > 1 || w.scope ? .5 : .32) * (.8 + Math.random() * .4)) }
-      this.shotFor = 0
-    }
-    this.shotFor = (this.shotFor || 0) + dt
-    this.kick *= Math.exp(-dt * 15)
-    this.swing = Math.max(0, (this.swing || 0) - dt * 3.4)
-    this.flashFor = (this.flashFor || 0) - dt
-    this.flashOwn.visible = this.flashFor > 0
-    this.sway.x += (clamp(turned.x * 1.4, -.05, .05) - this.sway.x) * Math.min(1, dt * 12)
-    this.sway.y += (clamp(turned.y * 1.4, -.05, .05) - this.sway.y) * Math.min(1, dt * 12)
-    const a = p.aim * p.aim * (3 - 2 * p.aim), g = this.gun, b = (1 - a * .93), m = Math.min(1, speed / 5.2) * b
-    const run = this.run = lerp(this.run || 0, p.running ? 1 : 0, Math.min(1, dt * 10)), up = clamp(p.up / w.draw, 0, 1), up2 = up * up
-    const load = p.load > 0 ? 1 - p.load / w.reload : 0, dip = p.load > 0 ? Math.min(1, load * 7, (1 - load) * 6) : 0
-    const narrow = innerWidth < innerHeight ? .07 : 0
-    g.position.set(
-      lerp(at.small ? .15 : .155, 0, a) - narrow * (1 - a) + Math.cos(this.bob) * .009 * m - this.sway.x * b * .5 - run * .04,
-      lerp(at.small ? -.15 : -.165, -at.sight, a) + Math.abs(Math.sin(this.bob)) * -.011 * m + this.sway.y * b * .5 - up2 * .3 - dip * .05 - run * .06 - (p.lift || 0) * .1,
-      lerp(at.small ? -.42 : -.36, -at.eye, a) + this.kick * .035)
-    g.rotation.set(this.kick * .05 * (1 - a * .75) - up2 * .7 + dip * .34 - run * .3 + this.sway.y * b, this.sway.x * b + run * .75 - dip * .2, -dip * .42 + run * .1 + Math.cos(this.bob) * .012 * m)
-    if (this.swing > 0) { const s = Math.sin((1 - this.swing) * Math.PI); g.position.z -= s * .26; g.position.x -= s * .15; g.position.y += s * .07; g.rotation.y += s * .7; g.rotation.x += s * .1 }
-    if (at.left) {
-      const l = at.left, out = load > .18 && load < .62 ? Math.sin((load - .18) / .44 * Math.PI) : 0, goes = p.load > 0 && !at.pump ? clamp(Math.min(load * 9, (1 - load) * 6), 0, 1) : 0
-      const pump = at.pump && !p.load && this.shotFor > .2 && this.shotFor < .55 ? Math.sin((this.shotFor - .2) / .35 * Math.PI) * .09 : at.pump && p.load > 0 ? Math.abs(Math.sin(load * 22)) * .05 : 0
-      this.left.position.set(lerp(l[0], 0, goes), lerp(l[1], -.14, goes) - out * .17, lerp(l[2], -.12, goes) + out * .1 + pump)
-      if (g.mag) { g.mag.position.y = at.pump ? 0 : -out * .2; g.mag.position.z = at.pump ? pump : out * .05 }
-    }
-    this.dot.visible = !!at.hole && a > .55
-    this.hands.visible = !(w.scope && a > .93)
-    // In the shade the gun is in the shade too.
-    if (!(this.frames % 6)) this.lit = this.world.ray(p.x, p.y + 1.5, p.z, ...this.air.sun.value.toArray(), 90) >= 90 ? 1 : 0
-    this.ownSun.intensity += ((this.lit ? this.mood.power * .75 : .2) - this.ownSun.intensity) * Math.min(1, dt * 7)
-    this.ownDome.intensity += (this.mood.fill * .8 * (.45 + .55 * this.roomy(p)) - this.ownDome.intensity) * Math.min(1, dt * 4)
-  }
-
   // How much sky is above someone, by a few looks up. Every now and then.
   roomy(p) {
     if (p.roomAt === undefined || this.frames - p.roomAt > 14) { p.roomAt = this.frames + (Math.random() * 6 | 0); let n = 0; for (const [x, y, z] of [[0, 1, 0], [.7, .7, 0], [-.7, .7, 0], [0, .7, .7], [0, .7, -.7]]) if (this.world.ray(p.x, p.y + 1.5, p.z, x, y, z, 30) >= 30) n++; p.room = n / 5; p.sunny = this.world.ray(p.x, p.y + 1.3, p.z, ...this.air.sun.value.toArray(), 90) >= 90 ? 1 : 0 }
     return p.room
   }
 
-  // look: { yaw, pitch } of the one who plays, k: how far between two steps.
-  frame(f, look, k, dt) {
+  // How the screen is divided: parts of it for each, from the upper left.
+  split(n) {
+    const wide = this.wide
+    return n < 2 ? [[0, 0, 1, 1]] : n === 2 ? wide ? [[0, 0, .5, 1], [.5, 0, .5, 1]] : [[0, 0, 1, .5], [0, .5, 1, .5]]
+      : n === 3 ? [[0, 0, 1, .5], [0, .5, .5, .5], [.5, .5, .5, .5]] : [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]]
+  }
+  // Who plays here, each with an own view.
+  seat(people) {
+    const n = Math.max(1, people.length)
+    while (this.cams.length < n) { const c = new Cam(this); if (this.mood) c.weather(this.mood); this.cams.push(c) }
+    this.cams.length = n
+    this.cams.forEach((c, i) => { c.reset(); c.me = people[i] || null })
+    this.resize()
+  }
+
+  // looks: { yaw, pitch } of each who plays here, k: how far between two steps.
+  frame(f, looks, k, dt) {
     this.frames = (this.frames || 0) + 1
     this.time += dt
-    const cam = this.camera, p = f?.me
-    let zoom = 1, hands = false
-    this.shake *= Math.exp(-dt * 7)
-    if (p && p.life && f) {
-      const x = lerp(p.ox ?? p.x, p.x, k), y = lerp(p.oy ?? p.y, p.y, k), z = lerp(p.oz ?? p.z, p.z, k)
-      p.lift = (p.lift || 0) * Math.exp(-dt * 13)
-      if (Math.abs(p.lift) > 1) p.lift = 0
-      if (p.alive) {
-        hands = true
-        const w = f.gun(p), a = p.aim * p.aim * (3 - 2 * p.aim), m = Math.min(1, Math.hypot(p.vx, p.vz) / 5) * (p.ground ? 1 : 0) * (1 - a)
-        zoom = lerp(1, w.zoom, a)
-        cam.position.set(x, y + eye(p) - p.lift + Math.sin(this.bob * 2) * .014 * m, z)
-        cam.rotation.set(look.pitch + p.ky + (Math.random() - .5) * this.shake, look.yaw + p.kx + (Math.random() - .5) * this.shake, 0, 'YXZ')
-        this.over = 0
-        this.gunner(f, p, dt, { x: turn(this.lastYaw ?? look.yaw, look.yaw), y: look.pitch - (this.lastPitch ?? look.pitch) })
-        this.lastYaw = look.yaw; this.lastPitch = look.pitch
-        this.deathYaw = look.yaw
-      } else {
-        // From behind and above, turning to who it was.
-        const by = f.find(p.killer)
-        if (by && by !== p) this.deathYaw += turn(this.deathYaw, yawTo(by.x - x, by.z - z)) * Math.min(1, dt * 3)
-        this.over = Math.min(1, (this.over || 0) + dt * 2)
-        const [ax, , az] = ahead(this.deathYaw || 0, 0), h = Math.max(y, this.map.drowned) + 1.2, d = [-ax * .8, .6, -az * .8], far = Math.max(.3, this.world.ray(x, h, z, ...d, 3.6 * this.over + .4) - .25)
-        cam.position.set(x + d[0] * far, h + d[1] * far, z + d[2] * far)
-        cam.rotation.set(-.42, this.deathYaw || 0, 0, 'YXZ')
-      }
-    } else {
-      // Behind the menu: around the map.
-      const a = this.time * .035 + 2.2, m = this.map
-      cam.position.set(Math.sin(a) * (m.long * .82 + 8), 17 + Math.sin(a * 2.3) * 4, Math.cos(a) * (m.wide * .8 + (m.site === 'bridge' ? 4 : 14)))
-      cam.lookAt(0, m.site === 'bridge' ? -1 : 2, 0)
-    }
-    // Wide screens are measured by their height, narrow ones by their width.
-    const base = this.fov * Math.PI / 180, asp = cam.aspect, tall = 2 * Math.atan(Math.tan(base / 2) / Math.max(asp, .62) / (asp > 1.78 ? 1 : 1))
-    cam.fov = 2 * Math.atan(Math.tan(Math.min(tall, 1.75) / 2) / zoom) * 180 / Math.PI
-    cam.updateProjectionMatrix()
-    this.ownCamera.fov = innerWidth < innerHeight ? 68 : 52
-    this.ownCamera.updateProjectionMatrix()
-    this.dome.position.copy(cam.position)
     this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
-    this.fx.frame(dt, cam.position)
-    const r = this.renderer
-    r.clear()
-    r.render(this.scene, cam)
-    if (hands) { r.clearDepth(); r.render(this.own, this.ownCamera) }
+    const r = this.renderer, many = this.cams.length > 1
+    this.cams.forEach((c, i) => {
+      const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
+      this.dome.position.copy(c.camera.position)
+      if (f) this.seen(f, c.me)
+      // Only the first moves on what flies, all others just look at it.
+      this.fx.frame(i ? 0 : dt, c.camera.position)
+      r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(many)
+      r.clear()
+      r.render(this.scene, c.camera)
+      if (hands) { r.clearDepth(); r.render(c.own, c.ownCamera) }
+    })
   }
 
   // Something happened in the field.
   event(f, e) {
     const fx = this.fx
     if (e.e === 'shot') {
-      const p = f.find(e.p), me = p === f.me, s = this.people.get(e.p)
+      const p = f.find(e.p), me = this.cams.find(c => c.me === p), s = this.people.get(e.p)
       let from = e.o
       if (me) { const a = f.gun(p).scope && p.aim > .9; const r = ahead(p.yaw - Math.PI / 2, 0); from = a ? e.o : [e.o[0] + r[0] * .12 * (1 - p.aim), e.o[1] - .1, e.o[2] + r[2] * .12 * (1 - p.aim)] }
       else if (s?.gun && s.root.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; fx.flash(m.x, m.y, m.z, e.w === 'breaker' || e.w === 'longline' ? 1.7 : 1) }
       for (const [x, y, z, kind] of e.h) {
-        fx.ray(from, [x, y, z], me)
+        fx.ray(from, [x, y, z], !!me)
         if (kind === 2) fx.blood(x, y, z)
         if (kind === 1) {
           const d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d), o = {}
@@ -593,15 +525,9 @@ export class View {
           if (o.box) { fx.spark(x, y, z, o.nx, o.ny, o.nz, e.h.length > 3 ? 2 : 5); fx.mark(x, y, z, o.nx, o.ny, o.nz) }
         }
       }
-    } else if (e.e === 'stab') { if (e.p === f.me?.id) this.swing = 1 }
-    else if (e.e === 'boom') { fx.boom(e.x, e.y, e.z); const d = this.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)); this.shake = Math.max(this.shake, .09 * (1 - d / 24)) }
+    } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) c.swing = 1 }
+    else if (e.e === 'boom') { fx.boom(e.x, e.y, e.z); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
-    else if (e.e === 'hurt' && e.p === f.me?.id) this.shake = Math.max(this.shake, .018)
-  }
-
-  // Where a point of the world is on the screen, or null.
-  spot(x, y, z) {
-    const v = this.v.set(x, y, z).project(this.camera)
-    return v.z > 1 ? null : { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight }
+    else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }
 }
