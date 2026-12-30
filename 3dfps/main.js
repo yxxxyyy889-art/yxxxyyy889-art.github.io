@@ -23,7 +23,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const FIRST = {
   mode: 'tdm', site: 'any', goal: { tdm: 40, ffa: 20, hold: 100 }, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
-  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, buzz: true, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, plays: '', full: true,
+  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
   split: 1, wide: false, others: [2, 3, 4].map(n => ({ name: `Player ${n}`, kit: ['mako', 'stub'], look: Math.random() * 8 | 0, side: 'same', sens: 1, invert: false, buttons: 'usual' }))
 }
@@ -45,6 +45,9 @@ const view = new View($('screen')), input = new Input($('touch'), $('screen'), s
 let maybe = !phone && !far && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
 if (!phone && !far) addEventListener('pointerdown', e => { if (e.pointerType === 'touch') maybe = true }, true)
 let xbox = false
+// A TV is far away: 1600 by 900 with smooth edges looks much the same from the
+// sofa, and there is far less to paint than in Full HD and more.
+function budget() { view.pixels = xbox && set.sharp !== 'high' ? 1.44e6 : 0; view.resize() }
 function plays(how) {
   if (how) { set.plays = how; save() }
   xbox = far || !phone && set.plays === 'pad'
@@ -52,6 +55,7 @@ function plays(how) {
   input.never = xbox
   if (xbox) input.touch = false
   document.documentElement.classList.toggle('tv', xbox)
+  budget()
 }
 plays()
 // Those who play at this screen. The first can use anything, others a gamepad.
@@ -266,6 +270,15 @@ function quit() {
   if (guest()) lobby(); else { next = null; show() }
 }
 
+// For finding out what holds a device up.
+const took = { n: 0, ms: 0, own: 0 }
+function speed(ms, own) {
+  took.n++; took.ms += ms; took.own += own
+  if (took.ms < 500) return
+  const a = view.about
+  $('speed').textContent = `${Math.round(1000 * took.n / took.ms)} fps · page ${(took.own / took.n).toFixed(1)} ms${a.chip ? ` · chip ${a.chip.toFixed(1)} ms` : ''} · ${a.calls} draws · ${a.size} · ${a.name}`
+  took.n = took.ms = took.own = 0
+}
 function pause(yes) {
   if (!game || yes === paused || ended && !yes) return
   paused = yes
@@ -317,7 +330,7 @@ function happen(e) {
   else if (e.e === 'tink') play('tink', 1, e)
   else if (e.e === 'splash') play('splash', 1, { x: e.x, y: -10, z: e.z })
   else if (e.e === 'hurt') all((s, me) => {
-    if (me === p) { play('hurt'); if (set.buzz && input.touch) navigator.vibrate?.(e.d > 40 ? 60 : 25); s.input.rumble(clamp(e.d / 60, .3, 1), 120); const by = g.find(e.by); if (by && by !== me) s.hud.harm(by) }
+    if (me === p) { play('hurt'); if (set.shakes && input.touch) navigator.vibrate?.(e.d > 40 ? 60 : 25); s.input.rumble(clamp(e.d / 60, .3, 1), 120); const by = g.find(e.by); if (by && by !== me) s.hud.harm(by) }
     else if (e.by === me.id) { s.hud.hit(e.head, e.hp <= 0); play(e.head ? 'headhit' : 'hit') }
   })
   else if (e.e === 'kill') {
@@ -327,7 +340,7 @@ function happen(e) {
       if (me === p) { me.killer = e.by; me.drowned = e.w === 'sea'; play('die'); s.input.rumble(1, 260); fallen(s, e) }
       else if (e.by === me.id) {
         play(e.multi > 1 || ROWS[e.row] ? 'multi' : 'kill')
-        if (set.buzz && input.touch) navigator.vibrate?.([20, 40, 30])
+        if (set.shakes && input.touch) navigator.vibrate?.([20, 40, 30])
         s.hud.call(ROWS[e.row] || CALLS[Math.min(4, e.multi)] || (e.head ? 'Headshot' : `${p?.name} down`), e.up ? `Next: ${WEAPONS[RACE[e.up]].name}` : e.multi > 1 || ROWS[e.row] ? `${p?.name}${e.head ? ', in the head' : ''}` : e.w === 'knife' ? 'Knife' : e.w === 'nade' ? 'Grenade' : '')
       }
     })
@@ -377,6 +390,7 @@ function frame(now) {
   // Behind the menu every second picture is enough.
   if (!game && ms < 30 && !view.stale) return
   then = now
+  const began = performance.now()
   const g = game, runs = g && !(paused && alone()) && !(guest() && away)
   if (runs) {
     deal()
@@ -416,6 +430,7 @@ function frame(now) {
     if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s)) })
   }
   if (set.sharp === 'auto' && !document.hidden) view.keepUp(ms)
+  if (set.speed) speed(ms, performance.now() - began)
 }
 // Steps of everyone, by how far they went.
 function sounds(g) {
@@ -716,7 +731,7 @@ const MAKE = {
       choice('Stick response', 'curveOf', Object.entries(CURVES).map(([k, c]) => [k, c.name]), { note: 'Standard is fine near the middle. Dynamic starts quicker. Linear is even.' }),
       range('Dead zone', 'dead', .02, .35, .01, v => Math.round(v * 100) + '%'),
       choice('Aim help', 'assist', [[0, 'Off'], [1, 'Low'], [2, 'Mid'], [3, 'High']]), choice('Sights', 'padTap', [[false, 'Hold'], [true, 'Press']]),
-      yes('Run by itself', 'padSprint', { note: 'Runs when the stick is pushed all the way ahead.' }), yes('Swap the sticks', 'swapSticks'), yes('Invert up and down', 'invert'), yes('Rumble', 'buzz'))
+      yes('Run by itself', 'padSprint', { note: 'Runs when the stick is pushed all the way ahead.' }), yes('Swap the sticks', 'swapSticks'), yes('Invert up and down', 'invert'), yes('Vibration', 'shakes'))
     if (kind === 'keys') return pageOf(true, top,
       range('Mouse speed', 'mouse', .2, 3, .05), range('In the sights', 'adsSens', .3, 2, .05), yes('Invert up and down', 'invert'),
       choice('Sights', 'mouseTap', [[false, 'Hold'], [true, 'Press']]), choice('Crouch', 'lowTap', [[false, 'Hold'], [true, 'Press']]),
@@ -732,14 +747,15 @@ const MAKE = {
       choice('Stick', 'stick', [['floating', 'Under thumb'], ['fixed', 'Fixed']]), range('Stick distance', 'reach', .5, 2, .05, v => Math.round(v * 100) + '%', () => input.place()), yes('Run when pushed up', 'sprint', { note: 'Off: runs only when pushed far beyond the ring.' }),
       yes('Left red button', 'fire2', { then: () => input.place() }), choice('Walk with', 'hand', [['right', 'Left hand'], ['left', 'Right hand']], { then: () => input.place() }),
       choice('Turn the phone', 'gyro', [['off', 'Off'], ['aim', 'In sights'], ['always', 'Always']], { note: 'Aims by turning the phone itself, on top of the thumb.', then: async v => { if (v !== 'off' && !await input.tilt()) { set.gyro = 'off'; save(); open('controls'); note('This phone does not let the page feel how it is turned.') } } }),
-      range('Phone speed', 'gyroSens', .2, 4, .1), yes('Phone up and down reversed', 'tiltInvert'), range('How visible', 'opacity', .2, 1, .05, v => Math.round(v * 100) + '%', () => input.place()), yes('Vibrate', 'buzz'),
+      range('Phone speed', 'gyroSens', .2, 4, .1), yes('Phone up and down reversed', 'tiltInvert'), range('How visible', 'opacity', .2, 1, .05, v => Math.round(v * 100) + '%', () => input.place()), yes('Vibration', 'shakes'),
       el('div', { className: 'field wide' }, (() => { const b = el('button', { textContent: 'Move and resize the buttons' }); b.addEventListener('click', edit); return b })()))
   },
   more: () => pageOf(true,
     (() => { const i = el('input', { id: 'name', maxLength: 12, value: set.name, placeholder: 'You', autocomplete: 'nickname', enterKeyHint: 'done' }); i.addEventListener('change', () => { set.name = i.value.trim(); save(); if (guest()) introduce(); else lobby() }); return el('div', { className: 'field' }, el('label', { textContent: 'Your name', htmlFor: 'name' }), i) })(),
     yes('Sound', 'sound', { then: tune }), range('Loudness', 'loud', 0, 1, .05, v => Math.round(v * 100) + '%', tune), range('Field of view', 'fov', 60, 110, 1, v => v + '°', () => { view.fov = set.fov }),
     ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
-    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto uses fewer pixels when the phone cannot keep up.' }),
+    yes('Show the speed', 'speed', { then: () => tune() }),
+    choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto uses fewer pixels when the device cannot keep up. Sharp always uses all of them.' }),
     help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
     el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
 }
@@ -748,6 +764,9 @@ const help = l => el('dl', { className: 'help' }, ...l.map(([a, b]) => el('div',
 function tune() {
   sound.on = set.sound; sound.level = set.loud * .9
   mix(!!game)
+  view.measures = set.speed
+  budget()
+  $('speed').hidden = !set.speed
   view.best = set.sharp === 'low' ? .6 : 1
   view.scale = set.sharp === 'low' ? .6 : set.sharp === 'high' ? 1 : Math.min(view.scale, 1)
   view.resize()

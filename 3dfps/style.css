@@ -210,3 +210,5 @@ small.wide{grid-column:1/-1;color:var(--dim)}
 #wirePads i{position:relative;width:32px;height:32px;border-radius:50%;border:1px solid var(--line);flex:none}
 #wirePads i::after{content:'';position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--gold);translate:var(--at,0 0)}
 #wireAbout{color:var(--dim);font-size:11px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;min-width:0;flex:1}
+#speed{position:fixed;left:calc(6px + var(--l));bottom:calc(4px + var(--b));z-index:9;padding:2px 7px;border-radius:5px;background:#000a;color:#fff;font:12px/1.5 ui-monospace,monospace;pointer-events:none}
+#speed[hidden]{display:none}

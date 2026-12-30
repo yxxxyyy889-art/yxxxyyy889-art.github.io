@@ -143,7 +143,7 @@ export class Input {
     else if (b === 'jump') { if (down) { const up = !this.lows || this.slides; this.lows = false; if (up) this.once.jump = true } this.held.jump = down }
     else if (down) this.once[b] = true
     this.show()
-    if (down && this.set.buzz) navigator.vibrate?.(8)
+    if (down && this.set.shakes) navigator.vibrate?.(8)
   }
 
   // The stick is where the thumb comes down, or always in one place.
@@ -326,7 +326,7 @@ export class Input {
     o.was = b
   }
   rumble(much, time) {
-    if (!this.set.buzz || !this.pad.used || this.last === undefined) return
+    if (!this.set.shakes || !this.pad.used || this.last === undefined) return
     try { pads().find(g => g.index === this.last)?.vibrationActuator?.playEffect('dual-rumble', { duration: time, strongMagnitude: much, weakMagnitude: Math.min(1, much * 1.5) })?.catch?.(() => { }) } catch { }
   }
 

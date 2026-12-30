@@ -110,7 +110,7 @@ export class Hud {
     for (const h of this.harms) { h.t += dt; h.e.style.rotate = turn(yawTo(h.x - p.x, h.z - p.z), input.yaw) + 'rad'; h.e.style.opacity = clamp(1.4 - h.t, 0, .9) }
     this.harms = this.harms.filter(h => h.t < 1.4 || (h.e.remove(), false))
     this.score(f)
-    this.map(f, input)
+    if ((this.turn = !this.turn)) this.map(f, input)
   }
 
   score(f) {

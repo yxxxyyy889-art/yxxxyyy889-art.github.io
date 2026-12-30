@@ -1,5 +1,5 @@
 // Soldiers and guns, put together from simple solids.
-import { BufferGeometry, BufferAttribute, Group, Mesh } from './lib/three.js'
+import { BufferGeometry, BufferAttribute, Group, Mesh, Vector3 } from './lib/three.js'
 import { ink } from './mesh.js'
 
 // Collects solids into one geometry with a color on each corner.
@@ -203,38 +203,78 @@ function soldierShape(team, look) {
   return shapes[key] = { hips: hips.done(), chest: chest.done(), head: head.done(), thigh: thigh.done(), shin: shin.done() }
 }
 
+// A soldier with a gun as one shape, as every single mesh is a command of its own
+// for the graphics chip. Each corner knows the bone that moves it.
+export const BONES = 9
+const whole = {}
+function wholeShape(team, look, key) {
+  const id = `${team}/${look}/${key}`
+  if (whole[id]) return whole[id]
+  const s = soldierShape(team, look), gun = gunShape(key), parts = [s.hips, s.chest, s.head, s.thigh, s.shin, s.thigh, s.shin, gun.body, gun.mag]
+  const n = parts.reduce((k, g) => k + (g ? g.attributes.position.count : 0), 0), g = new BufferGeometry(), bone = new Float32Array(n), idx = []
+  for (const [k, size] of [['position', 3], ['normal', 3], ['color', 3]]) {
+    const a = new Float32Array(n * size)
+    let at = 0
+    for (const p of parts) if (p) { a.set(p.attributes[k].array, at); at += p.attributes[k].array.length }
+    g.setAttribute(k, new BufferAttribute(a, size))
+  }
+  let at = 0
+  parts.forEach((p, b) => { if (!p) return; const c = p.attributes.position.count; bone.fill(b, at, at + c); for (const i of p.index.array) idx.push(at + i); at += c })
+  g.setAttribute('bone', new BufferAttribute(bone, 1))
+  g.setIndex(idx)
+  // For leaving out who is not in view, in any pose.
+  g.computeBoundingSphere()
+  g.boundingSphere.center.set(0, .8, 0); g.boundingSphere.radius = 1.7
+  return whole[id] = g
+}
+
 export class Soldier {
   constructor(p, material) {
-    this.skin = material
-    const s = soldierShape(p.team, p.look), m = g => new Mesh(g, material)
-    this.root = new Group()
-    this.lean = new Group()
+    this.skin = this.material = material
+    this.p = p
+    const m = () => new Group()
+    // Only bones: what is to be seen is one mesh, body.
+    this.root = m()
+    this.lean = m()
     this.root.add(this.lean)
-    this.hips = m(s.hips); this.chest = m(s.chest); this.head = m(s.head)
+    this.hips = m(); this.chest = m(); this.head = m()
     this.lean.add(this.hips)
     this.hips.add(this.chest)
     this.chest.position.y = .1
     this.chest.add(this.head)
     this.head.position.set(0, .54, 0)
-    this.legs = [-1, 1].map(x => { const a = m(s.thigh), b = m(s.shin); a.add(b); b.position.y = -.4; a.position.set(x * .095, -.03, 0); this.hips.add(a); return [a, b] })
-    this.hand = new Group()
+    this.legs = [-1, 1].map(x => { const a = m(), b = m(); a.add(b); b.position.y = -.4; a.position.set(x * .095, -.03, 0); this.hips.add(a); return [a, b] })
+    this.hand = m()
     this.hand.position.set(.13, .27, -.3)
     this.chest.add(this.hand)
-    this.material = material
+    this.gun = m()
+    this.hand.add(this.gun)
+    this.bones = [this.hips, this.chest, this.head, ...this.legs.flat(), this.gun, this.gun]
     this.root.rotation.order = 'YXZ'
     this.phase = 0
     this.down = 0
     this.low = 0
     this.yaw = 0
-    for (const o of [this.hips, this.chest, this.head, ...this.legs.flat()]) o.receiveShadow = true
+    this.hold('mako')
+    this.body = new Mesh(this.shape, material)
+    this.body.receiveShadow = true
   }
 
   hold(key) {
     if (this.key === key) return
     this.key = key
-    this.hand.clear()
-    this.hand.add(this.gun = gunMesh(key, this.material))
+    this.shape = wholeShape(this.p.team, this.p.look, key)
+    if (this.body) this.body.geometry = this.shape
+    this.gun.at = gunShape(key)
     this.gun.position.set(0, this.gun.at.small ? .03 : 0, this.gun.at.small ? -.08 : 0)
+  }
+
+  // Hands the bones over, measured from where the soldier stands.
+  pose() {
+    const { x, y, z } = this.root.position, to = this.skin.userData.bones.value
+    this.root.updateMatrixWorld(true)
+    this.bones.forEach((b, i) => { const k = i * 16; to.set(b.matrixWorld.elements, k); to[k + 12] -= x; to[k + 13] -= y; to[k + 14] -= z })
+    this.body.position.set(x, y, z)
   }
 
   // Where the flash of its gun is, in the world.
@@ -268,6 +308,8 @@ export class Soldier {
       a.rotation.x = Math.sin(t) * .72 * walk + crouch * 1.25 + air * (i ? .7 : .1) - f * .1 * i
       b.rotation.x = -Math.max(0, Math.cos(t)) * 1.05 * walk - crouch * 1.75 - air * .7 - f * .5 * i
     })
+    if (p.sinks) this.root.position.y -= p.sinks
+    this.pose()
   }
 }
 
@@ -278,4 +320,26 @@ export function armShape(team, look, left) {
   g.limb([0, -.045, .06], from, .036, .056, cloth, 10).lump(0, -.03, .02, .07, .085, .1, BLACK, { soft: .7 }).box(0, -.05, .075, .078, .05, .05, BLACK, { cut: .3 })
   for (let i = 0; i < 4; i++) g.lump(left ? .03 : -.03, -.012 - i * .022 * (left ? .2 : 1), .0 - (left ? i * .022 - .03 : .012), .04, .024, .028, BLACK, { soft: .8 })
   return g.done()
+}
+
+// Many still meshes as one: all of them in the group, where they are now.
+export function melt(group, material) {
+  group.updateMatrixWorld(true)
+  const list = []
+  group.traverse(m => { if (m.isMesh) list.push(m) })
+  const n = list.reduce((k, m) => k + m.geometry.attributes.position.count, 0), inks = list.some(m => m.geometry.attributes.color), pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = inks && new Float32Array(n * 3), idx = [], v = new Vector3()
+  let at = 0
+  for (const { geometry: g, matrixWorld: w } of list) {
+    const p = g.attributes.position, q = g.attributes.normal
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(w).toArray(pos, (at + i) * 3); v.fromBufferAttribute(q, i).transformDirection(w).toArray(nor, (at + i) * 3) }
+    if (inks) col.set(g.attributes.color.array, at * 3)
+    for (const i of g.index.array) idx.push(at + i)
+    at += p.count
+    g.dispose()
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(pos, 3)); g.setAttribute('normal', new BufferAttribute(nor, 3))
+  if (inks) g.setAttribute('color', new BufferAttribute(col, 3))
+  g.setIndex(idx)
+  return new Mesh(g, material)
 }
