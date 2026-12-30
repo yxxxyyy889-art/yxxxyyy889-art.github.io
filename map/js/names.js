@@ -15,7 +15,7 @@ const NAMES = ['name', 'name:en', 'name:fi', 'alt_name', 'brand'];
 const WHERE = ['addr:street', 'addr:city']; // "Hesburger Kirkkokatu": more words, but no name on their own
 const TYPES = { N: 'node', W: 'way', R: 'relation' };
 /** The tags that tell what something is, the telling ones first. */
-const SORTS = ['shop', 'amenity', 'tourism', 'leisure', 'office', 'craft', 'historic', 'healthcare', 'railway', 'aeroway', 'highway', 'public_transport', 'natural', 'man_made', 'place', 'landuse', 'building'];
+const SORTS = ['shop', 'amenity', 'tourism', 'leisure', 'office', 'craft', 'historic', 'healthcare', 'railway', 'aeroway', 'highway', 'public_transport', 'place', 'natural', 'man_made', 'landuse', 'building'];
 
 /** The words to look for, or null when it is too short or no name. */
 export function nameWords(query) {
@@ -128,6 +128,31 @@ export async function fetchNamed(query, center, signal = AbortSignal.timeout(120
     throw error;
   }
 }
+
+const AT_HOUSE = 40; // metres: closer than this the spot is that house, further away it is near it
+const HOUSE_WITHIN = 300;
+const WIDEST = 5e8; // square metres: the Nordic countries are no answer to where something is
+/** The nearest house, and what the spot lies in, the smallest first. */
+export function spotSql(point) {
+  const { west, south, east, north } = boxAround(point, HOUSE_WITHIN);
+  const spot = spotOf(point);
+  return `SELECT * FROM ((SELECT 'house' AS what, tags, round(ST_Distance(geom::geography, ${spot}::geography)) AS size FROM postpass_pointpolygon
+      WHERE geom && ST_MakeEnvelope(${west},${south},${east},${north},4326) AND tags ? 'addr:housenumber' AND tags ? 'addr:street' ORDER BY geom <-> ${spot} LIMIT 1)
+    UNION ALL (SELECT 'in' AS what, tags, round(ST_Area(geom::geography)) AS size FROM postpass_polygon
+      WHERE geom && ${spot} AND ST_Contains(geom, ${spot}) AND tags ? 'name' AND ST_Area(geom::geography) < ${WIDEST} ORDER BY 3 LIMIT 5)) AS found`;
+}
+/** {name: "Torikatu 12, Oulu" | "Near Raatintie 7" | "", inside: "Kuusisaari, islet" | ""} */
+export function normalizeSpot(rows) {
+  const house = rows.find((row) => row.what === 'house' && Number(row.size) <= HOUSE_WITHIN);
+  const area = rows.filter((row) => row.what === 'in' && row.tags?.name && !row.tags.boundary).sort((a, b) => a.size - b.size)[0];
+  const words = ({ tags }) => String(tags['name:en'] || tags.name).slice(0, 80);
+  const sort = area && SORTS.find((key) => area.tags[key] && area.tags[key] !== 'no');
+  return {
+    name: house ? `${house.size > AT_HOUSE ? 'Near ' : ''}${[`${house.tags['addr:street']} ${house.tags['addr:housenumber']}`, house.tags['addr:city']].filter(Boolean).join(', ')}`.slice(0, 120) : area ? words(area) : '',
+    inside: area ? `${words(area)}${sort ? `, ${kindOf(sort, area.tags[sort], sort)}` : ''}` : '',
+  };
+}
+export const fetchSpot = async (point, signal = AbortSignal.timeout(10000)) => normalizeSpot(await askMap(spotSql(point), signal));
 
 /** For a field: ask(query, center) gives {list, done}, where list is null until the typing has stopped and the answer is there. then: called at that moment. */
 export function nameAsker(then) {

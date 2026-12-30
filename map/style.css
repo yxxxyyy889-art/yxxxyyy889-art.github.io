@@ -729,8 +729,6 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .popup .open, .rows .open { color: var(--good); }
 .popup { min-width: min(200px, 60vw); }
 .popup-links { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
-.popup-found { display: grid; gap: 3px; }
-.popup-found:empty { display: none; }
 .leaflet-container .leaflet-control-attribution { background: var(--veil); color: var(--text-muted); font-size: 10px; }
 .leaflet-bar a, .leaflet-bar a:hover { background: var(--box-bg); border-color: var(--border); color: var(--text); }
 .leaflet-control-scale-line { background: var(--veil); border-color: var(--text-muted); color: var(--text); text-shadow: none; }

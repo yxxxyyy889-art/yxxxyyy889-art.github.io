@@ -38,7 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, sortKey, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { addressFirst, fetchNamed, nameAsker, nameWords } from './names.js';
+import { addressFirst, fetchNamed, fetchSpot, nameAsker, nameWords } from './names.js';
 import { TOWN_REACH, fetchKindHere, fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
@@ -962,17 +962,22 @@ function focus(point, animate = undefined) {
 }
 
 const spotName = ({ lat, lon }) => `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
-/** The address, the height and what is mapped close by. Only when asked, for the address service is not for every tap. */
-async function describeSpot(point, box) {
-  const near = within(app.allPlaces(), point, 400).slice(0, 4);
-  const address = el('div', {}, 'Looking for the address…');
-  const height = el('div', {});
-  box.replaceChildren(address, height, inFinland(point) && el('div', { class: 'dim' }, coordinates(point).match(/\((.*)\)/)[1]), near.length > 0 && el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${placeName(place)} ${formatDistance(place.distance)}`))));
+let spotStop = null;
+/** The address or what it lies in, the height and what is mapped close by. Every line is there from the start, so that nothing moves when the answers come. */
+async function describeSpot(point, box, title) {
+  spotStop?.abort();
+  const { signal } = spotStop = new AbortController();
+  const near = within(app.allPlaces(), point, 400).slice(0, 3);
+  const inside = el('div', { class: 'popup-kind' }, 'Looking what is here…');
+  const height = el('span', {});
+  box.append(inside, el('div', { class: 'popup-small' }, spotName(point), height), ...(inFinland(point) ? [el('div', { class: 'popup-small' }, coordinates(point).match(/\((.*)\)/)[1])] : []), ...(near.length ? [el('div', { class: 'popup-links' }, near.map((place) => el('button', { type: 'button', class: 'link', onclick: () => app.showPlace(place) }, `${placeName(place)} ${formatDistance(place.distance)}`)))] : []));
   await Promise.all([
-    addressAt(point).then((found) => { address.textContent = found || 'No address here'; }, () => { address.textContent = 'The address could not be found out'; }),
-    fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `${Math.round(metres)} m above sea level`; }, () => {}),
+    fetchSpot(point, AbortSignal.any([signal, AbortSignal.timeout(10000)])).catch((error) => { if (signal.aborted) throw error; return addressAt(point, signal).then((name) => ({ name: name || '', inside: '' })); }).then(({ name, inside: words }) => {
+      if (name) box.dataset.name = title.textContent = name;
+      inside.textContent = words && words !== name ? `In ${words}` : name ? 'Chosen spot' : 'No address close by';
+    }, () => { if (!signal.aborted) inside.textContent = 'The address did not load'; }),
+    fetchElevations([point]).then(([metres]) => { if (Number.isFinite(metres)) height.textContent = `, ${Math.round(metres)} m above sea level`; }, () => {}),
   ]);
-  showWhole();
 }
 
 const NOTE_FOR = { shelter: 'camp', camp: 'camp', water: 'water', view: 'photo' };
@@ -1011,11 +1016,12 @@ function openSpot(event) {
   if (measure.active() || app.route.drawing) return null;
   const { lat, lng } = event.latlng.wrap();
   const point = { lat, lon: lng };
-  const found = el('div', { class: 'popup-found', 'aria-live': 'polite' });
-  const ask = el('button', { type: 'button', class: 'btn', onclick: () => { ask.hidden = true; describeSpot(point, found); } }, 'What is here?');
+  const title = el('strong', {}, 'Chosen spot');
+  const content = el('div', { class: 'popup', 'data-spot': '', 'data-name': spotName(point), 'aria-live': 'polite' }, title);
+  describeSpot(point, content, title);
   const box = L.popup().setLatLng(event.latlng);
-  box.setContent(el('div', { class: 'popup' }, el('strong', {}, spotName(point)), found, ask,
-    ...placeActions(...(app.route.points.length ? [] : [['start', 'Draw route', '', 'Draw route from here']]), ...(app.teamwork.team ? [['team', 'Show team', '', 'Show team this spot']] : []))));
+  content.append(...placeActions(...(app.route.points.length ? [] : [['start', 'Draw route', '', 'Draw route from here']]), ...(app.teamwork.team ? [['team', 'Show team', '', 'Show team this spot']] : [])));
+  box.setContent(content);
   return box.openOn(map);
 }
 
@@ -3758,7 +3764,7 @@ function buildControls() {
     if (go === 'share') return sharePlace(thing, content.dataset.kind);
     map.closePopup();
     if (go === 'look') app.look(thing);
-    else if (go === 'save') editNote({ ...point, kind: NOTE_FOR[content.dataset.kind], text: thing.name === spotName(point) ? '' : thing.name });
+    else if (go === 'save') editNote({ ...point, kind: NOTE_FOR[content.dataset.kind], text: 'spot' in content.dataset ? '' : thing.name });
     else if (go === 'home') app.setHome(point);
     else if (go === 'research') setArea(point);
     else if (go === 'measure') measure.set(true, [point]);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addressFirst, addressSql, nameAsker, nameWords, namesSql, normalizeAddresses, normalizeNamed, normalizeStreets, readAddress } from '../js/names.js';
+import { addressFirst, addressSql, nameAsker, nameWords, namesSql, normalizeAddresses, normalizeNamed, normalizeSpot, normalizeStreets, readAddress } from '../js/names.js';
 
 const center = { lat: 65, lon: 25.5 };
 
@@ -61,4 +61,13 @@ test('a field asks once, for what is typed last', async (t) => {
   assert.deepEqual(await first.done, []);
   assert.equal((await last.done).length, 2);
   assert.deepEqual([asked, told], [[true], 1]);
+});
+
+test('what is at a spot: the house, or near it, or what it lies in', () => {
+  const house = (size, tags) => ({ what: 'house', size, tags: { 'addr:street': 'Raatintie', 'addr:housenumber': '7', ...tags } });
+  const isle = { what: 'in', size: 54547, tags: { name: 'Kuusisaari', place: 'islet', natural: 'scrub' } };
+  assert.deepEqual(normalizeSpot([house(0, { 'addr:city': 'Oulu' }), isle]), { name: 'Raatintie 7, Oulu', inside: 'Kuusisaari, islet' });
+  assert.equal(normalizeSpot([house(72)]).name, 'Near Raatintie 7');
+  assert.deepEqual(normalizeSpot([{ what: 'in', size: 2e6, tags: { name: 'Forest', landuse: 'forest' } }, isle]), { name: 'Kuusisaari', inside: 'Kuusisaari, islet' });
+  assert.deepEqual(normalizeSpot([]), { name: '', inside: '' });
 });
