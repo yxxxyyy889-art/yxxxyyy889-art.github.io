@@ -85,7 +85,7 @@ import { readHeights } from './terrain.js';
 import { createFollower, routeUntil } from './follow.js';
 import { measureSides } from './side-trips.js';
 import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
-import { createRecorder, trackGpx } from './tracks.js';
+import { createRecorder, trackGpx, trackWhen } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, mergeStops, notesToGpx, parseGpx, pullStop, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
@@ -1355,6 +1355,7 @@ function saveArea(name) {
   return old;
 }
 function deleteSaved(index) {
+  if (!confirm(`Delete the saved area “${app.saved[index].name}”?`)) return;
   app.saved.splice(index, 1);
   keepSaved();
 }
@@ -2655,6 +2656,15 @@ Object.assign(app, {
     app.jump('plan', 'route');
     routeLayer.fit();
   },
+  renameMyRoute(name) {
+    const old = app.keptRoute();
+    if (!old || !name || name === old.name) return panel.render('route');
+    const others = app.myRoutes.filter((one) => one !== old);
+    const route = { ...old, name: freeName(name.slice(0, 60), others) };
+    app.route.name = route.name;
+    storeRoute();
+    return keepMyRoutes(app.myRoutes.map((one) => (one === old ? route : one)));
+  },
   deleteMyRoute(route) { if (confirm(`Delete the saved route “${route.name}”?`)) keepMyRoutes(app.myRoutes.filter((one) => one !== route)); },
   restoreRoute() {
     const { points, stops, name, guide = null, from = null, before = null } = app.routeBefore;
@@ -3284,6 +3294,8 @@ function features() {
   const named = (key, label, where, run, more) => ({ label, where, run, words: FEATURE_WORDS[key], ...more });
   const all = [
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
+    ...app.myRoutes.map((route) => ({ label: route.name, where: `Saved route, ${formatDistance(route.metres)}`, run: () => app.openMyRoute(route) })),
+    ...recorder.list.map((track) => ({ label: track.name, where: `Recorded ${trackWhen(track)}`, run: () => { app.jump('plan', 'tracks'); if (app.track !== track) app.showTrack(track); } })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
     ...Object.keys(PLACE_CATEGORIES).map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: isService(key) ? 'Services' : undefined, run: () => app.showServices(key) })),

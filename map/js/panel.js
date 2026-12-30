@@ -29,13 +29,15 @@ import { createTripPlan } from './trip-plan-panel.js';
 import { createSafetySections } from './safety-panel.js';
 import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
-import { renderProfile } from './profile.js';
+import { renderProfile, svg } from './profile.js';
+import { keepFocus } from './keep-focus.js';
 import { renderHours } from './hour-chart.js';
 import { closuresText, drivingText, pathsText, roadsInShort, sortNotices } from './roads-now.js';
 import { isFresh, hoursAfter, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteOwner } from './share.js';
 import { trackFacts, trackWhen } from './tracks.js';
+import { nearFirst, shapeOf } from './saved-routes.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { SETTINGS } from './settings.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
@@ -167,7 +169,7 @@ export function createPanel(app) {
         const main = parts.filter((part) => !small.includes(part));
         // A row of buttons that ends the section takes the link along.
         const row = small.length && main.at(-1)?.classList?.contains('actions') ? main.pop() : null;
-        body.replaceChildren(...main, ...foot(key, title, small, row));
+        keepFocus(body, () => body.replaceChildren(...main, ...foot(key, title, small, row)));
         bodies[key].none = label?.none;
         const wasAway = nones.isAway(key);
         nones.tell(key, failed ? 'something' : label?.none ? 'none' : label ? 'something' : 'waiting');
@@ -588,7 +590,7 @@ export function createPanel(app) {
 
   function saved() {
     const here = app.savedHere();
-    const name = el('input', { id: 'save-name', type: 'text', maxlength: '60', value: here?.name || app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
+    const name = el('input', { id: 'save-name', 'data-keep': '', type: 'text', maxlength: '60', value: here?.name || app.placeName || '', placeholder: 'Name this area', 'aria-label': 'Name for this area' });
     const worst = (area) => Math.max(0, ...app.watching.all.filter((a) => a.places?.includes(area.name)).map((a) => a.level));
     const form = el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); app.saveArea(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, here ? 'Rename' : 'Save'));
     bodies.saved(app.saved.length ? String(app.saved.length) : '', form,
@@ -1155,14 +1157,14 @@ export function createPanel(app) {
     const file = el('input', { type: 'file', accept: '.gpx', hidden: true, id: 'gpx-file', onchange: () => file.files[0] && app.importGpx(file.files[0]) });
     const long = points.length > 1;
     const kept = long && app.keptRoute();
-    if (!long || kept) naming = false;
+    if (!long || Boolean(kept) !== (naming === 'rename')) naming = false;
     const source = long && app.changedRoute();
     const importing = button(long ? 'Import another GPX' : 'Import GPX', () => file.click());
     const actions = el('div', { class: 'actions' }, file,
       long && button(app.follower?.active ? 'Stop following' : 'Follow this route', () => (app.follower.active ? app.follower.stop() : app.follower.start()), { class: 'btn main' }),
       long && button('Show whole route', () => app.fitRoute()),
       source && !naming && button('Save changes', () => app.saveChanges(), { 'aria-label': `Save changes to ${source.name}` }),
-      long && !kept && !naming && button(source ? 'Save as new' : 'Save', () => { naming = true; route(); bodies.route.body.querySelector('#route-name').focus(); }, source ? {} : { 'aria-label': 'Save this route' }),
+      long && !kept && !naming && button(source ? 'Save as new' : 'Save', () => askName('save'), source ? {} : { 'aria-label': 'Save this route' }),
       button(drawing ? 'Stop drawing' : long ? 'Change route' : points.length ? 'Continue drawing' : 'Draw a route', () => app.setDrawing(!drawing)),
       !long && importing,
       app.routeBefore && !app.isKept(app.routeBefore) && button('Bring back the route I had', () => app.restoreRoute()),
@@ -1175,7 +1177,7 @@ export function createPanel(app) {
     if (points.length < 2) {
       return bodies.route('', drawing && hint('Tap or click the map to add points.'), problem, actions,
         !drawing && app.myRoutes.length > 0 && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Saved routes' }, el('h3', { class: 'chips-label' }, 'Saved'),
-          app.myRoutes.slice(0, 12).map((one) => el('button', { type: 'button', class: 'chip', onclick: () => app.openMyRoute(one) }, one.name, ' ', el('span', { class: 'dim' }, formatDistance(one.metres))))),
+          nearFirst(app.myRoutes, app.center, app.radius).slice(0, 6).map(({ route: one }) => el('button', { type: 'button', class: 'chip', onclick: () => app.openMyRoute(one) }, one.name, ' ', el('span', { class: 'dim' }, formatDistance(one.metres))))),
         !drawing && (bodies.loops.section.hidden || folds.isFolded('loops')) && el('div', { class: 'chips kind-chips', role: 'group', 'aria-label': 'Suggest a round trip of' }, el('h3', { class: 'chips-label' }, 'Round trip'),
           lengthsFor(app.activity).map((km) => el('button', { type: 'button', class: 'chip', onclick: () => { app.jump('plan', 'loops'); app.suggestLoops(km); } }, `${km} km`))));
     }
@@ -1183,28 +1185,51 @@ export function createPanel(app) {
     const { speed = DEFAULT_SPEED, label } = ACTIVITIES[app.activity];
     const slopes = elevation.state === 'ready' ? climb(elevation.samples.map((s) => s.height)) : null;
     return bodies.route(formatDistance(metres),
-      name && el('p', { class: 'verdict' }, name),
+      (kept?.name || name) && naming !== 'rename' && el('p', { class: 'verdict' }, kept?.name || name, kept && [' ', button('Rename', () => askName('rename'), { class: 'link', 'aria-label': `Rename ${kept.name}` })]),
+      naming === 'rename' && nameForm(),
       el('p', { class: 'route-sum' }, el('b', {}, `About ${formatHours(travelHours(metres, slopes?.up || 0, speed))}`),
         el('span', { class: 'dim' }, `${slopes ? `Up ${slopes.up.toFixed(0)} m, down ${slopes.down.toFixed(0)} m, ` : ''}${slopes ? 'at' : 'At'} ${speed} km/h (${label.toLowerCase()})`)),
-      ...routeWorks(), problem, actions, naming && nameForm(), journey.glance,
+      ...routeWorks(), problem, actions, naming === 'save' && nameForm(), journey.glance,
       elevation.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), finePrint('Heights are read at 100 points along the route, so short hills can be missing.')],
       elevation.state === 'loading' && hint('Loading elevation…'),
       elevation.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}. `, button('Try again', () => app.loadElevation())),
       more);
   }
 
-  let naming = false; // is a name being asked for the route
+  let naming = false; // why a name is being asked for: to 'save' or to 'rename'
+  function askName(why) {
+    naming = why;
+    route();
+    const field = bodies.route.body.querySelector('#route-name');
+    field?.focus();
+    if (why === 'rename') field?.select();
+  }
   function nameForm() {
-    const name = el('input', { id: 'route-name', type: 'text', maxlength: '60', value: app.route.name ? app.freeName(app.route.name) : '', placeholder: 'Name this route', 'aria-label': 'Name for this route' });
-    return el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); naming = false; app.saveRoute(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, 'Save'));
+    const isNew = naming === 'save';
+    const done = (action) => {
+      naming = false;
+      action?.();
+      route();
+      const back = [...bodies.route.body.querySelectorAll('button')].find((one) => /^(Rename |Save as new|Save this)/.test(one.getAttribute('aria-label') || one.textContent));
+      back?.focus({ preventScroll: true });
+    };
+    const name = el('input', { id: 'route-name', 'data-keep': '', type: 'text', maxlength: '60', value: app.route.name && isNew ? app.freeName(app.route.name) : app.route.name || '', placeholder: 'Name this route', 'aria-label': 'Name for this route' });
+    return el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); const given = name.value.trim(); done(() => (isNew ? app.saveRoute(given) : app.renameMyRoute(given))); } },
+      name, el('button', { type: 'submit', class: 'btn' }, isNew ? 'Save' : 'Rename'), button('Cancel', () => done()));
+  }
+  const shapes = new WeakMap();
+  /** A small outline, by which a route is recognised faster than by its name. */
+  function shape(one) {
+    if (!shapes.has(one)) shapes.set(one, shapeOf(one.points, 40));
+    return svg('svg', { class: 'route-shape', viewBox: '0 0 40 40', width: 40, height: 40, 'aria-hidden': 'true' }, svg('path', { d: shapes.get(one) }));
   }
   /** The routes that were kept, to open again. */
   function myroutes() {
     const { myRoutes: list } = app;
     const open = list.length > 0 && app.keptRoute();
     bodies.myroutes(list.length ? String(list.length) : none('none yet', 'yet'),
-      list.length > 0 ? el('ul', { class: 'rows' }, list.map((one) => el('li', { class: 'split' }, linkButton(one.name, () => app.openMyRoute(one)),
-        el('span', { class: 'dim' }, `${formatDistance(one.metres)}${one === open ? ', on the map' : ''}`), button('Delete', () => app.deleteMyRoute(one), { 'aria-label': `Delete ${one.name}` }))))
+      list.length > 0 ? shortList('myroutes', nearFirst(list, app.center, app.radius), ({ route: one, away }) => el('li', { class: 'split shaped' }, shape(one), linkButton(one.name, () => app.openMyRoute(one)),
+        el('span', { class: 'dim' }, [formatDistance(one.metres), one === open ? 'on the map' : away && `${formatDistance(away)} away`].filter(Boolean).join(', ')), button('Delete', () => app.deleteMyRoute(one), { 'aria-label': `Delete ${one.name}` })))
         : hint('Draw a route, take a round trip or import a GPX file, and then choose “Save”.'),
       list.length > 0 && hint('They are only in this browser. A backup (Area tab) takes them along.'));
   }

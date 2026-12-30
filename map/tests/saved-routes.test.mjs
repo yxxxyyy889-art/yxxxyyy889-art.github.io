@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readBackup, writeBackup } from '../js/backup.js';
-import { MOST_ROUTES, freeName, openRoute, packRoute, replaceRoute, withRoute } from '../js/saved-routes.js';
+import { MOST_ROUTES, freeName, nearFirst, openRoute, packRoute, replaceRoute, shapeOf, withRoute } from '../js/saved-routes.js';
 
 const line = (n, lat = 65) => Array.from({ length: n }, (_, i) => ({ lat: lat + i / 1000, lon: 25.4 }));
 const kept = (name, lat) => openRoute(packRoute({ name, points: line(5, lat), stops: [0, 2, 4] }));
@@ -42,4 +42,17 @@ test('a changed route takes the place of the old one, or gets a name of its own'
   assert.deepEqual(replaceRoute(list, list[1].path, kept('B', 62)).map((one) => one.name), ['A', 'B']);
   assert.deepEqual(replaceRoute(list, list[1].path, list[1]), list);
   assert.deepEqual(['D', 'A', 'Trip 9', 'Lap 2026'].map((name) => freeName(name, [...list, { name: 'Trip 9' }, { name: 'Lap 2026' }])), ['D', 'A 2', 'Trip 2', 'Lap 2026 2']);
+});
+
+test('routes in the area come first, then the nearest', () => {
+  const list = [kept('Far', 60), kept('Here, newer', 65), kept('Near', 65.5), kept('Here, older', 65.001)];
+  const order = nearFirst(list, { lat: 65, lon: 25.4 }, 5000);
+  assert.deepEqual(order.map(({ route }) => route.name), ['Here, newer', 'Here, older', 'Near', 'Far']);
+  assert.deepEqual(order.map(({ away }) => Math.round(away / 1000)), [0, 0, 56, 556]);
+});
+
+test('the outline of a route fills its box and keeps its form', () => {
+  const box = [[65, 25], [65, 25 + 0.02 / Math.cos(65 * Math.PI / 180)], [65.01, 25]].map(([lat, lon]) => ({ lat, lon }));
+  assert.equal(shapeOf(box, 40), 'M3.0 28.5L37.0 28.5L3.0 11.5');
+  assert.equal(shapeOf([box[0], box[0]], 40), 'M20.0 20.0L20.0 20.0');
 });

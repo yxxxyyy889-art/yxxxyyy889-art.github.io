@@ -101,7 +101,7 @@ export function createHappeningsSection(app, bodies, { hint, button, linkButton,
 
   function more() {
     const file = el('input', { type: 'file', accept: '.ics,text/calendar', hidden: true, onchange: () => file.files[0] && app.importCalendar(file.files[0]) });
-    const key = el('input', { type: 'text', id: 'ticket-key', autocomplete: 'off', spellcheck: false, value: app.ticketKey, placeholder: 'Consumer key' });
+    const key = el('input', { type: 'text', id: 'ticket-key', 'data-keep': '', autocomplete: 'off', spellcheck: false, value: app.ticketKey, placeholder: 'Consumer key' });
     const toggle = el('button', { type: 'button', class: 'link', 'data-more': '', 'aria-expanded': String(adding), onclick: () => { adding = !adding; events(); bodies.events.body.querySelector('[data-more]').focus({ preventScroll: true }); } }, adding ? 'Hide other calendars' : 'Add concerts, sports or your own calendar');
     return [toggle, adding && el('div', { class: 'more-calendars' },
       el('p', {}, el('strong', {}, 'Concerts, sports and theatre. '), 'Ticketmaster lists them in Finland and many other countries. It needs a ', outside('https://developer.ticketmaster.com/products-and-docs/apis/getting-started/', 'free key of your own'), ', which stays in this browser.'),

@@ -415,6 +415,11 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .rows li:first-child { border-top: 0; }
 .rows .split { grid-template-columns: 1fr auto; }
 .rows .split .btn { grid-area: 1 / 2 / span 2; align-self: center; }
+.rows .shaped { grid-template-columns: 40px 1fr auto; column-gap: 10px; }
+.rows .shaped .route-shape { grid-area: 1 / 1 / span 2; align-self: center; }
+.rows .shaped > :is(.link, .dim) { grid-column: 2; }
+.rows .shaped .btn { grid-column: 3; }
+.route-shape path { fill: none; stroke: #ff5fa2; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 
 .chips { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .chip { padding: 3px 8px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: calc(11px * var(--size, 1)); text-align: left; }
