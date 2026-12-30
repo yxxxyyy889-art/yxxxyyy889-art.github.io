@@ -73,5 +73,5 @@ export function createFlightSection(app, bodies, { hint, button, linkButton, out
     const on = strip().querySelector('[aria-pressed="true"]').parentNode;
     if (chosen !== null && (on.offsetLeft < strip().scrollLeft || on.offsetLeft + on.offsetWidth > strip().scrollLeft + strip().clientWidth)) strip().scrollLeft = on.offsetLeft - 60;
   }
-  return { renderers: { flying }, uses: { aloft: ['flying', 'conditions', 'outlook', 'glance'], forecast: ['flying'], kp: ['flying'], places: ['flying'], protected: ['flying'], military: ['flying'] } };
+  return { renderers: { flying }, uses: { aloft: ['flying', 'conditions', 'glance'], forecast: ['flying'], kp: ['flying'], places: ['flying'], protected: ['flying'], military: ['flying'] } };
 }

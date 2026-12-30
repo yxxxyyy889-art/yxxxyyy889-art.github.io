@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hoursAfter, isFresh, normalizeNowcast, soonText, stepsAhead } from '../js/nowcast.js';
+import { hoursAfter, isFresh, normalizeNowcast, rainStory, soonText, stepsAhead } from '../js/nowcast.js';
 
 const T = Date.UTC(2026, 11, 29, 3, 35);
 const clock = (ms) => new Date(ms + 7200000).toISOString().slice(11, 16);
@@ -33,4 +33,25 @@ test('the forecast goes on where the radars stop', () => {
   const steps = Array.from({ length: 19 }, (_, i) => ({ t: T + 600000 + i * 300000 })); // 16:10 to 17:40
   assert.deepEqual(hoursAfter(hours, steps).map((hour) => (hour.t - T) / 60000), [100, 120, 180]);
   assert.equal(hoursAfter(hours, []).length, 4);
+});
+
+test('the radars and the forecast are told as one', () => {
+  const edge = T + 11 * 300000; // 06:30
+  const hours = (...rain) => rain.map((mm, i) => ({ t: Date.UTC(2026, 11, 29, 3) + i * 3600000, rain: mm, temp: 1 }));
+  const tell = (rates, ...rain) => rainStory(steps(...rates), hours(...rain), 1, clock);
+  const [dry, wet] = [Array(12).fill(0), Array(12).fill(0.4)];
+  assert.equal(clock(edge), '06:30');
+  assert.deepEqual(tell(wet, 0.4, 0.4, 0, 0, 0), ['light rain or snow until about 07:00', null]);
+  assert.deepEqual(tell(wet, 0.4, 0.4, 0.4, 0.4, 0, 0, 0), ['rain or snow until about 09:00', null]);
+  assert.deepEqual(tell(wet, 0, 0, 0, 0), ['light rain or snow until about 06:30', 'dry for the next 3 hours']);
+  assert.deepEqual(tell(wet, 0, 0, 0, 0, 1, 0, 0), ['light rain or snow until about 06:30', 'rain or snow from 09:00 to 10:00']);
+  assert.deepEqual(tell(wet, 1, 1, 1), ['rain or snow for the next 2 hours', null]);
+  assert.deepEqual(tell(dry, 0, 0, 0, 0), ['dry for the next 3 hours', null]);
+  assert.deepEqual(tell(dry, 0, 0, 0, 1, 1, 0, 0), ['dry until about 08:00', 'rain or snow until 10:00']);
+  assert.deepEqual(tell(dry, 0, 1, 1, 0, 0), ['dry until about 06:30', 'rain or snow until 08:00']);
+  assert.deepEqual(tell(dry, 0, 0, 1), ['dry until about 07:00', 'rain or snow']);
+  assert.deepEqual(tell([0, 0, ...wet.slice(2)], 0.4, 0.4, 0, 0, 0), ['light rain or snow from about 05:45 to 07:00', null]);
+  assert.deepEqual(tell([...wet.slice(6), 0, 0, 0, 0, 0, 0], 0.4, 0, 0, 0), ['light rain or snow until about 06:05', 'dry for the next 3 hours']);
+  assert.deepEqual(rainStory([], hours(1, 1, 0, 0), 1, clock), ['rain or snow until 07:00', null]);
+  assert.deepEqual(rainStory([], [], 1, clock), [null, null]);
 });

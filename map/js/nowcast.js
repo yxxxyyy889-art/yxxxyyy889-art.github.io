@@ -1,5 +1,5 @@
 // The next hour and a half: when rain or snow starts and stops, from the weather radars.
-import { wetWord } from './brief.js';
+import { rainSpell, rainText, wetWord } from './brief.js';
 import { svg } from './profile.js';
 import { el, fetchJson } from './util.js';
 
@@ -57,6 +57,27 @@ export function soonText(steps, temp, clock) {
   const word = rainWord(Math.max(...spell.map((step) => step.rate)), temp);
   if (first === 0) return end < 0 ? `${word} until at least ${until}` : `${word} until about ${clock(steps[end].t)}`;
   return `${word} from about ${clock(steps[first].t)}${end < 0 ? '' : ` to ${clock(steps[end].t)}`}`;
+}
+
+/** The radars and then the forecast, as one story: [what comes first, what comes then or null]. Both null when nothing is known. */
+export function rainStory(steps, hours, temp, clock) {
+  const soon = soonText(steps, temp, clock);
+  if (!soon) return [rainText(hours, clock), null];
+  const spell = rainSpell(hoursAfter(hours, steps));
+  if (!spell) return [soon, null];
+  const edge = steps.at(-1).t;
+  if (soon.startsWith('dry')) {
+    if (!spell.word) return [`dry for the next ${spell.hours} hours`, null];
+    return [`dry until about ${clock(spell.from ?? edge)}`, `${spell.word}${spell.until ? ` until ${clock(spell.until)}` : ''}`];
+  }
+  const rest = rainText(hoursAfter(hours, steps), clock);
+  const goesOn = steps.slice(-DRY_STEPS).some((step) => step.rate >= WET);
+  if (!goesOn) return [soon, rest];
+  const from = steps[0].rate >= WET ? '' : ` from about ${clock(steps.find((step) => step.rate >= WET).t)}`;
+  // How strong it is, only the radars know: not said about hours beyond them.
+  const word = spell.word && spell.from === null && spell.until - edge > 3600000 ? spell.word : rainWord(Math.max(...steps.map((step) => step.rate)), temp);
+  if (!spell.word || spell.from !== null) return [`${word}${from ? `${from} to` : ' until about'} ${clock(edge)}`, rest];
+  return [spell.until ? `${word}${from ? `${from} to` : ' until about'} ${clock(spell.until)}` : `${spell.word}${from || ` for the next ${spell.hours} hours`}`, null];
 }
 
 const WIDTH = 360;

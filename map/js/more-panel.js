@@ -30,7 +30,7 @@ import { myRides, rideKey, ridesHere } from './kept.js';
 import { departureTime, groupRides, lateness, leavesIn, nextRide, nextRides, trackOf } from './transit.js';
 import { direction, distance, el, formatAgo, formatClock, formatDay, formatDistance, formatTemp, formatTime, inFinland, formatComing, finePrint } from './util.js';
 
-const FAIR_AIR = 40; // the European index; up to here the air is good or fair
+const USUAL_AIR = 60; // the European index; up to here, moderate, everybody can be outdoors as usual
 /** Activities for which the state of lakes and the sea is a main thing. */
 const ON_WATER = ['swimming', 'skiing'];
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -544,9 +544,10 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const amounts = model && [['fine particles', model.pm25], ['coarse particles', model.pm10], ['nitrogen dioxide', model.no2], ['ozone', model.ozone]].filter(([, value]) => value != null).map(([name, value]) => `${name} ${value.toFixed(0)}`);
     const later = model?.worst && airStep(model.worst.index).label !== airStep(model.index).label && model.worst.index > model.index;
     const label = model ? airStep(model.index).label : STATION_AIR[station.index - 1];
-    // Worth a look by itself when it is worse than fair, or when there is pollen.
-    const fine = model ? Math.max(model.index, model.worst?.index || 0) <= FAIR_AIR && !model.pollen.length : station.index < 3;
-    return bodies.air(fine ? calm(label.toLowerCase()) : label,
+    const text = later ? `${label}, ${airStep(model.worst.index).label.toLowerCase()} around ${model.worst.time.slice(11, 16)}` : label;
+    // Worth a look by itself when it is poor, or when there is pollen.
+    const fine = model ? Math.max(model.index, model.worst?.index || 0) <= USUAL_AIR && !model.pollen.length : station.index < 4;
+    return bodies.air(fine ? calm(text.toLowerCase()) : text,
       model && el('p', {}, dot(airStep(model.index).color), `${airStep(model.index).label} now, index ${model.index.toFixed(0)}. ${later ? `${airStep(model.worst.index).label} around ${model.worst.time.slice(11, 16)}.` : 'No worse in the next 24 hours.'}`),
       model && amounts.length > 0 && hint(`In the air: ${amounts.join(', ')} µg/m³.`),
       model?.pollen.length > 0 && el('p', {}, `Pollen in the air: ${model.pollen.map((p) => `${p.name} ${p.amount < 1 ? 'under 1' : p.amount.toFixed(0)}`).join(', ')} grains/m³`),

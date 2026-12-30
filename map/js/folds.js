@@ -3,7 +3,7 @@
 /** Open from the start. */
 const LEADS = ['glance', 'hazards', 'now', 'roadsnow', 'nearby', 'newsnow', 'flying', 'route', 'directions', 'team', 'people', 'messages', 'routes'];
 /** Their heading always states something, so an empty one means that the answer has not come yet. */
-const STATES = ['residents', 'risks', 'past', 'boating', 'heritage', 'sports', 'rescue', 'power', 'garages', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'signs', 'flow', 'roadcond', 'maintenance', 'cameras', 'departures', 'outlook'];
+const STATES = ['residents', 'risks', 'past', 'boating', 'heritage', 'sports', 'rescue', 'power', 'garages', 'rentals', 'lightning', 'radiation', 'quakes', 'sun', 'air', 'measured', 'lakes', 'sea', 'transit', 'traffic', 'signs', 'flow', 'roadcond', 'maintenance', 'cameras', 'departures', 'conditions'];
 /** Worth a look as soon as they are not calm: their heading stands out then. */
 const WATCHED = ['lightning', 'radiation', 'quakes', 'roadcond', 'signs', 'flow', 'air', 'drone'];
 

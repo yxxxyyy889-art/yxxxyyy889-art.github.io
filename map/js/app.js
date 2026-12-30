@@ -3316,7 +3316,7 @@ function setActivity(key) {
   saveState();
   wake();
   drawPlaces();
-  panel.render('glance', 'saved', 'outlook', 'conditions', 'places', 'lakes', 'sea', 'drone', 'flying', 'space', 'route', 'loops', 'onway', 'along', 'summary');
+  panel.render('glance', 'saved', 'conditions', 'places', 'lakes', 'sea', 'drone', 'flying', 'space', 'route', 'loops', 'onway', 'along', 'summary');
 }
 
 const option = (value, label, selected) => el('option', { value, selected }, label);

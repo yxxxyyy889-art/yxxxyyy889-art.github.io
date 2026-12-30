@@ -13,7 +13,7 @@ import { badge } from './alert-list.js';
 import { FILTERS, chosenDay, comingWeekday, isKnown, stateNow, stateOn, nearestOfKinds, apartPlaces } from './facts.js';
 import { FAR, SERVICE_CAP, isService, reachOf } from './services.js';
 import { stopFinder } from './stops-panel.js';
-import { firstGood, lightText, rainText, wetWord } from './brief.js';
+import { firstGood, lightText, wetWord } from './brief.js';
 import { addDays, isOver, onDay } from './happenings.js';
 import { ahead, cents, cheapest, span } from './power.js';
 import { departureTime, lateness, rideName, trackOf } from './transit.js';
@@ -33,7 +33,7 @@ import { renderProfile, svg } from './profile.js';
 import { keepFocus } from './keep-focus.js';
 import { renderHours } from './hour-chart.js';
 import { closuresText, drivingText, pathsText, roadsInShort, sortNotices } from './roads-now.js';
-import { isFresh, hoursAfter, renderSoon, soonText, stepsAhead } from './nowcast.js';
+import { isFresh, rainStory, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteName, noteOwner } from './share.js';
 import { cutTrack, trackDay, trackFacts, trackTotals, trackWhen } from './tracks.js';
@@ -69,7 +69,7 @@ const STRIP_HOURS = 24;
 /** tab -> its sections, in order: [key, title, what it holds, where its heading has no fact to tell]. */
 export const LAYOUT = {
   area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['settings', 'Settings', 'panel, map and gestures'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
-  weather: [['now', 'Now'], ['outlook', 'Coming days'], ['conditions', 'Hour by hour'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
+  weather: [['now', 'Now'], ['conditions', 'Days and hours'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
   roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
@@ -149,6 +149,7 @@ export function createPanel(app) {
     if (!heading) return;
     heading.setAttribute('aria-expanded', String(!folds.isFolded(key)));
     body.hidden = folds.isFolded(key);
+    if (key === 'conditions') showDay();
   }
   for (const [tab, sections] of Object.entries(LAYOUT)) {
     for (const [key, title, about] of sections) {
@@ -291,7 +292,7 @@ export function createPanel(app) {
     const at = (ms) => clock(localText(ms, offset));
     const now = weatherNow();
     return {
-      temp: formatTemp(now.temp), sky: skyNow(hours, now.steps, Date.now()), rain: soonText(now.steps, now.temp, at) || rainText(hours, at),
+      temp: formatTemp(now.temp), sky: skyNow(hours, now.steps, Date.now()), rain: rainStory(now.steps, hours, now.temp, at)[0],
       air: [Number.isFinite(now.feels) && Math.abs(now.feels - now.temp) >= 2 && `feels like ${wholeDegrees(now.feels)}`, `wind ${wholeDegrees(now.wind)} m/s`].filter(Boolean).join(', '),
     };
   }
@@ -334,12 +335,12 @@ export function createPanel(app) {
     };
     return {
       weather: (day) => (day === null ? { title: 'Weather now', text: weatherText(app.sources.forecast.data), run: () => app.jump('weather', 'now') }
-        : ofDay('Weather', day, 'outlook', (hours) => { const { min, max, wind } = summarizeHours(hours, limits()); return `${wholeDegrees(min)} to ${wholeDegrees(max)} °C, wind up to ${wholeDegrees(wind)} m/s, ${wet(hours)}`; })),
+        : ofDay('Weather', day, 'conditions', (hours) => { const { min, max, wind } = summarizeHours(hours, limits()); return `${wholeDegrees(min)} to ${wholeDegrees(max)} °C, wind up to ${wholeDegrees(wind)} m/s, ${wet(hours)}`; })),
       rain: (day) => {
-        if (day > 0) return ofDay('Rain', day, 'outlook', wet);
+        if (day > 0) return ofDay('Rain', day, 'conditions', wet);
         const hours = hoursLeft(allHours());
         const { steps, temp } = weatherNow();
-        return { title: 'Rain', text: (hours.length && (soonText(steps, temp, at) || rainText(hours, at))) || 'Not known', run: () => app.jump('weather', 'now') };
+        return { title: 'Rain', text: (hours.length && rainStory(steps, hours, temp, at).filter(Boolean).join(', then ')) || 'Not known', run: () => app.jump('weather', 'now') };
       },
       wind: (day) => {
         const text = (hours) => { const top = hours.reduce((a, b) => (b.wind > a.wind ? b : a)); return `up to ${formatWind(top.wind)} around ${at(top.t)}`; };
@@ -410,14 +411,14 @@ export function createPanel(app) {
       if (!said && !['ready', 'error'].includes(forecast.state)) {
         return [
           el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, el('span', { class: 'dim' }, 'Weather'), el('span', {}, 'loading…')),
-          el('button', { type: 'button', class: 'brief-row brief-good', 'data-pick': 'Good', onclick: go('weather', 'outlook') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, 'loading…')),
+          el('button', { type: 'button', class: 'brief-row brief-good', 'data-pick': 'Good', onclick: go('weather', 'conditions') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, 'loading…')),
         ];
       }
       if (!said) return line('Weather', forecast.state === 'error' ? 'did not load' : 'the saved forecast is too old', 'weather', 'now');
       const { level, text } = goodText();
       return [
         el('button', { type: 'button', class: 'brief-row brief-weather', 'data-pick': 'Weather', onclick: go('weather', 'now') }, said.sky && skyIcon(said.sky, 38), el('b', {}, said.temp), el('span', {}, said.air.replace(/^./, (c) => c.toUpperCase()), said.rain && el('span', { class: 'dim' }, said.rain.replace(/^./, (c) => c.toUpperCase())), old(age(forecast)))),
-        el('button', { type: 'button', class: `brief-row brief-good is-${level}`, 'data-pick': 'Good', onclick: go('weather', 'outlook') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, text)),
+        el('button', { type: 'button', class: `brief-row brief-good is-${level}`, 'data-pick': 'Good', onclick: go('weather', 'conditions') }, el('span', { class: 'dim' }, label), ' ', el('span', {}, text)),
       ];
     };
     const snowMonth = app.center.lat > 59 && [10, 11, 0, 1, 2, 3].includes(new Date().getMonth());
@@ -780,9 +781,7 @@ export function createPanel(app) {
     const at = (ms) => clock(localText(ms, offset));
     const { temp, feels, wind, gust, from, steps } = weatherNow();
     const soon = soonText(steps, temp, at);
-    const later = soon ? null : rainText(hours, at);
-    // What the forecast says once the radars see no further.
-    const then = soon && rainText(hoursAfter(hours, steps), at, 24);
+    const [rain, then] = rainStory(steps, hours, temp, at);
     const good = goodText();
     const radar = app.layers.has('radar');
     // Drawn again every few minutes, so whoever swiped or tabbed there stays where they were.
@@ -797,10 +796,10 @@ export function createPanel(app) {
     const temps = hours.slice(0, 24).map((hour) => hour.temp).filter(Number.isFinite);
     const span = temps.length > 0 && [...new Set([Math.min(...temps), Math.max(...temps)].map(wholeDegrees))].join(' to ');
     const next = summarizeDays(allHours(), limits()).filter((day) => day.date > today() && day.hours.at(-1).t - day.hours[0].t >= 12 * 3600000); // the last day can be a scrap
-    bodies.now([formatTemp(temp), soon || later].filter(Boolean).join(', '),
+    bodies.now([formatTemp(temp), rain].filter(Boolean).join(', '),
       el('p', { class: 'now' }, sky && skyIcon(sky, 34), el('b', {}, formatTemp(temp)), el('span', {}, [Number.isFinite(feels) && `Feels like ${wholeDegrees(feels)} °C`, span && `next 24 h: ${span} °C`].filter(Boolean).join(', ').replace(/^n/, 'N'),
         el('br'), `Wind ${wholeDegrees(wind)} m/s${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`)),
-      (soon || later) && el('p', { class: 'verdict' }, (soon || later).replace(/^./, (c) => c.toUpperCase()), then && el('span', { class: 'then' }, `. After that ${then}.`)),
+      rain && el('p', { class: 'verdict' }, rain.replace(/^./, (c) => c.toUpperCase()), then && el('span', { class: 'then' }, `, then ${then}`)),
       el('button', { type: 'button', class: `good-line is-${good.level}`, 'data-kind': 'now-good', onclick: () => { pickDay(null); app.jump('weather', 'conditions'); } }, el('span', { class: 'dim' }, ACTIVITIES[app.activity].label), ` ${good.text}`),
       soon && steps.some((step) => step.rate >= WORTH_DRAWING) && renderSoon(steps, at),
       renderStrip(coming, Date.now(), (hour) => clock(hour.time), (hour) => dayName(hour.time.slice(0, 10)), fits),
@@ -819,15 +818,12 @@ export function createPanel(app) {
 
   function pickDay(date) {
     selectedDay = date;
-    outlook();
     conditions();
     sun();
     summary();
   }
-  function outlook() {
-    const wait = pending('forecast');
-    if (wait) return bodies.outlook(app.sources.forecast.state === 'ready' ? 'old' : '', wait);
-    const hours = allHours();
+  /** The days to choose from, and the best of them in a few words. */
+  function chooseDay(hours) {
     const days = summarizeDays(hours, limits());
     if (selectedDay && !days.some((day) => day.date === selectedDay)) selectedDay = null;
     const skyOf24 = (list) => { const sky = skyOfDay(list); return sky && skyIcon(sky, 22); };
@@ -836,10 +832,11 @@ export function createPanel(app) {
       el('span', {}, `${day.wind?.toFixed(0) ?? '–'} m/s`), el('span', { class: day.good ? 'fit-0' : day.lamp ? 'fit-1' : 'fit-2' }, day.good || !day.lamp ? `${day.good} good h` : 'none in light'), day.lamp > 0 && el('span', {}, `${day.good ? '+' : ''}${day.lamp} h with a lamp`)];
     // The day with the most good hours, or simply how warm it gets.
     const top = days.reduce((a, b) => ((b.good || 0) > (a.good || 0) ? b : a), days[0]);
-    return bodies.outlook(top?.good ? `best ${inSentence(dayName(top.date))}, ${top.good} good h` : `no good day for ${ACTIVITIES[app.activity].label.toLowerCase()}`, el('div', { class: 'days' },
+    const say = top?.good ? `best ${inSentence(dayName(top.date))}, ${top.good} good h` : `no good day for ${ACTIVITIES[app.activity].label.toLowerCase()}`;
+    return [say, el('div', { class: 'days', role: 'group', 'aria-label': 'Day' },
       el('button', { type: 'button', 'aria-pressed': String(!selectedDay), onclick: () => pickDay(null) }, el('b', {}, 'Next 24 hours', skyOf24(hours.slice(0, 24))), facts(summarizeHours(hours.slice(0, 24), limits()))),
       days.map((day) => el('button', { type: 'button', 'aria-pressed': String(selectedDay === day.date), onclick: () => pickDay(day.date) },
-        el('b', {}, dayName(day.date), skyOf24(day.hours)), facts(day)))));
+        el('b', {}, dayName(day.date), skyOf24(day.hours)), facts(day))))];
   }
 
   let tableOpen = false;
@@ -849,10 +846,12 @@ export function createPanel(app) {
     const { source, timezone } = app.sources.forecast.data;
     const all = allHours();
     const { label } = ACTIVITIES[app.activity];
+    const [say, days] = chooseDay(all);
     const hours = selectedDay ? all.filter((hour) => hour.time.startsWith(selectedDay)) : all.slice(0, 24);
     const best = bestText(hours);
     const lamp = !best && bestText(hours, true);
-    return bodies.conditions(selectedDay ? dayName(selectedDay) : 'Next 24 hours',
+    const swiped = bodies.conditions.body.querySelector('.days')?.scrollLeft || 0;
+    bodies.conditions(say, days,
       el('p', { class: 'verdict' }, best ? `Best time for ${label.toLowerCase()}: ${best}` : lamp ? `No good hours for ${label.toLowerCase()} in daylight, but good with a lamp: ${lamp}` : `No good hours for ${label.toLowerCase()} in this period`),
       noteOnGround(hours) && el('p', { class: 'warn' }, noteOnGround(hours)),
       // Late in the evening today has too few hours left for lines.
@@ -869,6 +868,16 @@ export function createPanel(app) {
             el('td', { class: `fit-${level}` }, hourText(hour, limits())));
         }))))),
       finePrint(`Rule of thumb for ${label.toLowerCase()}: ${describeLimits(limits())}. Times: ${timezone}. Forecast: `, outside(source.url, source.name), ' (CC BY 4.0).'));
+    days.scrollLeft = swiped;
+    showDay();
+  }
+  /** Drawn again or opened, the row of days stays where it was, unless the chosen one would be out of sight. */
+  function showDay() {
+    const days = bodies.conditions.body.querySelector('.days');
+    const chosen = days?.clientWidth && days.querySelector('[aria-pressed="true"]');
+    if (!chosen) return;
+    const { offsetLeft, offsetWidth } = chosen;
+    if (offsetLeft < days.scrollLeft || offsetLeft + offsetWidth > days.scrollLeft + days.clientWidth) days.scrollLeft = offsetLeft - 8;
   }
 
   function sun() {
@@ -1424,7 +1433,7 @@ export function createPanel(app) {
     bodies.summary('', hint('For the day chosen on the Weather tab. A link to this view is added when you copy.'), el('div', { class: 'summary' }, text), el('div', { class: 'actions' }, button('Copy summary', () => app.copySummary(text)), button('Printable report', () => app.openReport())));
   }
 
-  const renderers = { nearby, glance, offline, settings, about, extras, saved, elsewhere, data, notes, tracks, now, outlook, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
+  const renderers = { nearby, glance, offline, settings, about, extras, saved, elsewhere, data, notes, tracks, now, conditions, sun, measured, cameras, traffic, places, drone, space, imagery, route, loops, myroutes, along, summary };
   const more = createMoreSections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList, placeState });
   const journey = createJourneySections(app, bodies, { hint, button, outside, limits, noteOnGround });
   const safety = createSafetySections(app, bodies, { pending, near, hint, button, linkButton, row, outside, shortList });
@@ -1436,7 +1445,7 @@ export function createPanel(app) {
   const tripPlan = createTripPlan(app, bodies, { hint, button, companions }, { link: app.planLink, download: app.download, flash: app.flash, tripHours: journey.tripHours });
   Object.assign(renderers, tripPlan.renderers, more.renderers, journey.renderers, safety.renderers, ways.renderers, flight.renderers);
   uses = {
-    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'outlook', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'outlook', 'conditions', 'space', 'summary', 'onway'],
+    nowcast: ['glance', 'now'], forecast: ['glance', 'now', 'conditions', 'sun', 'summary'], stations: ['measured', 'glance', 'roadsnow'], observations: ['glance', 'measured'], cameras: ['glance', 'cameras', 'along', 'roadsnow'], kp: ['glance', 'conditions', 'conditions', 'space', 'summary', 'onway'],
     protected: ['drone'], places: ['glance', 'nearby', 'places', 'drone', 'along'], services: ['glance', 'nearby', 'places', 'along', 'daily'], imagery: ['imagery'], traffic: ['glance', 'traffic', 'roadsnow'], ...more.uses,
   };
   for (const [source, names] of [...Object.entries(safety.uses), ...Object.entries(flight.uses)]) uses[source] = [...(uses[source] || []), ...names];
