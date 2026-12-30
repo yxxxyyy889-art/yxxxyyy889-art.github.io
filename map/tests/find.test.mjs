@@ -58,3 +58,16 @@ test('another name for a feature counts as its name', () => {
   const [first] = findFeatures('Koti', [{ label: 'Kotipizza' }, { label: 'Take me home', aka: ['koti'] }]);
   assert.deepEqual([first.label, first.rank], ['Take me home', 0]);
 });
+
+test('no search words are lost to a second entry with the same key', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../js/config.js', import.meta.url), 'utf8');
+  for (const name of ['FEATURE_WORDS', 'LAYER_WORDS', 'PLACE_WORDS']) {
+    const start = source.indexOf(`export const ${name} = {`);
+    const keys = [...source.slice(start, source.indexOf('};', start)).replace(/'(?:[^'\\]|\\.)*'/g, "''").matchAll(/(\w+):/g)].map(([, key]) => key);
+    assert.ok(keys.length > 1, name);
+    assert.deepEqual(keys.filter((key, i) => keys.indexOf(key) !== i), [], name);
+  }
+  assert.match(FEATURE_WORDS.saved, /vertaa alueita/);
+  assert.match(FEATURE_WORDS.daily, /koulu/);
+});

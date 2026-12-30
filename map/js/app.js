@@ -17,12 +17,12 @@ import { fetchFacilities } from './facilities.js';
 import { locationProblem } from './position.js';
 import { createRetries, isPartial, lost } from './retry.js';
 import { findTowns, loadTowns, townAt } from './towns.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LAYER_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
 import { fetchAir, fetchSea } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
-import { notePin, assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
+import { notePin, assignColors, createAirfieldLayer, createAllTracksLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
 import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchFinland } from './headlines.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
@@ -86,7 +86,7 @@ import { readHeights } from './terrain.js';
 import { createFollower, routeUntil } from './follow.js';
 import { measureSides } from './side-trips.js';
 import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
-import { createRecorder, trackDay, trackGpx } from './tracks.js';
+import { createRecorder, trackDay, trackFacts, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, mergeStops, notesToGpx, parseGpx, pullStop, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
@@ -449,13 +449,14 @@ const app = {
     cameraViewer.open(camera, preset, time, list || (here.some(({ id }) => id === camera.id) ? here : within(all, camera, 50000)));
   },
   toggleScene, keepLinkNotes, openReport: (only) => report.open(only),
-  jump(tab, key) {
+  /** find(section) -> what in it to show, when that is not its top. */
+  jump(tab, key, find) {
     if (NEED_ROUTE.includes(key) && app.route.points.length < 2) {
       flash('Draw a route or open a GPX file first.');
       return app.jump(tab, 'route');
     }
     openTab(tab);
-    holdSection(tab, key);
+    holdSection(tab, key, find);
   },
   async copyText(text, done = 'Copied.') {
     try { await navigator.clipboard.writeText(text); flash(done); } catch { prompt('Copy this', text); }
@@ -724,8 +725,14 @@ const warnings = createWarningLayer(map);
 const military = createMilitaryLayer(map);
 const area = createAreaLayer(map, (center) => setArea(center));
 
+const TRACK_COLOR = '#7b3ff2';
+const myTracks = createAllTracksLayer(TRACK_COLOR, (track) => el('div', { class: 'popup' }, el('strong', {}, track.name), el('div', {}, `${trackDay(track)}: ${trackFacts(track)}`),
+  el('div', { class: 'popup-links' }, el('button', { type: 'button', class: 'link', onclick: () => { map.closePopup(); app.openTrack(track); } }, 'Open this track'))));
+function drawMyTracks() {
+  if (app.layers.has('mytracks')) myTracks.set(app.recorder?.list || []);
+}
 const overlayLayers = {
-  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, team: teamLayer.layer, places: places.layer,
+  cameras: cameras.layer, traffic: traffic.layer, stations: stations.layer, grid: grid.layer, radar: radar.layer, notes: notesLayer.layer, mytracks: myTracks.layer, team: teamLayer.layer, places: places.layer,
   airfields: airfields.layer, zones: zones.layer, imagery: imagery.layer,
   ice: ice.layer, flow: L.layerGroup([lights.layer, flow.layer]), roadcond: roads.layer, maintenance: maintenance.layer, paths: paths.layer, stops: stops.layer, rentals: rentals.layer, signs: signs.layer, sports: sports.layer, heritage: heritage.layer, accidents: accidents.layer, boating: boating.layer, trains: trains.layer, ships: ships.layer, articles: articles.layer, events: events.layer, street: street.layer, rescue: rescue.layer, lightning: lightning.layer, radiation: radiation.layer, winds: winds.layer, warnings: warnings.layer, military: military.layer,
   ...Object.fromEntries(Object.keys(TILE_OVERLAYS).map((key) => [key, createTileOverlay(key)])),
@@ -839,12 +846,14 @@ function hideLayers() {
 /** Fades the layers that have nothing here. */
 function markLayers() {
   for (const key of Object.keys({ ...DATA_OVERLAYS, ...TILE_OVERLAYS })) $(`layer-${key}`)?.parentElement.classList.toggle('elsewhere', !hasLayer(key, app.center, app.radius));
+  if ($('layer-mytracks')) $('layer-mytracks').parentElement.hidden = !app.recorder?.list.length;
   updateSwitches();
   offerBases();
 }
 function setLayer(key, on) {
   app.layers[on ? 'add' : 'delete'](key);
   if (key === 'trails') drawTrails();
+  if (key === 'mytracks') { drawMyTracks(); panel.render('tracks'); }
   if (on) overlayLayers[key].addTo(map);
   else overlayLayers[key].remove();
   const box = $(`layer-${key}`);
@@ -2844,7 +2853,6 @@ Object.assign(app, {
 
 // --- Recorded tracks ------------------------------------------------------------------------------
 
-const TRACK_COLOR = '#7b3ff2';
 const walkedLayer = createTrackLayer(map, TRACK_COLOR);
 const shownLayer = createTrackLayer(map, TRACK_COLOR);
 const meLayer = createFollowLayer(map);
@@ -2860,6 +2868,7 @@ const recorder = createRecorder({
   hooks: {
     title: () => app.route.name && follower.active ? app.route.name : app.placeName || `${ACTIVITIES[app.activity].label} track`,
     draw: walkedLayer.set,
+    stored: () => { drawMyTracks(); markLayers(); },
     /** While a route is followed, that shows you on the map already. */
     moved(place) {
       const first = !lastPlace;
@@ -2918,6 +2927,11 @@ Object.assign(app, {
     }
     panel.render('tracks');
   },
+  /** From the map or the search: in the list, which can be long. */
+  openTrack(track) {
+    if (app.track !== track) app.showTrack(track);
+    app.jump('plan', 'tracks', (section) => section.querySelector('.track-details')?.closest('li'));
+  },
   exportTrack: (track) => download(`${track.name} ${new Date(track.start).toISOString().slice(0, 10)}.gpx`, 'application/gpx+xml', trackGpx(track)),
   trackToRoute(track) {
     app.showTrack(null);
@@ -2930,6 +2944,15 @@ Object.assign(app, {
     const next = { ...track, name: name.slice(0, 80) };
     if (!recorder.replace(track, next)) return void flash('This browser does not allow saving.');
     app.track = next;
+  },
+  /** All of them on the map, moved to where they are. */
+  showAllTracks() {
+    const on = !app.layers.has('mytracks');
+    if (on) app.showTrack(null);
+    setLayer('mytracks', on);
+    if (!on) return;
+    seeMap();
+    map.fitBounds(myTracks.bounds(recorder.list), { padding: [30, 30], maxZoom: 15 });
   },
   /** Shows what would be left of a track, or all of it. */
   previewCut(track, left) { shownLayer.set((left || track).parts); },
@@ -3229,7 +3252,7 @@ function showShared(key) {
 }
 
 /** Keeps a section in sight while the ones above it fill up, until somebody takes over. */
-function holdSection(tab, key) {
+function holdSection(tab, key, find) {
   const section = panel.bodies[key]?.section;
   const view = $(`view-${tab}`);
   if (!section || !view.contains(section)) return;
@@ -3239,7 +3262,7 @@ function holdSection(tab, key) {
     return;
   }
   panel.unfold(key);
-  const watcher = new ResizeObserver(() => { view.scrollTop += section.getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
+  const watcher = new ResizeObserver(() => { view.scrollTop += (find?.(section) || section).getBoundingClientRect().top - view.getBoundingClientRect().top - 10; });
   const stop = () => watcher.disconnect();
   watcher.observe(view.firstElementChild.id ? view.firstElementChild : view.lastElementChild);
   ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach((type) => document.addEventListener(type, stop, { once: true, capture: true, passive: true }));
@@ -3334,16 +3357,16 @@ function features() {
     flash(`${label}: ${on ? 'on' : 'off'}.`);
     if (on) tellReach(key);
   };
-  const named = (key, label, where, run, more) => ({ label, where, run, words: FEATURE_WORDS[key], ...more });
+  const named = (key, label, where, run, more) => ({ label, where, run, words: (more?.isLayer && LAYER_WORDS[key]) || FEATURE_WORDS[key], ...more });
   const all = [
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
     ...app.myRoutes.map((route) => ({ label: route.name, where: `Saved route, ${formatDistance(route.metres)}`, run: () => app.openMyRoute(route) })),
-    ...recorder.list.map((track) => ({ label: track.name, where: `Recorded ${trackDay(track)}`, run: () => { app.jump('plan', 'tracks'); if (app.track !== track) app.showTrack(track); } })),
+    ...recorder.list.map((track) => ({ label: track.name, where: `Recorded ${trackDay(track)}`, run: () => app.openTrack(track) })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
-    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
+    ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).filter(([key]) => key !== 'mytracks' || recorder.list.length).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key), isLayer: true })),
     ...Object.keys(PLACE_CATEGORIES).map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: isService(key) ? 'Services' : undefined, run: () => app.showServices(key) })),
     ...Object.entries(ACTIVITIES).map(([key, { label }]) => ({ label, where: 'Activity', run: () => setActivity(key) })),
-    ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); })),
+    ...Object.entries(BASEMAPS).map(([key, { label }]) => named(key, label, 'Map mode', () => { if (BASEMAPS[key].needsKey && !app.mmlKey) setLayerMenu(true); $('basemaps').querySelector(`[value="${key}"]`).click(); }, { isLayer: true })),
     { label: 'Emergency: call 112', where: 'Your location and numbers', words: FEATURE_WORDS.emergency, run: () => app.openEmergency() },
     { label: 'Watch and alarm', where: 'Keeps the screen on', words: FEATURE_WORDS.watch, run: () => watch.start() },
     { label: 'Save this area', where: 'Area tab', aka: ['save'], words: 'tallenna alue bookmark favourite favorite suosikki kirjanmerkki', run: () => saveHere() },

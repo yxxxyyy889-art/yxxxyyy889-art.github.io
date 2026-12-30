@@ -145,6 +145,7 @@ export const DATA_OVERLAYS = {
   lightning: { label: 'Lightning, last 6 h (northern Europe)', group: 'Safety' },
   radiation: { label: 'Radiation (Finland)', group: 'Safety' },
   notes: { label: 'Notes', group: 'Area' },
+  mytracks: { label: 'My recorded tracks', group: 'Area' },
   team: { label: 'Team: people and routes', group: 'Area' },
   airfields: { label: 'Airfields and helipads', group: 'Drone' },
   zones: { label: 'Imported drone zones', group: 'Drone' },
@@ -270,7 +271,7 @@ export const OTHER_TOOLS = [
 
 /** Other words people may search a section or layer with, some of them Finnish. Keys as in panel.js and above. */
 export const FEATURE_WORDS = {
-  saved: 'compare areas neighbourhoods side by side vertaa alueita vertailu naapurustot missa asua',
+  saved: 'suosikit favourites bookmarks compare areas neighbourhoods side by side vertaa alueita vertailu naapurustot missa asua',
   daily: 'arki palvelut lahella koulu paivakoti kauppa apteekki terveysasema leikkipaikka kirjasto naapurusto walk score neighbourhood amenities school daycare pharmacy',
   residents: 'vaesto asukkaat asukasluku asukasmaara vaestotiheys postinumero tilastot tulot asunnot mokit population residents density postal code statistics income homes cottages',
   past: 'historia reitilla muinaisjaannokset reitti vanhat paikat old places along the route history ruins forts trenches on the way',
@@ -280,6 +281,7 @@ export const FEATURE_WORDS = {
   boating: 'veneily merivaroitus merivaroitukset turvalaite poiju loisto majakka navigational warnings buoy light lighthouse fairway vayla melonta kayak',
   heritage: 'historia muinaisjaannos muinaismuisto kivikausi rautakausi pronssikausi hautaroykkio kalmisto hylky linnoitus juoksuhauta tervahauta muinaislinna suojeltu rakennus archaeology ancient monument stone age ruins wreck trenches grave cave',
   reserves: 'luonnonsuojelualue kansallispuisto suojelualue eramaa national park protected nature conservation',
+  mytracks: 'omat jaljet lenkit kaikki lenkit historia heatmap lampokartta missa olen kaynyt where have i been all my walks activity recorded',
   extras: 'kattavuus missa toimii saatavuus coverage available regions countries local data',
   emergency: 'sos 112 hata hatanumero help apua police ambulance myrkytys poison paivystys', hazards: 'warnings varoitukset vaara danger alert alarm storm myrsky tulva flood watch', watch: 'keep awake screen on alarm halytys valvonta vahti night',
   security: 'military armeija puolustusvoimat sotilas defence drone airspace ilmatila gps jamming hairinta border raja nato sabotage turvallisuus', military: 'armeija puolustusvoimat ampuma-alue shooting range danger area', warnings: 'varoitukset alert flood tulva storm myrsky',
@@ -295,9 +297,12 @@ export const FEATURE_WORDS = {
   sports: 'latu ladut latutilanne hiihto luistelu luistelukentta jaakentta tekojaa pulkkamaki uimavesi avanto talviuinti ski track groomed ice rink skating sledding winter swimming water temperature',
   garages: 'parkkihalli pysakointihalli parkkitalo vapaat paikat pysakointi parking garage car park free spaces',
   street: 'katukuva panoramax', radio: 'music musiikki listen kuuntele yle radiokanavat paikallisradio local stations', drone: 'airfields lentokentta uas zones luonnonsuojelualue kansallispuisto sotilasalue rajavyohyke nature reserve national park military border adiz permit', flying: 'drone dji wind height altitude tuuli korkeus icing jaatyminen visibility nakyvyys cloud base pilvikorkeus lennatys', space: 'kp aurora revontulet northern lights', imagery: 'drone ortho ilmakuva', notes: 'muistiinpanot marker waypoint', route: 'reitti gpx elevation distance', loops: 'round trip loop circular lenkki rengasreitti kierros suggest ehdota', tracks: 'record tallenna jalki lenkki walk history', underfoot: 'surface paallyste asfaltti sora polku gravel lit valaistu', onway: 'route weather reitin saa headwind vastatuuli arrival',
-  directions: 'reittiohje ajo-ohje navigate route drive tietyot roadworks road closed tie suljettu ajokeli matkalla', along: 'reitti', tripplan: 'trip plan summary text yhteenveto print report retkisuunnitelma safety contact emergency overdue return time paluu lahtoilmoitus', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', saved: 'suosikit favourites bookmarks', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
-  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', saved: 'offline download lataa', mmlPhoto: 'ilmakuva ortokuva', daily: 'nasa viirs',
+  directions: 'reittiohje ajo-ohje navigate route drive tietyot roadworks road closed tie suljettu ajokeli matkalla', along: 'reitti', tripplan: 'trip plan summary text yhteenveto print report retkisuunnitelma safety contact emergency overdue return time paluu lahtoilmoitus', trails: 'latu polku ski tracks hiit lipas', slopes: 'latu hiihto', hiking: 'vaellus retkeily', cycling: 'pyoraily', offline: 'download cache', data: 'export import backup varmuuskopio', elsewhere: 'windy google maps warnings varoitukset',
+  team: 'share location live peer', messages: 'chat viestit', people: 'location sijainti', shade: 'hillshade relief terrain maasto korkeus varjo', curves: 'contour lines isolines korkeuskayrat topographic', steep: 'steepness slope angle avalanche jyrkkyys rinne lumivyory', mmlTopo: 'maastokartta', mmlPhoto: 'ilmakuva ortokuva',
 };
+
+/** The same for map modes and layers that share their key with a section above. */
+export const LAYER_WORDS = { saved: 'offline download lataa', daily: 'nasa viirs satellite eilen satelliitti' };
 
 /** Finnish and other words for the kinds of places. */
 export const PLACE_WORDS = {

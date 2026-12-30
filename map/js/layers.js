@@ -1008,6 +1008,23 @@ export function createTrackLayer(map, color) {
   };
 }
 
+/** Every recorded track at once. The lines let each other through, so where you go often is the strongest. */
+export function createAllTracksLayer(color, popupOf) {
+  const layer = L.layerGroup();
+  return {
+    layer,
+    set(tracks) {
+      layer.clearLayers();
+      for (const track of tracks) {
+        layer.addLayer(L.polyline(track.parts, { color, weight: 4, opacity: 0.45, interactive: false }));
+        // Wide enough for a finger.
+        layer.addLayer(L.polyline(track.parts, { weight: 18, opacity: 0 }).bindPopup(() => popupOf(track)));
+      }
+    },
+    bounds: (tracks) => L.latLngBounds(tracks.flatMap(({ parts }) => parts.flat())),
+  };
+}
+
 /** Yourself on the way: the part of the route behind you, how accurate the position is, and which way you go. */
 export function createFollowLayer(map) {
   const done = L.polyline([], { color: '#14171d', weight: 5, opacity: 0.75, interactive: false });

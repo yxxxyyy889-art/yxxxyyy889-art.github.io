@@ -95,7 +95,7 @@ export function trackFacts({ metres, moving, start, end }) {
   return `${formatDistance(metres)} in ${formatHours((end - start) / 3600000)}${speed ? `, ${end - start - moving > 90000 ? `${formatHours(moving / 3600000)} of it on the move` : 'on the move'} at ${speed.toFixed(1)} km/h` : ''}`;
 }
 
-/** hooks: draw(parts), moved(place), changed(), title() -> name for a new track, say(message). */
+/** hooks: draw(parts), moved(place), changed(), stored() when the list is another one, title() -> name for a new track, say(message). */
 export function createRecorder({ bar, hooks }) {
   let list = store.get('tracks', []).map(unpackTrack).filter(Boolean);
   let unwatch = null;
@@ -110,7 +110,11 @@ export function createRecorder({ bar, hooks }) {
   bar.append(el('i', { class: 'track-light' }), main, state, el('button', { type: 'button', class: 'btn', onclick: finish }, 'Finish'));
 
   const unfinished = () => unpackTrack(store.get('track', null));
-  const keep = () => store.set('tracks', list.map(packTrack));
+  const keep = () => {
+    const kept = store.set('tracks', list.map(packTrack));
+    if (kept) hooks.stored?.();
+    return kept;
+  };
 
   function save() {
     if (!recording?.parts.length) return;
