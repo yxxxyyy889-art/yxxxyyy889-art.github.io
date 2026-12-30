@@ -165,10 +165,11 @@ export function createTeamPanel(app, bodies) {
     if (!parts) return;
     const { team } = teamwork;
     const here = 1 + [...team.people.values()].filter((person) => person.online).length;
+    const away = `The connection service does not answer now. It is tried again by itself, and ${parts.together ? 'what you share is sent then' : 'the invite works once it answers'}.`;
     const waiting = team.unreachable
       ? 'Your team is there, but the networks do not let you through. Try the same Wi-Fi or a phone hotspot.'
-      : navigator.onLine === false ? 'Offline. What you share is sent when you are back.' : 'Connecting…';
-    parts.status.textContent = team.status !== 'online' ? waiting : here > 1 ? `Connected, ${here} people here` : 'Waiting for others. Send them the invite.';
+      : navigator.onLine === false ? 'Offline. What you share is sent when you are back.' : team.serverDown ? away : 'Connecting…';
+    parts.status.textContent = team.status !== 'online' ? waiting : here > 1 ? `Connected, ${here} people here` : team.serverDown ? away : 'Waiting for others. Send them the invite.';
     // Once somebody has come, the code has done its job.
     if (here > 1 && parts.here === 1) parts.invite.show(false);
     if (here > 1 && !parts.together) order(true);
@@ -309,8 +310,12 @@ export function createTeamPanel(app, bodies) {
       points.length > 1 ? button(mine ? 'Share my route again' : 'Share my route', () => teamwork.putRoute(app.route)) : hint('Draw a route on the Plan tab to share it here.'));
   }
 
+  let wasIn = null;
   function mode() {
     const joined = Boolean(teamwork.team);
+    // Another view begins at its top, where it says how things are.
+    if (joined !== wasIn) document.getElementById('view-team').scrollTop = 0;
+    wasIn = joined;
     if (!joined) { bodies.team.section.parentNode.prepend(bodies.team.section); callWindow(); }
     for (const key of ['people', 'messages', 'routes']) bodies[key].section.hidden = !joined;
     parts = null;

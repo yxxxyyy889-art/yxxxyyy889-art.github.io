@@ -155,3 +155,43 @@ test('asking somebody where they are: the newest question counts, for half an ho
 test('guests are told apart by their number', () => {
   assert.deepEqual(['Guest 40', 'Guest 93', 'Anna', 'Guest', 'Åsa'].map(initials), ['40', '93', 'An', 'Gu', 'Ås']);
 });
+
+test('a connection server that stays silent is told about, until it answers', async (context) => {
+  const { Net } = await import('../js/net.js');
+  let works = false;
+  const peers = [];
+  globalThis.Peer = class {
+    constructor() {
+      this.handlers = {};
+      peers.push(this);
+      setTimeout(() => (works ? this.handlers.open?.() : this.handlers.error?.({ type: 'network' })), 0);
+    }
+    on(name, handler) { this.handlers[name] = handler; }
+    destroy() {}
+    reconnect() {}
+  };
+  let told = 0;
+  const net = new Net('x', { opened() {}, closed() {}, frame() {}, status() { told++; } });
+  context.after(() => { net.stop(); delete globalThis.Peer; });
+  const later = (ms) => new Promise((done) => setTimeout(done, ms));
+  await later(20);
+  net.beat();
+  assert.equal(net.down, false); // it may still answer
+  net.unanswered -= 8000;
+  const before = told;
+  net.beat();
+  assert.deepEqual([net.down, told - before], [true, 1]);
+  works = true;
+  net.start();
+  await later(20);
+  assert.deepEqual([net.status, net.down], ['host', false]);
+  // A host that loses it later finds out too.
+  peers.at(-1).disconnected = true;
+  peers.at(-1).handlers.disconnected();
+  net.unanswered -= 8000;
+  net.beat();
+  assert.deepEqual([net.status, net.down], ['host', true]);
+  peers.at(-1).disconnected = false;
+  peers.at(-1).handlers.open();
+  assert.equal(net.down, false);
+});

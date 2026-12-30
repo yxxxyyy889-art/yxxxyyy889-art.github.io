@@ -50,6 +50,8 @@ export class Team {
     return this.net.status === 'guest' && this.members.size ? 'online' : 'connecting';
   }
   get hosting() { return this.net.status === 'host'; }
+  /** Nobody new gets in, and who is not connected yet cannot be. */
+  get serverDown() { return this.net.down; }
   get unreachable() { return this.net.unreachable > 1; }
 
   statusChanged() {
