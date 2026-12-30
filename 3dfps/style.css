@@ -161,5 +161,6 @@ footer a{color:var(--dim)}footer button{min-height:38px;font-size:14px}
 #roomState{font-size:14px;color:var(--dim)}
 #joinForm{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding-top:12px;border-top:1px solid var(--line)}
 @media(max-width:520px){.card{padding:14px}h1{font-size:22px}#play{min-width:104px}#tabs button{padding:0 9px;font-size:14px}.field,.help div{grid-template-columns:96px 1fr}#life{left:calc(12px + var(--l));translate:0 0}#life{bottom:calc(52px + var(--b))}#ammo{left:calc(12px + var(--l));margin:0}#feed{top:calc(50px + var(--t));right:calc(10px + var(--r))}#radar{width:84px;height:84px}}
+@media(max-width:520px) and (orientation:portrait){#radar{top:calc(52px + var(--t))}#feed{top:calc(48px + var(--t));right:calc(10px + var(--r))}.field{grid-template-columns:62px 1fr;gap:4px 8px}.pick button{padding:0 3px;font-size:13px}}
 @media(max-height:430px){.card{padding:12px 16px}header{margin-bottom:6px}#tabs{margin-bottom:10px}footer{margin-top:8px}}
 @media(prefers-reduced-motion:reduce){#call.on,#mark.on{animation-timing-function:steps(1)}}

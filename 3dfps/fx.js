@@ -62,7 +62,7 @@ export class Fx {
     this.dot({ x: x + nx * .06, y: y + ny * .06, z: z + nz * .06, vx: nx * .7, vy: ny * .7 + .25, vz: nz * .7, r: .52, g: .52, b: .5, a: .4, size: .06, grow: .55, life: .5, drag: 2 })
   }
   mark(x, y, z, nx, ny, nz) {
-    const s = rnd(.05, .075), u = Math.abs(ny) > .5 ? [s, 0, 0] : [-nz * s, 0, nx * s], v = Math.abs(ny) > .5 ? [0, 0, s] : [0, s, 0], a = this.holeGeo.attributes.position, i = this.holeAt++ % HOLES * 12
+    const s = rnd(.04, .055), u = Math.abs(ny) > .5 ? [s, 0, 0] : [-nz * s, 0, nx * s], v = Math.abs(ny) > .5 ? [0, 0, s] : [0, s, 0], a = this.holeGeo.attributes.position, i = this.holeAt++ % HOLES * 12
     const c = [x + nx * .008, y + ny * .008, z + nz * .008]
     ;[[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([p, q], k) => { for (let j = 0; j < 3; j++) a.array[i + k * 3 + j] = c[j] + u[j] * p + v[j] * q })
     a.needsUpdate = true

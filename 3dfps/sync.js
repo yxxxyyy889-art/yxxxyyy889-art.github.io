@@ -108,6 +108,9 @@ export class Mirror extends Field {
     this.packs = m.packs
     this.over = m.over
     this.hear({ t: 's', k: m.k, p: m.p })
+    // Who is in already does not hear of their start any more.
+    const r = this.me && m.p.find(r => r[0] === m.you)
+    if (r && r[6] & ALIVE) { this.place(this.me, r[1], r[2], r[3], r[4]); this.me.hp = r[7] }
   }
 
   enter(s) {

@@ -126,7 +126,7 @@ export const label = (text, color) => texture(draw(256, 64, (g, w, h) => {
 
 export const hole = () => texture(draw(64, 64, (g, w) => {
   const f = g.createRadialGradient(w / 2, w / 2, 2, w / 2, w / 2, 30)
-  f.addColorStop(0, 'rgba(8,8,8,.95)'); f.addColorStop(.28, 'rgba(14,14,14,.9)'); f.addColorStop(.4, 'rgba(90,90,88,.5)'); f.addColorStop(1, 'rgba(60,60,60,0)')
+  f.addColorStop(0, 'rgba(8,8,8,.95)'); f.addColorStop(.28, 'rgba(14,14,14,.9)'); f.addColorStop(.4, 'rgba(70,70,68,.35)'); f.addColorStop(1, 'rgba(60,60,60,0)')
   g.fillStyle = f; g.fillRect(0, 0, w, w)
 }), 1, 1, false)
 export const blob = () => texture(draw(64, 64, (g, w) => {

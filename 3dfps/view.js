@@ -345,7 +345,7 @@ export class View {
     const narrow = innerWidth < innerHeight ? .07 : 0
     g.position.set(
       lerp(at.small ? .15 : .155, 0, a) - narrow * (1 - a) + Math.cos(this.bob) * .009 * m - this.sway.x * b * .5 - run * .04,
-      lerp(at.small ? -.15 : -.165, -at.sight, a) + Math.abs(Math.sin(this.bob)) * -.011 * m + this.sway.y * b * .5 - up2 * .3 - dip * .05 - run * .03 - (p.lift || 0) * .1,
+      lerp(at.small ? -.15 : -.165, -at.sight, a) + Math.abs(Math.sin(this.bob)) * -.011 * m + this.sway.y * b * .5 - up2 * .3 - dip * .05 - run * .06 - (p.lift || 0) * .1,
       lerp(at.small ? -.42 : -.36, -at.eye, a) + this.kick * .035)
     g.rotation.set(this.kick * .05 * (1 - a * .75) - up2 * .7 + dip * .34 - run * .3 + this.sway.y * b, this.sway.x * b + run * .75 - dip * .2, -dip * .42 + run * .1 + Math.cos(this.bob) * .012 * m)
     if (this.swing > 0) { const s = Math.sin((1 - this.swing) * Math.PI); g.position.z -= s * .26; g.position.x -= s * .15; g.position.y += s * .07; g.rotation.y += s * .7; g.rotation.x += s * .1 }

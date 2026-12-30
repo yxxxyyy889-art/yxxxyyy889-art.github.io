@@ -311,6 +311,7 @@ function host() {
 }
 
 function join(code) {
+  pending = null
   if (room) room.close()
   if (game) quit()
   note('')
@@ -320,12 +321,13 @@ function join(code) {
     message(l, m) {
       heardAt = performance.now()
       if (m.t === 'start') {
-        if (!ready) { pending = m; return }
+        if (!ready) { pending = [m]; return }
         try { enter(m) } catch (e) { console.error(e); room.close(); room = null; note('That did not work. Reload the page on both phones.') }
       } else if (m.t === 'lobby') party(m.list.map(n => String(n).slice(0, 14)), String(m.text).slice(0, 200))
-      else if (m.t === 'menu') { if (game) quit(); party([], 'The host is choosing the next match') }
+      else if (m.t === 'menu') { pending = null; if (game) quit(); party([], 'The host is choosing the next match') }
       else if (m.t === 'wait') party([], 'This match just ended, the next one is yours too')
       else if (m.t === 'away') { away = !!m.yes; if (game && away) hud.news('The host is away for a moment', 60000); else if (game) hud.news('The host is back', 1200) }
+      else if (pending) { if (m.t === 'e') pending.push(m) }
       else if (game instanceof Mirror) game.hear(m)
     }
   })
@@ -377,7 +379,7 @@ function buttons() {
   const b = $('play')
   b.disabled = !ready || guest() && !game || guest() && !!ended
   b.textContent = !ready ? 'Loading' : game && !ended ? 'Continue' : guest() ? 'Host starts' : ended ? 'Next match' : 'Play'
-  $('leave').hidden = !game
+  $('leave').hidden = !game || guest()
   $('friends').hidden = guest()
 }
 
@@ -562,7 +564,7 @@ view.load(MAPS.oilrig()).then(() => {
   tune()
   buttons()
   open(page)
-  if (pending) { const m = pending; pending = null; if (room) enter(m) }
+  if (pending) { const [m, ...rest] = pending; pending = null; if (room) { enter(m); for (const e of rest) game.hear(e) } }
   requestAnimationFrame(t => { then = t; frame(t) })
 }).catch(e => { console.error(e); note('This browser cannot show 3D pictures. Another one may.'); $('play').textContent = 'Not possible' })
 // For looking at things from the console, and for the tests in a browser.

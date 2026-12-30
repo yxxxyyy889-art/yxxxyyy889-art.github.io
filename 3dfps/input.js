@@ -164,7 +164,7 @@ export class Input {
   swipe(dx, dy, dt) {
     const v = Math.hypot(dx, dy) / dt / unit(), ease = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t) }
     const curve = this.set.curve ? .72 + .28 * ease(v / .4) + .85 * ease((v - .7) / 2.2) : 1
-    const k = .0052 * this.set.sens * curve * this.fine() * this.slow / unit()
+    const k = .006 * this.set.sens * curve * this.fine() * this.slow / unit()
     this.turn(-dx * k, -dy * k * .78)
     this.moved = performance.now()
   }
