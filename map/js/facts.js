@@ -1,4 +1,5 @@
 // What OpenStreetMap's tags say about a place, in words, and whether it is open now.
+import { eveOf, holidayName, isHoliday } from './holidays.js';
 import { distance, inFinland } from './util.js';
 
 const text = (value, longest = 80) => String(value ?? '').trim().slice(0, longest);
@@ -180,30 +181,35 @@ export const stateThen = (place, local) => {
 
 const LONG_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 /** The next of a weekday (0 is Monday), today included: {date, name: 'today', 'tomorrow' or 'Saturday'}. */
-export function comingWeekday(weekday, local) {
-  const today = new Date(Math.floor(local / DAY_MS) * DAY_MS);
-  const ahead = (weekday - (today.getUTCDay() + 6) % 7 + 7) % 7;
-  return { ahead, date: new Date(today.getTime() + ahead * DAY_MS), name: ['today', 'tomorrow'][ahead] || LONG_DAYS[weekday] };
+export const comingWeekday = (weekday, local) => comingDay((weekday - (new Date(local).getUTCDay() + 6) % 7 + 7) % 7, local);
+/** The same for a number of days from today. More than a week away it has its date: 'Wednesday 6 January'. */
+function comingDay(ahead, local) {
+  const date = new Date((Math.floor(local / DAY_MS) + ahead) * DAY_MS);
+  const weekday = LONG_DAYS[(date.getUTCDay() + 6) % 7];
+  return { ahead, date, name: ['today', 'tomorrow'][ahead] || (ahead < 7 ? weekday : `${weekday} ${date.getUTCDate()} ${date.toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}`) };
 }
 /** Hours of the day that words such as "in the evening" stand for. A night goes on into the next day. */
 export const DAY_PARTS = { morning: [6, 11], afternoon: [12, 18], evening: [18, 24], night: [22, 31] };
 /** The hours of a place on the next of a weekday: {open, text}, or null when nothing is known. open: null for a public holiday nobody tells about.
  * during: [from, to, least] in hours, to know whether it is open for that long in that part of the day. until: when it closes for the last time that day, in minutes. */
-export function stateOn(place, weekday, local, during = null) {
-  const { date, name } = comingWeekday(weekday, local);
+export const stateOn = (place, weekday, local, during = null) => stateOnDay(place, comingWeekday(weekday, local).ahead, local, during);
+/** The same for a number of days from today. holiday: whoever asks says that it is a public holiday, also outside Finland. */
+export function stateOnDay(place, ahead, local, during = null, holiday = false) {
+  const { date, name } = comingDay(ahead, local);
   const seasons = readSeasons(place.seasons, date.getUTCMonth() + 1);
   if (seasons?.off) return { open: false, text: seasons.text };
-  const known = readHours(place.hours, inFinland(place) ? isHoliday : () => false);
+  const known = readHours(place.hours, inFinland(place) ? isHoliday : (day) => holiday && day.getTime() === date.getTime());
   if (!known) return null;
   const day = name.replace(/^./, (c) => c.toUpperCase());
-  if (known.unsure(date)) return { open: null, text: `${day} is a public holiday: check the hours` };
   const spans = known.on(date);
   const at = (minutes) => `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+  const said = spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') || 'closed';
+  if (known.unsure(date)) return { open: null, text: `${day} is ${holidayName(date) || 'a public holiday'}: check the hours, usually ${said}` };
   const next = during?.[1] > 24 ? known.on(new Date(date.getTime() + DAY_MS)).map(([from, to]) => [from + 1440, to + 1440]) : [];
   const inside = during && [...spans, ...next].reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, during[1] * 60) - Math.max(from, during[0] * 60)), 0);
   const open = during ? spans.length > 0 && inside >= (during[2] ?? 0.5) * 60 : spans.length > 0;
   const eve = inFinland(place) && spans.some(([from, to]) => to <= 1440 && to - from < 1440 && to > AFTERNOON * 60) && eveOf(date);
-  return { ...(during && { until: Math.max(0, ...spans.map(([, to]) => to)) }), open, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}${eve ? `, may close earlier: ${eve}` : ''}` };
+  return { ...(during && { until: Math.max(0, ...spans.map(([, to]) => to)) }), open, text: `${day} ${said}${eve ? `, may close earlier: ${eve}` : ''}` };
 }
 
 /** What a place has, by its everyday names: what to call it, the group of services, and what its name or what it says about itself must have. */
@@ -303,28 +309,6 @@ const HOUR_WORDS = { ...Object.fromEntries(DAYS.map((day, i) => [day, DAY_NAMES[
 export const hoursWords = (hours) => String(hours).trim().replace(/;$/, '').replace(/\s*;\s*/g, ', ').replace(/(\d),(?=[A-Z])/g, '$1, ').replace(/\bMo-Su(, ?PH)?\b/g, 'every day').replace(/(\w) ?- ?(?=\w)/g, '$1–')
   .replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|SH|off)\b/g, (word) => HOUR_WORDS[word]);
 
-/** Finland's public holidays. date: a Date whose UTC parts are the local ones. */
-export function isHoliday(date) {
-  const [year, month, day] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
-  if ([101, 106, 501, 1206, 1225, 1226].includes(month * 100 + day)) return true;
-  // Midsummer Day and All Saints' Day are Saturdays.
-  if (date.getUTCDay() === 6 && ((month === 6 && day >= 20 && day <= 26) || (month === 10 && day === 31) || (month === 11 && day <= 6))) return true;
-  const a = year % 19;
-  const b = Math.floor(year / 100);
-  const c = (b - Math.floor(b / 4) - Math.floor((8 * b + 13) / 25) + 19 * a + 15) % 30;
-  const d = c - Math.floor(c / 28) * (1 - Math.floor(29 / (c + 1)) * Math.floor((21 - a) / 11));
-  const back = d - ((year + Math.floor(year / 4) + d + 2 - b + Math.floor(b / 4)) % 7);
-  const easterMonth = 3 + Math.floor((back + 40) / 44);
-  const easter = Date.UTC(year, easterMonth - 1, back + 28 - 31 * Math.floor(easterMonth / 4));
-  return [-2, 0, 1, 39, 49].includes((Date.UTC(year, month - 1, day) - easter) / DAY_MS);
-}
-
-/** The eve of a holiday, when shops in Finland close early although their usual hours do not say so: its name, or null. */
-export function eveOf(date) {
-  const [month, day] = [date.getUTCMonth() + 1, date.getUTCDate()];
-  if (month === 12 && [24, 31].includes(day)) return day === 24 ? 'Christmas Eve' : 'New Year’s Eve';
-  return month === 6 && date.getUTCDay() === 5 && day >= 19 && day <= 25 ? 'Midsummer Eve' : null;
-}
 const AFTERNOON = 13;
 
 /** The rules of the notation, or null. -> the spans in minutes that hold on a date, whose UTC parts are the local ones. */

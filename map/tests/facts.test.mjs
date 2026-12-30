@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DAY_PARTS, chosenDay, comingWeekday, eveOf, hoursWords, isHoliday, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
+import { DAY_PARTS, chosenDay, comingWeekday, hoursWords, isKnown, nearestOfKinds, openState, passes, payNow, payThen, readFacts, readSeasons, stateOn, stateThen, switchFilter, usefulFilters, kindFromTags, apartPlaces } from '../js/facts.js';
+import { isHoliday, eveOf } from '../js/holidays.js';
 import { placeName } from '../js/config.js';
 import { isTrial, roadName } from '../js/util.js';
 
@@ -96,7 +97,7 @@ test('the hours on a coming weekday', () => {
   const flea = place('Mo-Fr 11:00-19:00; Sa-Su 10:00-19:00');
   assert.deepEqual(stateOn(flea, 5, tuesday), { open: true, text: 'Saturday 10:00–19:00' });
   assert.deepEqual(stateOn(flea, 1, tuesday), { open: true, text: 'Today 11:00–19:00' });
-  assert.deepEqual(stateOn(flea, 4, tuesday), { open: null, text: 'Friday is a public holiday: check the hours' }, 'New Year');
+  assert.deepEqual(stateOn(flea, 4, tuesday), { open: null, text: 'Friday is New Year’s Day: check the hours, usually 11:00–19:00' }, 'New Year');
   assert.deepEqual(stateOn(place('Mo-Fr 10:00-12:00,13:00-17:00'), 5, tuesday), { open: false, text: 'Saturday closed' });
   assert.equal(stateOn(place('Mo-Fr 10:00-12:00,13:00-17:00'), 2, tuesday).text, 'Tomorrow 10:00–12:00, 13:00–17:00');
   assert.equal(stateOn(place('24/7'), 5, tuesday).text, 'Saturday all day');

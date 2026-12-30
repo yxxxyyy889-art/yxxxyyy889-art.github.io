@@ -3812,7 +3812,7 @@ function buildControls() {
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
       const used = store.get('used', []);
       const before = store.get('asked', []);
-      const now = questionsNow(app.center, app.radius, Date.now() + app.localOffset()).filter((text) => !before.includes(text)).slice(0, before.length ? 2 : 3);
+      const now = questionsNow(app.center, app.radius, Date.now() + app.localOffset()).filter((text) => !before.includes(text)).slice(0, before.length ? 2 : 4);
       return show(chips('My places', myPlaces()), chips('Nearby', asks(NEARBY)), chips('Ask', [...asks([...before, ...now]), { label: 'More questions…', run: moreQuestions }]), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].map((id) => (id === 'layer/radar' && !isKnownHere(id) ? 'layer/rainWorld' : id)).filter((id) => !used.includes(id) && isKnownHere(id)).slice(0, 7))), recentPlaces(), line('Everything this page does', 'Browse', browse));
     }
     readTowns();

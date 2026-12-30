@@ -1,8 +1,9 @@
 // Direct answers in the search box: "weather tomorrow", "bussi 21", "apteekki auki", "sähkön hinta".
 import { EXAMPLES, PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
 import { hasSource } from './coverage.js';
-import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn } from './facts.js';
-import { direction, distance, formatDistance, within } from './util.js';
+import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn, stateOnDay } from './facts.js';
+import { comingHoliday, readHoliday } from './holidays.js';
+import { inFinland, direction, distance, formatDistance, within } from './util.js';
 
 import { FAR, SERVICES, isService } from './services.js';
 
@@ -50,6 +51,8 @@ const KIND_NAMES = { apteekki: 'Pharmacy', hammaslaakari: 'Dentist', sairaala: '
 function dayOf(word, today, unfinished) {
   const known = DAYS.get(word) ?? (unfinished && word.length > 2 ? [...DAYS].find(([name]) => name.startsWith(word))?.[1] : undefined);
   if (known !== undefined) return Number(known);
+  const far = /^in(\d+)days$/.exec(word); // what readHoliday() makes of a name
+  if (far) return Number(far[1]);
   if (word.length < 3) return null;
   // "Monday", "mon", "maanantaina".
   const weekday = WEEKDAYS.findIndex(([english, finnish]) => word === english || word === english.slice(0, 3) || word === finnish || word === `${finnish}na`);
@@ -138,8 +141,11 @@ function readEvents(all, today, last, away = false) {
  * For places: day, part and weekend are about when they are open.
  * where: a town, for the weather, places and events.
  * {topic, day} day: days from today, or null · for the weather also with part (of the day), weekend, week, where: a town · events also with weekend, evening, kind · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
+ * date: the local one, see js/holidays.js; with it, holidays are days too, and holiday tells that it is a public one.
  */
-export function readQuestion(text, today = new Date().getDay()) {
+export function readQuestion(text, today = new Date().getDay(), date = null) {
+  const named = date && readHoliday(text, date);
+  if (named) { const question = readQuestion(named.text, today); return question && { ...question, ...(named.isPublic && { holiday: true }) }; }
   if (/^what.?s on\b/i.test(text.trim())) text = text.replace(/^\s*what.?s on/i, 'events');
   const all = split(text);
   if (!all.length || all.length > 7) return null;
@@ -218,7 +224,8 @@ export function questionsNow(center, radius, local) {
   const [hour, weekday] = [now.getUTCHours(), now.getUTCDay()];
   const weather = hour < 11 ? 'Weather today' : hour < 17 ? 'Weather tonight' : 'Weather tomorrow';
   const events = [4, 5].includes(weekday) || (weekday === 6 && hour < 12) ? 'What’s on this weekend' : hour < 11 ? 'What’s on today' : hour < 20 ? 'What’s on tonight' : 'What’s on tomorrow';
-  return [weather, 'Next bus', hasSource('happenings', center, radius) ? events : 'Northern lights'];
+  const holiday = inFinland(center) && comingHoliday(now);
+  return [weather, holiday && `Food shop open on ${holiday}`, 'Next bus', hasSource('happenings', center, radius) ? events : 'Northern lights'].filter(Boolean);
 }
 
 const SHOWN = 3;
@@ -247,7 +254,7 @@ export function createAnswers(app, facts) {
   }
 
   /** place -> its hours at the time somebody asks about, as stateNow() gives them. */
-  function stateFor({ day, part, weekend }, now) {
+  function stateFor({ day, part, weekend, holiday }, now) {
     const today = (new Date(now).getUTCDay() + 6) % 7;
     const hour = (now / 3600000) % 24;
     // Open until eleven is no help at night.
@@ -261,7 +268,7 @@ export function createAnswers(app, facts) {
     if (day == null && !part) return (place) => stateNow(place, now);
     // "In the morning" is the next one there is.
     const ahead = day ?? (hour >= DAY_PARTS[part][1] ? 1 : 0);
-    return (place) => stateOn(place, (today + ahead) % 7, now, during(ahead));
+    return (place) => stateOnDay(place, ahead, now, during(ahead), holiday);
   }
 
   /** there: {town, places, offset, reach, partial} when it is about another town. here: the places, when the whole list is not there yet. */
@@ -316,7 +323,7 @@ export function createAnswers(app, facts) {
     const shown = apart.slice(0, SHOWN);
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
-    const thatDay = () => inTab(((new Date(now).getUTCDay() + 6) % 7 + when.day) % 7);
+    const thatDay = () => inTab(when.day > 6 ? null : ((new Date(now).getUTCDay() + 6) % 7 + when.day) % 7);
     const untold = sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
     // What is further away is not in the Places tab.
     const whole = !there && reach > app.radius ? null : untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
@@ -358,7 +365,8 @@ export function createAnswers(app, facts) {
   function answer(needs, rows) { return rows?.length ? { needs, rows, places: rows.map((row) => row.place).filter(Boolean) } : null; }
 
   return (text) => {
-    const question = readQuestion(text, new Date(local()).getUTCDay());
+    const now = new Date(local());
+    const question = readQuestion(text, now.getUTCDay(), now);
     return question && ask({ ...question, from: question.topic !== 'ride' ? null : question.mode === 'Train' ? 'trainRides' : 'departures' });
   };
 }

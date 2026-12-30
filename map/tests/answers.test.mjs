@@ -115,7 +115,7 @@ test('every example is a question that is understood', () => {
   const oulu = { lat: 65.0125, lon: 25.472 };
   const paris = { lat: 48.8566, lon: 2.3522 };
   for (const list of Object.values(examplesFor(oulu, 5000))) for (const text of list) assert.ok(readQuestion(text, 3), text);
-  for (let hour = 0; hour < 24 * 7; hour++) for (const text of questionsNow(oulu, 5000, Date.UTC(2026, 11, 28, hour))) assert.ok(readQuestion(text, 3), text);
+  for (let hour = 0; hour < 24 * 7; hour++) for (const text of questionsNow(oulu, 5000, Date.UTC(2026, 11, 28, hour))) assert.ok(readQuestion(text, 3, new Date(Date.UTC(2026, 11, 28, hour))), text);
   assert.ok(examplesFor(oulu, 5000)['Right now'].includes('Train to Helsinki'));
   assert.equal(examplesFor(paris, 5000)['What’s on'], undefined);
   assert.ok(!questionsNow(paris, 5000, Date.UTC(2026, 11, 28, 9)).some((text) => /on today/.test(text)));

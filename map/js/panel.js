@@ -338,7 +338,7 @@ export function createPanel(app) {
 
   /** Answers for the search box, by what is asked: (day) => {title, text, note, run}, or null. day: days from today, null for now. */
   const inWords = (() => {
-    const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }));
+    const name = (day) => (day === null ? 'now' : ['today', 'tomorrow'][day] || new Date(`${addDays(today(), day)}T12:00Z`).toLocaleDateString('en-GB', { weekday: 'long', ...(day > 6 && { day: 'numeric', month: 'long' }), timeZone: 'UTC' }));
     const at = (ms) => clock(localText(ms, app.localOffset()));
     const eventSpan = (day, weekend) => (weekend ? weekendFrom(today()) : { day: day === null ? null : addDays(today(), day), until: null });
     const partOf = (date, part) => ({ time }) => {
