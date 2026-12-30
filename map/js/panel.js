@@ -32,7 +32,7 @@ import { lengthsFor } from './loops.js';
 import { LOOK, PACK_REACH, packAt, packs } from './packs.js';
 import { renderProfile, svg } from './profile.js';
 import { keepFocus } from './keep-focus.js';
-import { renderHours } from './hour-chart.js';
+import { describeHour, renderHours } from './hour-chart.js';
 import { closuresText, drivingText, pathsText, roadsInShort, sortNotices } from './roads-now.js';
 import { isFresh, rainStory, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
@@ -279,6 +279,7 @@ export function createPanel(app) {
   }
 
   let selectedDay = null;
+  let readHour = null; // the hour of the strip that is read out under it
   const near = (list, radius = app.radius) => within(list, app.center, radius);
   const keptFirst = (list) => app.keptCameras.map((id) => list.find((camera) => camera.id === id)).filter(Boolean);
   const limits = () => ACTIVITIES[app.activity].limits;
@@ -876,12 +877,13 @@ export function createPanel(app) {
     const span = temps.length > 0 && [...new Set([Math.min(...temps), Math.max(...temps)].map(wholeDegrees))].join(' to ');
     const next = summarizeDays(allHours(), limits()).filter((day) => day.date > today() && day.hours.at(-1).t - day.hours[0].t >= 12 * 3600000); // the last day can be a scrap
     bodies.now([formatTemp(temp), rain].filter(Boolean).join(', '),
-      el('p', { class: 'now' }, sky && skyIcon(sky, 34), el('b', {}, formatTemp(temp)), el('span', {}, [Number.isFinite(feels) && `Feels like ${wholeDegrees(feels)} °C`, span && `next 24 h: ${span} °C`].filter(Boolean).join(', ').replace(/^n/, 'N'),
+      el('p', { class: 'now' }, sky && skyIcon(sky, 34), el('b', {}, formatTemp(temp)), el('span', {}, [Number.isFinite(feels) && `Feels like ${wholeDegrees(feels)}°`, span && `${span}° in 24 h`].filter(Boolean).join(', '),
         el('br'), `Wind ${wholeDegrees(wind)} m/s${Number.isFinite(from) ? ` from the ${compassPoint(from)}` : ''}${Number.isFinite(gust) ? `, gusts ${wholeDegrees(gust)}` : ''}`)),
       rain && el('p', { class: 'verdict' }, rain.replace(/^./, (c) => c.toUpperCase()), then && el('span', { class: 'then' }, `, then ${then}`)),
       el('button', { type: 'button', class: `good-line is-${good.level}`, 'data-kind': 'now-good', onclick: () => { pickDay(null); app.jump('weather', 'conditions'); } }, el('span', { class: 'dim' }, ACTIVITIES[app.activity].label), ` ${good.text}`),
       soon && steps.some((step) => step.rate >= WORTH_DRAWING) && renderSoon(steps, at),
-      renderStrip(coming, Date.now(), (hour) => clock(hour.time), (hour) => dayName(hour.time.slice(0, 10)), fits),
+      renderStrip(coming, Date.now(), (hour) => clock(hour.time), (hour) => dayName(hour.time.slice(0, 10)), fits, { chosen: readHour, choose: (t) => { readHour = t === readHour ? null : t; now(); document.querySelector('.strip-hour:not(:empty)')?.scrollIntoView({ block: 'nearest' }); } }),
+      el('p', { class: 'strip-hour', 'aria-live': 'polite' }, readOut(coming.find((hour) => hour.t === readHour), judged)),
       next.length > 0 && el('div', { class: 'days next-days', role: 'group', 'aria-label': 'Coming days' }, next.map((day) => el('button', { type: 'button', 'data-next': day.date, onclick: () => { pickDay(day.date); app.jump('weather', 'conditions'); } },
         el('b', {}, dayName(day.date)), el('span', {}, skyOfDay(day.hours) && skyIcon(skyOfDay(day.hours), 20), ` ${[...new Set([day.min, day.max].map(wholeDegrees))].join('…')}°`), el('span', { class: 'wet' }, day.rain >= 0.1 ? `${day.rain.toFixed(1)} mm` : 'dry')))),
       el('div', { class: 'actions' }, button(radar ? 'Hide the rain radar' : 'Rain radar on the map', () => app.toggleLayer('radar'), { 'aria-pressed': String(radar), 'data-kind': 'now-radar' })),
@@ -889,6 +891,13 @@ export function createPanel(app) {
         : hint(nowcast.state === 'error' ? 'The rain of the next hour could not be read from the radars, so this is from the forecast.' : nowcast.data?.steps.length ? 'What the radars told has run out, so this is from the forecast.' : nowcast.state === 'ready' ? 'No radar reaches here for the next hour, so this is from the forecast.' : ''));
     rows.forEach((one, i) => { const node = swiped[i] && document.querySelector(one); if (node) node.scrollLeft = swiped[i]; });
     if (focused) document.querySelector(focused)?.focus({ preventScroll: true });
+  }
+
+  /** All about one hour of the strip, and how it suits the activity. */
+  function readOut(hour, judged) {
+    if (!hour) return null;
+    const whole = { ...judged.get(hour.t), ...hour };
+    return [el('b', {}, clock(hour.time)), ` ${describeHour(whole)}. `, el('span', { class: `fit-${assessHour(whole, limits()).level}` }, `${ACTIVITIES[app.activity].label}: ${inSentence(hourText(whole, limits()))}`)];
   }
 
   /** The nearest station that measures snow, or null. */

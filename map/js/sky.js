@@ -71,13 +71,13 @@ export function skyIcon({ kind, night, plenty, name }, size = 24) {
           : night ? [moon(4, 4, 1)] : sun(12, 12, 5)));
 }
 
-/** hours: those to show, the running one first. clock(hour) and dayName(hour) name them. fits(hour): 'good', 'lamp' or null for the activity. */
-export function renderStrip(hours, now, clock, dayName, fits = () => null) {
+/** hours: those to show, the running one first. clock(hour) and dayName(hour) name them. fits(hour): 'good', 'lamp' or null for the activity. chosen: the time of the hour that is read out, choose(t): one was pressed. */
+export function renderStrip(hours, now, clock, dayName, fits = () => null, { chosen, choose } = {}) {
   const cell = (hour) => {
     const sky = skyOf(hour);
     const midnight = hour.time.slice(11, 13) === '00';
     const fit = fits(hour);
-    return el('li', { class: [midnight && 'new-day', fit && `for-${fit}`].filter(Boolean).join(' ') || null },
+    return el('li', { ...(choose && { onclick: () => choose(hour.t) }), class: [midnight && 'new-day', hour.t === chosen && 'chosen', fit && `for-${fit}`].filter(Boolean).join(' ') || null },
       el('span', { class: 'when' }, hour.t <= now ? 'Now' : midnight ? dayName(hour) : clock(hour)),
       sky ? skyIcon(sky) : el('span', { class: 'sky' }, '–'),
       el('b', {}, Number.isFinite(hour.temp) ? `${wholeDegrees(hour.temp)}°` : '–'),

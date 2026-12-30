@@ -337,6 +337,10 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .strip .new-day .when { color: var(--text); font-weight: 700; }
 .strip .sky { height: 24px; }
 /* The hours that suit the activity carry the colour of the line above them. */
+.strip li { cursor: pointer; }
+.strip .chosen { background: var(--hover); outline: 1px solid var(--link); outline-offset: -1px; }
+.strip-hour { scroll-margin: 8px; margin: 0 0 8px; line-height: 1.45; }
+.strip-hour:empty { display: none; }
 .strip .for-good { box-shadow: inset 0 3px var(--good); }
 .strip .for-lamp { box-shadow: inset 0 3px var(--marginal); }
 .verdict .then { font-weight: 400; color: var(--text-muted); }
