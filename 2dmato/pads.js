@@ -1,7 +1,6 @@
 // Gamepads: whose button went down, how the sticks lean, and moving around the
-// menus with them. An Xbox shows the page like a PC, only on a TV.
-// ?tv shows it on a PC.
-export const tv = /\bXbox\b/i.test(`${navigator.userAgent} ${navigator.userAgentData?.platform}`) || 'gamepadInputEmulation' in navigator || new URLSearchParams(location.search).has('tv')
+// menus with them. What a browser makes of one is in wire.js.
+import { pads as all } from './wire.js'
 export const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, MENU = 9, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15
 
 // Edge on an Xbox can make a mouse out of the gamepad. Where it listens to the
@@ -10,7 +9,6 @@ export const A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, MENU = 
 let pointer = false
 export function mouse(yes = pointer) { pointer = yes; try { if ('gamepadInputEmulation' in navigator) navigator.gamepadInputEmulation = yes ? 'mouse' : 'gamepad' } catch { } }
 
-const all = () => { try { return [...navigator.getGamepads()].filter(p => p?.connected && (p.mapping === 'standard' || tv && p.buttons.length > 11 && p.axes.length > 3)) } catch { return [] } }
 const presses = p => p.buttons.map(b => b.pressed || b.value > .4)
 const DELAY = 380, AGAIN = 120
 // Held for longer, the menu button is for the browser.

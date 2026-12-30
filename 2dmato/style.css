@@ -283,3 +283,6 @@ body.padded :is(button,a,.text):focus,body.tv :is(button,a,.text):focus,body.pad
 @media (min-width:900px){#scores span{display:inline;font-weight:500}.me{width:128px}}
 @media (orientation:portrait){#news{top:calc(122px + var(--t));max-width:84vw}}
 @media (prefers-reduced-motion:reduce){#vignette{transition:none}}
+#setup #setupSays{margin-top:14px;color:var(--gold,#e5b64a);font-weight:650}
+#setupAbout{min-width:0;flex:1;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+body:not(.tv){touch-action:pan-x pan-y}
