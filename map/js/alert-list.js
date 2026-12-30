@@ -1,5 +1,5 @@
 // One alert as a row that opens into everything known about it. Used on the Alerts tab and in watch mode.
-import { KINDS, LEVELS, adviceOn, gradeText, placeText, regionNames, when } from './alerts.js';
+import { KINDS, LEVELS, adviceOn, gradeText, placeText, regionNames, tellsWhatToDo, when } from './alerts.js';
 import { newsLinks } from './media.js';
 import { POWER_CUTS } from './power.js';
 import { el, formatTime } from './util.js';
@@ -10,15 +10,18 @@ const CUTS_POWER = ['wind', 'thunder', 'snow'];
 const outside = (href, words) => el('a', { href, target: '_blank', rel: 'noopener' }, words);
 export const badge = (level) => el('span', { class: `level level-${level}` }, LEVELS[level].name);
 
-/** actions: {known, open: Set of ids, show(alert)?, jump(tab, section)} */
-export function alertCard(alert, { known, open, show, jump }) {
+/** actions: {known, open: Set of ids, show(alert)?, jump(tab, section)}. `told` is advice that stands next to the list already. */
+export function alertCard(alert, { known, open, show, jump, told }) {
+  const advice = adviceOn(alert);
+  const upFront = tellsWhatToDo(alert) && advice !== told;
   const kind = KINDS[alert.kind] || KINDS.other;
   const names = regionNames(alert, known);
   const fact = (name, value) => value && el('p', {}, el('span', { class: 'dim' }, `${name}: `), value);
   const abroad = alert.where === 'abroad' || Boolean(alert.country);
   const more = () => [
     // What to do comes first: somebody in a hurry may read no further.
-    adviceOn(alert) && el('p', { class: 'advice' }, adviceOn(alert)),
+    advice && !upFront && el('p', { class: 'advice' }, advice),
+    alert.smoke && el('p', {}, alert.smoke),
     alert.text && el('p', {}, alert.text),
     el('div', { class: 'actions' },
       alert.act && el('button', { type: 'button', class: 'btn main', onclick: () => { jump('plan', 'directions'); alert.act.run(); } }, alert.act.label),
@@ -36,7 +39,7 @@ export function alertCard(alert, { known, open, show, jump }) {
   ];
   const body = el('div', { class: 'alert-more' });
   const details = el('details', { class: `alert alert-${alert.level}`, 'data-id': alert.id },
-    el('summary', {}, badge(alert.level), el('span', { class: 'alert-main' }, el('b', {}, alert.title), el('span', { class: 'dim' }, `${placeText(alert, known)}: ${when(alert)}${alert.also?.length ? `, and ${alert.also.length} more ${alert.also.length > 1 ? 'times' : 'time'}` : ''}`))), body);
+    el('summary', {}, badge(alert.level), el('span', { class: 'alert-main' }, el('b', {}, alert.title), el('span', { class: 'dim' }, `${placeText(alert, known)}: ${when(alert)}${alert.also?.length ? `, and ${alert.also.length} more ${alert.also.length > 1 ? 'times' : 'time'}` : ''}`), upFront && el('span', { class: 'alert-do' }, advice))), body);
   // Filled when somebody opens it: there can be a hundred of these.
   const fill = () => { if (!body.childNodes.length) body.append(...more().filter(Boolean)); };
   if (open.has(alert.id)) { details.open = true; fill(); }

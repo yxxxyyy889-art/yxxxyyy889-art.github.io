@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, levelOf, named, isNow, joinAlerts, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, readRegions, regionLevels, routePlace, sortAlerts, weight, when, quietChecks } from '../js/alerts.js';
+import { EXTREME, LEVELS, atPlaces, dayLevels, extreme, groupAlerts, headline, isNow, joinAlerts, levelOf, named, normalizeDisasters, normalizeFloods, normalizeWeather, ownAlerts, placeAlerts, placeText, quietChecks, readRegions, regionLevels, routePlace, smokeText, sortAlerts, tellsWhatToDo, weight, when } from '../js/alerts.js';
 import { isCovered, normalizeNorway as readNorway, normalizeSweden as readSweden, outlineOf, partsFor } from '../js/nordic.js';
 import { normalizeMilitary, normalizeSecurity, topicOf } from '../js/security.js';
 import { newAlerts, quietSound, remember, alarmFrom, upFront } from '../js/watch.js';
@@ -358,4 +358,15 @@ test('what has something serious here is not called quiet', () => {
   assert.ok(!of({ kind: 'closed', level: 2, here: true }).includes('traffic'));
   assert.ok(!of({ kind: 'wind', level: 1, here: true }).includes('forecast'));
   assert.ok(of({ kind: 'lightning', level: 0, here: true }, { kind: 'quake', level: 3, here: false }, { kind: 'wind', level: 2, here: true, official: true }).length === 6);
+});
+
+test('a danger at one spot says how far and which way it is, and where its smoke goes', () => {
+  const at = (lat, lon, more) => placeAlerts([{ id: 'x', kind: 'fire', level: 4, regions: [], point: { lat, lon }, from: null, until: null, ...more }], nuuksio, 10000, known, now)[0];
+  const near = at(nuuksio.lat + 0.027, nuuksio.lon);
+  assert.equal(placeText(near), '3.0 km north of here');
+  assert.equal(placeText(at(nuuksio.lat + 0.001, nuuksio.lon)), 'Here');
+  assert.deepEqual([tellsWhatToDo(near), tellsWhatToDo({ ...near, level: 1 }), tellsWhatToDo({ ...near, here: false })], [true, false, false]);
+  const hours = [{ t: now - 1800000, wind: 5.2, from: 180 }, { t: now + 1800000, wind: 9, from: 90 }];
+  assert.equal(smokeText(hours, now), 'Wind from the south, 5 m/s: smoke moves north.');
+  assert.deepEqual([smokeText([{ t: now, wind: 0.4, from: 180 }], now), smokeText([{ t: now, wind: 4, from: null }], now), smokeText(hours, now + 9 * 3600000), smokeText(undefined, now)], ['', '', '', ''], 'calm, unknown or old');
 });

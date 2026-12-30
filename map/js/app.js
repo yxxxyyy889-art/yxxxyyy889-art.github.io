@@ -23,7 +23,7 @@ import { readBackup, writeBackup } from './backup.js';
 import { openRoute, packRoute, withRoute } from './saved-routes.js';
 import { createCameraViewer, measuredAt, shortReading } from './camera.js';
 import { assignColors, createAirfieldLayer, createAreaLayer, createArticleLayer, createBasemap, createCameraLayer, createFollowLayer, createImageryLayer, createLabelLayer, createLightningLayer, radiationLabels, rescuePopup, createLoopLayer, createMeasureLayer, createMovingLayer, createNotesLayer, createPlacesLayer, createRoadLayer, createRouteLayer, createSceneLayer, createTeamLayer, createMilitaryLayer, createTileOverlay, createTrackLayer, createTripLayer, createWarningLayer, createTrafficLayer, createZoneLayer, airfieldPopup, airPopup, createRunLayer, eventPopup, flowLabels, flowPopup, lakePopup, radiationPopup, runEndPopup, runPopup, seaPopup, stationPopup, strokePopup, outlineNotice, trafficPopup, placeActions, placePopup, gridLabels, iceLabels, maintenancePopup, noticePopup, shipPopup, stopPopup, stationLabels, streetPopup, createLightLayer, rentalPopup, signPopup, signTitle, trainPopup, windLabels, sportPopup, createPathLayer, garagePopup, heritagePopup, boatingPopup, accidentPopup, accidentsPopup } from './layers.js';
-import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, sortAlerts, unread as unreadParts, when } from './alerts.js';
+import { LEVELS, atPlaces, extreme, fetchWarnings, headline, joinAlerts, loadRegions, ownAlerts, placeAlerts, quietChecks, regionLevels, routePlace, smokeText, sortAlerts, unread as unreadParts, when } from './alerts.js';
 import { fetchMilitary, fetchSecurity } from './security.js';
 import { createPopup } from './popup.js';
 import { createGestures } from './gestures.js';
@@ -1167,7 +1167,8 @@ const updateAlerts = debounce(() => {
   const stopping = driveAlerts(app.trip?.drive?.view, isDriving()).map((alert) => ({ ...alert, act: { label: 'Find a way around', run: () => app.goAround(alert.notice) } }));
   // One that is on the way need not be told about twice.
   const onWay = new Set(stopping.map((alert) => `traffic|${alert.notice.id}`));
-  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...joinSpot(spot.alerts, away?.alerts), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'));
+  const all = sortAlerts(placeAlerts(atPlaces([...(official?.alerts || []), ...joinSpot(spot.alerts, away?.alerts), ...own.filter((alert) => !onWay.has(alert.id)), ...stopping], places, known), app.center, app.radius, known, Date.now(), app.activity === 'swimming'))
+    .map((alert) => (alert.kind === 'fire' && alert.point && alert.here ? { ...alert, smoke: smokeText(data('forecast')?.hours) } : alert));
   const alerts = joinAlerts(all);
   const isUnread = (key) => app.sources[key].state === 'error' || app.sources[key].failing || app.sources[key].savedAt || (key === 'radiation' && doseIsOld(data(key) || []));
   const states = Object.fromEntries(ALERT_SOURCES.map((key) => [key, isUnread(key) ? 'failed' : app.sources[key].state === 'ready' ? 'ready' : 'waiting']));

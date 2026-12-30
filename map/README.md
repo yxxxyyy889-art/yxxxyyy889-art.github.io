@@ -222,6 +222,7 @@ Everything is on one scale of five, by what it can do to people here. The words 
 
 - An official colour compares a warning with others of its own kind, so it is told on the card ("red warning, the highest of three colours") but does not decide the level alone. `WEIGHTS` in `js/alerts.js` holds what each kind comes to. Warnings at sea count in full when the activity is on the water
 - Red disasters far away are news, not an alarm (`GDACS_LEVELS`)
+- From Moderate on, an alert that holds here shows what to do without being opened. One at a single spot also says how far and which way it is, and a fire that burns where the wind takes its smoke.
 - Radiation follows what the authority has said: a station reports itself at 0.4 µSv/h, staying indoors is advised from 10 and needed from 100. One station alone never makes it Extreme, because it can be broken
 - The page cannot read Finnish emergency warnings (vaaratiedote), so its silence never means that there is none
 

@@ -4,7 +4,7 @@ import { plainText } from './media.js';
 import { isCovered, normalizeNorway, normalizeSweden, partsFor } from './nordic.js';
 import { decodeRoute, routeLength, sampleRoute } from './route.js';
 import { findHazards, seesLightning } from './safety.js';
-import { comingDay, distance, fetchJson, formatClock, formatComing, inFinland, safeUrl, store, validPoint } from './util.js';
+import { comingDay, compassPoint, direction, distance, fetchJson, formatClock, formatComing, formatDistance, inFinland, safeUrl, store, validPoint } from './util.js';
 import { distanceToOutline } from './zones.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -240,7 +240,8 @@ export function placeAlerts(alerts, center, radius, known, now = Date.now(), onW
     }
     return reach.get(id);
   };
-  return alerts.flatMap((given) => {
+  const turned = (given) => (given.point ? { ...given, way: direction(center, given.point) } : given);
+  return alerts.map(turned).flatMap((given) => {
     if (isOver(given, now)) return [];
     const alert = onWater && given.grade && !given.gradeWords ? { ...given, level: levelOf(given.kind, given.grade, true) } : given;
     // What concerns a saved area is shown however far it is.
@@ -373,9 +374,18 @@ export function placeText(alert, known) {
   // A route is long, so it matters where on it.
   if (saved && alert.onRoute && (alert.area || listed)) return `${saved}, ${alert.area || listed}`;
   if (saved) return saved;
-  if (alert.point) return alert.where === 'here' ? 'Here' : `${Math.round(alert.distance / 1000)} km away`;
+  // Which way it is matters as much as how far. Across a continent the direction says little.
+  if (alert.point) return alert.distance < 500 ? 'Here' : `${formatDistance(alert.distance)} ${alert.way && alert.distance < 1000000 ? `${alert.way} of here` : 'away'}`;
   return alert.area || listed || 'Finland';
 }
+/** For a fire that burns: which way the wind takes the smoke, from the forecast's hour that holds now. '' when nobody knows. */
+export function smokeText(hours, now = Date.now()) {
+  const hour = (hours || []).find((h) => h.t <= now && now < h.t + HOUR);
+  if (!hour || !Number.isFinite(hour.from) || !(hour.wind >= 1)) return '';
+  return `Wind from the ${compassPoint(hour.from)}, ${Math.round(hour.wind)} m/s: smoke moves ${compassPoint(hour.from + 180)}.`;
+}
+/** Serious enough, and here, so that what to do is seen without opening anything. */
+export const tellsWhatToDo = (alert) => Boolean(alert.here && alert.level >= 2 && adviceOn(alert));
 /** The worst level in each region over the next day, for the map: Map id -> {level, alerts}. */
 export function regionLevels(alerts, now = Date.now()) {
   const levels = new Map();
