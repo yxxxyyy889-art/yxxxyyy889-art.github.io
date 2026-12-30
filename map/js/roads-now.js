@@ -16,7 +16,18 @@ export function poorTimes(steps, clock) {
   const worst = spell.reduce((a, b) => (level(b) > level(a) ? b : a));
   const start = steps[first].observed ? 'now' : `from ${at(first)}`;
   const until = end < 0 ? (steps[first].observed ? ` and until at least ${at(steps.length - 1)}` : ' on') : `${steps[first].observed ? ', until' : ' to'} ${at(end)}`;
-  return { level: Math.max(...steps.map(level)), start: Date.parse(steps[first].time), label: CONDITIONS[worst.condition].label, words: `${start}${until}${worst.surface ? ` (${worst.surface})` : ''}${again < 0 ? '' : `, and again from ${at(again)}`}` };
+  return { level: Math.max(...steps.map(level)), start: Date.parse(steps[first].time), fromNormal: first > 0, label: CONDITIONS[worst.condition].label, words: `${start}${until}${worst.surface ? ` (${worst.surface})` : ''}${again < 0 ? '' : `, and again from ${at(again)}`}` };
+}
+
+const AHEAD = 6 * 3600000; // a road that turns poor later than this is told, but does not stand out yet
+/** Of roads from roadsAt(), those that are or will be poor: {count, already, start, level, near: whether it matters by now}, or null. */
+export function poorRoads(roads, clock, now) {
+  const poor = roads.map((road) => poorTimes(road.steps, clock)).filter(Boolean);
+  if (!poor.length) return null;
+  const already = poor.some((times) => times.words.startsWith('now'));
+  const start = Math.min(...poor.map((times) => times.start));
+  const level = Math.max(...poor.map((times) => times.level));
+  return { count: poor.length, already, start, level, near: already || level > 1 || start - now <= AHEAD };
 }
 
 /** The main roads together: {level, text}. The worst road is named, and of equally bad ones the one that is bad first. kept: ids of roads that are always named. */
@@ -33,7 +44,10 @@ export function drivingText(all, clock, now = 0, kept = []) {
   const poor = roads.flatMap((road) => { const times = poorTimes(road.steps, clock); return times ? [{ name: road.name, ...times }] : []; }).sort((a, b) => b.level - a.level || a.start - b.start);
   if (!poor.length) return { level: 0, quiet: true, text: `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${clock(Math.min(...roads.map((road) => Date.parse(road.steps.at(-1).time))))}` };
   const [{ name, label, words }] = poor;
-  return { level: poor[0].level, text: `${label} on ${poor.length} of ${plural(roads.length, 'main road')}. ${name}: ${words}` };
+  const { near } = poorRoads(roads, clock, now);
+  // Only where it is known that nothing is poor yet.
+  const later = poor.every((times) => times.fromNormal);
+  return { level: near ? poor[0].level : 0, text: `${later ? `Normal now, ${label.toLowerCase()} later` : label} on ${poor.length} of ${plural(roads.length, 'main road')}. ${name}: ${words}` };
 }
 
 /** All of it in one line, for the overview: {level, text}, or null when nothing is known.
@@ -47,7 +61,7 @@ export function roadsInShort(roads, closures, count, clock, now = 0) {
   const of = (n) => (n === valid.length ? (n === 1 ? 'the main road' : `all ${n} main roads`) : `${n} of ${valid.length} main roads`);
   const driving = poor.length > 0 && `${Object.values(CONDITIONS)[worst].label} driving ${already.length ? 'now' : `from ${clock(Math.min(...poor.map((times) => times.start)))}`} on ${of(spell.length)}`;
   const shut = closures.level > 0 && closures.text;
-  if (driving || shut) return { level: Math.max(closures.level, worst), text: [shut, driving].filter(Boolean).join('. ') };
+  if (driving || shut) return { level: Math.max(closures.level, poorRoads(valid, clock, now)?.near ? worst : 0), text: [shut, driving].filter(Boolean).join('. ') };
   const rest = count > 0 && plural(count, 'traffic notice');
   if (valid.length) return { level: 0, text: `Normal driving on ${of(valid.length)}${rest ? `. ${rest}` : ''}` };
   return rest ? { level: 0, text: rest } : null;
@@ -79,9 +93,13 @@ export function pathsText(sorted, distanceText) {
   return { level: 1, text: `${plural(closed.length, 'path')} closed, the nearest ${distanceText(nearest.distance)} away${more}` };
 }
 
+const MUCH = 0.25; // from this share on, a slow or busy spot is more than a spot
+/** Whether so many of all make a slow day, not only a slow spot. */
+export const isMuch = (some, all) => some > 0 && some / all >= MUCH;
 /** How the traffic runs: {level, text}, or null without counters. */
 export function speedText(counters) {
   if (!counters.length) return null;
   const slow = counters.filter(isSlow).sort((a, b) => a.free - b.free);
+  if (slow.length && !isMuch(slow.length, counters.length)) return { level: 0, text: `Normal at most counters, slow at ${slow.length} of ${counters.length}: ${slow[0].name}${slow.length > 1 ? ' the most' : ''}` };
   return slow.length ? { level: 1, text: `Slow at ${slow.length} of ${plural(counters.length, 'counter')}, the most at ${slow[0].name}` } : { level: 0, quiet: true, text: `Flows normally at ${counters.length === 1 ? 'the only counter' : `all ${counters.length} counters`}` };
 }

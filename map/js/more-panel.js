@@ -21,7 +21,7 @@ import { describeIce, describeLevel, flowColor, seaWords } from './layers.js';
 import { isSlow, CONDITIONS, roadsAt, speedsText } from './live.js';
 import { busNoticesText, cityOfFeed, feedsNear, isFresh, lineChanged } from './transit-notices.js';
 import { LIGHT_COLORS, lightsText, sortLights, waitText } from './lights.js';
-import { closuresText, drivingText, pathsText, poorTimes, sortNotices, speedText } from './roads-now.js';
+import { closuresText, drivingText, pathsText, isMuch, poorRoads, poorTimes, sortNotices, speedText } from './roads-now.js';
 import { byWeight } from './headlines.js';
 import { newsLinks, tagOf } from './media.js';
 import { byName, stationText, takeable } from './rentals.js';
@@ -67,7 +67,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const busy = city ? near(app.sources.lights.data || []).filter((one) => one.level > 0).length : 0;
     const unread = city && !app.sources.lights.data;
     const said = [slow > 0 && `${slow} of ${inside.length} slow`, busy > 0 && `${busy} busy ${busy === 1 ? 'light' : 'lights'}`].filter(Boolean).join(', ');
-    return bodies.flow(said || (unread ? (app.sources.lights.state === 'error' ? 'city streets did not load' : '') : inside.length || city ? calm('normal') : none('not measured here')), city && el('h3', {}, 'Main roads'),
+    const lights = city ? near(app.sources.lights.data || []).length : 0;
+    return bodies.flow((said && (isMuch(slow, inside.length) || isMuch(busy, lights) ? said : calm(said))) || (unread ? (app.sources.lights.state === 'error' ? 'city streets did not load' : '') : inside.length || city ? calm('normal') : none('not measured here')), city && el('h3', {}, 'Main roads'),
       inside.length ? [!slow && el('p', {}, `Traffic flows normally at ${inside.length === 1 ? 'the only counter' : `all ${inside.length} counters`}.`), list('flow', inside, (s) => row(el('span', {}, dot(flowColor(s.free)), linkButton(s.name, () => app.showHere('flow', s))), `${speedsText(s.speeds)}, ${s.free} % of the speed on a clear road, ${formatAgo(new Date(s.time).getTime())}`), Math.min(6, slow))]
         : hint('No traffic counters in this area. These cover main roads in Finland only.'), ...streets, el('div', { class: 'actions' }, onMap('flow')));
   }
@@ -190,7 +191,8 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const limits = limitsOn(inside);
     const air = airOn(inside);
     const on = (n) => `${n} ${n === 1 ? 'sign' : 'signs'}`;
-    return bodies.signs(warn ? `${on(warn)} ${warn === 1 ? 'warns' : 'warn'}` : inside.length ? calm('nothing special') : none('none here'), inside.length ? [
+    const heading = said[0]?.words.length < 26 ? said[0].words.toLowerCase() : `${on(warn)} ${warn === 1 ? 'warns' : 'warn'}`;
+    return bodies.signs(warn ? (said[0].level > 1 ? heading : calm(heading)) : inside.length ? calm('nothing special') : none('none here'), inside.length ? [
       said.length > 0 && list('signs', said, ({ words, level, foreign, signs: [first, ...others] }) => row(
         el('span', {}, level > 0 && dot(Object.values(CONDITIONS)[level].color), el('span', foreign ? { lang: 'fi' } : {}, linkButton(words, () => app.showMoving('signs', first)))),
         `${others.length ? `${on(others.length + 1)}, the nearest ` : ''}${formatDistance(first.distance)} away${first.road ? ` on road ${first.road}` : ''}${first.since ? `, since ${formatTime(first.since)}` : ''}`), 6),
@@ -210,7 +212,9 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const isKept = ({ id }) => app.keptRoads.includes(id);
     const sorted = [...roads].sort((a, b) => isKept(b) - isKept(a) || worst(b) - worst(a));
     const bad = roads.filter((road) => worst(road) > 0).length;
-    return bodies.roadcond(bad ? `${bad} of ${roads.length} poor` : calm(roads.length ? 'all normal' : 'no forecast here'),
+    const poor = poorRoads(roads, at, Date.now());
+    const count = poor && `${bad} of ${roads.length} poor${poor.already ? '' : ` from ${at(poor.start)}`}`;
+    return bodies.roadcond(poor ? (poor.near ? count : calm(count)) : calm(roads.length ? 'all normal' : 'no forecast here'),
       roads.length ? [!bad && el('p', {}, `Normal on ${roads.length === 1 ? 'the main road' : `all ${roads.length} main roads`} until ${formatClock(Math.min(...roads.map((road) => new Date(road.steps.at(-1).time).getTime())))}.`), list('roadcond', sorted, (road) => row(el('span', {}, isKept(road) && starred(), linkButton(road.name, () => app.showRoad(road))),
         worst(road) === 0 ? el('span', { class: 'dim' }, dot(CONDITIONS.NORMAL_CONDITION.color), `Normal until ${formatClock(new Date(road.steps.at(-1).time).getTime())}, road ${formatTemp(road.steps[0].road)}, then ${formatTemp(road.steps.at(-1).road)}`)
         : poorLine(road)), Math.min(5, bad)), hint('Tap a road and keep it with ☆ to see it first.')]
@@ -310,7 +314,7 @@ export function createMoreSections(app, bodies, { pending, near, hint, button, l
     const silent = mine.filter((d) => !d.time);
     const first = nextRide(rides);
     return bodies.departures(first ? `${inTime(first)}, ${formatDistance(first.distance)} away` : 'none soon',
-      rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance)}`, lineChanged(changes, d.line) && 'changes on this line, see below'), Math.max(5, mine.length))
+      rides.length ? list('departures', rides, (d) => ride(d, `${d.stop}${trackOf(d)}, ${formatDistance(d.distance).replace(' ', '\u00a0')}`, lineChanged(changes, d.line) && 'changes on this line, see below'), Math.max(5, mine.length))
         : hint(`No departures found within ${formatDistance(reach)}. A larger radius looks further.`),
       silent.map((d) => el('p', {}, starred(), `${d.mode} ${d.line} to ${d.to} from ${d.stop}: ${unread(d) ? 'did not load' : 'nothing leaves soon'}. `, linkButton('Stop keeping it', () => app.keepRide(d)))),
       rides.length > 0 && !app.keptRides.length && hint('Tap the line you use and keep it with ☆ to see it first.'), source, ...theirs, ...busNotices());

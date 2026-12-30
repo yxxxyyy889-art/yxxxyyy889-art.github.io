@@ -1,6 +1,7 @@
 // How the traffic runs at the traffic lights in and around Oulu: how long one waits on each way to them, and whether the
 // city calls it heavier than normal (oulunliikenne.fi, CC BY 4.0). The city knows the lights only by codes, so the names
 // of the streets are saved in data/oulu-lights.json; tools/update-lights.mjs makes it.
+import { isMuch } from './roads-now.js';
 import { askOulu, hasOulu } from './oulu.js';
 import { direction, distance, fetchJson, validPoint } from './util.js';
 
@@ -65,6 +66,7 @@ export function lightsText(lights) {
   if (!lights?.length) return null;
   const worst = sortLights(lights).find((one) => one.level > 0 && one.name !== UNNAMED);
   const heavy = lights.filter((one) => one.level > 0).length;
+  if (heavy && !isMuch(heavy, lights.length)) return { level: 0, text: `Normal at most traffic lights, heavier on ${heavy} of ${lights.length} ways to them` };
   return heavy ? { level: 1, text: `Heavier than normal on ${heavy} ${heavy === 1 ? 'way' : 'ways'} to traffic lights${worst ? `, the most ${worst.name.startsWith('Lights') ? worst.name.replace('Lights ', '') : `on ${worst.name}`}` : ''}` } : { level: 0, quiet: true, text: `Normal at the city’s traffic lights` };
 }
 

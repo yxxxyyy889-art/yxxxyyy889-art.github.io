@@ -70,7 +70,7 @@ const STRIP_HOURS = 24;
 export const LAYOUT = {
   area: [['glance'], ['residents', 'People and homes'], ['daily', 'Everyday life nearby', 'shops, schools, health care'], ['extras', 'What is known here'], ['saved', 'Saved areas', 'none yet'], ['elsewhere', 'Open this area in', 'other maps and services'], ['offline', 'Offline use', 'save this area'], ['settings', 'Settings', 'panel, map and gestures'], ['data', 'Your data', 'back it up or move it'], ['about', 'About this page', 'contact and sources']],
   weather: [['now', 'Now'], ['conditions', 'Days and hours'], ['sun', 'Daylight'], ['air', 'Air quality'], ['measured', 'Measured nearby'], ['lakes', 'Lakes and rivers'], ['sea', 'Sea']],
-  roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['garages', 'Free parking spaces'], ['rentals', 'Shared bikes and scooters'], ['transit', 'Trains and ships'], ['boating', 'Boating'], ['accidents', 'Road accidents'], ['maintenance', 'Ploughs and maintenance']],
+  roads: [['roadsnow', 'Now'], ['departures', 'Departures'], ['rentals', 'Shared bikes and scooters'], ['garages', 'Free parking spaces'], ['cameras', 'Road cameras'], ['roadcond', 'Road conditions'], ['traffic', 'Traffic notices'], ['signs', 'Electronic road signs'], ['flow', 'Traffic speed'], ['maintenance', 'Ploughs and maintenance'], ['accidents', 'Road accidents'], ['transit', 'Trains and ships'], ['boating', 'Boating']],
   places: [['nearby', 'Nearest'], ['places', 'All places'], ['sports', 'Ski tracks, rinks and water'], ['charging', 'Car charging', 'which are free now'], ['articles', 'Wikipedia articles', 'about places here'], ['heritage', 'History and protected nature']],
   safety: [['hazards', 'Alerts'], ['emergency', 'Emergency', '112 and other numbers'], ['security', 'Security and military', 'news, military areas'], ['rescue', 'Help nearby'], ['power', 'Power cuts and electricity'], ['lightning', 'Lightning'], ['radiation', 'Radiation'], ['quakes', 'Earthquakes']],
   news: [['newsnow', 'Latest'], ['events', 'What’s on'], ['news', 'News', 'from the area'], ['images', 'Latest pictures', 'satellite, nature, streets'], ['posts', 'Public posts', 'from Mastodon'], ['radio', 'Radio', 'stations to listen to']],
@@ -84,8 +84,8 @@ const KEPT_REACH = 100000; // metres: a camera somebody has kept is listed from 
 const ON_MAP = { departures: { stops: '' }, roadcond: { roadcond: '' }, traffic: { traffic: '' }, cameras: { cameras: '' }, maintenance: { maintenance: '' }, measured: { stations: '' }, imagery: { imagery: 'the outlines' }, transit: { trains: 'trains', ships: 'ships' } };
 export const sectionsOnMap = (layer) => Object.keys(ON_MAP).filter((key) => layer in ON_MAP[key]);
 
-/** What stands above the first section of a group: what somebody made, after what the page tells. */
-const GROUPS = { myroutes: 'Yours' };
+/** What stands above the first section of a group: what somebody made after what the page tells, and kinds of traffic. */
+const GROUPS = { myroutes: 'Yours', departures: 'Getting around', cameras: 'On the road', transit: 'Rail and sea' };
 /** Sections that say nothing before there is a route. */
 export const NEED_ROUTE = ['underfoot', 'risks', 'onway', 'along', 'past'];
 
@@ -124,7 +124,22 @@ export function createPanel(app) {
   }
   function showNones(tab) {
     for (const [key] of LAYOUT[tab]) bodies[key].section.classList.toggle('is-none', nones.isAway(key));
+    showGroups(tab);
     drawAway(tab);
+  }
+  /** The name of a group is there when something in it is, and when there is something to tell it apart from. */
+  function showGroups(tab) {
+    const labels = [...document.querySelectorAll(`#sections-${tab} > .group-label`)];
+    if (!labels.length) return;
+    const shown = new Map([[null, 0]]); // label -> how many sections stand under it
+    let label = null;
+    for (const [key] of LAYOUT[tab]) {
+      label = labels.find((one) => one.dataset.group === key) || label;
+      const { section } = bodies[key];
+      if (!section.hidden && !nones.isAway(key) && !SELF_EVIDENT.includes(key)) shown.set(label, (shown.get(label) || 0) + 1);
+    }
+    const groups = [...shown.values()].filter(Boolean).length;
+    for (const one of labels) one.hidden = !shown.get(one) || groups < 2;
   }
   function mapSwitch(key) {
     const layers = Object.entries(ON_MAP[key] || {}).filter(([layer]) => hasLayer(layer, app.center, app.radius));
@@ -158,7 +173,7 @@ export function createPanel(app) {
       const heading = title && el('button', { type: 'button', class: 'fold', onclick: () => { folds.turn(key); showFold(key); app.woken(); } }, el('span', {}, title), ' ', count);
       const say = (text) => { count.textContent = text || about || ''; count.classList.toggle('about', !text); };
       say('');
-      if (GROUPS[key]) document.getElementById(`sections-${tab}`).append(el('p', { class: 'group-label' }, GROUPS[key]));
+      if (GROUPS[key]) document.getElementById(`sections-${tab}`).append(el('p', { class: 'group-label', 'data-group': key }, GROUPS[key]));
       const section = el('section', { class: SELF_EVIDENT.includes(key) ? 'self-evident' : null }, title && el('h2', {}, heading), body);
       document.getElementById(`sections-${tab}`).append(section);
       bodies[key] = (label, ...content) => {
