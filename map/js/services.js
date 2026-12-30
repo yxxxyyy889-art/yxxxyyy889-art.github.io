@@ -4,7 +4,7 @@ import { PLACE_CATEGORIES } from './config.js';
 import { readFacts } from './facts.js';
 import { savedPlaces } from './packs.js';
 import { PRIVATE_COFFEE, askMap } from './sources.js';
-import { boxAround, distance, fetchJson, NEAR_FIRST, safeUrl, store, validPoint, within } from './util.js';
+import { boxAround, distance, fetchJson, inTurn, NEAR_FIRST, safeUrl, store, validPoint, within } from './util.js';
 
 export const SERVICES = Object.keys(PLACE_CATEGORIES).filter((key) => PLACE_CATEGORIES[key].service);
 export const isService = (key) => Boolean(PLACE_CATEGORIES[key]?.service);
@@ -25,22 +25,22 @@ const KEYS = ['shop', 'amenity', 'tourism', 'leisure', 'name', 'name:fi', 'name:
 /** The database takes at most 100 arguments in a call, so 50 tags. */
 const TAGS = Array.from({ length: Math.ceil(KEYS.length / 45) }, (_, i) => `jsonb_build_object(${KEYS.slice(i * 45, (i + 1) * 45).map((key) => `'${key}', tags->>'${key}'`).join(', ')})`).join(' || ');
 const quoted = (words) => words.map((word) => `'${word}'`).join(',');
-const each = (then) => SERVICES.flatMap((kind) => Object.entries(PLACE_CATEGORIES[kind].service).map(([key, values]) => then(kind, key, Object.keys(values))));
+const each = (then, kinds = SERVICES) => kinds.flatMap((kind) => Object.entries(PLACE_CATEGORIES[kind].service).map(([key, values]) => then(kind, key, Object.keys(values))));
 
-export function servicesSql(center, radius) {
+export function servicesSql(center, radius, kinds = SERVICES, cap = SERVICE_CAP) {
   const { west, south, east, north } = boxAround(center, radius);
   return `SELECT type, id, tags, lon, lat FROM (SELECT *, row_number() OVER (PARTITION BY kind ORDER BY away) AS place FROM (
-    SELECT osm_type AS type, osm_id AS id, CASE ${each((kind, key, values) => `WHEN tags->>'${key}' IN (${quoted(values)}) THEN '${kind}'`).join(' ')} END AS kind,
+    SELECT osm_type AS type, osm_id AS id, CASE ${each((kind, key, values) => `WHEN tags->>'${key}' IN (${quoted(values)}) THEN '${kind}'`, kinds).join(' ')} END AS kind,
       jsonb_strip_nulls(${TAGS}) AS tags,
       round(ST_X(ST_PointOnSurface(geom))::numeric, 6) AS lon, round(ST_Y(ST_PointOnSurface(geom))::numeric, 6) AS lat,
       ST_Distance(ST_PointOnSurface(geom)::geography, ST_SetSRID(ST_MakePoint(${center.lon},${center.lat}),4326)::geography) AS away
     FROM postpass_pointpolygon WHERE geom && ST_MakeEnvelope(${west},${south},${east},${north},4326)
-      AND (${each((kind, key, values) => `tags->>'${key}' IN (${quoted(values)})`).join(' OR ')})) AS found) AS ranked WHERE place <= ${SERVICE_CAP}`;
+      AND (${each((kind, key, values) => `tags->>'${key}' IN (${quoted(values)})`, kinds).join(' OR ')})) AS found) AS ranked WHERE place <= ${cap}`;
 }
-export function servicesQuery({ lat, lon }, radius) {
+export function servicesQuery({ lat, lon }, radius, kinds = SERVICES, cap = SERVICE_CAP) {
   const ask = (r) => {
     const around = `(around:${r},${lat.toFixed(5)},${lon.toFixed(5)})`;
-    return each((kind, key, values) => `nwr["${key}"~"^(${values.join('|')})$"]${around};out center tags ${SERVICE_CAP};`).join('');
+    return each((kind, key, values) => `nwr["${key}"~"^(${values.join('|')})$"]${around};out center tags ${cap};`, kinds).join('');
   };
   return `[out:json][timeout:30];${radius > NEAR_FIRST ? ask(NEAR_FIRST) : ''}${ask(radius)}`;
 }
@@ -87,6 +87,19 @@ export function splitByArea(all, center, radius) {
 export const slim = ({ url, service, ...place }) => Object.fromEntries(Object.entries(place).filter(([, value]) => value !== '' && value !== null));
 export const whole = (place) => ({ name: '', hours: '', website: null, ...place, service: true, url: `https://www.openstreetmap.org/${place.id.slice('service/'.length)}` });
 
+/** From one server or else from the other. far: how far the first one, which is quicker, looks. */
+const askBoth = (center, radius, far, kinds, cap, signal) => inTurn([
+  (stop) => askMap(servicesSql(center, far, kinds, cap), stop),
+  async (stop) => (await fetchJson(PRIVATE_COFFEE, { method: 'POST', body: new URLSearchParams({ data: servicesQuery(center, radius, kinds, cap) }), signal: stop, timeout: 40000 })).elements,
+], signal);
+/** How far from the middle of a town its places are looked for, in metres. */
+export const TOWN_REACH = 10000;
+/** The nearest of one kind around the middle of another town, the nearest first. */
+export async function fetchKindIn(kind, town) {
+  const rows = await askBoth(town, TOWN_REACH, TOWN_REACH, [kind], 200);
+  return within(normalizeServices(rows).filter((place) => place.category === kind), town, TOWN_REACH);
+}
+
 /** {places, beyond, saved?: ms} From two servers in turn, then from what this browser has kept. */
 export async function fetchServices(center, radius, signal) {
   const kept = store.get('services', []);
@@ -94,19 +107,14 @@ export async function fetchServices(center, radius, signal) {
   const earlier = same && { ...same, places: same.places.map(whole), beyond: same.beyond.map(whole) };
   if (earlier?.kinds === KINDS && Date.now() - earlier.time < REUSE_MS) return { places: earlier.places, beyond: earlier.beyond };
   let problem;
-  for (const ask of [
-    () => askMap(servicesSql(center, Math.max(radius, FAR)), signal),
-    async () => (await fetchJson(PRIVATE_COFFEE, { method: 'POST', body: new URLSearchParams({ data: servicesQuery(center, radius) }), signal, timeout: 40000 })).elements,
-  ]) {
-    try {
-      const { places, beyond } = splitByArea(normalizeServices(await ask()), center, radius);
-      const next = { kinds: KINDS, center, radius, places: places.map(slim), beyond: beyond.map(slim), time: Date.now() };
-      if (JSON.stringify(next).length < KEPT_LENGTH) store.set('services', [next, ...kept.filter((one) => one !== same)].slice(0, 2));
-      return { places, beyond };
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      problem = error;
-    }
+  try {
+    const { places, beyond } = splitByArea(normalizeServices(await askBoth(center, radius, Math.max(radius, FAR), SERVICES, SERVICE_CAP, signal)), center, radius);
+    const next = { kinds: KINDS, center, radius, places: places.map(slim), beyond: beyond.map(slim), time: Date.now() };
+    if (JSON.stringify(next).length < KEPT_LENGTH) store.set('services', [next, ...kept.filter((one) => one !== same)].slice(0, 2));
+    return { places, beyond };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    problem = error;
   }
   if (earlier) return { places: earlier.places, beyond: earlier.beyond, saved: earlier.time };
   const pack = await savedPlaces(center, radius);

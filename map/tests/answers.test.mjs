@@ -52,7 +52,7 @@ test('food and fuel by what a place has', () => {
   assert.deepEqual(read('jäätelö'), ['Ice cream', 'food', null, false]);
   assert.deepEqual(read('biokaasu'), ['Biogas', 'fuel', null, false]);
   assert.equal(readQuestion('pizza apteekki', 3), null);
-  assert.equal(readQuestion('pizza hut', 3), null); // a name
+  assert.equal(readQuestion('pizza hut', 3).where, 'hut'); // a name: no town is called that, so nothing is answered
   assert.equal(readQuestion('kahvila', 3).offer, undefined);
 });
 
@@ -87,4 +87,12 @@ test('museums, theatres and Alko', () => {
   for (const [text, expected] of [['alko auki', { category: 'alcohol', kind: null, open: true }], ['museo auki lauantaina', { category: 'culture', kind: 'Museum', open: true, day: 4 }], ['teatteri', { category: 'culture', kind: 'Theatre', open: false }], ['kierrätys', { category: 'recycling', kind: null, open: false }]])
     assert.deepEqual(ask(text), { topic: 'place', ...expected }, text);
   assert.equal(ask('teatteri lauantaina').topic, 'events');
+});
+
+test('places in another town', () => {
+  for (const [text, expected] of [
+    ['apteekki Rovaniemi', { category: 'health', kind: 'Pharmacy', open: false, where: 'rovaniemi' }], ['Kempeleen alko auki huomenna', { category: 'alcohol', kind: null, open: true, day: 1, where: 'kempeleen' }],
+    ['pizza Tampereella', { category: 'food', kind: null, open: false, where: 'tampereella' }], ['open pharmacy in New York', { category: 'health', kind: 'Pharmacy', open: true, where: 'new york' }],
+  ]) { const { offer, ...said } = ask(text); assert.deepEqual(said, { topic: 'place', ...expected }, text); }
+  assert.equal(ask('pizza apteekki'), null);
 });

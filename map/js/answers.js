@@ -4,7 +4,7 @@ import { hasSource } from './coverage.js';
 import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn } from './facts.js';
 import { direction, distance, formatDistance, within } from './util.js';
 
-import { SERVICES } from './services.js';
+import { SERVICES, TOWN_REACH } from './services.js';
 
 const plain = (text) => String(text).toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 const split = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -75,6 +75,18 @@ function serviceOf(words) {
   return { category, kind };
 }
 
+/** "apteekki rovaniemi", "helsinki airport hotel": the words that are left may be a town. */
+function serviceElsewhere(words) {
+  for (let n = words.length - 1; n > 0; n--) {
+    for (const [some, others] of [[words.slice(0, n), words.slice(n)], [words.slice(-n), words.slice(0, -n)]]) {
+      const where = others.join(' ');
+      const service = /^\p{L}{2}/u.test(where) && !others.some((word) => serviceOf([word])) && serviceOf(some);
+      if (service) return { ...service, where };
+    }
+  }
+  return null;
+}
+
 /** The last word may still be half typed. */
 const isWeekend = (word, i, last) => WEEKENDS.some((name) => name === word || (i === last && i > 0 && word.length > 3 && name.startsWith(word)));
 /** "konsertti tänään", "events tonight", "what to do this weekend", or null when a word has nothing to do with events. */
@@ -101,6 +113,7 @@ function readEvents(all, today, last) {
 /**
  * What somebody wants to know, or null when it is no such question.
  * For places: day, part and weekend are about when they are open.
+ * where: a town, for the weather and for places.
  * {topic, day} day: days from today, or null · for the weather also with part (of the day), weekend, week, where: a town · events also with weekend, evening, kind · {topic: 'ride', mode, line, to} · {topic: 'place', category, kind, open}
  */
 export function readQuestion(text, today = new Date().getDay()) {
@@ -137,7 +150,7 @@ export function readQuestion(text, today = new Date().getDay()) {
     return { topic: 'ride', mode: mode === 'Any' ? null : mode, line, to: line ? null : rest.join(' ') || null };
   }
   if (more.week) return null;
-  const service = serviceOf(rest);
+  const service = serviceOf(rest) || serviceElsewhere(rest);
   return service && { topic: 'place', ...service, open, ...(when && { day, ...more }) };
 }
 
@@ -210,40 +223,46 @@ export function createAnswers(app, facts) {
     return (place) => stateOn(place, (today + ahead) % 7, now, during(ahead));
   }
 
-  function placesFor({ category, kind, open: asked, offer, ...when }) {
-    const now = local();
+  /** there: {town, places, offset} when it is about another town. */
+  function placesFor({ category, kind, open: asked, offer, ...when }, there = null) {
+    const now = there ? Date.now() + there.offset : local();
+    const [center, radius] = there ? [there.town, TOWN_REACH] : [app.center, app.radius];
     const stateAt = stateFor(when, now);
     // Whoever names another time wants to know what is open then, also without the word.
     const later = when.day != null || when.part || when.weekend;
     const open = asked || later;
-    const all = within(app.allPlaces().filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || hasOffer(place, offer))), app.center, app.radius)
+    const all = within((there?.places || app.allPlaces()).filter((place) => place.category === category && !place.warn && (!kind || place.kind === kind) && (!offer || hasOffer(place, offer))), center, radius)
       .map((place) => ({ place, state: stateAt(place) }));
     const sure = all.filter(({ state }) => state?.open);
     // None is: then the nearest say when they open. On a public holiday most hours are not known, and the nearest are what to ask.
     const list = !open ? all : sure.length ? sure : all.filter(({ state }) => (later ? state?.open === null : state));
-    const name = offer?.label || kind || PLACE_CATEGORIES[category].label;
-    if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${app.radius / 1000} km`, run: () => app.showServices(category) }];
+    const name = `${offer?.label || kind || PLACE_CATEGORIES[category].label}${there ? ` in ${there.town.name}` : ''}`;
+    const inTab = (weekday) => (there ? app.goToServices(there.town, category, weekday) : weekday == null ? app.showServices(category) : app.showOpenOn(category, weekday));
+    if (!list.length) return [{ title: name, text: all.length ? `None known to be open ${later ? 'then' : 'now'}` : `None known within ${radius / 1000} km${there ? ' of the centre' : ''}`, run: () => inTab() }];
     // Several toilets of one building are one answer.
     const first = new Set(apartPlaces(list.map(({ place }) => place)).map(({ place }) => place));
     const apart = list.filter(({ place }) => first.has(place));
     const shown = apart.slice(0, SHOWN);
     // When none of the nearest is known to be open, the nearest open one is what somebody can use now.
     const usable = shown.length > 0 && shown.some(({ state }) => state?.open === false) && !shown.some(({ state }) => state?.open) && apart.find(({ state }) => state?.open);
-    const inTab = () => app.showOpenOn(category, ((new Date(now).getUTCDay() + 6) % 7 + when.day) % 7);
+    const thatDay = () => inTab(((new Date(now).getUTCDay() + 6) % 7 + when.day) % 7);
     const untold = sure.length && when.day != null ? all.filter(({ state }) => state?.open === null) : [];
-    const whole = untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: inTab }]
-      : when.day != null && !when.part && apart.length > SHOWN && [{ title: name, text: 'More in the Places tab', run: inTab }];
+    const whole = untold.length ? [{ title: untold[0].state.text.replace(/:.*/, ''), text: `Hours not known for ${untold.length} more`, run: thatDay }]
+      : (there || (when.day != null && !when.part)) && apart.length > SHOWN && [{ title: name, text: there ? `More: go to ${there.town.name}` : 'More in the Places tab', run: when.day != null && !when.part ? thatDay : () => inTab() }];
     return (usable ? [usable, ...shown.slice(0, SHOWN - 1)] : shown).map(({ place, state }) => ({
-      title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind, note: state?.text, open: state?.open, place, run: () => app.showPlace(place),
+      ...(there ? { title: `${offer ? offer.label : place.kind} in ${there.town.name}`, text: [place.name, `${formatDistance(place.distance)} from the centre`].filter(Boolean).join(', ') }
+        : { title: `${offer ? `${offer.label}, ` : place.name ? `${place.kind}, ` : ''}${formatDistance(place.distance)} ${direction(app.center, place)}`, text: place.name || place.kind }), note: state?.text, open: state?.open, place, run: () => (there ? app.showBeyond(place, { center: there.town, town: there.town.name, offset: there.offset }) : app.showPlace(place)),
     })).concat(whole || []);
   }
 
-  /** The weather of another town, without going there. */
+  /** The weather or the places of another town, without going there. */
   function elsewhere(question) {
-    const { town, data, state } = app.weatherIn(question.where) || {};
+    const { topic, where, category } = question;
+    const look = (again) => (topic === 'place' ? app.placesIn(category, where, again) : app.weatherIn(where, again));
+    const { town, data, state, slow } = look() || {};
     if (!town) return null;
     if (distance(app.center, town) < 3000) return ask({ ...question, where: null });
-    return { needs: [], rows: data ? facts.weatherOf(question, town, data) : [{ title: `Weather in ${town.name}`, text: state === 'error' ? 'This did not load. Try again' : 'Looking…', stay: true, run: () => { if (state === 'error') app.weatherIn(question.where, true); } }] };
+    return { needs: [], rows: data ? (topic === 'place' ? placesFor(question, { town, ...data }) : facts.weatherOf(question, town, data)) : [{ title: `${topic === 'place' ? question.offer?.label || question.kind || PLACE_CATEGORIES[category].label : 'Weather'} in ${town.name}`, text: state === 'error' ? 'This did not load. Try again' : slow ? 'Still looking: the server is slow' : 'Looking…', stay: true, run: () => { if (state === 'error') look(true); } }] };
   }
 
   function ask(question) {

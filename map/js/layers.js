@@ -600,14 +600,14 @@ export const windLabels = (points) => points.filter((p) => Number.isFinite(p.win
 });
 
 /** here: {center, offset}: the middle of the area, and how far its clocks are ahead of UTC. */
-export function placePopup(place, { center, offset, arrival = null }) {
+export function placePopup(place, { center, offset, town, arrival = null }) {
   const local = (arrival ?? Date.now()) + offset;
   const state = arrival ? stateThen(place, local) : stateNow(place, local);
   const pay = arrival ? payThen(place, local) : payNow(place, local);
   const seasons = readSeasons(place.seasons, new Date(local).getUTCMonth() + 1);
   const kind = place.name && placeKind(place);
   const known = [...(place.facts || []).filter((fact) => fact !== placeName(place) && fact !== kind), seasons && !seasons.off && seasons.text].filter(Boolean);
-  const box = popup(placeName(place), kindLine(upper(`${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre`)),
+  const box = popup(placeName(place), kindLine(upper(`${kind ? `${kind}, ` : ''}${formatDistance(distance(center, place))} ${direction(center, place)} of the centre${town ? ` of ${town}` : ''}`)),
     place.warn && el('b', { class: 'warn' }, place.warn),
     place.live && lead(place.live.text, place.live.open ? 'open' : place.live.open === false ? 'warn' : ''),
     ...(place.points || []),

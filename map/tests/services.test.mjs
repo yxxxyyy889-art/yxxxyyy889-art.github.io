@@ -64,3 +64,10 @@ test('markets: a hall is told apart from a square, and a square is not "open all
   assert.deepEqual(found.map((place) => [place.category, place.kind, place.hours]), [['market', 'Market hall', 'Mo-Fr 08:00-18:00'], ['market', 'Market place', ''], ['market', 'Market hall', ''], ['market', 'Second-hand shop', '']]);
   assert.equal(rows[1].tags.opening_hours, '24/7', 'the answer itself is left as it was');
 });
+
+test('one kind can be asked for alone', () => {
+  const town = { lat: 66.5, lon: 25.7 };
+  const sql = servicesSql(town, 10000, ['alcohol'], 200);
+  assert.ok(sql.includes("tags->>'shop' IN ('alcohol')") && !sql.includes("'pharmacy'") && sql.endsWith('place <= 200'));
+  assert.equal(servicesQuery(town, 10000, ['alcohol'], 200).match(/nwr/g).length <= 2, true);
+});

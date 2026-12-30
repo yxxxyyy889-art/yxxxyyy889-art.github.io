@@ -38,7 +38,7 @@ import { createEmergency } from './emergency.js';
 import { addressAt, doseIsOld, fetchLightning, fetchQuakes, fetchRadiation, fetchRescue, NEAR_RADIATION, officialPages, RESCUE_KINDS } from './safety.js';
 import { FILTERS, passes, payThen, switchFilter } from './facts.js';
 import { ON_THE_WAY, SHORT, addDetours, bestStops, findStops, passing, stopsToKeep } from './on-the-way.js';
-import { fetchServices, isService } from './services.js';
+import { fetchKindIn, fetchServices, isService } from './services.js';
 import { lastOne, nightEnd, tripEvent } from './home.js';
 import { fetchAloft } from './aloft.js';
 import { canKeep, cleanIds, cleanRides, rideKey, ridesHere, toggleRide } from './kept.js';
@@ -279,7 +279,7 @@ const app = {
   },
   calendar: { month: calendarDayKey(Date.now()).slice(0, 7), day: null, until: null, kind: '', reach: Object.hasOwn(REACHES, store.get('reach', '')) ? store.get('reach', '') : 'far' },
   calendars: store.get('calendars', []), ticketKey: store.get('ticketKey', ''),
-  weatherIn, goToWeather, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
+  weatherIn, placesIn, goToWeather, goToServices, happeningsNear, nextHappening, hasDays, chooseCalendar, showHappening, importCalendar, removeCalendar, setTicketKey,
   comparison: { state: 'idle', forecasts: [] },
   sideBySide: { state: 'idle' },
   notes: store.get('notes', []).map(cleanNote).filter(Boolean),
@@ -484,10 +484,10 @@ const app = {
     box.setLatLng(item).setContent(contents[kind]()).on('remove', () => runLayer.clear()).openOn(map);
     if (kind === 'traffic') outlineNotice(item, box, map);
   },
-  /** A place without a pin: outside the area, or while places are not on the map. */
-  showBeyond(place) {
+  /** A place without a pin: outside the area, or while places are not on the map. there: the centre, name and clock of another town. */
+  showBeyond(place, there = { center: app.center, offset: app.localOffset() }) {
     focus(place);
-    L.popup().setLatLng(place).setContent(placePopup(place, { center: app.center, offset: app.localOffset() })).openOn(map);
+    L.popup().setLatLng(place).setContent(placePopup(place, there)).openOn(map);
   },
   toggleImage(image) {
     imagery.toggle(image);
@@ -1081,28 +1081,44 @@ let askedDays = null; // [first, until]: days of the city's events that a questi
 let answerAgain = () => {};
 let towns = [];
 let townMeant = null;
-const townWeather = new Map(); // name -> {town, state, data, time}
-/** The forecast of the town somebody asks about in the search box, or null when no town has that name. */
-function weatherIn(text, again = false) {
+const askedTowns = new Map(); // what of which town -> {town, state, data, time}
+/** What read(town) gives for the town somebody asks about in the search box, or null when no town has that name. */
+function inTown(what, text, read, again = false) {
   const town = townNamed(towns, text);
   if (!town) return null;
-  townMeant = town.name;
-  const kept = townWeather.get(town.name);
+  const key = `${what}/${town.name}`;
+  townMeant = key;
+  const kept = askedTowns.get(key);
   if (kept && !again && (kept.state !== 'ready' || Date.now() - kept.time < 900000)) return kept;
   const entry = { town, state: 'loading', data: null, time: Date.now() };
-  townWeather.set(town.name, entry);
+  askedTowns.set(key, entry);
   // "Ii" may become "Iisalmi": asked only once the typing has stopped there.
   setTimeout(async () => {
-    if (townMeant !== town.name) { townWeather.delete(town.name); return; }
+    if (townMeant !== key) { askedTowns.delete(key); return; }
+    const late = setTimeout(() => { entry.slow = true; if (townMeant === key) answerAgain(); }, 8000);
     try {
-      Object.assign(entry, { data: await fetchForecast(town), state: 'ready' });
+      Object.assign(entry, { data: await read(town), state: 'ready' });
     } catch (error) {
-      console.error('The weather of another town failed', error);
+      console.error('Another town did not answer', key, error);
       entry.state = 'error';
     }
-    if (townMeant === town.name) answerAgain();
+    clearTimeout(late);
+    if (townMeant === key) answerAgain();
   }, again ? 0 : 400);
   return entry;
+}
+function weatherIn(text, again) { return inTown('weather', text, fetchForecast, again); }
+/** Everyday places of one kind there, with the clock of the town: {places, offset}. */
+function placesIn(kind, text, again) {
+  return inTown(kind, text, async (town) => {
+    const [places, offset] = await Promise.all([fetchKindIn(kind, town), inFinland(town) ? finnishOffset() : fetchForecast(town).then((data) => data.offset, () => app.localOffset())]);
+    return { places, offset };
+  }, again);
+}
+function goToServices(town, kind, weekday = null) {
+  setArea(town, app.radius, town.name);
+  if (weekday === null) app.showServices(kind);
+  else app.showOpenOn(kind, weekday);
 }
 function goToWeather(town) {
   setArea(town, app.radius, town.name);

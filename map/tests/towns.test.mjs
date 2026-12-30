@@ -33,6 +33,6 @@ test('a spot gets the name of the town it is in, or of the closest one', () => {
 });
 
 test('a town is known by its whole name, also with the ending for where', () => {
-  for (const [text, name] of [['Rovaniemi', 'Rovaniemi'], ['rovaniemellä', 'Rovaniemi'], ['Helsingissä', 'Helsinki'], ['tampereella', 'Tampere'], ['Oulussa', 'Oulu'], ['turussa', 'Turku'], ['Lahdessa', 'Lahti'], ['lappeenrannassa', 'Lappeenranta'], ['seinäjoella', 'Seinäjoki'], ['Kempeleessä', 'Kempele'], ['vantaalla', 'Vantaa'], ['Limingassa', 'Liminka']]) assert.equal(townNamed(towns, text)?.name, name, text);
+  for (const [text, name] of [['Rovaniemi', 'Rovaniemi'], ['rovaniemellä', 'Rovaniemi'], ['Helsingissä', 'Helsinki'], ['tampereella', 'Tampere'], ['Oulussa', 'Oulu'], ['turussa', 'Turku'], ['Lahdessa', 'Lahti'], ['lappeenrannassa', 'Lappeenranta'], ['Helsingin', 'Helsinki'], ['kempeleen', 'Kempele'], ['lahden', 'Lahti'], ['London', 'London'], ['seinäjoella', 'Seinäjoki'], ['Kempeleessä', 'Kempele'], ['vantaalla', 'Vantaa'], ['Limingassa', 'Liminka']]) assert.equal(townNamed(towns, text)?.name, name, text);
   for (const text of ['radar', 'rovan', 'x']) assert.equal(townNamed(towns, text), null, text);
 });

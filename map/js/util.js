@@ -162,6 +162,35 @@ export function loadScript(path) {
   });
 }
 
+/**
+ * The answer of the first server, or of the next when that one fails or takes long: then both are asked, and the
+ * first to answer counts. asks: [(signal) -> promise]
+ */
+export function inTurn(asks, signal, patience = 8000) {
+  return new Promise((resolve, reject) => {
+    const stop = new AbortController();
+    const forward = () => stop.abort();
+    signal?.addEventListener('abort', forward, { once: true });
+    let [next, running, timer, problem] = [0, 0, null, null];
+    const finish = (settle, value) => { clearTimeout(timer); signal?.removeEventListener('abort', forward); settle(value); stop.abort(); };
+    const start = async () => {
+      clearTimeout(timer);
+      const ask = asks[next++];
+      running++;
+      if (next < asks.length) timer = setTimeout(start, patience);
+      try {
+        finish(resolve, await ask(stop.signal));
+      } catch (error) {
+        running--;
+        problem ??= error;
+        if (signal?.aborted || (next >= asks.length && !running)) finish(reject, problem);
+        else if (next < asks.length && !running) start();
+      }
+    };
+    start();
+  });
+}
+
 /** fetch with a timeout. Rejects with a readable message on any failure. */
 async function request(url, read, { signal, timeout = 30000, fresh = false, ...options } = {}) {
   const limit = AbortSignal.timeout(timeout);

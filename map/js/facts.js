@@ -202,7 +202,7 @@ export function stateOn(place, weekday, local, during = null) {
   const next = during?.[1] > 24 ? known.on(new Date(date.getTime() + DAY_MS)).map(([from, to]) => [from + 1440, to + 1440]) : [];
   const inside = during && [...spans, ...next].reduce((sum, [from, to]) => sum + Math.max(0, Math.min(to, during[1] * 60) - Math.max(from, during[0] * 60)), 0);
   const open = during ? spans.length > 0 && inside >= (during[2] ?? 0.5) * 60 : spans.length > 0;
-  const eve = inFinland(place) && spans.some(([from, to]) => to - from < 1440 && to > AFTERNOON * 60) && eveOf(date);
+  const eve = inFinland(place) && spans.some(([from, to]) => to <= 1440 && to - from < 1440 && to > AFTERNOON * 60) && eveOf(date);
   return { open, text: `${day} ${spans.length ? spans.map(([from, to]) => (to - from >= 1440 ? 'all day' : `${at(from)}–${at(to)}`)).join(', ') : 'closed'}${eve ? `, may close earlier: ${eve}` : ''}` };
 }
 

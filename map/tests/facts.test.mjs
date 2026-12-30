@@ -214,6 +214,7 @@ test('on the eve of a holiday the usual hours may not hold', () => {
   const wednesday = Date.UTC(2026, 11, 30, 12);
   assert.deepEqual(stateOn(shop, 3, wednesday), { open: true, text: 'Tomorrow 09:00–21:00, may close earlier: New Year’s Eve' });
   assert.equal(stateOn({ ...shop, hours: '24/7' }, 3, wednesday).text, 'Tomorrow all day');
+  assert.equal(stateOn({ ...shop, hours: 'Mo-Su 18:00-02:00' }, 3, wednesday).text, 'Tomorrow 18:00–02:00');
   assert.equal(stateOn({ ...shop, lat: 48.8, lon: 2.3 }, 3, wednesday).text, 'Tomorrow 09:00–21:00');
   assert.equal(openState('Mo-Fr 09:00-21:00', wednesday + 86400000, isHoliday).text, 'Open now, closes 21:00. May close earlier: New Year’s Eve');
 });
