@@ -2,7 +2,8 @@
 import { clamp } from './shared.js'
 let ctx = null, out = null, hiss = null, wind = null
 export const sound = { on: true, level: .8 }
-const ear = { x: 0, y: 0, z: 0, yaw: 0 }
+// Where those who listen are. With a split screen the nearest one counts.
+let ears = [{ x: 0, y: 0, z: 0, yaw: 0 }]
 
 export function unlock() {
   try {
@@ -32,7 +33,7 @@ export function mix(playing) {
   out.gain.setTargetAtTime(sound.on ? sound.level : 0, ctx.currentTime, .05)
   wind.gain.setTargetAtTime(playing ? .05 : .03, ctx.currentTime, .5)
 }
-export const listen = (x, y, z, yaw) => { ear.x = x; ear.y = y; ear.z = z; ear.yaw = yaw }
+export const listen = l => { if (l.length) ears = l }
 
 let to = null
 function fade(v, time, late = 0) {
@@ -95,9 +96,11 @@ export function play(kind, v = 1, at) {
   if (!sound.on || !ctx || ctx.state !== 'running' || !kinds[kind]) return
   let pan = 0, dull = 0
   if (at) {
-    const dx = at.x - ear.x, dy = at.y - ear.y, dz = at.z - ear.z, d = Math.hypot(dx, dy, dz)
+    let ear = ears[0], d = Infinity
+    for (const e of ears) { const v = Math.hypot(at.x - e.x, at.y - e.y, at.z - e.z); if (v < d) { d = v; ear = e } }
+    const dx = at.x - ear.x, dz = at.z - ear.z
     v *= 1 / (1 + (d / 9) ** 1.35)
-    if (d > .8) pan = clamp((dx * Math.cos(ear.yaw) - dz * Math.sin(ear.yaw)) / d, -1, 1) * .8
+    if (d > .8) pan = clamp((dx * Math.cos(ear.yaw) - dz * Math.sin(ear.yaw)) / d, -1, 1) * (ears.length > 1 ? .3 : .8)
     dull = clamp(d / 70, 0, 1)
   }
   if (v < .015) return

@@ -21,16 +21,19 @@ const row = p => [p.id, r2(p.x), r2(p.y), r2(p.z), r3(p.yaw), r3(p.pitch), flags
 
 export const state = g => JSON.stringify({ t: 's', k: r3(g.time), p: g.soldiers.map(row), ...g.mode === 'hold' && { z: g.score } })
 
+// you: the soldier of that guest, or a list when there are more at one screen.
 export function welcome(g, you) {
+  const [first, ...also] = [].concat(you)
   return JSON.stringify({
-    t: 'start', site: g.map.site, seed: g.map.seed, holds: g.holds, mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
+    t: 'start', site: g.map.site, seed: g.map.seed, holds: g.holds, mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you: first, also, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
     list: g.tally(), score: g.score, packs: g.packs.filter(k => !k.away).map(({ id, x, y, z, big }) => ({ id, x, y, z, big })), over: g.over
   })
 }
 
 // What happened since the last time, for one of the guests.
-export function told(events, id) {
-  const l = events.filter(e => TOLD.has(e.e) && !((e.e === 'shot' || e.e === 'stab') && e.p === id))
+export function told(events, ids) {
+  const own = [].concat(ids)
+  const l = events.filter(e => TOLD.has(e.e) && !((e.e === 'shot' || e.e === 'stab') && own.includes(e.p)))
   return l.length ? JSON.stringify({ t: 'e', l }, (k, v) => typeof v === 'number' ? r3(v) : v) : null
 }
 
@@ -38,6 +41,9 @@ const num = v => typeof v === 'number' && Number.isFinite(v)
 const three = v => Array.isArray(v) && v.length === 3 && v.every(num)
 export const kitOf = k => [PRIMARY.includes(k?.[0]) ? k[0] : 'mako', SIDE.includes(k?.[1]) ? k[1] : 'stub']
 export const infoOf = m => ({ name: String(m.name || 'Guest').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 12).trim() || 'Guest', kit: kitOf(m.kit), team: [1, 2].includes(m.team) ? m.team : 0, look: (m.look | 0) & 7 })
+
+// All who sit at the screen of a guest: the first, and who plays with them.
+export const partyOf = m => [infoOf(m), ...(Array.isArray(m.with) ? m.with.slice(0, 3) : []).map(o => ({ ...infoOf(o || {}), side: o?.side === 'other' ? 'other' : 'same' }))]
 
 // A message from a guest about their own soldier. Nothing in it is trusted to
 // make sense.
@@ -105,6 +111,8 @@ export class Mirror extends Field {
     this.count = 0
     for (const s of m.all) { const p = this.enter(s); p.life = s.life; p.rank = s.rank }
     this.me = this.find(m.you)
+    this.mine = [m.you, ...Array.isArray(m.also) ? m.also : []].map(id => this.find(id)).filter(Boolean)
+    this.mine.forEach((p, i) => { p.here = true; p.seat = i })
     this.score = m.score
     this.holds = m.holds || 0
     this.count_(m.list)
@@ -112,8 +120,7 @@ export class Mirror extends Field {
     this.over = m.over
     this.hear({ t: 's', k: m.k, p: m.p })
     // Who is in already does not hear of their start any more.
-    const r = this.me && m.p.find(r => r[0] === m.you)
-    if (r && r[6] & ALIVE) { this.place(this.me, r[1], r[2], r[3], r[4]); this.me.hp = r[7] }
+    for (const p of this.mine) { const r = m.p.find(r => r[0] === p.id); if (r && r[6] & ALIVE) { this.place(p, r[1], r[2], r[3], r[4]); p.hp = r[7] } }
   }
 
   enter(s) {
@@ -133,7 +140,7 @@ export class Mirror extends Field {
       const gap = m.k - performance.now() / 1000
       this.gap = this.gap === null ? gap : gap > this.gap ? this.gap + (gap - this.gap) * .3 : this.gap + (gap - this.gap) * .015
       if (m.z) this.score = m.z
-      for (const r of m.p) { const p = this.find(r[0]); if (p) { if (p !== this.me || p.alive) p.hp = r[7]; if (p === this.me) p.safe = r[6] & SAFE ? Math.max(p.safe, .1) : 0 } }
+      for (const r of m.p) { const p = this.find(r[0]); if (p) { if (!p.here || p.alive) p.hp = r[7]; if (p.here) p.safe = r[6] & SAFE ? Math.max(p.safe, .1) : 0 } }
     } else if (m.t === 'e') for (const e of m.l) this.happened(e)
   }
 
@@ -152,10 +159,10 @@ export class Mirror extends Field {
       const by = this.find(e.by)
       this.count_(e.list)
       this.score = e.score
-      if (e.up && by === this.me && by.alive) this.arm(by)
+      if (e.up && by?.here && by.alive) this.arm(by)
     } else if (e.e === 'pack') this.packs.push({ id: e.id, x: e.x, y: e.y, z: e.z, big: e.big })
     else if (e.e === 'hold') this.holds = e.t
-    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p && p === this.me) refill(p, this.mode, e.big) }
+    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p?.here) refill(p, this.mode, e.big) }
     else if (e.e === 'nade') { const n = { id: e.id, by: e.p, x: e.o[0], y: e.o[1], z: e.o[2], vx: e.v[0], vy: e.v[1], vz: e.v[2], left: e.left }; for (let t = 0; t < LATE; t += STEP) fly(this.world, n, STEP); this.nades.push(n) }
     else if (e.e === 'boom') this.nades = this.nades.filter(n => n.id !== e.id)
     else if (e.e === 'over') { this.over = { team: e.team, p: e.p }; this.score = e.score; this.count_(e.list) }
@@ -172,7 +179,7 @@ export class Mirror extends Field {
     while (i > 0 && l[i].k > t) i--
     const a = l[i], b = l[i + 1] || a, k = b === a ? 0 : clamp((t - a.k) / (b.k - a.k), 0, 1)
     for (const p of this.soldiers) {
-      if (p === this.me) continue
+      if (p.here) continue
       const q = a.at.get(p.id), s = b.at.get(p.id) || q
       if (!q) continue
       // A new life does not slide over from where the last one ended.
@@ -192,24 +199,28 @@ export class Mirror extends Field {
   step(want) {
     this.common()
     this.nades = this.nades.filter(n => n.left > -1)
-    const p = this.me
-    if (!p) return
+    this.count++
+    for (const p of this.mine) this.own(p, p === this.me ? want : p.want || want)
+  }
+  // Which of those at this screen it is about.
+  tell(p, m, quick) { (quick ? this.quick : this.send)(JSON.stringify(p.seat ? { ...m, s: p.seat } : m)) }
+  own(p, want) {
     if (!p.alive) { p.back -= STEP; return }
     p.hurtAt ??= 0
     this.act(p, want)
-    if (++this.count % 2 === 0) this.quick(JSON.stringify({ t: 'u', n: this.count, life: p.life, x: r3(p.x), y: r3(p.y), z: r3(p.z), vx: r2(p.vx), vy: r2(p.vy), vz: r2(p.vz), a: r3(p.yaw), b: r3(p.pitch), f: flags(p), g: KEYS.indexOf(p.guns[p.held].key) }))
+    if (this.count % 2 === 0) this.tell(p, { t: 'u', n: this.count, life: p.life, x: r3(p.x), y: r3(p.y), z: r3(p.z), vx: r2(p.vx), vy: r2(p.vy), vz: r2(p.vz), a: r3(p.yaw), b: r3(p.pitch), f: flags(p), g: KEYS.indexOf(p.guns[p.held].key) }, true)
   }
 
   // Shown at once, but whether it hit is for the host to say.
   shoot(p, w, o, dirs) {
-    this.send(JSON.stringify({ t: 'f', life: p.life, w: w.key, o: o.map(r3), d: dirs.map(d => d.map(v => Math.round(v * 1e5) / 1e5)), k: r3(this.seen) }))
+    this.tell(p, { t: 'f', life: p.life, w: w.key, o: o.map(r3), d: dirs.map(d => d.map(v => Math.round(v * 1e5) / 1e5)), k: r3(this.seen) })
     this.say({ e: 'shot', p: p.id, w: w.key, o, h: dirs.map(d => {
       const far = this.world.ray(...o, ...d, 220), m = this.meets(p, o, d, far), t = m ? m.t : far
       return [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t, m ? 2 : far < 220 ? 1 : 0]
     }) })
   }
-  stab(p) { this.send(JSON.stringify({ t: 'm', life: p.life, k: r3(this.seen) })); this.say({ e: 'stab', p: p.id, hit: 0 }) }
-  toss(p, o, v) { this.send(JSON.stringify({ t: 'n', life: p.life, o: o.map(r3), v: v.map(r3) })) }
+  stab(p) { this.tell(p, { t: 'm', life: p.life, k: r3(this.seen) }); this.say({ e: 'stab', p: p.id, hit: 0 }) }
+  toss(p, o, v) { this.tell(p, { t: 'n', life: p.life, o: o.map(r3), v: v.map(r3) }) }
   drown() { }
-  lands(p, v) { this.send(JSON.stringify({ t: 'l', life: p.life, v: r2(v) })) }
+  lands(p, v) { this.tell(p, { t: 'l', life: p.life, v: r2(v) }) }
 }

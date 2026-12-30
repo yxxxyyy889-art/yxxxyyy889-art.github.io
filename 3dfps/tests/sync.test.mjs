@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../sim.js'
 import { STEP } from '../shared.js'
-import { Mirror, welcome, state, told, heard, carry, infoOf } from '../sync.js'
+import { Mirror, welcome, state, told, heard, carry, infoOf, partyOf } from '../sync.js'
 import { arena } from './arena.mjs'
 import { WEAPONS } from '../weapons.js'
 
@@ -99,4 +99,31 @@ test('a guest that lands hard is hurt on both sides', () => {
   pass(still, 90)
   assert.ok(p.hp < 95 && p.hp > 10, `${p.hp}`)
   assert.ok(Math.abs(m.me.hp - p.hp) < 2)
+})
+
+test('two at the screen of one guest each move and shoot on their own', () => {
+  const g = new Game({ map: arena(), mode: 'ffa', goal: 5 }), team = partyOf({ name: 'Ann', with: [{ name: 'Bo', side: 'other', kit: ['ridge', 'stub'] }, null, {}, {}, {}] })
+  assert.deepEqual([team.length, team[1].side, team[2].side, team[1].kit[0]], [4, 'other', 'same', 'ridge'])
+  g.me = g.add({ name: 'Host', kit: ['mako', 'stub'] })
+  const all = team.slice(0, 2).map(i => g.add(i)), ids = all.map(p => p.id), hear = t => { const m = JSON.parse(t); heard(g, all[m.s | 0], m) }
+  for (const p of all) { p.link = {}; p.carry = carry }
+  for (const q of g.soldiers) q.back = 0
+  g.step(still); g.events.length = 0
+  const m = new Mirror(JSON.parse(welcome(g, ids)), hear, hear, arena()), [a, b] = m.mine
+  assert.deepEqual([m.me === a, a.alive, b.alive, b.name], [true, true, true, 'Bo'])
+  g.place(g.me, 0, 0, -6, Math.PI)
+  g.place(all[0], -3, 0, 2.5, 0); m.place(a, -3, 0, 2.5, 0); g.place(all[1], 3, 0, 2.5, 0); m.place(b, 3, 0, 2.5, 0)
+  let own = 0
+  for (let i = 0; i < 40; i++) {
+    g.step(still)
+    const l = g.events.splice(0), e = told(l, ids)
+    if (e) { own += JSON.parse(e).l.filter(o => o.e === 'shot' && ids.includes(o.p)).length; m.hear(JSON.parse(e)) }
+    m.hear(JSON.parse(state(g)))
+    b.want = { ...still, x: 1, fire: true }
+    m.step({ ...still, x: -1 })
+  }
+  assert.ok(a.x < -4 && b.x > 4, `${a.x} ${b.x}`)
+  assert.ok(Math.hypot(all[0].x - a.x, all[0].z - a.z) < .5 && Math.hypot(all[1].x - b.x, all[1].z - b.z) < .5)
+  assert.deepEqual([all[0].shots, own], [0, 0])
+  assert.ok(all[1].shots > 0 && b.shots === all[1].shots)
 })

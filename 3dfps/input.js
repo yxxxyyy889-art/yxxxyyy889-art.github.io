@@ -19,7 +19,12 @@ export const unit = () => clamp(Math.min(innerWidth, innerHeight) / 390, .82, 1.
 // How much an aid helps: slows the view on a target, follows it, pulls to it.
 const HELP = [{ slow: 0, stay: 0, pull: 0 }, { slow: .25, stay: .25, pull: 1.6 }, { slow: .42, stay: .45, pull: 3 }, { slow: .55, stay: .7, pull: 5 }]
 
+// The gamepads that are there. Browsers only tell of them once a button was pressed.
+export const pads = () => { try { return [...navigator.getGamepads?.() || []].filter(g => g?.connected && g.mapping === 'standard') } catch { return [] } }
+
 export class Input {
+  // Without a layer for fingers only a gamepad counts: for all but the first of
+  // those who share a screen. port: which gamepad, or nothing for any of them.
   constructor(layer, screen, set) {
     this.layer = layer
     this.screen = screen
@@ -36,7 +41,8 @@ export class Input {
     this.pad = { was: [], x: 0, y: 0 }
     this.zoom = 1
     this.slow = 1
-    this.touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches
+    this.touch = !!layer && (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !matchMedia('(pointer: fine)').matches)
+    if (!layer) return
     this.base = layer.querySelector('#stick')
     this.knob = this.base.querySelector('b')
     this.lock = layer.querySelector('#lock')
@@ -49,11 +55,15 @@ export class Input {
     this.keys.clear(); this.fingers.clear(); this.held = {}; this.once = {}
     this.aims = this.lows = this.runs = false
     this.mouseFire = this.mouseAim = false
+    // What was pressed in the menu does not count in the match.
+    this.pad = { ...this.pad, was: Array(17).fill(true), x: 0, y: 0, fire: false, aim: false }
+    if (!this.layer) return
     this.letGo()
     for (const b of this.layer.querySelectorAll('.held')) b.classList.remove('held')
     this.show()
   }
   show() {
+    if (!this.layer) return
     this.layer.querySelector('[data-b=aim]').classList.toggle('on', this.aims)
     this.layer.querySelector('[data-b=low]').classList.toggle('on', this.lows)
     this.lock.classList.toggle('on', this.runs)
@@ -62,6 +72,7 @@ export class Input {
   // ---- fingers
 
   place() {
+    if (!this.layer) return
     const u = unit(), own = this.set.layout || {}, flip = this.set.hand === 'left'
     for (const [k, d] of Object.entries(LAYOUT)) {
       const el = k === 'stick' ? this.base : this.layer.querySelector(`[data-b=${k}]`), o = { ...d, ...own[k] }, left = !!d.left !== flip, size = o.s * u * (k === 'stick' ? this.set.reach : 1)
@@ -213,6 +224,7 @@ export class Input {
     addEventListener('keydown', e => {
       if (e.code === 'Tab' && this.active) { e.preventDefault(); this.on.table?.(true) }
       if (!this.active || e.repeat || e.target.closest?.('input')) return
+      this.typed = true
       this.keys.add(e.code)
       const once = { KeyR: 'load', KeyG: 'nade', KeyV: 'stab', KeyF: 'stab', KeyQ: 'swap', Space: 'jump' }[e.code]
       if (once) this.once[once] = true
@@ -227,6 +239,7 @@ export class Input {
       if (!this.active || this.touch && !matchMedia('(pointer: fine)').matches) return
       if (this.touch) { this.touch = false; this.on.touch?.() }
       if (document.pointerLockElement !== this.screen) { this.capture(); return }
+      this.typed = true
       if (e.button === 0) this.mouseFire = true
       if (e.button === 2) { if (this.set.aim === 'tap' && this.set.mouseTap) this.mouseAim = !this.mouseAim; else this.mouseAim = true }
     })
@@ -242,9 +255,10 @@ export class Input {
   capture() { try { this.screen.requestPointerLock()?.catch?.(() => { }) } catch { } }
 
   gamepad(dt) {
-    const p = navigator.getGamepads?.().find?.(g => g?.connected && g.mapping === 'standard')
+    const all = pads(), p = this.port === undefined ? all.find(g => g.buttons.some(b => b.pressed)) || all.find(g => g.index === this.last) || all[0] : all.find(g => g.index === this.port)
     this.pad.x = this.pad.y = 0
     if (!p) { this.pad.fire = this.pad.aim = false; return }
+    if (this.last !== p.index) { this.last = p.index; this.pad.was = p.buttons.map(o => o.value > .35) }
     const dead = v => Math.abs(v) < .16 ? 0 : (v - Math.sign(v) * .16) / .84, b = p.buttons.map(o => o.value > .35), was = this.pad.was, hit = i => b[i] && !was[i]
     this.pad.x = dead(p.axes[0]); this.pad.y = -dead(p.axes[1])
     const x = dead(p.axes[2]), y = dead(p.axes[3]), k = dt * 3.6 * this.set.sens * this.fine() * this.slow
@@ -256,11 +270,20 @@ export class Input {
     if (hit(4)) this.once.nade = true
     if (hit(5) || hit(11)) this.once.stab = true
     if (hit(10)) this.runs = !this.runs
-    if (hit(9)) this.on.pause?.()
+    // The browser of an Xbox may keep the menu button, so both sticks pause too.
+    if (hit(9) || b[10] && b[11] && !(was[10] && was[11])) { this.pad.was = b; this.runs = false; this.on.pause?.(); return }
+    if (b[8] !== !!was[8]) this.on.table?.(b[8])
+    for (const [i, n] of [[14, 0], [15, 1], [13, 2]]) if (hit(i)) this.once.slot = n
+    if (hit(14) || hit(15)) this.on.pick?.(hit(14) ? -1 : 1)
     if (b[6] && !was[6]) this.pulls = .22
     this.pad.fire = b[7]; this.pad.aim = b[6]
-    this.pad.used ||= b.some(v => v)
+    this.pad.used ||= b.some(v => v) || !!(x || y || this.pad.x || this.pad.y)
     this.pad.was = b
+  }
+
+  rumble(much, time) {
+    if (!this.set.buzz || !this.pad.used || this.last === undefined) return
+    try { pads().find(g => g.index === this.last)?.vibrationActuator?.playEffect('dual-rumble', { duration: time, strongMagnitude: much, weakMagnitude: Math.min(1, much * 1.5) })?.catch?.(() => { }) } catch { }
   }
 
   // ---- help with aiming, for thumbs only
