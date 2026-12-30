@@ -415,11 +415,18 @@ section:has(.now) .fold[aria-expanded="true"] .count { display: none; }
 .rows li:first-child { border-top: 0; }
 .rows .split { grid-template-columns: 1fr auto; }
 .rows .split .btn { grid-area: 1 / 2 / span 2; align-self: center; }
-.rows .shaped { grid-template-columns: 40px 1fr auto; column-gap: 10px; }
-.rows .shaped .route-shape { grid-area: 1 / 1 / span 2; align-self: center; }
-.rows .shaped > :is(.link, .dim) { grid-column: 2; }
-.rows .shaped .btn { grid-column: 3; }
+.rows .shaped { position: relative; display: grid; grid-template-columns: 40px 1fr auto; gap: 2px 10px; justify-self: stretch; justify-items: start; }
+.shaped > .route-shape { grid-area: 1 / 1 / span 2; align-self: center; }
+.shaped > :is(.link, .dim) { grid-column: 2; }
+.shaped > .btn { grid-column: 3; }
+.rows div.shaped > .dim { grid-column: 2 / -1; }
+.rows .shaped > .link { position: static; }
+.rows .shaped > .btn { position: relative; }
+.shaped > .link::after { content: ''; position: absolute; inset: 0; }
+.cut-ends label { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; min-height: 40px; }
+.cut-ends [type="range"] { width: 100%; min-width: 0; margin: 0; accent-color: var(--link); }
 .route-shape path { fill: none; stroke: #ff5fa2; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.walked path { stroke: #a98bff; } /* a lighter shade of the line of a track on the map */
 
 .chips { align-items: center; display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .chip { padding: 3px 8px; background: none; border: 1px solid var(--border-inner); color: var(--text-muted); font-size: calc(11px * var(--size, 1)); text-align: left; }
@@ -962,7 +969,7 @@ body:not(.has-trip, .following, .has-finds) .go-stop { display: none; }
 #track-bar .hint:empty { display: none; }
 .track-main { font-variant-numeric: tabular-nums; }
 .track-light { width: 10px; height: 10px; border-radius: 50%; background: #ff4d4d; }
-.track-details { margin: 6px 0 4px; }
+.track-details { margin: 6px 0 4px; justify-self: stretch; }
 
 /* Suggested round trips. */
 .loop-badge, .loop-number span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; }

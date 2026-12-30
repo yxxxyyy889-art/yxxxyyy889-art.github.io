@@ -36,14 +36,14 @@ import { closuresText, drivingText, pathsText, roadsInShort, sortNotices } from 
 import { isFresh, hoursAfter, renderSoon, soonText, stepsAhead } from './nowcast.js';
 import { renderStrip, skyIcon, skyNow, skyOf, skyOfDay, withRadar } from './sky.js';
 import { noteOwner } from './share.js';
-import { trackFacts, trackWhen } from './tracks.js';
+import { cutTrack, trackDay, trackFacts, trackTotals, trackWhen } from './tracks.js';
 import { nearFirst, shapeOf } from './saved-routes.js';
 import { alongRoute, climb, formatHours, routeLength, travelHours } from './route.js';
 import { SETTINGS } from './settings.js';
 import { AIRFIELD_RADIUS, cameraImage, localText } from './sources.js';
 import { BESIDE } from './side-trips.js';
 import { sunTimes } from './sun.js';
-import { compassPoint, direction, distance, el, formatDay, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
+import { compassPoint, direction, distance, el, formatDay, formatClock, formatDistance, formatTemp, formatTime, formatWind, inFinland, within, store, wholeDegrees, formatMoment, finePrint } from './util.js';
 import { distanceToOutline, zonesInArea } from './zones.js';
 
 const SHORT = 4; // rows until somebody asks for all
@@ -205,12 +205,13 @@ export function createPanel(app) {
 
   // Which long lists somebody has opened, until the page is closed.
   const opened = new Set();
-  /** A list that starts short. draw(item) gives a row, or a picture when `kind` is 'thumbs'. */
-  function shortList(section, items, draw, { limit = SHORT, kind = 'rows', id = section } = {}) {
+  /** A list that starts short. draw(item) gives a row, or a picture when `kind` is 'thumbs'. `must` is there even when the list is short. */
+  function shortList(section, items, draw, { limit = SHORT, kind = 'rows', id = section, must } = {}) {
     const all = opened.has(id);
     const shown = items.slice(0, all ? LONGEST : limit).map(draw);
     // One hidden row is not worth a button.
     if (items.length === limit + 1 && !all) shown.push(draw(items[limit]));
+    else if (items.indexOf(must) >= shown.length) shown.push(draw(must));
     const turn = () => {
       opened[all ? 'delete' : 'add'](id);
       renderers[section]();
@@ -525,19 +526,78 @@ export function createPanel(app) {
       el('div', { class: 'actions' }, button('Add a note at the centre', () => app.editNote(app.center)), app.linkNotes.length > 0 && button(`Keep the ${plural(app.linkNotes.length, 'note')} from the link`, () => app.keepLinkNotes()), list.length > 0 && button('Export notes (GPX)', () => app.exportNotes())));
   }
 
+  /** A name and what it is for, in the place of what it names. finish(name), or finish() when it is left. */
+  function askForName({ id, label, value, verb }, finish) {
+    const name = el('input', { id, 'data-keep': '', type: 'text', maxlength: '60', value, placeholder: label, 'aria-label': label });
+    return el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); finish(name.value.trim()); } }, name, el('button', { type: 'submit', class: 'btn' }, verb), button('Cancel', () => finish()));
+  }
+  const focusIn = (key, find) => [...bodies[key].body.querySelectorAll('button, input')].find(find)?.focus({ preventScroll: true });
+
+  let trackWork = null; // what is being done with the open track: {track, kind: 'name' or 'cut', node}
+  function renameTrack(track) {
+    const node = askForName({ id: 'track-name', label: 'Name for this track', value: track.name, verb: 'Rename' }, (name) => {
+      trackWork = null;
+      app.renameTrack(track, name);
+      tracks();
+      focusIn('tracks', (one) => one.textContent === 'Rename');
+    });
+    trackWork = { track, kind: 'name', node };
+    tracks();
+    const field = bodies.tracks.body.querySelector('#track-name');
+    field.focus();
+    field.select();
+  }
+  /** Two sliders that take away the beginning and the end, for when somebody forgot to stop. */
+  function cutEnds(track) {
+    const points = track.parts.flat();
+    const last = points.length - 1;
+    let left = track;
+    const said = el('p', { 'aria-live': 'polite' });
+    const save = button('Cut', () => { trackWork = null; app.cutTrack(track, left); });
+    const slider = (label, value) => el('input', { type: 'range', min: '0', max: String(last), step: '1', value: String(value), 'aria-label': label, oninput: (event) => draw(event.target) });
+    const [from, to] = [slider('New start', 0), slider('New end', last)];
+    const texts = [el('span', { class: 'dim' }), el('span', { class: 'dim' })];
+    function draw(moved) {
+      if (moved === from && +from.value >= +to.value) from.value = to.value - 1;
+      if (moved === to && +to.value <= +from.value) to.value = +from.value + 1;
+      left = cutTrack(track, +from.value, +to.value);
+      [from, to].forEach((one, i) => {
+        const clock = formatClock(points[one.value].time);
+        texts[i].textContent = clock;
+        one.setAttribute('aria-valuetext', clock);
+      });
+      const same = left?.metres === track.metres;
+      save.disabled = !left || same;
+      said.textContent = !left ? 'Nothing is left.' : same ? 'Move the ends to what you want to keep.' : `Leaves ${trackFacts(left)}.`;
+      if (moved) app.previewCut(track, left);
+    }
+    draw();
+    const node = el('div', { class: 'cut-ends' }, el('label', {}, 'Start', from, texts[0]), el('label', {}, 'End', to, texts[1]), said,
+      el('div', { class: 'actions' }, save, button('Cancel', () => { trackWork = null; app.previewCut(track); tracks(); focusIn('tracks', (one) => one.textContent === 'Cut the ends'); })));
+    trackWork = { track, kind: 'cut', node };
+    tracks();
+    from.focus({ preventScroll: true });
+    node.scrollIntoView({ block: 'nearest' });
+  }
   function tracks() {
     const { recorder, track: shown } = app;
     if (!recorder) return;
     const left = recorder.unfinished;
+    if (trackWork?.track !== shown) trackWork = null;
+    if (trackWork?.kind === 'cut' && trackWork.node.isConnected) return; // drawing now would take the slider out of the hand
+    const work = trackWork;
     const details = (track) => {
       const { elevation } = track;
       return el('div', { class: 'track-details' },
         el('p', { class: 'dim' }, trackWhen(track)),
+        work?.node,
         track.gaps > 0 && hint(`${plural(track.gaps, 'gap')} without a position, drawn dashed. The distance does not include them.`),
         elevation?.state === 'ready' && [renderProfile(elevation.samples, (sample) => app.showRoutePoint(sample)), hint(`Up ${elevation.up.toFixed(0)} m, down ${elevation.down.toFixed(0)} m, from the height model and not from your phone.`)],
         elevation?.state === 'loading' && hint('Loading elevation…'),
         elevation?.state === 'error' && el('p', { class: 'error' }, `Could not load the elevation: ${elevation.error}.`),
-        el('div', { class: 'actions' },
+        !work && el('div', { class: 'actions' },
+          button('Rename', () => renameTrack(track)),
+          track.parts.flat().length > 3 && button('Cut the ends', () => cutEnds(track)),
           button('Export GPX', () => app.exportTrack(track)),
           button('Use as route', () => app.trackToRoute(track)),
           button('Delete', () => app.deleteTrack(track))));
@@ -547,10 +607,11 @@ export function createPanel(app) {
       el('div', { class: 'actions' },
         left && [button('Continue it', () => app.record('goOn')), button('Save it as it is', () => recorder.finish())],
         !left && (recorder.active ? button('Finish recording', () => recorder.finish()) : button('Record my track', () => app.record('start'), { class: 'btn main' }))),
-      recorder.list.length > 0 && el('ul', { class: 'rows' }, recorder.list.map((track) => el('li', {},
-        el('button', { type: 'button', class: 'link', 'aria-expanded': String(track === shown), onclick: () => app.showTrack(track === shown ? null : track) }, track.name),
-        el('span', { class: 'dim' }, trackFacts(track)),
-        track === shown && details(track)))),
+      recorder.list.length > 0 && [trackTotals(recorder.list) && el('p', { class: 'dim' }, trackTotals(recorder.list)),
+        ...shortList('tracks', recorder.list, (track) => el('li', {}, el('div', { class: 'shaped' }, shape(track),
+          el('button', { type: 'button', class: 'link', 'aria-expanded': String(track === shown), onclick: () => app.showTrack(track === shown ? null : track) }, track.name),
+          el('span', { class: 'dim' }, `${trackDay(track)}: ${trackFacts(track)}`)),
+        track === shown && details(track)), { must: shown })],
       hint('Records only while this page is on your screen.'),
       finePrint('A web page gets no position in the background. Tracks stay in this browser.'));
   }
@@ -1213,15 +1274,15 @@ export function createPanel(app) {
       const back = [...bodies.route.body.querySelectorAll('button')].find((one) => /^(Rename |Save as new|Save this)/.test(one.getAttribute('aria-label') || one.textContent));
       back?.focus({ preventScroll: true });
     };
-    const name = el('input', { id: 'route-name', 'data-keep': '', type: 'text', maxlength: '60', value: app.route.name && isNew ? app.freeName(app.route.name) : app.route.name || '', placeholder: 'Name this route', 'aria-label': 'Name for this route' });
-    return el('form', { class: 'inline', onsubmit: (event) => { event.preventDefault(); const given = name.value.trim(); done(() => (isNew ? app.saveRoute(given) : app.renameMyRoute(given))); } },
-      name, el('button', { type: 'submit', class: 'btn' }, isNew ? 'Save' : 'Rename'), button('Cancel', () => done()));
+    const { name } = app.route;
+    return askForName({ id: 'route-name', label: 'Name for this route', value: name && isNew ? app.freeName(name) : name || '', verb: isNew ? 'Save' : 'Rename' },
+      (given) => done(() => given !== undefined && (isNew ? app.saveRoute(given) : app.renameMyRoute(given))));
   }
   const shapes = new WeakMap();
   /** A small outline, by which a route is recognised faster than by its name. */
   function shape(one) {
-    if (!shapes.has(one)) shapes.set(one, shapeOf(one.points, 40));
-    return svg('svg', { class: 'route-shape', viewBox: '0 0 40 40', width: 40, height: 40, 'aria-hidden': 'true' }, svg('path', { d: shapes.get(one) }));
+    if (!shapes.has(one)) shapes.set(one, shapeOf(one.points || one.parts.flat(), 40));
+    return svg('svg', { class: one.parts ? 'route-shape walked' : 'route-shape', viewBox: '0 0 40 40', width: 40, height: 40, 'aria-hidden': 'true' }, svg('path', { d: shapes.get(one) }));
   }
   /** The routes that were kept, to open again. */
   function myroutes() {

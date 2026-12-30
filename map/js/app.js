@@ -85,7 +85,7 @@ import { readHeights } from './terrain.js';
 import { createFollower, routeUntil } from './follow.js';
 import { measureSides } from './side-trips.js';
 import { bestOrder, joinRoute, rejoinSpot, routeFrom, sideTrip, spotAt } from './reroute.js';
-import { createRecorder, trackGpx, trackWhen } from './tracks.js';
+import { createRecorder, trackDay, trackGpx } from './tracks.js';
 import { isCovered, partsFor } from './nordic.js';
 import { climb, flatten, mergeStops, notesToGpx, parseGpx, pullStop, routeCircle, routeLength, sampleRoute, simplifyRoute, stopIndexes, toGpx, toStops } from './route.js';
 import { drawScene } from './scene.js';
@@ -2902,6 +2902,23 @@ Object.assign(app, {
     setRoute(simplifyRoute(track.parts.flat(), 500).map(({ lat, lon }) => ({ lat, lon })), track.name);
     app.jump('plan', 'route');
   },
+  renameTrack(track, name) {
+    if (!name || name === track.name) return;
+    const next = { ...track, name: name.slice(0, 80) };
+    if (!recorder.replace(track, next)) return void flash('This browser does not allow saving.');
+    app.track = next;
+  },
+  /** Shows what would be left of a track, or all of it. */
+  previewCut(track, left) { shownLayer.set((left || track).parts); },
+  cutTrack(track, left) {
+    if (!recorder.replace(track, left)) return void flash('This browser does not allow saving.');
+    app.showTrack(left);
+    flash([`Cut to ${formatDistance(left.metres)}. `, el('button', { type: 'button', class: 'btn', onclick() {
+      setNotice('flash', null);
+      const now = recorder.list.find((one) => one.id === track.id);
+      if (now && recorder.replace(now, { ...track, name: now.name })) app.showTrack(recorder.list.find((one) => one.id === track.id));
+    } }, 'Undo')]);
+  },
   deleteTrack(track) {
     if (!confirm(`Delete the track “${track.name}”? This cannot be undone.`)) return;
     recorder.remove(track);
@@ -3295,7 +3312,7 @@ function features() {
   const all = [
     ...app.saved.map((saved) => ({ label: saved.name, where: 'Saved area', run: () => openSaved(saved) })),
     ...app.myRoutes.map((route) => ({ label: route.name, where: `Saved route, ${formatDistance(route.metres)}`, run: () => app.openMyRoute(route) })),
-    ...recorder.list.map((track) => ({ label: track.name, where: `Recorded ${trackWhen(track)}`, run: () => { app.jump('plan', 'tracks'); if (app.track !== track) app.showTrack(track); } })),
+    ...recorder.list.map((track) => ({ label: track.name, where: `Recorded ${trackDay(track)}`, run: () => { app.jump('plan', 'tracks'); if (app.track !== track) app.showTrack(track); } })),
     ...tabs.flatMap((tab) => LAYOUT[tab.dataset.tab].filter(([, title]) => title).map(([key, title]) => named(key, title, hasSection(key, app.center, app.radius) ? `${tab.firstChild.textContent} tab` : `Only ${whereSection(key)}`, () => app.jump(tab.dataset.tab, key), { id: `${tab.dataset.tab}/${key}`, group: tab.firstChild.textContent }))),
     ...Object.entries({ ...DATA_OVERLAYS, ...TILE_OVERLAYS }).map(([key, { label }]) => named(key, label, app.layers.has(key) ? 'Layer, on' : 'Layer, off', () => flip(key, label), { id: `layer/${key}`, on: app.layers.has(key) })),
     ...Object.keys(PLACE_CATEGORIES).map((key) => ({ label: PLACE_CATEGORIES[key].label, where: 'Places tab', words: PLACE_WORDS[key], id: `places/${key}`, group: isService(key) ? 'Services' : undefined, run: () => app.showServices(key) })),

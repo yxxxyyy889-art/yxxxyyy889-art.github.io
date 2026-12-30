@@ -69,6 +69,24 @@ export function unpackTrack(data) {
   const { metres, moving, gaps } = createRecording(parts);
   return { id: data.id.slice(0, 40), name: String(data.name || 'Track').slice(0, 80), start: parts[0][0].time, end: parts.at(-1).at(-1).time, parts, metres, moving, gaps };
 }
+/** What is left of a track between two of its points, counted through all parts. Null when that is no track. */
+export function cutTrack(track, from, to) {
+  let at = 0;
+  const parts = track.parts.map((part) => part.filter(() => { at += 1; return at - 1 >= from && at - 1 <= to; })).filter((part) => part.length);
+  if (!parts.some((part) => part.length > 1)) return null;
+  const { metres, moving, gaps } = createRecording(parts);
+  return { id: track.id, name: track.name, start: parts[0][0].time, end: parts.at(-1).at(-1).time, parts, metres, moving, gaps };
+}
+/** "December: 3 tracks, 24 km. This year: 12 tracks, 140 km", as far as there is something to add up. */
+export function trackTotals(list, now = Date.now()) {
+  const month = (ms) => new Date(ms).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const sum = (tracks) => `${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'}, ${formatDistance(tracks.reduce((all, { metres }) => all + metres, 0))}`;
+  const [name, year] = month(now).split(' ');
+  const thisYear = list.filter(({ start }) => month(start).endsWith(year));
+  const thisMonth = thisYear.filter(({ start }) => month(start) === month(now));
+  if (thisYear.length < 2) return '';
+  return [thisMonth.length > 0 && `${name}: ${sum(thisMonth)}.`, thisMonth.length < thisYear.length && `This year: ${sum(thisYear)}.`].filter(Boolean).join(' ');
+}
 export const trackGpx = (track) => tracksToGpx(track.parts, track.name);
 
 /** "2.3 km in 34 min, 4.1 km/h on the move" */
@@ -177,6 +195,14 @@ export function createRecorder({ bar, hooks }) {
     resume() {
       if (store.tab.get('recording')) start(unfinished()?.parts);
     },
+    /** Puts a renamed or cut track in the place of the old one. False when there is no room for it. */
+    replace(old, next) {
+      const before = list;
+      list = list.map((other) => (other === old ? next : other));
+      if (keep()) return true;
+      list = before;
+      return false;
+    },
     remove(track) { list = list.filter((other) => other !== track); keep(); },
     /** Tracks from a backup: returns how many were new. */
     take(tracks) {
@@ -189,4 +215,6 @@ export function createRecorder({ bar, hooks }) {
   };
 }
 
+/** "Wed 30 Dec, 10:12", with the year when it is not this one. */
+export const trackDay = ({ start }, now = Date.now()) => `${new Date(start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(new Date(start).getFullYear() !== new Date(now).getFullYear() && { year: 'numeric' }) }).replace(',', '')}, ${formatClock(start)}`;
 export const trackWhen = ({ start, end }) => `${new Date(start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}, ${formatClock(start)} to ${formatClock(end)}`;
