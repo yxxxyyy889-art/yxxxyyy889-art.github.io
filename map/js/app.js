@@ -564,6 +564,7 @@ const pages = createPages({
   home: () => (inSheet() ? $('panel') : null),
   changed() {
     if (pages.inPage) { setLayerMenu(false); setMoreMenu(false); }
+    document.body.classList.toggle('page-open', pages.inPage);
     backChanged();
   },
 });

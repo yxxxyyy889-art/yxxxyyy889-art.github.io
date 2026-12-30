@@ -522,6 +522,8 @@ legend { padding: 0 4px; font-weight: 700; }
 /* In the panel: along its bottom edge. */
 #panel > .map-bars { position: relative; z-index: 4; inset: auto; order: 9; flex: none; gap: 0; max-height: 50%; overflow-y: auto; background: var(--box-bg); }
 #panel > .map-bars > .map-bar { box-sizing: border-box; width: 100%; max-width: none; border-width: 1px 0 0; }
+/* What only explains the map makes room for a camera picture or another page in the panel. */
+.page-open #panel > .map-bars > :is(#radar-bar, [id$="-legend"]) { display: none; }
 #panel > .notice { inset: auto 0 var(--bars, 0px); z-index: 5; padding: 0 8px 8px; }
 #panel { position: relative; }
 /* A tapped pin, in the place of the list. */
@@ -595,8 +597,9 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 /* Camera window */
 .camera { width: min(960px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 12px; background: var(--box-bg); border: 1px solid var(--border); color: var(--text); }
 .camera::backdrop { background: rgba(0, 0, 0, 0.7); }
-.camera-head { display: flex; justify-content: space-between; align-items: start; gap: 10px; margin-bottom: 8px; }
-.camera h2 { min-width: 0; margin: 0; font-size: calc(15px * var(--size, 1)); overflow-wrap: anywhere; }
+.camera-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 10px; margin-bottom: 8px; }
+/* A long word goes on a line of its own above the buttons before it breaks. */
+.camera h2 { flex: 1 1 min-content; min-width: 0; margin: 0; font-size: calc(15px * var(--size, 1)); overflow-wrap: break-word; }
 .camera-picture { display: block; width: 100%; max-height: 58dvh; min-height: 160px; object-fit: contain; background: #000; }
 .camera-frame { position: relative; }
 .camera-lens { overflow: hidden; background: #000; }
@@ -619,7 +622,7 @@ textarea { min-width: 0; padding: 5px 8px; background: var(--field-bg); border: 
 .camera-picture { touch-action: pan-y; user-select: none; }
 .camera [type="range"] { width: 100%; min-width: 0; margin: 10px 0 4px; accent-color: var(--link); }
 
-.camera-head .actions { flex-wrap: nowrap; margin: 0; }
+.camera-head .actions { flex-wrap: nowrap; margin: 0 0 0 auto; }
 .share { width: min(440px, calc(100vw - 16px)); }
 .share .inline { align-items: stretch; margin-top: 8px; }
 .share .qr { display: block; width: 100%; padding: 0; background: none; border: 0; }

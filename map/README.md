@@ -175,6 +175,7 @@ Pick an area and an activity; the map gathers what is known about it. Static fil
 - The Area tab has three parts below its facts: about this area, yours, and this page (`GROUPS` in `js/panel.js`, as in the Traffic and Plan tabs).
 - Help nearby leaves out offices of the police and factory fire brigades that do not help a passer-by (`NOT_FOR_HELP` in `js/safety.js`). The Alerts tab has two parts below the alerts: get help, and follow what happens.
 - Kp is told with one decimal (`tenth` in `js/conditions.js`), as 4.7 is not yet the 5 of a solar storm. In Europe outside Finland the Drone tab links to EASA, whose page leads to the zone maps of each country.
+- While a page such as a camera picture is open in the panel (`page-open` on the body), the rain timeline and the legends step aside. What is being drawn, measured, followed or listened to stays.
 - Deleting one of your own notes, saved areas, routes or tracks happens at once, with "Undo" in the message (`undoable` in `js/app.js`). A question comes first only for what cannot be taken back: a note of the whole team, maps saved for offline use, a team, a plan somebody else has.
 - While a note is written, its pin can be dragged. The search box finds notes by their text and kind, before the places of the map.
 - A section is drawn again whenever something arrives. `keepFocus` (`js/keep-focus.js`) keeps the keyboard where it was, and what is being typed in a field with `data-keep`.
