@@ -321,8 +321,15 @@ export const PLACE_WORDS = {
   alcohol: 'alko viinakauppa viini wine liquor off-licence', culture: 'museo museot museum galleria teatteri elokuvat elokuvateatteri leffa leffateatteri kino cinema movies zoo eläintarha huvipuisto', recycling: 'kierrätys kierrätyspiste ekopiste jäteasema sortti roskat recycling waste',
 };
 
-/** Questions that an empty search box shows as examples: js/answers.js answers them. */
-export const QUESTIONS = ['Weather tomorrow', 'Next bus', 'What’s on today'];
+/** Questions that the search box shows as examples, by what they are about: js/answers.js answers them. {town} becomes one further away. A second word is the source they need. */
+export const EXAMPLES = {
+  Weather: ['Weather tonight', 'Rain tomorrow morning', 'Weather this weekend', 'Wind on Saturday', ['Snow', 'happenings'], 'Northern lights'],
+  'Opening hours': ['Pharmacy open now', 'Food shop open on Sunday', 'Fuel open at night', 'Museum open on Saturday', 'Pizza open tonight'],
+  'Right now': ['Next bus', ['Train to {town}', 'trains'], ['Road conditions', 'roadcond'], ['Electricity price', 'prices']],
+  'What’s on': [['What’s on tonight', 'happenings'], ['Events this weekend', 'happenings'], ['Concert', 'happenings'], ['Rally', 'happenings']],
+  'In another town': ['Weather in {town} tomorrow', 'Pharmacy in {town}', ['Events in {town}', 'happenings'], 'Hotel in {town}', 'Beach in {town}'],
+  'In Finnish': ['sää viikonloppuna', 'apteekki auki sunnuntaina', ['seuraava bussi', 'happenings'], ['konsertti huomenna', 'happenings'], 'frisbeegolf', ['sähkön hinta', 'prices']],
+};
 /** Kinds of place that an empty search box offers. */
 export const NEARBY = ['Food shop', 'Pharmacy', 'Fuel', 'Café', 'Toilet', 'Cash machine'];
 /** What an empty search box offers: for everybody, then for the activity. Ids as features() in app.js makes them. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readQuestion, ridesFor } from '../js/answers.js';
+import { examplesFor, questionsNow, readQuestion, ridesFor } from '../js/answers.js';
 
 const TUESDAY = 2;
 const ask = (text) => readQuestion(text, TUESDAY);
@@ -109,4 +109,14 @@ test('a part of an outdoor kind by its own word', () => {
     assert.deepEqual([said.topic, said.offer.label, said.category, said.where], ['place', label, category, where], text);
   }
   assert.ok(ask('luistelu').offer.only.test('Rink') && !ask('luistelu').offer.only.test('Skateboarding/roller-blading rink'));
+});
+
+test('every example is a question that is understood', () => {
+  const oulu = { lat: 65.0125, lon: 25.472 };
+  const paris = { lat: 48.8566, lon: 2.3522 };
+  for (const list of Object.values(examplesFor(oulu, 5000))) for (const text of list) assert.ok(readQuestion(text, 3), text);
+  for (let hour = 0; hour < 24 * 7; hour++) for (const text of questionsNow(oulu, 5000, Date.UTC(2026, 11, 28, hour))) assert.ok(readQuestion(text, 3), text);
+  assert.ok(examplesFor(oulu, 5000)['Right now'].includes('Train to Helsinki'));
+  assert.equal(examplesFor(paris, 5000)['What’s on'], undefined);
+  assert.ok(!questionsNow(paris, 5000, Date.UTC(2026, 11, 28, 9)).some((text) => /on today/.test(text)));
 });

@@ -17,7 +17,7 @@ import { fetchFacilities } from './facilities.js';
 import { locationProblem } from './position.js';
 import { createRetries, isPartial, lost } from './retry.js';
 import { findTowns, loadTowns, townAt, townNamed } from './towns.js';
-import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LAYER_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, QUESTIONS, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
+import { ACTIVITIES, BASEMAPS, DATA_OVERLAYS, DEFAULT_AREA, DEFAULT_LAYERS, DEFAULT_SPEED, FEATURE_WORDS, LAYER_WORDS, LEGENDS, NOTE_KINDS, OSM, PLACE_CATEGORIES, RADII_KM, START_CITIES, STATION_METRICS, STEEP_STEPS, TILE_OVERLAYS, PLACE_WORDS, NEARBY, SHORTCUTS, placeKind, placeName, trailsFor } from './config.js';
 import { fetchAir, fetchSea, fetchSeaForecast } from './air.js';
 import { readBackup, writeBackup } from './backup.js';
 import { freeName, openRoute, packRoute, replaceRoute, withRoute } from './saved-routes.js';
@@ -46,7 +46,7 @@ import { fetchNowcast } from './nowcast.js';
 import { calendarFile } from './trip-plan.js';
 import { bestParking, findParking } from './parking.js';
 import { fetchCharging, toPlace } from './charging.js';
-import { createAnswers } from './answers.js';
+import { createAnswers, examplesFor, questionsNow } from './answers.js';
 import { findFeatures, findThings } from './find.js';
 import { fetchIce, fetchLevels } from './lakes.js';
 import { fetchDepartures, fetchFromStops, fetchWiderRides, fetchRun, fetchStopDepartures, fetchStops } from './transit.js';
@@ -3772,22 +3772,42 @@ function buildControls() {
     results.querySelector('button').focus();
   }
 
+  const isKnownHere = (id) => { const [tab, key] = id.split('/'); return tab === 'layer' ? hasLayer(key, app.center, app.radius) : hasSection(key, app.center, app.radius); };
+  const asks = (list) => list.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
+  /** The question whose answer is in the list. It is kept once the list closes, for another time. */
+  let lastAsked = null;
+  function keepAsked() {
+    const text = lastAsked;
+    lastAsked = null;
+    if (!text || NEARBY.includes(text)) return;
+    const same = (other) => other.toLowerCase() === text.toLowerCase();
+    store.set('asked', [text, ...store.get('asked', []).filter((other) => !same(other))].slice(0, 3));
+  }
+  function moreQuestions() {
+    $('query').focus();
+    show(Object.entries(examplesFor(app.center, app.radius)).map(([title, list]) => chips(title, asks(list))), store.get('asked', []).length > 0 && line('Forget what I asked', 'Asked lately', () => { store.set('asked', []); suggest(); $('query').focus(); }));
+    results.scrollTop = 0;
+  }
+
   /** While somebody types: what the page does and what is in the area. When the box is empty: what they used, shortcuts and where they went. */
   const suggest = () => {
     const query = $('query').value.trim();
+    if (!query) keepAsked();
     // Somebody new came to type a place: nothing else is in the way.
     if (!query && app.welcomeStep === 'open') return show();
     if (!query) {
       const all = features();
       const pick = (ids) => ids.map((id) => all.find((item) => item.id === id)).filter(Boolean);
       const used = store.get('used', []);
-      const ask = (list) => list.map((label) => ({ label, run: () => { $('query').value = label; $('query').focus(); suggest(); } }));
-      return show(chips('My places', myPlaces()), chips('Nearby', ask(NEARBY)), chips('Ask', ask(QUESTIONS)), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].filter((id) => !used.includes(id)).slice(0, 7))), recentPlaces(), line('Everything this page does', 'Browse', browse));
+      const before = store.get('asked', []);
+      const now = questionsNow(app.center, app.radius, Date.now() + app.localOffset()).filter((text) => !before.includes(text)).slice(0, before.length ? 2 : 3);
+      return show(chips('My places', myPlaces()), chips('Nearby', asks(NEARBY)), chips('Ask', [...asks([...before, ...now]), { label: 'More questions…', run: moreQuestions }]), chips('Used lately', pick(used)), chips('Shortcuts', pick([...SHORTCUTS.all, ...SHORTCUTS[app.activity]].map((id) => (id === 'layer/radar' && !isKnownHere(id) ? 'layer/rainWorld' : id)).filter((id) => !used.includes(id) && isKnownHere(id)).slice(0, 7))), recentPlaces(), line('Everything this page does', 'Browse', browse));
     }
     readTowns();
     if (parseCoordinates(query)) return show(line(`Go to ${query}`, 'Coordinates', () => $('search').requestSubmit()));
     townMeant = null;
     const answered = answers(query);
+    lastAsked = answered?.rows.some(({ stay }) => !stay) ? query : null;
     asked = new Set(answered?.needs);
     if (asked.size) wake();
     const shown = new Set(answered?.places?.map((place) => place.id));
@@ -3843,6 +3863,7 @@ function buildControls() {
       show(say(`The search did not work: ${error.message}.`));
     }
   }
+  new MutationObserver(() => { if (!results.childElementCount) keepAsked(); }).observe(results, { childList: true });
   $('search').addEventListener('focusout', ({ relatedTarget }) => { if (relatedTarget && !$('search').contains(relatedTarget)) results.replaceChildren(); });
   // By its path: a button in the results may have been replaced by what it did.
   document.addEventListener('click', (event) => { if (![$('search'), $('area-name')].some((one) => event.composedPath().includes(one))) results.replaceChildren(); });

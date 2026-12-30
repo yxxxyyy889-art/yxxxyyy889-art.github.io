@@ -1,5 +1,5 @@
 // Direct answers in the search box: "weather tomorrow", "bussi 21", "apteekki auki", "sähkön hinta".
-import { PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
+import { EXAMPLES, PLACE_CATEGORIES, PLACE_WORDS } from './config.js';
 import { hasSource } from './coverage.js';
 import { DAY_PARTS, OFFERS, apartPlaces, hasOffer, stateNow, stateOn } from './facts.js';
 import { direction, distance, formatDistance, within } from './util.js';
@@ -20,7 +20,7 @@ const TOPICS = wordsOf({
   snow: 'snow lumi lunta lumitilanne',
   alerts: 'warnings warning alerts varoitukset varoitus varoituksia',
   events: 'events happenings tapahtumat tapahtuma tapahtumia menovinkit',
-  roads: 'roads ajokeli keli slippery liukasta',
+  roads: 'roads road ajokeli keli slippery liukasta',
 });
 const MODES = wordsOf({ Bus: 'bus buses bussi bussit bussilla linjaauto', Train: 'train trains juna junat junalla', Tram: 'tram trams ratikka raitiovaunu', Metro: 'metro subway', Any: 'departures lahdot' });
 /** Kinds of event, see KINDS in js/happenings.js. */
@@ -39,7 +39,7 @@ const WEEK = new Set('week viikko viikon viikolla viikoksi'.split(' '));
 const HOURLY = ['weather', 'rain', 'wind']; // what the forecast tells for any hour and any town
 const WEEKENDS = ['weekend', 'viikonloppuna', 'viikonloppu'];
 // Words that only hold a question together.
-const FILLER = new Set('the is it will a at for in on of to what when how much now nyt here taalla nearest closest lahin next seuraava milloin mika mita onko tuleeko paljonko price prices hinta hinnat lights there be going linja line this tana ensi'.split(' '));
+const FILLER = new Set('conditions driving the is it will a at for in on of to what when how much now nyt here taalla nearest closest lahin next seuraava milloin mika mita onko tuleeko paljonko price prices hinta hinnat lights there be going linja line this tana ensi'.split(' '));
 const OPEN = new Set(['open', 'auki', 'avoinna']);
 const DAYS = wordsOf({ 0: 'today tanaan', 1: 'tomorrow huomenna', 2: 'ylihuomenna' });
 const WEEKDAYS = ['sunday sunnuntai', 'monday maanantai', 'tuesday tiistai', 'wednesday keskiviikko', 'thursday torstai', 'friday perjantai', 'saturday lauantai'].map((names) => names.split(' '));
@@ -205,6 +205,20 @@ export function ridesFor(list, { mode, line, to }, now = Date.now()) {
   // A train in a minute is no use from the other side of the city: only the stops about as near as the nearest.
   const far = Math.max(2000, 1.5 * Math.min(...[...nearest.values()].map((d) => d.distance ?? 0)));
   return [...nearest.values()].filter((d) => (d.distance ?? 0) <= far).sort((a, b) => a.time - b.time);
+}
+
+/** The examples that can be answered in this area: {title: [question]}. */
+export function examplesFor(center, radius) {
+  const town = distance(center, { lat: 60.17, lon: 24.94 }) < 200000 ? 'Tampere' : 'Helsinki';
+  return Object.fromEntries(Object.entries(EXAMPLES).map(([title, list]) => [title, list.map((one) => [one].flat()).filter(([, source]) => !source || hasSource(source, center, radius)).map(([text]) => text.replace('{town}', town))]).filter(([, list]) => list.length));
+}
+/** The few worth showing at this time of the day and the week. local: as for openState(). */
+export function questionsNow(center, radius, local) {
+  const now = new Date(local);
+  const [hour, weekday] = [now.getUTCHours(), now.getUTCDay()];
+  const weather = hour < 11 ? 'Weather today' : hour < 17 ? 'Weather tonight' : 'Weather tomorrow';
+  const events = [4, 5].includes(weekday) || (weekday === 6 && hour < 12) ? 'What’s on this weekend' : hour < 11 ? 'What’s on today' : hour < 20 ? 'What’s on tonight' : 'What’s on tomorrow';
+  return [weather, 'Next bus', hasSource('happenings', center, radius) ? events : 'Northern lights'];
 }
 
 const SHOWN = 3;
